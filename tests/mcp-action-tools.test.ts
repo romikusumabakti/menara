@@ -604,6 +604,7 @@ const ISSUE_AREA_WRITES: Record<string, ProjectPermissions | "signedIn"> = {
   // Editing or deleting one's own comment needs issue write rights.
   update_issue_comment: { issue: ["write"] },
   delete_issue_comment: { issue: ["write"] },
+  retry_comment_push: { issue: ["write"] },
 };
 
 // Batch 12b's knowledge tools: each listed where the role holds the org

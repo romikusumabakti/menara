@@ -53,6 +53,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/issues/remove-comment-reaction": "issues.removeReaction",
   "POST /api/issues/update-comment": "issues.updateComment",
   "POST /api/issues/delete-comment": "issues.deleteComment",
+  "POST /api/issues/retry-comment-push": "issues.retryCommentPush",
   "POST /api/issues/set-issue-status": "issues.setStatus",
   "POST /api/issues/bulk-set-status": "issues.bulkUpdate",
   "POST /api/issues/bulk-set-assignee": "issues.bulkUpdate",

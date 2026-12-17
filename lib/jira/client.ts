@@ -8,6 +8,7 @@ import {
   type JiraIssue,
   jiraAccountListSchema,
   jiraAccountSchema,
+  jiraAttachmentSchema,
   jiraChangelogPageSchema,
   jiraCommentPageSchema,
   jiraCommentSchema,
@@ -86,6 +87,10 @@ export class AttachmentTooLargeError extends Error {
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
+
+// The media file id in an attachment content redirect (`…/file/<uuid>/…`).
+const MEDIA_FILE_ID =
+  /\/file\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/?]|$)/i;
 
 const MAX_ATTEMPTS = 3;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -181,6 +186,8 @@ export class JiraClient {
     options: {
       method?: "GET" | "POST" | "PUT" | "DELETE";
       body?: unknown;
+      /** A multipart body (an attachment upload), sent instead of `body`. */
+      form?: FormData;
       query?: Record<string, string | number | undefined>;
       schema: S;
       retry?: RetryPolicy;
@@ -220,8 +227,13 @@ export class JiraClient {
             Authorization: this.authHeader,
             Accept: "application/json",
             ...(options.body ? { "Content-Type": "application/json" } : {}),
+            // Jira refuses a multipart POST without it (XSRF check); fetch
+            // sets the multipart Content-Type with its boundary itself.
+            ...(options.form ? { "X-Atlassian-Token": "no-check" } : {}),
           },
-          body: options.body ? JSON.stringify(options.body) : undefined,
+          body:
+            options.form ??
+            (options.body ? JSON.stringify(options.body) : undefined),
           signal: deadline
             ? AbortSignal.any([
                 AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -710,6 +722,76 @@ export class JiraClient {
         timeoutMs: options.timeoutMs,
       }
     );
+  }
+
+  /**
+   * Upload one file to an issue (`POST /issue/{id}/attachments`, multipart).
+   * Retried on 429 only: a repeat after a 5xx or a timeout could attach the
+   * file twice. `timeoutMs` bounds the whole call.
+   */
+  async uploadAttachment(
+    issueId: string,
+    file: { name: string; bytes: Uint8Array; mime: string },
+    options: { timeoutMs?: number } = {}
+  ): Promise<{ id: string }> {
+    const form = new FormData();
+    form.append(
+      "file",
+      new Blob([file.bytes as BlobPart], { type: file.mime }),
+      file.name
+    );
+    const created = await this.request(
+      `/issue/${encodeURIComponent(issueId)}/attachments`,
+      {
+        method: "POST",
+        form,
+        schema: jiraAttachmentSchema.array().min(1),
+        retry: "rate-limit",
+        timeoutMs: options.timeoutMs,
+      }
+    );
+    // `.min(1)` above: the first entry is there.
+    return { id: (created[0] as { id: string }).id };
+  }
+
+  /**
+   * Delete one attachment (`DELETE /attachment/{id}`). A JiraError with
+   * status 404 means it is gone already.
+   */
+  async deleteAttachment(
+    id: string,
+    options: { timeoutMs?: number } = {}
+  ): Promise<void> {
+    await this.request(`/attachment/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      schema: jiraAttachmentSchema.partial().loose(),
+      timeoutMs: options.timeoutMs,
+    });
+  }
+
+  /**
+   * The Media Services file id of an attachment, which an ADF `media` node
+   * needs (Jira Cloud only; null on Data Center). Undocumented: read from the
+   * redirect `GET /attachment/content/{id}` answers with, whose `Location`
+   * is `…/file/<uuid>/binary…`. Null when there is no such redirect.
+   */
+  async getMediaId(attachmentId: string): Promise<string | null> {
+    if (this.flavor !== "cloud") return null;
+    const url = `${this.baseUrl}${this.apiBase}/attachment/content/${encodeURIComponent(attachmentId)}`;
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Authorization: this.authHeader, Accept: "*/*" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      cache: "no-store",
+    });
+    await response.body?.cancel();
+    if (response.status < 300 || response.status >= 400) {
+      if (response.ok) return null;
+      throw new JiraError(response.status, "");
+    }
+    const location = response.headers.get("Location") ?? "";
+    return MEDIA_FILE_ID.exec(location)?.[1]?.toLowerCase() ?? null;
   }
 
   /**

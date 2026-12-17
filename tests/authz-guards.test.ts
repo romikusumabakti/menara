@@ -415,7 +415,13 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     reactableComment: /can\(scope, row\.projectId, \{ project: \["read"\] \}\)/,
     // Comment edit/delete: writableComment owns the issue-write check (and
     // the author-only rule, commentWriteAccess).
-    updateComment: /return updateCommentFor\(await accessScopeFromSession\(\)/,
+    updateComment:
+      /return updateCommentFor\(\s*await accessScopeFromSession\(\)/,
+    // Retrying a comment's Jira push: issue writers (not only the author).
+    retryCommentPush:
+      /return retryCommentPushFor\(await accessScopeFromSession\(\)/,
+    retryCommentPushFor:
+      /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
     deleteComment: /return deleteCommentFor\(await accessScopeFromSession\(\)/,
     updateCommentFor: /await writableComment\(scope,/,
     deleteCommentFor: /await writableComment\(scope,/,
@@ -440,6 +446,10 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     deleteIssueFor: /requireProjectPermissionIn\([\s\S]*issue: \["delete"\]/,
     setIssueStatusFor: /return updateIssueFor\(scope,/,
     getIssueFormOptions: /issue: \["write"\]/,
+  },
+  "server/services/comment-attachments.ts": {
+    uploadDraftAttachmentFor:
+      /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
   },
   "server/services/issue-attachments.ts": {
     listIssueAttachments:

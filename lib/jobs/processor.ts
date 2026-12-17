@@ -156,6 +156,7 @@ import {
   uploadRemoteFile,
 } from "@/lib/ssh";
 import { type SshTarget, sshTarget } from "@/lib/ssh-connect";
+import { deleteStaleDrafts } from "@/server/services/comment-attachments";
 import { pruneEnvironmentArchives } from "@/server/services/environment-archives";
 import { runInstanceUpdateCheck } from "@/server/services/instance-updates";
 import { runKeyJob } from "@/server/services/server-key-jobs";
@@ -2234,7 +2235,11 @@ export async function processJob(job: Job): Promise<unknown> {
       return pushIssue(data.issueId, data.fields, data.actorId);
     }
     case "jira/push.comment":
-      return pushComment(parseJobPayload(name, raw).commentId);
+      // A transient failure throws while BullMQ has tries left (the comment
+      // stays pending); the last try records the failure on the comment.
+      return pushComment(parseJobPayload(name, raw).commentId, undefined, {
+        final: job.attemptsMade + 1 >= (job.opts?.attempts ?? 1),
+      });
     case "jira/changelog.backfill":
       return backfillChangelog(parseJobPayload(name, raw).projectId);
     case "deploy/run.requested":
@@ -2260,6 +2265,9 @@ export async function processJob(job: Job): Promise<unknown> {
     case "assistant/uploads.prune":
       parseJobPayload(name, raw);
       return pruneUnsentUploads();
+    case "issues/comment-drafts.prune":
+      parseJobPayload(name, raw);
+      return deleteStaleDrafts(new Date());
     case "assistant/temporary.prune":
       parseJobPayload(name, raw);
       return pruneTemporaryConversations();

@@ -2345,7 +2345,13 @@
     "jiraUnavailable": "无法连接 Jira，因此未做任何更改。请重试，或在 Jira 中进行更改。",
     "commentEmpty": "评论不能为空。",
     "commentTooLong": "评论不能超过 20,000 个字符。",
-    "commentChanged": "保存时此评论已被更改。请重新加载后重试。"
+    "commentChanged": "保存时此评论已被更改。请重新加载后重试。",
+    "attachmentTooLarge": "文件太大（最多 25 MB）。",
+    "attachmentUploadFailed": "无法保存文件。请重试。",
+    "commentAttachmentInvalid": "其中一个文件不是你为此评论上传的。请重新附加。",
+    "commentPushNotFailed": "此评论不需要重试。",
+    "jiraAttachmentUploadFailed": "有文件无法上传到 Jira，因此评论未发送到 Jira。",
+    "attachmentInComment": "此文件属于一条评论。请编辑或删除该评论来移除它。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -2473,7 +2479,11 @@
       "spec": "规格",
       "requirement": "需求"
     },
-    "mentionPeople": "人员"
+    "mentionPeople": "人员",
+    "attachFile": "附加文件",
+    "fileUploading": "正在上传文件…",
+    "fileTooLarge": "文件太大（最大 25 MB）",
+    "fileUploadFailed": "文件上传失败"
   },
   "explorer": {
     "listView": "列表视图",
@@ -2787,7 +2797,11 @@
     "commentDeleteConfirm": "删除评论",
     "commentDeleteFailed": "无法删除评论。",
     "commentEditInJira": "在 Jira 中编辑",
-    "commentNotFound": "该评论已不存在。"
+    "commentNotFound": "该评论已不存在。",
+    "commentPushPending": "正在发送到 Jira…",
+    "commentPushFailed": "未发送到 Jira",
+    "commentPushRetry": "重试",
+    "commentPushRetryFailed": "无法重新发送评论"
   },
   "environmentKinds": {
     "dev": "开发",
@@ -2929,7 +2943,8 @@
     "keptCopy": "复制{field}",
     "keptDismiss": "关闭",
     "saveNotSaved": "未保存",
-    "saveRetry": "重试"
+    "saveRetry": "重试",
+    "attachmentInComment": "在评论中"
   },
   "issueTimeline": {
     "filterLabel": "活动筛选",
@@ -5441,7 +5456,8 @@
       "remove_comment_reaction": "移除评论回应",
       "update_issue_comment": "编辑评论",
       "delete_issue_comment": "删除评论",
-      "import_jira_history": "导入 Jira 历史"
+      "import_jira_history": "导入 Jira 历史",
+      "retry_comment_push": "重试将评论发送到 Jira"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5976,7 +5992,8 @@
       "addReaction": "回应评论",
       "removeReaction": "移除评论回应",
       "updateComment": "编辑评论",
-      "deleteComment": "删除评论"
+      "deleteComment": "删除评论",
+      "retryCommentPush": "重试将评论发送到 Jira"
     },
     "savedViews": {
       "list": "列出已保存的视图",

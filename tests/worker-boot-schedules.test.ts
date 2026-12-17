@@ -37,6 +37,7 @@ const queue = vi.hoisted(() => ({
   scheduleInstanceUpdateCheck: vi.fn(async () => {}),
   scheduleEnvironmentArchivePrune: vi.fn(async () => {}),
   scheduleAssistantUploadPrune: vi.fn(async () => {}),
+  scheduleCommentDraftPrune: vi.fn(async () => {}),
   scheduleAssistantTemporaryPrune: vi.fn(async () => {}),
   scheduleApprovalExpiry: vi.fn(async () => {}),
 }));
@@ -77,6 +78,7 @@ describe("startWorker schedules", () => {
       expect(queue.scheduleInstanceUpdateCheck).toHaveBeenCalledTimes(1);
       expect(queue.scheduleEnvironmentArchivePrune).toHaveBeenCalledTimes(1);
       expect(queue.scheduleAssistantUploadPrune).toHaveBeenCalledTimes(1);
+      expect(queue.scheduleCommentDraftPrune).toHaveBeenCalledTimes(1);
       expect(queue.scheduleAssistantTemporaryPrune).toHaveBeenCalledTimes(1);
       expect(queue.scheduleApprovalExpiry).toHaveBeenCalledTimes(1);
       expect(queue.scheduleJiraSweep).toHaveBeenCalledWith("p-1");

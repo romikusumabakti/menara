@@ -104,11 +104,13 @@ const linkClass = "text-primary underline underline-offset-4";
 const ISSUE_KEY_PATH = /^\/issues\/key\/([^/?#]+)$/;
 
 // Menara's proxy for a mirrored issue's Jira attachment (relative only: the
-// sync writes it so, and an image there never leaves this instance).
-const JIRA_ATTACHMENT_PATH =
-  /^\/api\/issues\/jira-attachments\/\d+\/content(?:\?|$)/;
+// sync writes it so, and an image there never leaves this instance), and the
+// route of a file uploaded in Menara (a comment's screenshot or file chip).
+const ATTACHMENT_PATH =
+  /^\/api\/issues\/(?:jira-attachments\/\d+\/content(?:\?|$)|attachments\/[0-9a-f-]{36}$)/i;
 
-/** A Jira attachment the sync wrote as `[📎 name](…)`: a download chip. */
+/** An attachment written as `[📎 name](…)` (by the sync, or a comment's
+ *  file): a download chip. */
 function AttachmentChip({ href, name }: { href: string; name: string }) {
   return (
     <a
@@ -135,7 +137,7 @@ function MarkdownLink({
   node,
 }: React.ComponentProps<"a"> & ExtraProps) {
   if (!href) return <span>{children}</span>;
-  if (JIRA_ATTACHMENT_PATH.test(href)) {
+  if (ATTACHMENT_PATH.test(href)) {
     const name = textOf((node as Element | undefined)?.children)
       .replace(/^📎\s*/u, "")
       .trim();
@@ -313,11 +315,12 @@ function MarkdownImage({
 // Never load an image from elsewhere (an injected `![](https://…?d=<data>)`
 // would leak data without a click); only the alt text stays. A Jira
 // attachment image through Menara's own proxy (a synced comment's screenshot)
-// stays on this instance, so it shows.
+// or a file uploaded here (a comment's screenshot) stays on this instance, so
+// it shows.
 const NO_IMAGES: Components = {
   ...COMPONENTS,
   img: (props) =>
-    typeof props.src === "string" && JIRA_ATTACHMENT_PATH.test(props.src) ? (
+    typeof props.src === "string" && ATTACHMENT_PATH.test(props.src) ? (
       <MarkdownImage {...props} />
     ) : props.alt ? (
       <span>{props.alt}</span>

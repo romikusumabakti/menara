@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import {
   type AccessScope,
   accessScopeFromSession,
@@ -24,6 +24,7 @@ import { resolveLink } from "@/lib/jira/sync";
 import { deleteObject, getObjectBytes } from "@/lib/storage";
 import { uuidSchema } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
+import { getServerTranslator } from "@/server/i18n";
 
 export type IssueAttachmentRow = {
   id: string;
@@ -35,6 +36,8 @@ export type IssueAttachmentRow = {
   createdAt: Date;
   /** Where the bytes are served from (a session-gated route for both sources). */
   href: string;
+  /** The comment the file was posted with; null for a file of the issue. */
+  commentId: string | null;
 };
 
 /** Attachments on an issue from both sources, newest first. Upload happens via the API route. */
@@ -59,9 +62,17 @@ export async function listIssueAttachmentsFor(
           mime: issueAttachments.mime,
           sizeBytes: issueAttachments.sizeBytes,
           createdAt: issueAttachments.createdAt,
+          commentId: issueAttachments.commentId,
+          jiraAttachmentId: issueAttachments.jiraAttachmentId,
         })
         .from(issueAttachments)
-        .where(eq(issueAttachments.issueId, issueId)),
+        // A draft (uploaded while a comment is written) is not posted yet.
+        .where(
+          and(
+            eq(issueAttachments.issueId, issueId),
+            ne(issueAttachments.state, "draft")
+          )
+        ),
       db
         .select({
           id: issueJiraAttachments.id,
@@ -75,6 +86,10 @@ export async function listIssueAttachmentsFor(
         .from(issueJiraAttachments)
         .where(eq(issueJiraAttachments.issueId, issueId)),
     ]);
+    // A file Menara uploaded to Jira with a comment is listed once, as ours.
+    const pushed = new Set(
+      uploads.flatMap((a) => (a.jiraAttachmentId ? [a.jiraAttachmentId] : []))
+    );
     const rows: IssueAttachmentRow[] = [
       ...uploads.map((a) => ({
         id: a.id,
@@ -84,17 +99,21 @@ export async function listIssueAttachmentsFor(
         createdAt: a.createdAt,
         source: "menara" as const,
         href: `/api/issues/attachments/${a.id}`,
+        commentId: a.commentId,
       })),
-      ...mirrored.map((a) => ({
-        id: a.id,
-        source: "jira" as const,
-        filename: a.filename,
-        mime: a.mime,
-        sizeBytes: a.sizeBytes,
-        createdAt: a.jiraCreatedAt ?? a.createdAt,
-        // `issue` pins the row: Jira ids are only unique per Jira site.
-        href: `/api/issues/jira-attachments/${a.jiraAttachmentId}/content?issue=${issueId}`,
-      })),
+      ...mirrored
+        .filter((a) => !pushed.has(a.jiraAttachmentId))
+        .map((a) => ({
+          id: a.id,
+          source: "jira" as const,
+          filename: a.filename,
+          mime: a.mime,
+          sizeBytes: a.sizeBytes,
+          createdAt: a.jiraCreatedAt ?? a.createdAt,
+          // `issue` pins the row: Jira ids are only unique per Jira site.
+          href: `/api/issues/jira-attachments/${a.jiraAttachmentId}/content?issue=${issueId}`,
+          commentId: null,
+        })),
     ];
     return rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   } catch (error) {
@@ -156,7 +175,12 @@ export async function deleteIssueAttachmentFor(
   }
   const row = await db.query.issueAttachments.findFirst({
     where: { id },
-    columns: { storageKey: true, issueId: true, filename: true },
+    columns: {
+      storageKey: true,
+      issueId: true,
+      filename: true,
+      commentId: true,
+    },
   });
   if (!row) return { success: false, message: "Not found" };
   if (
@@ -170,6 +194,16 @@ export async function deleteIssueAttachmentFor(
     { issueId: row.issueId },
     { issue: ["write"] }
   );
+  // A comment's file goes with the comment (edit it out, or delete it).
+  if (row.commentId) {
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(
+      409,
+      "attachmentInComment",
+      t("attachmentInComment"),
+      { commentId: row.commentId }
+    );
+  }
   try {
     // Best-effort object delete — if it fails we still drop the row so the UI
     // doesn't keep showing a broken attachment; the orphan can be swept later.

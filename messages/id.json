@@ -2345,7 +2345,13 @@
     "jiraUnavailable": "Jira tidak dapat dihubungi, jadi tidak ada yang berubah. Coba lagi, atau lakukan perubahan di Jira.",
     "commentEmpty": "Komentar tidak boleh kosong.",
     "commentTooLong": "Komentar maksimal 20.000 karakter.",
-    "commentChanged": "Komentar ini berubah saat Anda menyimpan. Muat ulang lalu coba lagi."
+    "commentChanged": "Komentar ini berubah saat Anda menyimpan. Muat ulang lalu coba lagi.",
+    "attachmentTooLarge": "Berkas terlalu besar (maksimal 25 MB).",
+    "attachmentUploadFailed": "Berkas tidak dapat disimpan. Coba lagi.",
+    "commentAttachmentInvalid": "Salah satu berkas bukan unggahan Anda untuk komentar ini. Lampirkan lagi.",
+    "commentPushNotFailed": "Komentar ini tidak sedang menunggu dikirim ulang.",
+    "jiraAttachmentUploadFailed": "Sebuah berkas tidak dapat diunggah ke Jira, jadi komentar tidak dikirim ke sana.",
+    "attachmentInComment": "Berkas ini milik sebuah komentar. Ubah atau hapus komentarnya untuk menghapus berkas."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -2473,7 +2479,11 @@
       "spec": "Spesifikasi",
       "requirement": "Kebutuhan"
     },
-    "mentionPeople": "Orang"
+    "mentionPeople": "Orang",
+    "attachFile": "Lampirkan berkas",
+    "fileUploading": "Mengunggah berkas…",
+    "fileTooLarge": "Berkas terlalu besar (maks. 25 MB)",
+    "fileUploadFailed": "Gagal mengunggah berkas"
   },
   "explorer": {
     "listView": "Tampilan daftar",
@@ -2787,7 +2797,11 @@
     "commentDeleteConfirm": "Hapus komentar",
     "commentDeleteFailed": "Komentar gagal dihapus.",
     "commentEditInJira": "Edit di Jira",
-    "commentNotFound": "Komentar tersebut sudah tidak ada."
+    "commentNotFound": "Komentar tersebut sudah tidak ada.",
+    "commentPushPending": "Mengirim ke Jira…",
+    "commentPushFailed": "Tidak terkirim ke Jira",
+    "commentPushRetry": "Coba lagi",
+    "commentPushRetryFailed": "Komentar tidak dapat dikirim ulang"
   },
   "environmentKinds": {
     "dev": "Dev",
@@ -2929,7 +2943,8 @@
     "keptCopy": "Salin {field}",
     "keptDismiss": "Tutup",
     "saveNotSaved": "Belum tersimpan",
-    "saveRetry": "Coba lagi"
+    "saveRetry": "Coba lagi",
+    "attachmentInComment": "di komentar"
   },
   "issueTimeline": {
     "filterLabel": "Filter aktivitas",
@@ -5441,7 +5456,8 @@
       "remove_comment_reaction": "Hapus reaksi komentar",
       "update_issue_comment": "Ubah komentar",
       "delete_issue_comment": "Hapus komentar",
-      "import_jira_history": "Impor riwayat Jira"
+      "import_jira_history": "Impor riwayat Jira",
+      "retry_comment_push": "Kirim ulang komentar ke Jira"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5976,7 +5992,8 @@
       "addReaction": "Beri reaksi pada komentar",
       "removeReaction": "Hapus reaksi komentar",
       "updateComment": "Ubah komentar",
-      "deleteComment": "Hapus komentar"
+      "deleteComment": "Hapus komentar",
+      "retryCommentPush": "Kirim ulang komentar ke Jira"
     },
     "savedViews": {
       "list": "Daftar tampilan tersimpan",

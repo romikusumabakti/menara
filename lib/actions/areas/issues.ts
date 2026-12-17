@@ -51,6 +51,7 @@ import {
   deleteCommentFor,
   deleteIssueFor,
   removeCommentReactionFor,
+  retryCommentPushFor,
   setIssueStatusFor,
   updateCommentFor,
 } from "@/server/services/issues";
@@ -841,6 +842,27 @@ const commentEditActions = [
       const issue = await issueOf(scope, input.key);
       const { mode } = await deleteCommentFor(scope, input.commentId, issue.id);
       return { issue: issue.key, commentId: input.commentId, mode };
+    },
+  }),
+  issueAreaAction({
+    id: "issues.retryCommentPush",
+    mcpName: "retry_comment_push",
+    mcpTitle: "Retry sending a comment to Jira",
+    description:
+      "Send a comment to Jira again after its push failed (get_issue shows it with pushState failed and the reason in pushError, e.g. jiraAttachmentUploadFailed or jiraUnavailable). The comment goes back to pending and is sent in the background. Refused (commentPushNotFailed) when the comment's push did not fail.",
+    input: z.object({ key: issueKey, commentId }),
+    permission: ISSUE_WRITE,
+    risk: "write",
+    target: issueTarget,
+    params: (input) => ({ issue: input.key }),
+    run: async (scope, input) => {
+      const issue = await issueOf(scope, input.key);
+      const { pushState } = await retryCommentPushFor(
+        scope,
+        input.commentId,
+        issue.id
+      );
+      return { issue: issue.key, commentId: input.commentId, pushState };
     },
   }),
 ];

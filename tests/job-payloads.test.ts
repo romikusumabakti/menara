@@ -255,6 +255,10 @@ describe("parseJobPayload", () => {
     expect(() =>
       parseJobPayload("assistant/uploads.prune", { all: true })
     ).toThrow();
+    expect(parseJobPayload("issues/comment-drafts.prune", {})).toEqual({});
+    expect(() =>
+      parseJobPayload("issues/comment-drafts.prune", { all: true })
+    ).toThrow();
   });
 
   it("still accepts a Jira issue push queued before actorId existed", () => {

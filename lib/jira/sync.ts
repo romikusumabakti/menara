@@ -12,6 +12,7 @@ import {
   type IssuePriority,
   type IssueStatus,
   type IssueType,
+  issueAttachments,
   issueComments,
   issueJiraAttachments,
   issueLabels,
@@ -459,12 +460,25 @@ async function syncLabels(
 
 /**
  * Mirror an issue's attachment metadata: upsert by Jira attachment id and drop
- * rows whose attachment is gone from Jira. The bytes are never copied.
+ * rows whose attachment is gone from Jira. The bytes are never copied. A file
+ * Menara uploaded to Jira with a comment (its Jira id on an
+ * `issue_attachments` row) is Menara's own and is not mirrored back.
  */
 export async function syncAttachments(
   issueId: string,
-  attachments: RemoteAttachment[]
+  remoteAttachments: RemoteAttachment[]
 ): Promise<void> {
+  const pushed = await db
+    .select({ jiraAttachmentId: issueAttachments.jiraAttachmentId })
+    .from(issueAttachments)
+    .where(
+      and(
+        eq(issueAttachments.issueId, issueId),
+        isNotNull(issueAttachments.jiraAttachmentId)
+      )
+    );
+  const own = new Set(pushed.map((row) => row.jiraAttachmentId));
+  const attachments = remoteAttachments.filter((a) => !own.has(a.id));
   if (attachments.length === 0) {
     await db
       .delete(issueJiraAttachments)

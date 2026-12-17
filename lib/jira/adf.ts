@@ -410,6 +410,7 @@ const INLINE_PATTERN = new RegExp(
     "(`[^`]+`)",
     `(${MENTION_LINK_SOURCE})`,
     String.raw`(!?\[(?:\\.|[^\]\\])*\]\(/api/issues/jira-attachments/[^)\s]+\))`,
+    String.raw`(!?\[(?:\\.|[^\]\\])*\]\(/api/issues/attachments/[0-9a-f-]{36}\))`,
     String.raw`(\[[^\]]*\]\([^)\s]+\))`,
     String.raw`(\*\*[^*]+\*\*)`,
     "(~~[^~]+~~)",
@@ -425,10 +426,12 @@ const INLINE_PATTERN = new RegExp(
  * reader would show anyway.
  *
  * Order matters: code first (its contents are literal), then images and
- * `[📎 name]` chips served by the Jira attachment proxy (a Menara-relative URL
- * means nothing in Jira, so they go back as the plain `[attachment: <name>]`
- * marker), then links, then the emphasis marks by decreasing delimiter length
- * so `**` never matches as two `*`.
+ * `[📎 name]` chips served by the Jira attachment proxy or Menara's own
+ * attachment route (a Menara-relative URL means nothing in Jira: with
+ * `contentUrl` and a known Jira id they become a link to the attachment in
+ * Jira, else the plain `[attachment: <name>]` marker), then links, then the
+ * emphasis marks by decreasing delimiter length so `**` never matches as two
+ * `*`.
  */
 function parseInline(text: string, ctx: PushCtx): AdfNode[] {
   // Emphasis wraps whatever it contains, mentions included; ADF allows no
@@ -464,13 +467,20 @@ function parseInline(text: string, ctx: PushCtx): AdfNode[] {
           ? { type: "mention", attrs: { id: account, text: name } }
           : { type: "text", text: name }
       );
-    } else if (token.includes("](/api/issues/jira-attachments/")) {
-      // An image or a `[📎 name]` chip served by the attachment proxy.
-      const alt = token
-        .slice(token.indexOf("[") + 1, token.lastIndexOf("]("))
-        .replace(/^📎 /u, "")
-        .replace(/\\(.)/g, "$1");
-      nodes.push({ type: "text", text: `[attachment: ${alt}]` });
+    } else if (ATTACHMENT_TOKEN.test(token)) {
+      // An image or a `[📎 name]` chip of an attachment, Jira's (through the
+      // proxy) or Menara's own.
+      const { label, jiraId } = attachmentToken(token, ctx);
+      const href = jiraId && ctx.contentUrl?.(jiraId);
+      nodes.push(
+        href
+          ? {
+              type: "text",
+              text: label,
+              marks: [{ type: "link", attrs: { href } }],
+            }
+          : { type: "text", text: `[attachment: ${label}]` }
+      );
     } else if (token.startsWith("[")) {
       const split = token.indexOf("](");
       const label = token.slice(1, split);
@@ -496,7 +506,89 @@ function parseInline(text: string, ctx: PushCtx): AdfNode[] {
   return nodes;
 }
 
-type PushCtx = { accounts: ReadonlyMap<string, string> };
+type PushCtx = {
+  accounts: ReadonlyMap<string, string>;
+  files: ReadonlyMap<string, CommentFileRef>;
+  mediaIds: ReadonlyMap<string, string>;
+  contentUrl?: (jiraAttachmentId: string) => string;
+};
+
+/**
+ * A file Menara uploaded to Jira with a comment: the comment's Markdown
+ * names it by its Menara route (`/api/issues/attachments/<id>`).
+ */
+export type CommentFileRef = { jiraAttachmentId: string; filename: string };
+
+/**
+ * How a comment's attachments reach Jira. Without these options an
+ * attachment link goes as the `[attachment: <name>]` marker (issue
+ * descriptions).
+ */
+export type AttachmentPushOptions = {
+  /** Menara attachment id → the file in Jira. */
+  files?: ReadonlyMap<string, CommentFileRef>;
+  /** Jira attachment id → Media Services id: the image is shown inline. */
+  mediaIds?: ReadonlyMap<string, string>;
+  /** Jira attachment id → its content URL in Jira, for a link. */
+  contentUrl?: (jiraAttachmentId: string) => string;
+};
+
+// A Markdown image or link to an attachment: Jira's through the proxy
+// (`/api/issues/jira-attachments/<jira id>/content…`) or Menara's own
+// (`/api/issues/attachments/<uuid>`).
+const ATTACHMENT_TOKEN =
+  /^!?\[(?:\\.|[^\]\\])*\]\(\/api\/issues\/(?:jira-attachments\/\d+\/|attachments\/[0-9a-f-]{36}\))/i;
+const JIRA_PROXY_ID = /\]\(\/api\/issues\/jira-attachments\/(\d+)\//;
+const OWN_FILE_ID = /\]\(\/api\/issues\/attachments\/([0-9a-f-]{36})\)$/i;
+
+/**
+ * An attachment token's label (the image's alt or the chip's name, without
+ * the 📎) and the Jira attachment id it stands for, when known: the proxy
+ * URL carries it, a Menara file has one once it was uploaded to Jira. A
+ * Menara file is named by its file name.
+ */
+function attachmentToken(
+  token: string,
+  ctx: PushCtx
+): { label: string; jiraId?: string; filename?: string; image: boolean } {
+  const label = token
+    .slice(token.indexOf("[") + 1, token.lastIndexOf("]("))
+    .replace(/^📎 /u, "")
+    .replace(/\\(.)/g, "$1");
+  const image = token.startsWith("!");
+  const proxied = JIRA_PROXY_ID.exec(token)?.[1];
+  if (proxied) return { label, jiraId: proxied, image };
+  const own = OWN_FILE_ID.exec(token)?.[1];
+  const file = own ? ctx.files.get(own.toLowerCase()) : undefined;
+  if (!file) return { label, image };
+  return {
+    label: image ? label || file.filename : file.filename,
+    jiraId: file.jiraAttachmentId,
+    filename: file.filename,
+    image,
+  };
+}
+
+/**
+ * A line that is only an image of an attachment with a known media id, as a
+ * `mediaSingle` block (Jira shows it inline); null for any other line.
+ */
+function mediaBlock(line: string, ctx: PushCtx): AdfNode | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("![") || !ATTACHMENT_TOKEN.test(trimmed)) return null;
+  const match = INLINE_PATTERN.exec(trimmed);
+  if (match?.index !== 0 || match[0] !== trimmed) return null;
+  const { jiraId } = attachmentToken(trimmed, ctx);
+  const mediaId = jiraId ? ctx.mediaIds.get(jiraId) : undefined;
+  if (!mediaId) return null;
+  return {
+    type: "mediaSingle",
+    attrs: { layout: "center" },
+    content: [
+      { type: "media", attrs: { type: "file", id: mediaId, collection: "" } },
+    ],
+  } as AdfNode;
+}
 
 function paragraph(text: string, ctx: PushCtx): AdfNode {
   return { type: "paragraph", content: parseInline(text, ctx) };
@@ -515,9 +607,14 @@ export function markdownToAdf(
   options: {
     /** Menara user id → Jira account id, so mentions notify in Jira. */
     accountByUserId?: ReadonlyMap<string, string>;
-  } = {}
+  } & AttachmentPushOptions = {}
 ): AdfNode {
-  const ctx: PushCtx = { accounts: options.accountByUserId ?? new Map() };
+  const ctx: PushCtx = {
+    accounts: options.accountByUserId ?? new Map(),
+    files: options.files ?? new Map(),
+    mediaIds: options.mediaIds ?? new Map(),
+    contentUrl: options.contentUrl,
+  };
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const content: AdfNode[] = [];
   let paragraphBuffer: string[] = [];
@@ -565,6 +662,13 @@ export function markdownToAdf(
     if (RULE.test(line)) {
       flushParagraph();
       content.push({ type: "rule" });
+      continue;
+    }
+
+    const media = mediaBlock(line, ctx);
+    if (media) {
+      flushParagraph();
+      content.push(media);
       continue;
     }
 
@@ -641,12 +745,30 @@ export function markdownToAdf(
 export function markdownToRichText(
   markdown: string,
   flavor: "cloud" | "datacenter",
-  options: { accountByUserId?: ReadonlyMap<string, string> } = {}
+  options: {
+    accountByUserId?: ReadonlyMap<string, string>;
+  } & AttachmentPushOptions = {}
 ): unknown {
   if (flavor === "cloud") return markdownToAdf(markdown, options);
   // Data Center wiki text has no mention link: send the plain `@Name`.
-  return markdown.replace(
+  const text = markdown.replace(
     mentionLinkPattern(),
     (_m, label: string) => `@${unescapeMentionLabel(label)}`
+  );
+  if (!options.files) return text;
+  // A file Menara uploaded with the comment, by its file name in Jira's wiki
+  // markup: `!name!` shows an image, `[^name]` links an attachment.
+  const ctx: PushCtx = {
+    accounts: new Map(),
+    files: options.files,
+    mediaIds: new Map(),
+  };
+  return text.replace(
+    /!?\[(?:\\.|[^\]\\])*\]\(\/api\/issues\/attachments\/[0-9a-f-]{36}\)/gi,
+    (token) => {
+      const { label, filename, image } = attachmentToken(token, ctx);
+      if (!filename) return `[attachment: ${label}]`;
+      return image ? `!${filename}!` : `[^${filename}]`;
+    }
   );
 }

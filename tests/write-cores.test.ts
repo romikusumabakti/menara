@@ -102,7 +102,12 @@ vi.mock("@/lib/db", async () => {
       fn({
         select: () => ({ from: () => ({ where: async () => [] }) }),
         delete: () => ({ where: async () => {} }),
-        insert: () => ({ values: async () => {} }),
+        insert: () => ({
+          values: () =>
+            Object.assign(Promise.resolve(), {
+              returning: async () => [{ id: "comment-1" }],
+            }),
+        }),
       }),
     query: {
       issues: {
@@ -245,7 +250,7 @@ describe("issue write cores", () => {
   it("addCommentFor records issue.commented with viaClient", async () => {
     expect(
       await addCommentFor(engineerScope, ISSUE_ID, " Looks fixed ", via)
-    ).toEqual({ success: true });
+    ).toEqual({ success: true, id: "comment-1" });
     expect(activity.rows).toEqual([
       {
         actorId: USER_ID,

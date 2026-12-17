@@ -19,7 +19,7 @@ import {
   type IssueType,
   TypeIcon,
 } from "@/components/issues-board";
-import type { EditorHandle } from "@/components/knowledge-editor";
+import type { EditorHandle, UploadFile } from "@/components/knowledge-editor";
 import { Markdown } from "@/components/markdown";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { RelativeTime } from "@/components/relative-time";
@@ -61,11 +61,13 @@ import { ApiError } from "@/web/api/client";
 import {
   deleteIssueAttachment,
   type IssueAttachmentRow,
+  uploadCommentAttachment,
 } from "@/web/api/issue-attachments";
 import type { IssueDetail } from "@/web/api/issues";
 import {
   addComment,
   deleteComment,
+  retryCommentPush,
   updateComment,
   updateIssue,
 } from "@/web/api/issues";
@@ -274,6 +276,7 @@ function IssueDetailView({
   // its key: a new key mounts an empty editor after a post.
   const commentEditorRef = React.useRef<EditorHandle>(null);
   const [composerKey, setComposerKey] = React.useState(0);
+  const composerUploads = useCommentUploads(issue.id);
   const [posting, setPosting] = React.useState(false);
   const threads = React.useMemo(
     () => commentThreads(issue.comments),
@@ -609,13 +612,19 @@ function IssueDetailView({
     const body = (commentEditorRef.current?.flush() ?? comment).trim();
     if (!body || posting) return;
     setPosting(true);
-    const result = await addComment(issue.id, body);
+    const result = await addComment(
+      issue.id,
+      body,
+      undefined,
+      composerUploads.idsIn(body)
+    );
     setPosting(false);
     if (!result.success) {
       toast.error(t("commentFailed"));
       return;
     }
     setComment("");
+    composerUploads.reset();
     setComposerKey((k) => k + 1);
     toast.success(t("commentAdded"));
   }
@@ -940,6 +949,19 @@ function IssueDetailView({
                         {t("attachmentFromJira")}
                       </Badge>
                     ) : null}
+                    {a.commentId ? (
+                      <a
+                        href={links.permalink(a.commentId)}
+                        data-slot="attachment-comment-link"
+                        className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          if (a.commentId) setRevealId(a.commentId);
+                        }}
+                      >
+                        {t("attachmentInComment")}
+                      </a>
+                    ) : null}
                     {isPreviewable(a) ? (
                       <TooltipHint label={t("attachmentPreview")}>
                         <Button
@@ -986,7 +1008,7 @@ function IssueDetailView({
                         <Download className="size-4" />
                       </a>
                     )}
-                    {canEdit && a.source === "menara" ? (
+                    {canEdit && a.source === "menara" && !a.commentId ? (
                       <TooltipHint label={t("attachmentDelete")}>
                         <Button
                           variant="ghost"
@@ -1154,8 +1176,10 @@ function IssueDetailView({
                   mentionPeople={users}
                   onSubmit={postComment}
                   placeholder={t("commentPlaceholder")}
+                  onUpload={composerUploads.upload}
                 />
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between gap-2">
+                  <CommentAttachButton editorRef={commentEditorRef} />
                   <Button
                     size="sm"
                     onClick={postComment}
@@ -1248,6 +1272,113 @@ function toastCommentRefusal(
     return;
   }
   toast.error(message);
+}
+
+/**
+ * Files uploaded from one comment editor (paste, drop, the attach button):
+ * `upload` stores each as a draft of the issue and remembers its id;
+ * `idsIn(body)` names the ones the body still shows or links, for the
+ * comment write's `attachmentIds` (a file taken out again stays a draft and
+ * is swept later).
+ */
+function useCommentUploads(issueId: string) {
+  const ids = React.useRef(new Set<string>());
+  const upload = React.useCallback<UploadFile>(
+    async (file) => {
+      const stored = await uploadCommentAttachment(issueId, file);
+      ids.current.add(stored.id);
+      return stored;
+    },
+    [issueId]
+  );
+  return {
+    upload,
+    idsIn: (body: string) =>
+      [...ids.current].filter((id) => body.includes(`/attachments/${id}`)),
+    reset: () => ids.current.clear(),
+  };
+}
+
+/** Opens the comment editor's file picker (any file, up to 25 MB). */
+function CommentAttachButton({
+  editorRef,
+}: {
+  editorRef: React.RefObject<EditorHandle | null>;
+}) {
+  const t = useTranslations("knowledge");
+  return (
+    <TooltipHint label={t("attachFile")}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-8"
+        aria-label={t("attachFile")}
+        onClick={() => editorRef.current?.attachFiles()}
+      >
+        <Paperclip className="size-4" />
+      </Button>
+    </TooltipHint>
+  );
+}
+
+/**
+ * Where a Menara comment's Jira push stands: "Sending to Jira…" while its job
+ * is queued or running, "Not sent to Jira · Retry" after it failed (the
+ * reason in the tooltip). Retry queues the push again.
+ */
+function CommentPushState({ comment }: { comment: IssueComment }) {
+  const t = useTranslations("issues");
+  const tErrors = useTranslations("actionErrors");
+  const [retrying, setRetrying] = React.useState(false);
+  if (comment.deletedAt || !comment.pushState) return null;
+  if (comment.pushState === "pending") {
+    return (
+      <span data-slot="comment-push-state" data-state="pending">
+        {t("commentPushPending")}
+      </span>
+    );
+  }
+  const reason =
+    comment.pushError && tErrors.has(comment.pushError)
+      ? tErrors(comment.pushError)
+      : undefined;
+  async function retry() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await retryCommentPush({ commentId: comment.id });
+    } catch (error) {
+      const apiError = error instanceof ApiError ? error : null;
+      toast.error(
+        apiError && apiError.status !== 401
+          ? apiError.message
+          : t("commentPushRetryFailed")
+      );
+    } finally {
+      setRetrying(false);
+    }
+  }
+  return (
+    <span
+      data-slot="comment-push-state"
+      data-state="failed"
+      title={reason}
+      className="inline-flex items-center gap-1 text-destructive"
+    >
+      <TriangleExclamationPoint aria-hidden className="size-3.5" />
+      {t("commentPushFailed")}
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        className="font-medium underline-offset-4 hover:underline disabled:opacity-50"
+        disabled={retrying}
+        onClick={retry}
+      >
+        {t("commentPushRetry")}
+      </button>
+    </span>
+  );
 }
 
 /**
@@ -1350,6 +1481,7 @@ function CommentItem({
               {t("commentEdited")}
             </span>
           ) : null}
+          <CommentPushState comment={comment} />
           <span className="ms-auto flex items-center gap-1">
             {action}
             <CommentMenu
@@ -1367,6 +1499,7 @@ function CommentItem({
           </p>
         ) : editing ? (
           <CommentEditForm
+            issueId={issueId}
             comment={comment}
             users={users}
             jiraUrl={jiraUrl}
@@ -1418,11 +1551,13 @@ function CommentItem({
  * closes), Cancel or Escape closes. A refusal keeps the editor and the text.
  */
 function CommentEditForm({
+  issueId,
   comment,
   users,
   jiraUrl,
   onClose,
 }: {
+  issueId: string;
   comment: IssueComment;
   users: AssignableUser[];
   jiraUrl: string | null;
@@ -1432,6 +1567,7 @@ function CommentEditForm({
   const [text, setText] = React.useState(comment.body);
   const [saving, setSaving] = React.useState(false);
   const editorRef = React.useRef<EditorHandle>(null);
+  const uploads = useCommentUploads(issueId);
 
   // The editor is created after mount; focus it once it exists.
   React.useEffect(() => {
@@ -1454,7 +1590,12 @@ function CommentEditForm({
     }
     setSaving(true);
     try {
-      await updateComment({ commentId: comment.id, body });
+      const attachmentIds = uploads.idsIn(body);
+      await updateComment({
+        commentId: comment.id,
+        body,
+        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+      });
     } catch (error) {
       setSaving(false);
       toastCommentRefusal(
@@ -1491,9 +1632,11 @@ function CommentEditForm({
         mentionPeople={users}
         onSubmit={save}
         ariaLabel={t("commentEditLabel")}
+        onUpload={uploads.upload}
       />
-      <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={onClose}>
+      <div className="flex items-center gap-2">
+        <CommentAttachButton editorRef={editorRef} />
+        <Button size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
           {t("cancel")}
         </Button>
         <Button size="sm" onClick={save} disabled={saving || !text.trim()}>
@@ -1677,6 +1820,7 @@ function ReplyComposer({
   const [text, setText] = React.useState(initial);
   const [posting, setPosting] = React.useState(false);
   const editorRef = React.useRef<EditorHandle>(null);
+  const uploads = useCommentUploads(issueId);
 
   // The editor is created after mount; focus it once it exists.
   React.useEffect(() => {
@@ -1694,7 +1838,12 @@ function ReplyComposer({
     const body = (editorRef.current?.flush() ?? text).trim();
     if (!body || posting) return;
     setPosting(true);
-    const result = await addComment(issueId, body, root.id);
+    const result = await addComment(
+      issueId,
+      body,
+      root.id,
+      uploads.idsIn(body)
+    );
     setPosting(false);
     if (!result.success) {
       toast.error(tDetail("commentFailed"));
@@ -1729,9 +1878,11 @@ function ReplyComposer({
         onSubmit={post}
         placeholder={t("replyPlaceholder")}
         ariaLabel={t("replyPlaceholder")}
+        onUpload={uploads.upload}
       />
-      <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={onClose}>
+      <div className="flex items-center gap-2">
+        <CommentAttachButton editorRef={editorRef} />
+        <Button size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
           {t("cancel")}
         </Button>
         <Button size="sm" onClick={post} disabled={posting || !text.trim()}>

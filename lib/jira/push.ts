@@ -1,7 +1,13 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
 import { db } from "@/lib/db";
-import { issueComments, issues, projects, users } from "@/lib/db/schema";
+import {
+  issueAttachments,
+  issueComments,
+  issues,
+  projects,
+  users,
+} from "@/lib/db/schema";
 import { getBranding } from "@/lib/instance-branding";
 import { issueKey } from "@/lib/issue-key";
 import {
@@ -11,8 +17,10 @@ import {
   unescapeMentionLabel,
 } from "@/lib/mentions";
 import { notifyJiraPushFailed } from "@/lib/notifications";
+import { getObjectBytes } from "@/lib/storage";
+import { ISSUE_ATTACHMENT_MAX_BYTES } from "@/lib/validation";
 import { loadAccountByUserId } from "./accounts";
-import { markdownToRichText } from "./adf";
+import { type AttachmentPushOptions, markdownToRichText } from "./adf";
 import { addAttribution } from "./attribution";
 import { JiraClient, JiraError } from "./client";
 import {
@@ -48,7 +56,10 @@ export type PushableField =
 
 export type PushResult =
   | { pushed: true; fields: PushableField[] }
-  | { pushed: false; reason: "not-linked" | "push-disabled" | "conflict" };
+  | {
+      pushed: false;
+      reason: "not-linked" | "push-disabled" | "conflict" | "failed";
+    };
 
 type PushFailureReason =
   "conflict" | "no_transition" | "ambiguous_transition" | "no_matching_value";
@@ -417,12 +428,14 @@ async function userName(userId: string | null): Promise<string | null> {
 async function jiraCommentBody(
   comment: Pick<CommentRow, "body" | "authorId" | "parentId" | "origin">,
   resolved: ResolvedLink,
-  replyMode: ReplyPushMode
+  replyMode: ReplyPushMode,
+  attachments: AttachmentPushOptions = {}
 ): Promise<{ richText: unknown; parentId?: string }> {
   const flavor = resolved.connection.flavor;
   const convert = async (markdown: string) =>
     markdownToRichText(markdown, flavor, {
       accountByUserId: await loadAccountByUserId(),
+      ...attachments,
     });
   if (comment.origin === "jira")
     return { richText: await convert(comment.body) };
@@ -465,19 +478,241 @@ async function jiraCommentBody(
   return { richText: await convert(body), ...(parentId && { parentId }) };
 }
 
-/** Post a Menara comment to Jira and remember the remote id it got. */
+/**
+ * How a comment's files show in Jira. `inline`: an image is an ADF `media`
+ * node, which needs the file's Media Services id, read from the undocumented
+ * redirect of `GET /attachment/content/{id}` (JiraClient#getMediaId). `link`:
+ * every file is a link to its documented content URL
+ * (`/rest/api/3/attachment/content/<id>`). Link until a live check proves
+ * the media node renders. Other files are always links; Data Center always
+ * uses its wiki markup (`!name!`, `[^name]`).
+ */
+export type CommentMediaPushMode = "inline" | "link";
+export const COMMENT_MEDIA_PUSH_MODE: CommentMediaPushMode = "link";
+
+/** A comment's file as the Jira push needs it. */
+export type CommentFile = {
+  id: string;
+  storageKey: string;
+  filename: string;
+  mime: string;
+  sizeBytes: number;
+  jiraAttachmentId: string | null;
+};
+
+/** The files attached to a comment, oldest first. */
+export async function loadCommentFiles(
+  commentId: string
+): Promise<CommentFile[]> {
+  return db
+    .select({
+      id: issueAttachments.id,
+      storageKey: issueAttachments.storageKey,
+      filename: issueAttachments.filename,
+      mime: issueAttachments.mime,
+      sizeBytes: issueAttachments.sizeBytes,
+      jiraAttachmentId: issueAttachments.jiraAttachmentId,
+    })
+    .from(issueAttachments)
+    .where(eq(issueAttachments.commentId, commentId))
+    .orderBy(issueAttachments.createdAt);
+}
+
+/** How long one file upload to Jira may take (a 25 MB file on a slow link). */
+export const ATTACHMENT_UPLOAD_TIMEOUT_MS = 60_000;
+
+/** A comment file Jira did not take; the comment is not posted. */
+class AttachmentUploadError extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super("Jira attachment upload failed", options);
+    this.name = "AttachmentUploadError";
+  }
+}
+
+/** One file's bytes to Jira; answers its Jira attachment id. */
+async function uploadFile(
+  client: JiraClient,
+  jiraIssueId: string,
+  file: CommentFile
+): Promise<string> {
+  try {
+    const bytes = await getObjectBytes(
+      file.storageKey,
+      ISSUE_ATTACHMENT_MAX_BYTES
+    );
+    const { id } = await client.uploadAttachment(
+      jiraIssueId,
+      { name: file.filename, bytes, mime: file.mime },
+      { timeoutMs: ATTACHMENT_UPLOAD_TIMEOUT_MS }
+    );
+    return id;
+  } catch (error) {
+    throw new AttachmentUploadError({ cause: error });
+  }
+}
+
+/**
+ * Upload the comment's files Jira does not have yet, each stored with its
+ * Jira id as soon as Jira took it, so a retry never uploads a file twice. A
+ * file whose row went away meanwhile (an edit dropped it, the comment was
+ * deleted) is deleted in Jira again. Answers the files with their Jira ids.
+ */
+async function uploadMissingFiles(
+  client: JiraClient,
+  jiraIssueId: string,
+  files: CommentFile[]
+): Promise<CommentFile[]> {
+  const out: CommentFile[] = [];
+  for (const file of files) {
+    if (file.jiraAttachmentId) {
+      out.push(file);
+      continue;
+    }
+    const jiraAttachmentId = await uploadFile(client, jiraIssueId, file);
+    const [stored] = await db
+      .update(issueAttachments)
+      .set({ jiraAttachmentId })
+      .where(
+        and(
+          eq(issueAttachments.id, file.id),
+          isNull(issueAttachments.jiraAttachmentId)
+        )
+      )
+      .returning({ id: issueAttachments.id });
+    if (!stored) {
+      await deleteRemoteAttachment(client, jiraAttachmentId);
+      continue;
+    }
+    out.push({ ...file, jiraAttachmentId });
+  }
+  return out;
+}
+
+/** Delete one Jira attachment, best-effort (gone already counts as done). */
+async function deleteRemoteAttachment(
+  client: JiraClient,
+  jiraAttachmentId: string
+): Promise<void> {
+  try {
+    await client.deleteAttachment(jiraAttachmentId, {
+      timeoutMs: COMMENT_WRITE_TIMEOUT_MS,
+    });
+  } catch (error) {
+    if (error instanceof JiraError && error.status === 404) return;
+    console.error(
+      `Failed to delete Jira attachment ${jiraAttachmentId}:`,
+      error instanceof Error ? error.name : "unknown error"
+    );
+  }
+}
+
+// Jira attachment proxy links in a body (a Jira-written comment's images).
+const PROXIED_IMAGE = /!\[[^\]]*\]\(\/api\/issues\/jira-attachments\/(\d+)\//g;
+
+/**
+ * How a comment body's attachments are written for Jira: the comment's
+ * files by their Jira ids, and per COMMENT_MEDIA_PUSH_MODE either links to
+ * their content URLs or, for images, media nodes (a file whose media id
+ * cannot be read falls back to a link).
+ */
+export async function attachmentPushOptions(
+  client: JiraClient,
+  files: readonly CommentFile[],
+  body: string,
+  mode: CommentMediaPushMode = COMMENT_MEDIA_PUSH_MODE
+): Promise<AttachmentPushOptions> {
+  const byId = new Map(
+    files.flatMap((f) =>
+      f.jiraAttachmentId
+        ? [
+            [
+              f.id.toLowerCase(),
+              { jiraAttachmentId: f.jiraAttachmentId, filename: f.filename },
+            ] as const,
+          ]
+        : []
+    )
+  );
+  if (client.flavor !== "cloud") return { files: byId };
+  const contentUrl = (id: string) =>
+    `${client.baseUrl}/rest/api/3/attachment/content/${encodeURIComponent(id)}`;
+  const mediaIds = new Map<string, string>();
+  if (mode === "inline") {
+    const images = new Set([
+      ...files
+        .filter((f) => f.jiraAttachmentId && f.mime.startsWith("image/"))
+        .map((f) => f.jiraAttachmentId as string),
+      ...[...body.matchAll(PROXIED_IMAGE)].map((m) => m[1] as string),
+    ]);
+    for (const id of images) {
+      const mediaId = await client.getMediaId(id).catch(() => null);
+      if (mediaId) mediaIds.set(id, mediaId);
+    }
+  }
+  return { files: byId, contentUrl, mediaIds };
+}
+
+/** A comment's push outcome on its row (a tombstone keeps none). */
+async function setPushState(
+  commentId: string,
+  pushState: "failed" | null,
+  pushError: string | null = null
+): Promise<void> {
+  await db
+    .update(issueComments)
+    .set({ pushState, pushError })
+    .where(
+      and(eq(issueComments.id, commentId), isNull(issueComments.deletedAt))
+    );
+}
+
+/** The stable code a failed comment push is stored with. */
+function pushFailureCode(
+  error: unknown
+): "jiraAttachmentUploadFailed" | "jiraCommentRefused" | "jiraUnavailable" {
+  if (error instanceof AttachmentUploadError) {
+    return "jiraAttachmentUploadFailed";
+  }
+  return writeRefusal(error).code;
+}
+
+/** Worth another automatic try: not a refusal Jira will repeat. */
+function isTransient(error: unknown): boolean {
+  const cause =
+    error instanceof AttachmentUploadError ? error.cause : (error as unknown);
+  if (!(cause instanceof JiraError)) return true;
+  return cause.status === 0 || cause.status === 429 || cause.status >= 500;
+}
+
+/**
+ * Post a Menara comment to Jira and remember the remote id it got: its files
+ * first (uploaded to the issue, their Jira ids stored), then the comment
+ * that shows or links them. The comment's `push_state` follows: null once
+ * Jira has it, `failed` with a code in `push_error` when it could not
+ * (`jiraAttachmentUploadFailed`: a file was refused, the comment is not
+ * posted; `jiraCommentRefused`; `jiraUnavailable`). A transient failure
+ * while the job has tries left (`final` false) throws instead and leaves the
+ * comment `pending` for the next try.
+ *
+ * A comment already in Jira is a mirror of Jira's own and is never posted
+ * back; only one whose push failed after it got its remote id (the catch-up
+ * write for an edit made in flight) is written again, with its current body.
+ */
 export async function pushComment(
   commentId: string,
-  replyMode: ReplyPushMode = REPLY_PUSH_MODE
+  replyMode: ReplyPushMode = REPLY_PUSH_MODE,
+  options: { final?: boolean; mediaMode?: CommentMediaPushMode } = {}
 ): Promise<PushResult> {
   const [comment] = await db
     .select()
     .from(issueComments)
     .where(eq(issueComments.id, commentId))
     .limit(1);
-  // A comment that already carries a remote id is a mirror of Jira's own — it
-  // must never be posted back. A deleted one (a tombstone) is not posted.
-  if (!comment || comment.jiraCommentId || comment.deletedAt) {
+  // A deleted comment (a tombstone) is not posted.
+  if (!comment || comment.deletedAt) {
+    return { pushed: false, reason: "not-linked" };
+  }
+  if (comment.jiraCommentId && comment.pushState === null) {
     return { pushed: false, reason: "not-linked" };
   }
 
@@ -489,53 +724,90 @@ export async function pushComment(
     .from(issues)
     .where(eq(issues.id, comment.issueId))
     .limit(1);
-  if (!issue?.jiraIssueId) return { pushed: false, reason: "not-linked" };
-
-  const resolved = await resolveLink(issue.projectId);
-  if (!resolved) return { pushed: false, reason: "not-linked" };
-  if (!(resolved.link.enabled && resolved.link.pushEnabled)) {
-    return { pushed: false, reason: "push-disabled" };
+  // Nothing to send to: the comment is not waiting on Jira any more.
+  if (!issue?.jiraIssueId) {
+    if (comment.pushState) await setPushState(comment.id, null);
+    return { pushed: false, reason: "not-linked" };
   }
+  const jiraIssueId = issue.jiraIssueId;
 
-  const { richText, parentId } = await jiraCommentBody(
-    comment,
-    resolved,
-    replyMode
-  );
-  const client = new JiraClient(resolved.credentials);
-  const created = parentId
-    ? await client.addComment(issue.jiraIssueId, richText, { parentId })
-    : await client.addComment(issue.jiraIssueId, richText);
-  // The comment may have been edited or deleted while the post was in
-  // flight: it had no remote id yet, so that change stayed local. Catch Jira
-  // up now rather than leave a stale or orphaned copy there.
-  const [landed] = await db
-    .update(issueComments)
-    .set({ jiraCommentId: created.id })
-    .where(
-      and(eq(issueComments.id, comment.id), isNull(issueComments.deletedAt))
-    )
-    .returning({
-      body: issueComments.body,
-      changed: sql<boolean>`${issueComments.body} is distinct from ${comment.body}`,
-    });
-  if (!landed) {
-    await client.deleteComment(issue.jiraIssueId, created.id).catch((error) => {
-      console.error(
-        `Failed to delete the Jira copy of deleted comment ${comment.id}:`,
-        error
+  try {
+    const resolved = await resolveLink(issue.projectId);
+    if (!resolved) {
+      if (comment.pushState) await setPushState(comment.id, null);
+      return { pushed: false, reason: "not-linked" };
+    }
+    if (!(resolved.link.enabled && resolved.link.pushEnabled)) {
+      if (comment.pushState) await setPushState(comment.id, null);
+      return { pushed: false, reason: "push-disabled" };
+    }
+    const client = new JiraClient(resolved.credentials);
+    const bodyFor = async (body: string) => {
+      const files = await uploadMissingFiles(
+        client,
+        jiraIssueId,
+        await loadCommentFiles(comment.id)
       );
-    });
-  } else if (landed.changed) {
-    const edited = await jiraCommentBody(
-      { ...comment, body: landed.body },
-      resolved,
-      replyMode
-    );
-    await client.updateComment(issue.jiraIssueId, created.id, edited.richText);
-  }
+      return jiraCommentBody(
+        { ...comment, body },
+        resolved,
+        replyMode,
+        await attachmentPushOptions(client, files, body, options.mediaMode)
+      );
+    };
 
-  return { pushed: true, fields: [] };
+    if (comment.jiraCommentId) {
+      // A retry of a failed catch-up write: Jira gets the current body.
+      const { richText } = await bodyFor(comment.body);
+      await client.updateComment(jiraIssueId, comment.jiraCommentId, richText);
+      await setPushState(comment.id, null);
+      return { pushed: true, fields: [] };
+    }
+
+    const { richText, parentId } = await bodyFor(comment.body);
+    const created = parentId
+      ? await client.addComment(jiraIssueId, richText, { parentId })
+      : await client.addComment(jiraIssueId, richText);
+    // The comment may have been edited or deleted while the post was in
+    // flight: it had no remote id yet, so that change stayed local. Catch
+    // Jira up now rather than leave a stale or orphaned copy there.
+    const [landed] = await db
+      .update(issueComments)
+      .set({ jiraCommentId: created.id })
+      .where(
+        and(eq(issueComments.id, comment.id), isNull(issueComments.deletedAt))
+      )
+      .returning({
+        body: issueComments.body,
+        changed: sql<boolean>`${issueComments.body} is distinct from ${comment.body}`,
+      });
+    if (!landed) {
+      await client.deleteComment(jiraIssueId, created.id).catch((error) => {
+        console.error(
+          `Failed to delete the Jira copy of deleted comment ${comment.id}:`,
+          error
+        );
+      });
+      return { pushed: true, fields: [] };
+    }
+    if (landed.changed) {
+      // The comment is in Jira now: a failure here is a failed push of the
+      // edit, retried with the current body (see above).
+      const edited = await bodyFor(landed.body);
+      await client.updateComment(jiraIssueId, created.id, edited.richText);
+    }
+    await setPushState(comment.id, null);
+    return { pushed: true, fields: [] };
+  } catch (error) {
+    if (options.final === false && isTransient(error)) throw error;
+    const code = pushFailureCode(error);
+    console.error(
+      `Jira push of comment ${comment.id} failed (${code}):`,
+      error instanceof Error ? error.message : "unknown error"
+    );
+    await setPushState(comment.id, "failed", code);
+    return { pushed: false, reason: "failed" };
+  }
 }
 
 /** How long a person waits on Jira for an edit or a delete of a comment. */
@@ -546,11 +818,15 @@ export const COMMENT_WRITE_TIMEOUT_MS = 10_000;
  * on: `jiraCommentRefused` when Jira answered no (a 4xx: no permission to
  * edit others' comments, the comment is gone, the body is invalid),
  * `jiraUnavailable` when it could not answer (timeout, network, 429, 5xx,
- * the link or its credentials unusable).
+ * the link or its credentials unusable), `jiraAttachmentUploadFailed` when a
+ * file of the comment could not be uploaded.
  */
 export class JiraWriteRefusedError extends Error {
   constructor(
-    readonly code: "jiraCommentRefused" | "jiraUnavailable",
+    readonly code:
+      | "jiraCommentRefused"
+      | "jiraUnavailable"
+      | "jiraAttachmentUploadFailed",
     options?: { cause?: unknown }
   ) {
     super(`Jira comment write failed: ${code}`, options);
@@ -560,6 +836,11 @@ export class JiraWriteRefusedError extends Error {
 
 function writeRefusal(error: unknown): JiraWriteRefusedError {
   if (error instanceof JiraWriteRefusedError) return error;
+  if (error instanceof AttachmentUploadError) {
+    return new JiraWriteRefusedError("jiraAttachmentUploadFailed", {
+      cause: error,
+    });
+  }
   const refused =
     error instanceof JiraError &&
     error.status >= 400 &&
@@ -615,19 +896,43 @@ async function remoteComment(commentId: string): Promise<{
 /**
  * Write a comment edit to Jira before it is stored: `body` is the new
  * Markdown, sent through the same conversion and attribution as the first
- * push. A comment not in Jira is a no-op. Throws JiraWriteRefusedError.
+ * push; `files` are the files the comment carries after the edit. Those Jira
+ * does not have yet are uploaded first (a failure refuses the edit,
+ * jiraAttachmentUploadFailed); they are deleted from Jira again when the
+ * edit fails. Answers the uploaded files' Jira ids by file id, for the
+ * caller to store with the edit. A comment not in Jira is a no-op. Throws
+ * JiraWriteRefusedError.
  */
 export async function pushCommentEdit(
   commentId: string,
-  body: string
-): Promise<void> {
+  body: string,
+  files: readonly CommentFile[] = []
+): Promise<Map<string, string>> {
+  const uploaded = new Map<string, string>();
+  let client: JiraClient | undefined;
   try {
     const remote = await remoteComment(commentId);
-    if (!remote) return;
+    if (!remote) return uploaded;
+    client = remote.client;
+    const withIds: CommentFile[] = [];
+    for (const file of files) {
+      if (file.jiraAttachmentId) {
+        withIds.push(file);
+        continue;
+      }
+      const jiraAttachmentId = await uploadFile(
+        remote.client,
+        remote.jiraIssueId,
+        file
+      );
+      uploaded.set(file.id, jiraAttachmentId);
+      withIds.push({ ...file, jiraAttachmentId });
+    }
     const { richText } = await jiraCommentBody(
       { ...remote.comment, body },
       remote.resolved,
-      REPLY_PUSH_MODE
+      REPLY_PUSH_MODE,
+      await attachmentPushOptions(remote.client, withIds, body)
     );
     await remote.client.updateComment(
       remote.jiraIssueId,
@@ -635,8 +940,45 @@ export async function pushCommentEdit(
       richText,
       { timeoutMs: COMMENT_WRITE_TIMEOUT_MS }
     );
+    return uploaded;
   } catch (error) {
+    if (client) {
+      for (const jiraAttachmentId of uploaded.values()) {
+        await deleteRemoteAttachment(client, jiraAttachmentId);
+      }
+    }
     throw writeRefusal(error);
+  }
+}
+
+/**
+ * Delete files from the Jira issue `issueId` mirrors, best-effort: after a
+ * comment that carried them was deleted, or an edit dropped them. Nothing
+ * happens when the issue is not linked or its link does not push.
+ */
+export async function deleteJiraAttachments(
+  issueId: string,
+  jiraAttachmentIds: readonly string[]
+): Promise<void> {
+  if (jiraAttachmentIds.length === 0) return;
+  try {
+    const [issue] = await db
+      .select({ jiraIssueId: issues.jiraIssueId, projectId: issues.projectId })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .limit(1);
+    if (!issue?.jiraIssueId) return;
+    const resolved = await resolveLink(issue.projectId);
+    if (!(resolved?.link.enabled && resolved.link.pushEnabled)) return;
+    const client = new JiraClient(resolved.credentials);
+    for (const id of jiraAttachmentIds) {
+      await deleteRemoteAttachment(client, id);
+    }
+  } catch (error) {
+    console.error(
+      "Failed to delete comment files from Jira:",
+      error instanceof Error ? error.name : "unknown error"
+    );
   }
 }
 

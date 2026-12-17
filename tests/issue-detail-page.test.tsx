@@ -953,7 +953,12 @@ describe("comment composer", () => {
     expect(document.querySelector("textarea")).toBeNull();
     await write("Looks good");
     await ctrlEnter();
-    expect(addComment).toHaveBeenCalledWith(issueFixture().id, "Looks good");
+    expect(addComment).toHaveBeenCalledWith(
+      issueFixture().id,
+      "Looks good",
+      undefined,
+      []
+    );
     await vi.waitFor(() => {
       if (commentEditor().editor.getText() !== "") throw new Error("kept");
     });

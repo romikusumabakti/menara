@@ -793,7 +793,7 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
           "  Fixed on dev  ",
           via
         )
-      ).toEqual({ success: true });
+      ).toMatchObject({ success: true });
       const comments = await d
         .select()
         .from(schema.issueComments)
@@ -803,7 +803,9 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
       ]);
       // The session wrapper writes the same row, without the via keys.
       as(ADMIN, "admin");
-      expect(await addComment(id, "Confirmed")).toEqual({ success: true });
+      expect(await addComment(id, "Confirmed")).toMatchObject({
+        success: true,
+      });
       const rows = (await activityFor(id)).map((r) => ({
         actorId: r.actorId,
         action: r.action,

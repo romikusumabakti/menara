@@ -414,13 +414,19 @@ export const getIssueFormOptionsQuery = (
 export async function addComment(
   issueId: Body<"add-comment">["issueId"],
   body: Body<"add-comment">["body"],
-  parentCommentId?: Body<"add-comment">["parentCommentId"]
+  parentCommentId?: Body<"add-comment">["parentCommentId"],
+  attachmentIds?: Body<"add-comment">["attachmentIds"]
 ) {
   return orFailure(
     () =>
       parseResponse(
         routes["add-comment"].$post({
-          json: { issueId, body, parentCommentId },
+          json: {
+            issueId,
+            body,
+            parentCommentId,
+            ...(attachmentIds?.length ? { attachmentIds } : {}),
+          },
         })
       ),
     (message) => ({ success: false, message }) as const
@@ -457,6 +463,14 @@ export async function updateComment(body: Body<"update-comment">) {
 
 export async function deleteComment(body: Body<"delete-comment">) {
   return parseResponse(routes["delete-comment"].$post({ json: body }));
+}
+
+/**
+ * Send a comment whose Jira push failed again; it shows "Sending to Jira…"
+ * after the refetch. A refusal rejects (ApiError: commentPushNotFailed, …).
+ */
+export async function retryCommentPush(body: Body<"retry-comment-push">) {
+  return parseResponse(routes["retry-comment-push"].$post({ json: body }));
 }
 
 export async function createIssue(data: Body<"create-issue">["data"]) {

@@ -334,6 +334,25 @@ describe("adapter parity", () => {
     expect(byId("issues.deleteComment")?.risk).toBe("destructive");
   });
 
+  it("offers retrying a comment's Jira push in both adapters, without approval", () => {
+    expect(routeActionMap["POST /api/issues/retry-comment-push"]).toBe(
+      "issues.retryCommentPush"
+    );
+    expect(mcpActionIds("engineer").has("issues.retryCommentPush")).toBe(true);
+    expect(assistantActionIds("engineer").has("issues.retryCommentPush")).toBe(
+      true
+    );
+    const retry = listActions().find(
+      (def) => def.id === "issues.retryCommentPush"
+    );
+    expect(retry?.risk).toBe("write");
+    expect(retry?.mcpName).toBe("retry_comment_push");
+    // Agents cannot upload files, so the comment-file upload is excluded.
+    expect(
+      exclusionFor("POST /api/issues/:id/comment-attachments")
+    ).toBeDefined();
+  });
+
   it("names find_actions as the Assistant's one adapter meta-tool", () => {
     expect(adapterToolExclusions.map((e) => e.tool)).toEqual(["find_actions"]);
     expect(adapterToolExclusions[0]?.reason.length).toBeGreaterThan(20);

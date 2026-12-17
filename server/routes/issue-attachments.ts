@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { accessScopeFromSession } from "@/lib/access-scope";
 import { routeProjectGuard } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
@@ -24,6 +25,7 @@ import {
 } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
 import { sessionRouter } from "@/server/router";
+import { uploadDraftAttachmentFor } from "@/server/services/comment-attachments";
 import {
   deleteIssueAttachment,
   listIssueAttachments,
@@ -147,6 +149,28 @@ export const issueAttachmentFilesRouter = sessionRouter()
     });
 
     return c.json({ id: row.id, filename, sizeBytes: bytes.byteLength });
+  })
+  /**
+   * Upload a file for a comment being written on the issue: stored as the
+   * caller's draft until a comment names it (add-comment / update-comment
+   * `attachmentIds`), swept after a day otherwise. Same size cap and types as
+   * an issue upload; refusals are coded (attachmentTooLarge 413,
+   * attachmentUploadFailed 502). Answers the route that serves it, for the
+   * comment's Markdown.
+   */
+  .post("/:id/comment-attachments", async (c) => {
+    const id = c.req.param("id");
+    if (!issueIdSchema.safeParse(id).success) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const form = await c.req.raw.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!(file instanceof File)) {
+      return c.json({ error: "no_file" }, 400);
+    }
+    return c.json(
+      await uploadDraftAttachmentFor(await accessScopeFromSession(), id, file)
+    );
   })
   /**
    * Serve an issue attachment as a download. The row links here by stable id

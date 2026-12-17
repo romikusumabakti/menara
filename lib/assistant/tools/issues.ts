@@ -283,6 +283,10 @@ function detailData(
       canEdit: c.canEdit,
       editedAt: c.editedAt ? iso(c.editedAt) : null,
       deletedAt: c.deletedAt ? iso(c.deletedAt) : null,
+      // Jira push of a Menara comment: pending, or failed with a code in
+      // pushError (retry_comment_push sends it again).
+      pushState: c.pushState ?? null,
+      pushError: c.pushError ?? null,
       // Emoji with counts and who reacted; `mine` = the person did.
       reactions: c.reactions?.length
         ? c.reactions.map(({ emoji, count, mine, names }) => ({

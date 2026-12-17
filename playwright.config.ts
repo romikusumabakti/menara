@@ -75,10 +75,12 @@ export default defineConfig({
       MICROSOFT_CLIENT_ID: "",
       MICROSOFT_CLIENT_SECRET: "",
       MICROSOFT_TENANT_ID: "",
-      S3_ENDPOINT: "",
-      S3_BUCKET: "",
-      S3_ACCESS_KEY: "",
-      S3_SECRET_KEY: "",
+      // Object storage only when the run names one (E2E_S3_*, e.g. a local
+      // Garage): specs that upload files skip without it.
+      S3_ENDPOINT: process.env.E2E_S3_ENDPOINT ?? "",
+      S3_BUCKET: process.env.E2E_S3_BUCKET ?? "",
+      S3_ACCESS_KEY: process.env.E2E_S3_ACCESS_KEY ?? "",
+      S3_SECRET_KEY: process.env.E2E_S3_SECRET_KEY ?? "",
       IMGPROXY_URL: "",
       IMGPROXY_KEY: "",
       IMGPROXY_SALT: "",

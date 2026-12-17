@@ -171,6 +171,9 @@ export type JobMap = {
   // Hourly: delete assistant uploads no question carried within 24 h
   // (repeatable; see scheduleAssistantUploadPrune).
   "assistant/uploads.prune": Record<string, never>;
+  // Delete comment files uploaded but never posted, after a day
+  // (repeatable; see scheduleCommentDraftPrune).
+  "issues/comment-drafts.prune": Record<string, never>;
   // Hourly: delete temporary assistant chats idle for 24 h
   // (repeatable; see scheduleAssistantTemporaryPrune).
   "assistant/temporary.prune": Record<string, never>;
@@ -669,6 +672,35 @@ export async function scheduleAssistantUploadPrune(
     { every: everyMs },
     {
       name: "assistant/uploads.prune",
+      data: {},
+      opts: {
+        attempts: 1,
+        removeOnComplete: { count: 20 },
+        removeOnFail: { count: 50 },
+      },
+    }
+  );
+}
+
+const COMMENT_DRAFT_PRUNE_SCHEDULER_ID = "issues-comment-drafts-prune";
+
+/** Daily at 03:50 in the instance time zone, off the hour of other jobs. */
+export const COMMENT_DRAFT_PRUNE_CRON = "50 3 * * *";
+
+/**
+ * Register the daily prune of comment files never posted
+ * (server/services/comment-attachments#deleteStaleDrafts). Keyed like the
+ * other schedulers, so every worker boot replaces it instead of stacking a
+ * second one.
+ */
+export async function scheduleCommentDraftPrune(
+  tz: string = APP_TIMEZONE
+): Promise<void> {
+  await getQueue().upsertJobScheduler(
+    COMMENT_DRAFT_PRUNE_SCHEDULER_ID,
+    { pattern: COMMENT_DRAFT_PRUNE_CRON, tz },
+    {
+      name: "issues/comment-drafts.prune",
       data: {},
       opts: {
         attempts: 1,

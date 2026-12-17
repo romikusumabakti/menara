@@ -272,6 +272,7 @@ const NEW_ISSUE_AREA_TOOLS = [
   "remove_comment_reaction",
   "update_issue_comment",
   "delete_issue_comment",
+  "retry_comment_push",
 ];
 const NEW_KNOWLEDGE_TOOLS = [
   "list_knowledge_collections",

@@ -83,7 +83,9 @@ import {
 } from "@/lib/issue-query";
 import { resolveStatusTarget, statusEditColumns } from "@/lib/jira/mapping";
 import {
+  deleteJiraAttachments,
   JiraWriteRefusedError,
+  loadCommentFiles,
   type PushableField,
   pushCommentDelete,
   pushCommentEdit,
@@ -108,7 +110,6 @@ import {
   recipientsExcept,
 } from "@/lib/notifications";
 import { enqueue, type JobMap } from "@/lib/queue";
-import { deleteObject } from "@/lib/storage";
 import type { ActionResponse, IssueCard, UserRef } from "@/lib/types";
 import {
   issueInputSchema,
@@ -120,6 +121,12 @@ import {
 } from "@/lib/validation";
 import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import {
+  attachDrafts,
+  deleteStoredObjects,
+  draftFiles,
+  referencedAttachmentIds,
+} from "@/server/services/comment-attachments";
 import {
   type IssueEventChange,
   type IssueEventView,
@@ -154,14 +161,45 @@ const JIRA_PUSHABLE: Record<string, PushableField> = {
  * issue edit. A Redis outage must not fail the edit that already committed, so
  * the enqueue swallows its own errors — the reconcile sweep is the backstop.
  */
-async function enqueueJiraPush<
-  N extends "jira/push.issue" | "jira/push.comment",
->(name: N, data: JobMap[N]): Promise<void> {
+async function enqueueJiraPush<N extends "jira/push.issue">(
+  name: N,
+  data: JobMap[N]
+): Promise<void> {
   try {
     await enqueue(name, data, { attempts: 3, backoffMs: 5_000 });
   } catch (error) {
     console.error("Failed to enqueue Jira push:", error);
   }
+}
+
+/**
+ * Queue the Jira push of a comment. One job per comment at a time (its id is
+ * the job id), so a Retry while a try is queued or running does not post
+ * the comment twice. Throws when the queue is down.
+ */
+async function enqueueCommentPush(commentId: string): Promise<void> {
+  await enqueue(
+    "jira/push.comment",
+    { commentId },
+    { attempts: 3, backoffMs: 5_000, jobId: `jira-push-comment-${commentId}` }
+  );
+}
+
+/** The project of `issueId` sends comments to Jira (linked, pushing). */
+async function commentPushOn(issueId: string): Promise<boolean> {
+  const [row] = await db
+    .select({
+      enabled: jiraProjectLinks.enabled,
+      pushEnabled: jiraProjectLinks.pushEnabled,
+    })
+    .from(issues)
+    .innerJoin(
+      jiraProjectLinks,
+      eq(jiraProjectLinks.projectId, issues.projectId)
+    )
+    .where(and(eq(issues.id, issueId), isNotNull(issues.jiraIssueId)))
+    .limit(1);
+  return Boolean(row?.enabled && row.pushEnabled);
 }
 
 /**
@@ -644,14 +682,16 @@ export async function resolveIssueKey(
 export async function addComment(
   issueId: string,
   body: string,
-  parentCommentId?: string
-): Promise<{ success: boolean; message?: string }> {
+  parentCommentId?: string,
+  attachmentIds?: readonly string[]
+): Promise<{ success: boolean; message?: string; id?: string }> {
   return addCommentFor(
     await accessScopeFromSession(),
     issueId,
     body,
     undefined,
-    parentCommentId
+    parentCommentId,
+    attachmentIds
   );
 }
 
@@ -872,9 +912,9 @@ async function jiraWriteRefusal(error: JiraWriteRefusedError): Promise<never> {
 }
 
 /** Run a Jira comment write, its failure turned into a coded refusal. */
-async function writeToJira(write: () => Promise<void>): Promise<void> {
+async function writeToJira<T>(write: () => Promise<T>): Promise<T> {
   try {
-    await write();
+    return await write();
   } catch (error) {
     if (error instanceof JiraWriteRefusedError) {
       await jiraWriteRefusal(error);
@@ -955,12 +995,18 @@ const MAX_COMMENT_LENGTH = 20_000;
  * the old one did not are notified, nobody else. An unchanged body changes
  * nothing (`editedAt` stays what it was). `issueId` pins the comment to the
  * issue an agent named.
+ *
+ * Files: `attachmentIds` are drafts the author uploaded for this edit
+ * (attached with it; uploaded to Jira first for a comment in Jira, a refusal
+ * is jiraAttachmentUploadFailed). A file of the comment the new body no
+ * longer names is removed: its row, its object and its copy in Jira.
  */
 export async function updateCommentFor(
   scope: AccessScope,
   commentId: string,
   body: string,
-  issueId?: string
+  issueId?: string,
+  attachmentIds: readonly string[] = []
 ): Promise<{ id: string; editedAt: string | null }> {
   const trimmed = (body ?? "").trim();
   if (!trimmed || trimmed.length > MAX_COMMENT_LENGTH) {
@@ -968,36 +1014,80 @@ export async function updateCommentFor(
     const t = await getServerTranslator("actionErrors");
     throw new CodedHTTPException(400, code, t(code));
   }
+  const named = referencedAttachmentIds(trimmed);
   // Up to two passes: a push job may give the comment its Jira id between
   // our read and our write; the write then misses and the pass is redone.
   for (let pass = 1; ; pass++) {
     const comment = await writableComment(scope, commentId, issueId);
-    if (trimmed === comment.body) {
+    const current = await loadCommentFiles(comment.id);
+    const currentIds = new Set(current.map((f) => f.id));
+    const drafts = await draftFiles(
+      scope.userId,
+      comment.issueId,
+      attachmentIds.filter((id) => !currentIds.has(id.toLowerCase()))
+    );
+    const kept = current.filter((f) => named.has(f.id));
+    const dropped = current.filter((f) => !named.has(f.id));
+    if (
+      trimmed === comment.body &&
+      drafts.length === 0 &&
+      dropped.length === 0
+    ) {
       return {
         id: comment.id,
         editedAt: comment.editedAt?.toISOString() ?? null,
       };
     }
-    if (comment.jiraCommentId) {
-      await writeToJira(() => pushCommentEdit(comment.id, trimmed));
-    }
-    const editedAt = new Date();
-    const [stored] = await db
-      .update(issueComments)
-      .set({ body: trimmed, editedAt })
-      .where(
-        and(
-          eq(issueComments.id, comment.id),
-          isNull(issueComments.deletedAt),
-          sameJiraCommentId(comment.jiraCommentId)
+    const uploaded = comment.jiraCommentId
+      ? await writeToJira(() =>
+          pushCommentEdit(comment.id, trimmed, [...kept, ...drafts])
         )
-      )
-      .returning({ id: issueComments.id });
+      : new Map<string, string>();
+    const editedAt = new Date();
+    const stored = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(issueComments)
+        .set({ body: trimmed, editedAt })
+        .where(
+          and(
+            eq(issueComments.id, comment.id),
+            isNull(issueComments.deletedAt),
+            sameJiraCommentId(comment.jiraCommentId)
+          )
+        )
+        .returning({ id: issueComments.id });
+      if (!row) return false;
+      await attachDrafts(
+        tx,
+        comment.id,
+        drafts.map((f) => f.id)
+      );
+      for (const [fileId, jiraAttachmentId] of uploaded) {
+        await tx
+          .update(issueAttachments)
+          .set({ jiraAttachmentId })
+          .where(eq(issueAttachments.id, fileId));
+      }
+      if (dropped.length > 0) {
+        await tx.delete(issueAttachments).where(
+          inArray(
+            issueAttachments.id,
+            dropped.map((f) => f.id)
+          )
+        );
+      }
+      return true;
+    });
     if (!stored) {
       // Deleted (the next pass refuses it) or given another Jira id.
       if (pass < 2) continue;
       return commentChanged();
     }
+    await deleteStoredObjects(dropped.map((f) => f.storageKey));
+    await deleteJiraAttachments(
+      comment.issueId,
+      dropped.flatMap((f) => (f.jiraAttachmentId ? [f.jiraAttachmentId] : []))
+    );
     await notifyNewMentions(scope, comment, trimmed);
     return { id: comment.id, editedAt: editedAt.toISOString() };
   }
@@ -1066,9 +1156,12 @@ export async function deleteCommentFor(
       isNull(issueComments.deletedAt),
       sameJiraCommentId(comment.jiraCommentId)
     );
-    const storageKeys = await db.transaction(async (tx) => {
+    const removed = await db.transaction(async (tx) => {
       const files = await tx
-        .select({ storageKey: issueAttachments.storageKey })
+        .select({
+          storageKey: issueAttachments.storageKey,
+          jiraAttachmentId: issueAttachments.jiraAttachmentId,
+        })
         .from(issueAttachments)
         .where(eq(issueAttachments.commentId, comment.id));
       if (mode === "deleted") {
@@ -1099,37 +1192,111 @@ export async function deleteCommentFor(
           .delete(issueAttachments)
           .where(eq(issueAttachments.commentId, comment.id));
       }
-      return files.map((f) => f.storageKey);
+      return files;
     });
-    if (storageKeys === null) {
+    if (removed === null) {
       if (pass < 2) continue;
       return commentChanged();
     }
-    await deleteStoredObjects(storageKeys);
+    await deleteStoredObjects(removed.map((f) => f.storageKey));
+    // The comment's files Menara uploaded to Jira go too (best-effort), so
+    // Jira keeps no orphaned copies.
+    await deleteJiraAttachments(
+      comment.issueId,
+      removed.flatMap((f) => (f.jiraAttachmentId ? [f.jiraAttachmentId] : []))
+    );
     return { id: comment.id, mode };
-  }
-}
-
-/** Remove files from object storage, best-effort. */
-async function deleteStoredObjects(storageKeys: string[]): Promise<void> {
-  for (const key of storageKeys) {
-    try {
-      await deleteObject(key);
-    } catch (error) {
-      // The row is gone either way; an orphaned object can be swept later.
-      console.error(
-        `Failed to delete comment attachment object ${key}:`,
-        error
-      );
-    }
   }
 }
 
 export async function updateComment(
   commentId: string,
-  body: string
+  body: string,
+  attachmentIds?: readonly string[]
 ): Promise<{ id: string; editedAt: string | null }> {
-  return updateCommentFor(await accessScopeFromSession(), commentId, body);
+  return updateCommentFor(
+    await accessScopeFromSession(),
+    commentId,
+    body,
+    undefined,
+    attachmentIds
+  );
+}
+
+/**
+ * Send a comment whose Jira push failed again (the "Not sent to Jira ·
+ * Retry" badge): it goes back to `pending` and a push job is queued. Anyone
+ * who may write the issue can retry. A comment whose push did not fail is
+ * 409 commentPushNotFailed; a deleted one 409 commentDeleted. `issueId`
+ * pins the comment to the issue an agent named.
+ */
+export async function retryCommentPushFor(
+  scope: AccessScope,
+  commentId: string,
+  issueId?: string
+): Promise<{ id: string; pushState: "pending" }> {
+  if (!uuidSchema.safeParse(commentId).success) return commentNotFound();
+  const [row] = await db
+    .select({
+      id: issueComments.id,
+      issueId: issueComments.issueId,
+      deletedAt: issueComments.deletedAt,
+      pushState: issueComments.pushState,
+      projectId: issues.projectId,
+    })
+    .from(issueComments)
+    .innerJoin(issues, eq(issues.id, issueComments.issueId))
+    .where(eq(issueComments.id, commentId))
+    .limit(1);
+  if (
+    !row ||
+    (issueId !== undefined && row.issueId !== issueId) ||
+    !can(scope, row.projectId, { project: ["read"] })
+  ) {
+    return commentNotFound();
+  }
+  await requireProjectPermissionIn(
+    scope,
+    { projectId: row.projectId },
+    { issue: ["write"] }
+  );
+  if (row.deletedAt) return commentDeleted();
+  const t = await getServerTranslator("actionErrors");
+  const [claimed] = await db
+    .update(issueComments)
+    .set({ pushState: "pending", pushError: null })
+    .where(
+      and(
+        eq(issueComments.id, row.id),
+        eq(issueComments.pushState, "failed"),
+        isNull(issueComments.deletedAt)
+      )
+    )
+    .returning({ id: issueComments.id });
+  if (!claimed) {
+    throw new CodedHTTPException(
+      409,
+      "commentPushNotFailed",
+      t("commentPushNotFailed")
+    );
+  }
+  try {
+    await enqueueCommentPush(row.id);
+  } catch (error) {
+    console.error("Failed to queue a comment push retry:", error);
+    await db
+      .update(issueComments)
+      .set({ pushState: "failed", pushError: "jiraUnavailable" })
+      .where(eq(issueComments.id, row.id));
+    throw new CodedHTTPException(502, "jiraUnavailable", t("jiraUnavailable"));
+  }
+  return { id: row.id, pushState: "pending" };
+}
+
+export async function retryCommentPush(
+  commentId: string
+): Promise<{ id: string; pushState: "pending" }> {
+  return retryCommentPushFor(await accessScopeFromSession(), commentId);
 }
 
 export async function deleteComment(
@@ -1203,8 +1370,9 @@ export async function addCommentFor(
   issueId: string,
   body: string,
   via?: WriteVia,
-  parentCommentId?: string
-): Promise<{ success: boolean; message?: string }> {
+  parentCommentId?: string,
+  attachmentIds: readonly string[] = []
+): Promise<{ success: boolean; message?: string; id?: string }> {
   await requireProjectPermissionIn(scope, { issueId }, { issue: ["write"] });
   const actorId = scope.userId;
   const trimmed = (body ?? "").trim();
@@ -1215,24 +1383,47 @@ export async function addCommentFor(
   const parentId = parentCommentId
     ? await replyRootId(issueId, parentCommentId)
     : null;
+  // Refuses (coded) a file that is not the author's own draft on this issue.
+  const drafts = await draftFiles(actorId, issueId, attachmentIds);
+  const pushOn = await commentPushOn(issueId);
   try {
-    const created = one(
-      await db
-        .insert(issueComments)
-        .values({
-          issueId,
-          authorId: actorId,
-          body: trimmed,
-          parentId,
-        })
-        .returning({ id: issueComments.id }),
-      "issue comment"
-    );
-    // Mirror it to Jira if the project is linked with push on. The job itself
-    // re-checks the link and skips comments that already carry a remote id, so
-    // enqueuing unconditionally is safe and keeps this action free of Jira
-    // knowledge.
-    await enqueueJiraPush("jira/push.comment", { commentId: created.id });
+    const created = await db.transaction(async (tx) => {
+      const row = one(
+        await tx
+          .insert(issueComments)
+          .values({
+            issueId,
+            authorId: actorId,
+            body: trimmed,
+            parentId,
+            // Waiting on its push job (lib/jira/push#pushComment).
+            pushState: pushOn ? "pending" : null,
+          })
+          .returning({ id: issueComments.id }),
+        "issue comment"
+      );
+      await attachDrafts(
+        tx,
+        row.id,
+        drafts.map((f) => f.id)
+      );
+      return row;
+    });
+    // Mirror it to Jira if the project is linked with push on. The job
+    // re-checks the link and skips comments that already carry a remote id,
+    // so it is queued for every comment.
+    try {
+      await enqueueCommentPush(created.id);
+    } catch (error) {
+      console.error("Failed to enqueue Jira push:", error);
+      // The comment is stored; a linked one shows "Not sent to Jira · Retry".
+      if (pushOn) {
+        await db
+          .update(issueComments)
+          .set({ pushState: "failed", pushError: "jiraUnavailable" })
+          .where(eq(issueComments.id, created.id));
+      }
+    }
     const context = await mentionContext(issueId);
     if (context) {
       const { issue, ref } = context;
@@ -1277,7 +1468,7 @@ export async function addCommentFor(
         },
       });
     }
-    return { success: true };
+    return { success: true, id: created.id };
   } catch (error) {
     console.error("Failed to add comment:", error);
     return { success: false, message: "Failed to add comment" };

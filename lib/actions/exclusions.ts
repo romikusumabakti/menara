@@ -112,6 +112,7 @@ const BINARY = excluded(
   "Binary uploads and downloads (files, images, archives, raw mail): an agent works with text; the text tools read what can be read (read_issue_attachment, get_release_download for a release's download details).",
   [
     "POST /api/issues/:id/attachments",
+    "POST /api/issues/:id/comment-attachments",
     "GET /api/issues/attachments/:id",
     "GET /api/issues/jira-attachments/:jiraAttachmentId/content",
     "GET /api/releases/:id/download",

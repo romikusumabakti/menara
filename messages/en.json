@@ -2345,7 +2345,13 @@
     "jiraUnavailable": "Jira couldn't be reached, so nothing was changed. Try again, or make the change in Jira.",
     "commentEmpty": "A comment can't be empty.",
     "commentTooLong": "Keep the comment to 20,000 characters or fewer.",
-    "commentChanged": "This comment changed while you were saving. Reload and try again."
+    "commentChanged": "This comment changed while you were saving. Reload and try again.",
+    "attachmentTooLarge": "The file is too large (25 MB at most).",
+    "attachmentUploadFailed": "The file could not be stored. Try again.",
+    "commentAttachmentInvalid": "One of the files is not an upload of yours for this comment. Attach it again.",
+    "commentPushNotFailed": "This comment is not waiting for a retry.",
+    "jiraAttachmentUploadFailed": "A file could not be uploaded to Jira, so the comment was not sent there.",
+    "attachmentInComment": "This file belongs to a comment. Edit or delete the comment to remove it."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -2473,7 +2479,11 @@
       "spec": "Spec",
       "requirement": "Requirement"
     },
-    "mentionPeople": "People"
+    "mentionPeople": "People",
+    "attachFile": "Attach file",
+    "fileUploading": "Uploading file…",
+    "fileTooLarge": "File is too large (max 25 MB)",
+    "fileUploadFailed": "Failed to upload file"
   },
   "explorer": {
     "listView": "List view",
@@ -2787,7 +2797,11 @@
     "commentDeleteConfirm": "Delete comment",
     "commentDeleteFailed": "Couldn't delete the comment.",
     "commentEditInJira": "Edit in Jira",
-    "commentNotFound": "That comment no longer exists."
+    "commentNotFound": "That comment no longer exists.",
+    "commentPushPending": "Sending to Jira…",
+    "commentPushFailed": "Not sent to Jira",
+    "commentPushRetry": "Retry",
+    "commentPushRetryFailed": "Could not send the comment again"
   },
   "environmentKinds": {
     "dev": "Dev",
@@ -2929,7 +2943,8 @@
     "keptCopy": "Copy {field}",
     "keptDismiss": "Dismiss",
     "saveNotSaved": "Not saved",
-    "saveRetry": "Retry"
+    "saveRetry": "Retry",
+    "attachmentInComment": "in a comment"
   },
   "issueTimeline": {
     "filterLabel": "Activity filter",
@@ -5441,7 +5456,8 @@
       "remove_comment_reaction": "Remove a comment reaction",
       "update_issue_comment": "Edit a comment",
       "delete_issue_comment": "Delete a comment",
-      "import_jira_history": "Import Jira history"
+      "import_jira_history": "Import Jira history",
+      "retry_comment_push": "Retry sending a comment to Jira"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5976,7 +5992,8 @@
       "addReaction": "React to a comment",
       "removeReaction": "Remove a comment reaction",
       "updateComment": "Edit a comment",
-      "deleteComment": "Delete a comment"
+      "deleteComment": "Delete a comment",
+      "retryCommentPush": "Retry sending a comment to Jira"
     },
     "savedViews": {
       "list": "List saved views",

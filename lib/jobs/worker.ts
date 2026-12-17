@@ -13,6 +13,7 @@ import {
   scheduleApprovalExpiry,
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
+  scheduleCommentDraftPrune,
   scheduleDeployLockSweep,
   scheduleDiskCheck,
   scheduleEnvironmentArchivePrune,
@@ -141,6 +142,12 @@ export function startWorker(): Worker | null {
   // scheduler lives in Redis.
   scheduleAssistantUploadPrune().catch((error) => {
     console.error("Failed to schedule the assistant upload prune:", error);
+  });
+
+  // The daily prune of comment files never posted; its scheduler lives in
+  // Redis.
+  scheduleCommentDraftPrune().catch((error) => {
+    console.error("Failed to schedule the comment file prune:", error);
   });
 
   // The hourly prune of temporary assistant chats idle for 24 h; its

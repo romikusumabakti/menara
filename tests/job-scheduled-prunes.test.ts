@@ -9,6 +9,7 @@ const prunes = vi.hoisted(() => ({
   temporary: vi.fn(async () => {}),
   archives: vi.fn(async () => {}),
   approvals: vi.fn(async () => 0),
+  commentDrafts: vi.fn(async (_now: Date) => 0),
 }));
 vi.mock("@/lib/assistant/upload-prune", () => ({
   pruneUnsentUploads: prunes.uploads,
@@ -16,6 +17,16 @@ vi.mock("@/lib/assistant/upload-prune", () => ({
 }));
 vi.mock("@/server/services/environment-archives", () => ({
   pruneEnvironmentArchives: prunes.archives,
+}));
+const push = vi.hoisted(() => ({
+  pushComment: vi.fn(async (..._args: unknown[]) => ({ pushed: true })),
+}));
+vi.mock("@/lib/jira/push", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/jira/push")>()),
+  pushComment: push.pushComment,
+}));
+vi.mock("@/server/services/comment-attachments", () => ({
+  deleteStaleDrafts: prunes.commentDrafts,
 }));
 vi.mock("@/lib/approvals/store", () => ({
   expireStaleApprovals: prunes.approvals,
@@ -31,6 +42,7 @@ describe("scheduled prunes run with the payload the scheduler stores", () => {
     prunes.temporary.mockClear();
     prunes.archives.mockClear();
     prunes.approvals.mockClear();
+    prunes.commentDrafts.mockClear();
   });
 
   it("assistant/uploads.prune", async () => {
@@ -48,8 +60,37 @@ describe("scheduled prunes run with the payload the scheduler stores", () => {
     expect(prunes.archives).toHaveBeenCalledOnce();
   });
 
+  it("issues/comment-drafts.prune", async () => {
+    await processJob(job("issues/comment-drafts.prune", {}));
+    expect(prunes.commentDrafts).toHaveBeenCalledOnce();
+    expect(prunes.commentDrafts.mock.calls[0]?.[0]).toBeInstanceOf(Date);
+  });
+
   it("approvals/expire", async () => {
     await processJob(job("approvals/expire", {}));
     expect(prunes.approvals).toHaveBeenCalledOnce();
+  });
+});
+
+describe("jira/push.comment", () => {
+  const COMMENT = "0197f3a0-1b2c-7def-8000-00000000c001";
+  const pushJob = (attemptsMade: number, attempts?: number) =>
+    ({
+      name: "jira/push.comment",
+      data: { commentId: COMMENT },
+      attemptsMade,
+      opts: attempts === undefined ? {} : { attempts },
+    }) as unknown as Job;
+
+  it("tells the push whether this is the job's last try", async () => {
+    push.pushComment.mockClear();
+    await processJob(pushJob(0, 3));
+    await processJob(pushJob(2, 3));
+    await processJob(pushJob(0));
+    expect(push.pushComment.mock.calls.map((c) => c[2])).toEqual([
+      { final: false },
+      { final: true },
+      { final: true },
+    ]);
   });
 });

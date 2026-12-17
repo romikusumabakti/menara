@@ -9,6 +9,7 @@ import {
 } from "@/lib/validation";
 import { notFound } from "@/server/errors";
 import { sessionRouter } from "@/server/router";
+import { MAX_COMMENT_ATTACHMENTS } from "@/server/services/comment-attachments";
 import {
   addComment,
   addCommentReaction,
@@ -29,6 +30,7 @@ import {
   listIssues,
   removeCommentReaction,
   resolveIssueKey,
+  retryCommentPush,
   setIssueStatus,
   updateComment,
   updateIssue,
@@ -40,6 +42,12 @@ import { json, jsonQuery, query } from "@/server/validation";
 // cap sits far below Postgres' 65535 bind parameters while still keeping a
 // crafted request from naming the whole table.
 const issueIds = z.array(uuidSchema).max(5000);
+
+// A comment write's uploaded files (drafts), by id.
+const commentAttachmentIds = z
+  .array(uuidSchema)
+  .max(MAX_COMMENT_ATTACHMENTS)
+  .optional();
 
 // A reaction: the service checks the emoji is exactly one and answers an
 // empty, overlong or junk value with the coded 400 (invalidEmoji), so the
@@ -157,11 +165,16 @@ export const issuesRouter = sessionRouter()
         body: z.string().max(100_000),
         // A reply: the comment it answers (stored under that thread's root).
         parentCommentId: uuidSchema.optional(),
+        // Files uploaded for it (POST /:id/comment-attachments drafts).
+        attachmentIds: commentAttachmentIds,
       })
     ),
     async (c) => {
-      const { issueId, body, parentCommentId } = c.req.valid("json");
-      return c.json(await addComment(issueId, body, parentCommentId));
+      const { issueId, body, parentCommentId, attachmentIds } =
+        c.req.valid("json");
+      return c.json(
+        await addComment(issueId, body, parentCommentId, attachmentIds)
+      );
     }
   )
   .post("/add-comment-reaction", json(reactionSchema), async (c) => {
@@ -176,11 +189,23 @@ export const issuesRouter = sessionRouter()
   // service's coded refusals (commentEmpty, commentTooLong).
   .post(
     "/update-comment",
-    json(z.object({ commentId: uuidSchema, body: z.string().max(100_000) })),
+    json(
+      z.object({
+        commentId: uuidSchema,
+        body: z.string().max(100_000),
+        attachmentIds: commentAttachmentIds,
+      })
+    ),
     async (c) => {
-      const { commentId, body } = c.req.valid("json");
-      return c.json(await updateComment(commentId, body));
+      const { commentId, body, attachmentIds } = c.req.valid("json");
+      return c.json(await updateComment(commentId, body, attachmentIds));
     }
+  )
+  // Send a comment whose Jira push failed again.
+  .post(
+    "/retry-comment-push",
+    json(z.object({ commentId: uuidSchema })),
+    async (c) => c.json(await retryCommentPush(c.req.valid("json").commentId))
   )
   .post(
     "/delete-comment",

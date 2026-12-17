@@ -253,6 +253,44 @@ describe("the push state of a comment", () => {
     expect(buttonByText(t.commentPushRetry, badge as Element)).toBeUndefined();
   });
 
+  it("offers no Retry to a viewer who may not write the issue", async () => {
+    const failed = comment(1, {
+      pushState: "failed",
+      pushError: "jiraUnavailable",
+    } as Partial<Comment>);
+    await mount({ issue: issueFixture([failed]), canEdit: false });
+    const badge = pushState(failed.id);
+    expect(badge?.textContent).toContain(t.commentPushFailed);
+    expect(buttonByText(t.commentPushRetry, badge as Element)).toBeUndefined();
+  });
+
+  it("offers Retry on a push pending for over 5 minutes, to writers only", async () => {
+    const stuck = comment(1, {
+      pushState: "pending",
+      pushStateAt: new Date(Date.now() - 6 * 60_000).toISOString(),
+    } as Partial<Comment>);
+    const recent = comment(2, {
+      pushState: "pending",
+      pushStateAt: new Date(Date.now() - 60_000).toISOString(),
+    } as Partial<Comment>);
+    await mount({ issue: issueFixture([stuck, recent]) });
+    const badge = pushState(stuck.id);
+    expect(badge?.textContent).toContain(t.commentPushPending);
+    retryCommentPush.mockResolvedValue({ id: stuck.id, pushState: "pending" });
+    await click(buttonByText(t.commentPushRetry, badge as Element));
+    expect(retryCommentPush).toHaveBeenCalledWith({ commentId: stuck.id });
+    expect(
+      buttonByText(t.commentPushRetry, pushState(recent.id) as Element)
+    ).toBeUndefined();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await mount({ issue: issueFixture([stuck]), canEdit: false });
+    expect(
+      buttonByText(t.commentPushRetry, pushState(stuck.id) as Element)
+    ).toBeUndefined();
+  });
+
   it("shows nothing for a comment that is in Jira", async () => {
     const done = comment(1, { jiraCommentId: "10042" });
     await mount({ issue: issueFixture([done]) });

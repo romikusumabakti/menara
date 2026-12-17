@@ -48,6 +48,7 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
 import { Link, useRouter } from "@/i18n/navigation";
+import { COMMENT_PUSH_RETRYABLE_AFTER_MS } from "@/lib/comment-push-state";
 import type { LabelLite } from "@/lib/db/schema";
 import { DATE_TIME } from "@/lib/format-date";
 import { isInlineImageMime } from "@/lib/inline-image";
@@ -610,7 +611,7 @@ function IssueDetailView({
 
   async function postComment() {
     const body = (commentEditorRef.current?.flush() ?? comment).trim();
-    if (!body || posting) return;
+    if (!body || posting || composerUploads.busy()) return;
     setPosting(true);
     const result = await addComment(
       issue.id,
@@ -1183,7 +1184,9 @@ function IssueDetailView({
                   <Button
                     size="sm"
                     onClick={postComment}
-                    disabled={posting || !comment.trim()}
+                    disabled={
+                      posting || composerUploads.uploading || !comment.trim()
+                    }
                   >
                     {posting ? t("posting") : t("post")}
                   </Button>
@@ -1279,20 +1282,33 @@ function toastCommentRefusal(
  * `upload` stores each as a draft of the issue and remembers its id;
  * `idsIn(body)` names the ones the body still shows or links, for the
  * comment write's `attachmentIds` (a file taken out again stays a draft and
- * is swept later).
+ * is swept later). While a file is still uploading the body holds only its
+ * placeholder, so a post or save then would leave the file out: `uploading`
+ * disables the button and `busy()` makes Ctrl/⌘+Enter wait.
  */
 function useCommentUploads(issueId: string) {
   const ids = React.useRef(new Set<string>());
+  const inFlight = React.useRef(0);
+  const [uploading, setUploading] = React.useState(false);
   const upload = React.useCallback<UploadFile>(
     async (file) => {
-      const stored = await uploadCommentAttachment(issueId, file);
-      ids.current.add(stored.id);
-      return stored;
+      inFlight.current++;
+      setUploading(true);
+      try {
+        const stored = await uploadCommentAttachment(issueId, file);
+        ids.current.add(stored.id);
+        return stored;
+      } finally {
+        inFlight.current--;
+        if (inFlight.current === 0) setUploading(false);
+      }
     },
     [issueId]
   );
   return {
     upload,
+    uploading,
+    busy: () => inFlight.current > 0,
     idsIn: (body: string) =>
       [...ids.current].filter((id) => body.includes(`/attachments/${id}`)),
     reset: () => ids.current.clear(),
@@ -1325,17 +1341,48 @@ function CommentAttachButton({
 /**
  * Where a Menara comment's Jira push stands: "Sending to Jira…" while its job
  * is queued or running, "Not sent to Jira · Retry" after it failed (the
- * reason in the tooltip). Retry queues the push again.
+ * reason in the tooltip). Retry queues the push again; it is offered only to
+ * a viewer who may write the issue (`canRetry`), as the server requires, and
+ * also on a push pending for over 5 minutes (a job that never finished).
  */
-function CommentPushState({ comment }: { comment: IssueComment }) {
+function CommentPushState({
+  comment,
+  canRetry,
+}: {
+  comment: IssueComment;
+  canRetry: boolean;
+}) {
   const t = useTranslations("issues");
   const tErrors = useTranslations("actionErrors");
   const [retrying, setRetrying] = React.useState(false);
   if (comment.deletedAt || !comment.pushState) return null;
+  const retryButton = canRetry ? (
+    <>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        className="font-medium underline-offset-4 hover:underline disabled:opacity-50"
+        disabled={retrying}
+        onClick={retry}
+      >
+        {t("commentPushRetry")}
+      </button>
+    </>
+  ) : null;
   if (comment.pushState === "pending") {
+    // A push pending this long had its job die; the server takes a Retry.
+    const stuck =
+      comment.pushStateAt != null &&
+      Date.now() - new Date(comment.pushStateAt).getTime() >
+        COMMENT_PUSH_RETRYABLE_AFTER_MS;
     return (
-      <span data-slot="comment-push-state" data-state="pending">
+      <span
+        data-slot="comment-push-state"
+        data-state="pending"
+        className="inline-flex items-center gap-1"
+      >
         {t("commentPushPending")}
+        {stuck ? retryButton : null}
       </span>
     );
   }
@@ -1368,15 +1415,7 @@ function CommentPushState({ comment }: { comment: IssueComment }) {
     >
       <TriangleExclamationPoint aria-hidden className="size-3.5" />
       {t("commentPushFailed")}
-      <span aria-hidden>·</span>
-      <button
-        type="button"
-        className="font-medium underline-offset-4 hover:underline disabled:opacity-50"
-        disabled={retrying}
-        onClick={retry}
-      >
-        {t("commentPushRetry")}
-      </button>
+      {retryButton}
     </span>
   );
 }
@@ -1396,6 +1435,7 @@ function CommentItem({
   links,
   highlighted = false,
   hasReplies = false,
+  canWrite,
 }: {
   issueId: string;
   comment: IssueComment;
@@ -1403,6 +1443,8 @@ function CommentItem({
   users: AssignableUser[];
   links: CommentLinks;
   highlighted?: boolean;
+  /** The viewer may write the issue (Retry a failed Jira push). */
+  canWrite: boolean;
   /** A root with replies: deleting it leaves a tombstone. */
   hasReplies?: boolean;
 }) {
@@ -1481,7 +1523,7 @@ function CommentItem({
               {t("commentEdited")}
             </span>
           ) : null}
-          <CommentPushState comment={comment} />
+          <CommentPushState comment={comment} canRetry={canWrite} />
           <span className="ms-auto flex items-center gap-1">
             {action}
             <CommentMenu
@@ -1583,7 +1625,7 @@ function CommentEditForm({
 
   async function save() {
     const body = (editorRef.current?.flush() ?? text).trim();
-    if (!body || saving) return;
+    if (!body || saving || uploads.busy()) return;
     if (body === comment.body) {
       onClose();
       return;
@@ -1639,7 +1681,11 @@ function CommentEditForm({
         <Button size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
           {t("cancel")}
         </Button>
-        <Button size="sm" onClick={save} disabled={saving || !text.trim()}>
+        <Button
+          size="sm"
+          onClick={save}
+          disabled={saving || uploads.uploading || !text.trim()}
+        >
           {t("save")}
         </Button>
       </div>
@@ -1717,6 +1763,7 @@ function CommentThread({
         links={links}
         highlighted={highlightedId === root.id}
         hasReplies={replies.length > 0}
+        canWrite={canEdit}
         action={
           canReply ? (
             <Button
@@ -1771,6 +1818,7 @@ function CommentThread({
                     users={users}
                     links={links}
                     highlighted={highlightedId === reply.id}
+                    canWrite={canEdit}
                   />
                 </li>
               ))}
@@ -1836,7 +1884,7 @@ function ReplyComposer({
 
   async function post() {
     const body = (editorRef.current?.flush() ?? text).trim();
-    if (!body || posting) return;
+    if (!body || posting || uploads.busy()) return;
     setPosting(true);
     const result = await addComment(
       issueId,
@@ -1885,7 +1933,11 @@ function ReplyComposer({
         <Button size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
           {t("cancel")}
         </Button>
-        <Button size="sm" onClick={post} disabled={posting || !text.trim()}>
+        <Button
+          size="sm"
+          onClick={post}
+          disabled={posting || uploads.uploading || !text.trim()}
+        >
           {t("reply")}
         </Button>
       </div>

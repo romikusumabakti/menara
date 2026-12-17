@@ -91,12 +91,37 @@ export async function getIssueDetail(projectKey: string, number: number) {
   );
 }
 
+/** How often the issue page polls while a comment's Jira push is pending. */
+export const PENDING_PUSH_POLL_MS = 3_000;
+
+/**
+ * The detail query's refetch interval: every PENDING_PUSH_POLL_MS while a
+ * comment waits on its Jira push (the job runs after the post's refetch, so
+ * "Sending to Jira…" would never change otherwise), off once none does.
+ */
+export function pendingPushRefetchInterval(
+  issue:
+    | {
+        comments: readonly {
+          pushState?: string | null;
+          deletedAt?: unknown;
+        }[];
+      }
+    | null
+    | undefined
+): number | false {
+  return issue?.comments.some((c) => c.pushState === "pending" && !c.deletedAt)
+    ? PENDING_PUSH_POLL_MS
+    : false;
+}
+
 export const getIssueDetailQuery = (
   ...args: Parameters<typeof getIssueDetail>
 ) =>
   queryOptions({
     queryKey: ["issues", "getIssueDetail", args],
     queryFn: () => getIssueDetail(...args),
+    refetchInterval: (query) => pendingPushRefetchInterval(query.state.data),
   });
 
 export async function listAllIssues(query: IssueQuery = {}) {

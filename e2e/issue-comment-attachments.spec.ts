@@ -149,6 +149,42 @@ test("pastes a screenshot and attaches a PDF to a comment; both show in Attachme
   await expect(posted).toBeFocused();
 });
 
+test("Comment waits while a file is still uploading (button and Ctrl+Enter)", async ({
+  page,
+}) => {
+  // The upload hangs until released, then fails: no object storage needed.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/comment-attachments", async (route) => {
+    await held;
+    await route.fulfill({ status: 502, json: { error: "unavailable" } });
+  });
+  let posted = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/issues/add-comment")) posted++;
+  });
+
+  await page.goto(`/en/${KEY}/issues/1`);
+  const composer = page.locator('[data-slot="comment-composer"]');
+  const surface = composer.locator(".ProseMirror").first();
+  await surface.click();
+  await page.keyboard.type("Posted only after the upload");
+  const post = composer.getByRole("button", { name: "Comment", exact: true });
+  await expect(post).toBeEnabled();
+
+  await pasteFile(page, "slow.png", "image/png", PNG);
+  await expect(post).toBeDisabled();
+  await surface.press("Control+Enter");
+  await page.waitForTimeout(500);
+  expect(posted).toBe(0);
+
+  release();
+  await expect(post).toBeEnabled();
+  expect(posted).toBe(0);
+});
+
 test("a comment whose Jira push failed offers Retry, and Retry sends it again", async ({
   page,
 }) => {

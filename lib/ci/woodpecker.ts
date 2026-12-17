@@ -2,6 +2,7 @@ import { ciFetch } from "@/lib/ci/http";
 import {
   type CiPipeline,
   type CiPipelineDetail,
+  CiPipelineFilteredError,
   type CiPipelineStatus,
   type CiPipelineStep,
   type CiPipelineWorkflow,
@@ -411,6 +412,10 @@ export function createWoodpeckerProvider(
       `/api/repos/${encodeURIComponent(ciRepoId)}/pipelines`,
       { branch, variables: {} }
     );
+    // Woodpecker answers a branch its config filters out (`when`, a missing
+    // config, `[skip ci]`) with 204, `Pipeline-Filtered: true` and no body
+    // (server/api/helper.go handlePipelineErr, ErrFiltered).
+    if (res.status === 204) throw new CiPipelineFilteredError(branch);
     const pipeline = (await res.json()) as { number?: unknown } | null;
     if (!Number.isSafeInteger(pipeline?.number)) {
       throw new CiProviderError(

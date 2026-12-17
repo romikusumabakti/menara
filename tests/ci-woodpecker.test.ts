@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CiProviderError } from "@/lib/ci/types";
+import { CiPipelineFilteredError, CiProviderError } from "@/lib/ci/types";
 import {
   createWoodpeckerProvider,
   parsePipelineNumber,
@@ -374,6 +374,22 @@ describe("woodpecker triggerPipeline", () => {
     await expect(provider.triggerPipeline("2", "main")).rejects.toBeInstanceOf(
       CiProviderError
     );
+  });
+
+  // Woodpecker answers 204 with `Pipeline-Filtered: true` and no body when
+  // the config filters the branch out (server/api/helper.go handlePipelineErr).
+  it("turns a filtered branch (204, no body) into CiPipelineFilteredError", async () => {
+    const { provider } = mockFetch([
+      new Response(null, {
+        status: 204,
+        headers: { "pipeline-filtered": "true" },
+      }),
+    ]);
+    const err = await provider
+      .triggerPipeline("2", "feature/x")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CiPipelineFilteredError);
+    expect((err as CiPipelineFilteredError).branch).toBe("feature/x");
   });
 });
 

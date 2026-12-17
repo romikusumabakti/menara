@@ -49,7 +49,12 @@ import type {
   RegisterComponentInput,
   RegisterServicesInput,
 } from "@/lib/ci/registration";
-import { type CiProvider, CiProviderError, type CiRepo } from "@/lib/ci/types";
+import {
+  CiPipelineFilteredError,
+  type CiProvider,
+  CiProviderError,
+  type CiRepo,
+} from "@/lib/ci/types";
 import { branchSchema } from "@/lib/deploy/validation";
 import { legacy } from "@/lib/legacy";
 import { isUniqueViolation } from "@/lib/people/names";
@@ -1228,7 +1233,16 @@ export async function triggerComponentBuildFor(
   const provider = await getProviderForConnection(component.ciConnectionId);
   const pipeline = await step("Starting the build in Woodpecker", () =>
     provider.triggerPipeline(component.ciRepoId as string, branch)
-  );
+  ).catch(async (error: unknown) => {
+    if (!(error instanceof CiPipelineFilteredError)) throw error;
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(
+      422,
+      "pipelineFiltered",
+      t("pipelineFiltered", { branch }),
+      { branch }
+    );
+  });
   // The action keeps its name so the Activity page reads old and new entries
   // alike; a service key is no uuid, so the entry carries no entity id.
   await recordActivity({

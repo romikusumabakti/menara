@@ -2279,6 +2279,7 @@
     "pipelineFileExists": "يحتوي المستودع على ملف خط إنتاج لم يُنشئه Menara.",
     "registrationRace": "سُجّلت خدمة في هذه الأثناء. دوّر سر الإشعار في صفحة الخدمة.",
     "componentNotActivated": "لا يوجد مستودع CI لهذه الخدمة.",
+    "pipelineFiltered": "لم يبدأ Woodpecker أي خط تنفيذ للفرع {branch}: مرشح `when` في إعدادات Woodpecker للمستودع يستثني هذا الفرع. أضف الفرع إلى المرشح، ثم ابدأ البناء مجددًا.",
     "notifySecretNotRotated": "لم يُدوَّر سر الإشعار؛ لم يتغير. حاول مرة أخرى.",
     "notifySecretOutOfSync": "يحتفظ خادم CI وMenara الآن بسرّي إشعار مختلفين: دوّره مرة أخرى.",
     "pipelineNotGenerated": "لا تستخدم الخدمة خط إنتاج يُنشئه Menara.",

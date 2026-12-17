@@ -2279,6 +2279,7 @@
     "pipelineFileExists": "Repositori memiliki file pipeline yang tidak dibuat oleh Menara.",
     "registrationRace": "Sebuah service didaftarkan sementara itu. Rotasi secret notifikasi di halaman service-nya.",
     "componentNotActivated": "Service ini tidak memiliki repositori CI.",
+    "pipelineFiltered": "Woodpecker tidak memulai pipeline untuk {branch}: filter `when` di konfigurasi Woodpecker repositori mengecualikan branch ini. Tambahkan branch ini ke filter, lalu mulai build lagi.",
     "notifySecretNotRotated": "Secret notifikasi tidak dirotasi; nilainya tidak berubah. Coba lagi.",
     "notifySecretOutOfSync": "Server CI dan Menara kini menyimpan secret notifikasi yang berbeda: rotasi lagi.",
     "pipelineNotGenerated": "Service ini tidak memakai pipeline yang dibuat oleh Menara.",

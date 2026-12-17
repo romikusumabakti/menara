@@ -2279,6 +2279,7 @@
     "pipelineFileExists": "The repository has a pipeline file Menara did not generate.",
     "registrationRace": "A service was registered meanwhile. Rotate the notify secret on its service page.",
     "componentNotActivated": "The service has no CI repository.",
+    "pipelineFiltered": "Woodpecker started no pipeline for {branch}: the `when` filter in the repository's Woodpecker config excludes this branch. Add the branch to the filter, then start the build again.",
     "notifySecretNotRotated": "The notify secret was not rotated; it is unchanged. Try again.",
     "notifySecretOutOfSync": "The CI server and Menara now hold different notify secrets: rotate again.",
     "pipelineNotGenerated": "The service does not use a pipeline Menara generates.",

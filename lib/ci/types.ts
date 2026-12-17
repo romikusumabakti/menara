@@ -108,7 +108,11 @@ export interface CiProvider {
   getRepoConfigFile(ciRepoId: string): Promise<string>;
   /** All null when the pipeline does not exist (404). */
   getPipeline(ciRepoId: string, number: number): Promise<PipelineActors>;
-  /** Starts a pipeline of the branch; resolves with its number. */
+  /**
+   * Starts a pipeline of the branch; resolves with its number. Rejects with
+   * CiPipelineFilteredError when the CI server starts none because its
+   * pipeline config filters the branch out.
+   */
   triggerPipeline(
     ciRepoId: string,
     branch: string
@@ -150,5 +154,20 @@ export class CiProviderError extends Error {
     super(message);
     this.name = "CiProviderError";
     this.status = status;
+  }
+}
+
+/**
+ * The CI server started no pipeline: its pipeline config filters the branch
+ * out (a Woodpecker `when` filter). The call itself succeeded, so this is not
+ * a CiProviderError.
+ */
+export class CiPipelineFilteredError extends Error {
+  readonly branch: string;
+
+  constructor(branch: string) {
+    super(`The CI server started no pipeline for ${branch}: filtered out`);
+    this.name = "CiPipelineFilteredError";
+    this.branch = branch;
   }
 }

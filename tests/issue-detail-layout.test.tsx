@@ -489,14 +489,14 @@ describe("header and sidebar cleanup", () => {
     await act(async () => root.unmount());
     root = createRoot(main);
     await mount({
-      issue: issueFixture({ jiraKey: "SCR-9" }),
-      jiraUrl: "https://acme.atlassian.net/browse/SCR-9",
+      issue: issueFixture({ jiraKey: "ACME-9" }),
+      jiraUrl: "https://acme.atlassian.net/browse/ACME-9",
     });
     const link = [...document.querySelectorAll("a")].find(
       (a) => a.textContent?.trim() === "Open in Jira"
     );
     expect(link?.getAttribute("href")).toBe(
-      "https://acme.atlassian.net/browse/SCR-9"
+      "https://acme.atlassian.net/browse/ACME-9"
     );
     expect(link?.getAttribute("target")).toBe("_blank");
   });

@@ -20,7 +20,7 @@ import {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const RAJA = { id: "u1", name: "Raja", image: null };
+const ADA = { id: "u1", name: "Ada", image: null };
 const at = (minute: number) =>
   new Date(Date.UTC(2026, 11, 1, 10, minute)).toISOString();
 
@@ -36,7 +36,7 @@ function event(
     to: "in_progress",
     fromMissing: false,
     toMissing: false,
-    actor: RAJA,
+    actor: ADA,
     at: at(minute),
     source: "menara",
     ...over,
@@ -151,7 +151,7 @@ describe("IssueTimeline", () => {
     ]);
     expect(rows()).toHaveLength(1);
     const text = rows()[0]?.textContent ?? "";
-    expect(text).toContain("Raja");
+    expect(text).toContain("Ada");
     expect(text).toContain("changed status Open → In progress");
     expect(text).toContain("changed priority Low → High");
     expect(text).toContain("changed assignee None → Bo");
@@ -183,11 +183,11 @@ describe("IssueTimeline", () => {
         source: "jira",
         from: "To Do",
         to: "Code Review",
-        actor: { name: "Wella" },
+        actor: { name: "Grace" },
       }),
     ]);
     const text = rows()[0]?.textContent ?? "";
-    expect(text).toContain("Wella");
+    expect(text).toContain("Grace");
     expect(text).toContain("To Do → Code Review");
   });
 

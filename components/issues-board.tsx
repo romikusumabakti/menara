@@ -457,7 +457,6 @@ function IssueCard({
   showProject: boolean;
   onStatusChange: (id: string, status: Status) => void;
 }) {
-  const t = useTranslations("issues");
   const ref = React.useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = React.useState(false);
   const key = issueKey({

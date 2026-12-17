@@ -19,6 +19,7 @@ import {
   type IssueType,
   TypeIcon,
 } from "@/components/issues-board";
+import { JiraMark } from "@/components/jira-mark";
 import type { EditorHandle } from "@/components/knowledge-editor";
 import { Markdown } from "@/components/markdown";
 import { MarkdownEditor } from "@/components/markdown-editor";
@@ -261,7 +262,7 @@ function IssueDetailView({
   const titleRef = React.useRef<HTMLInputElement>(null);
   // The title row (the compact header shows once it scrolls out) and the
   // sections that header jumps to.
-  const titleRowRef = React.useRef<HTMLDivElement>(null);
+  const titleRowRef = React.useRef<HTMLElement>(null);
   const descriptionSectionRef = React.useRef<HTMLDivElement>(null);
   const commentsSectionRef = React.useRef<HTMLDivElement>(null);
   const composerRef = React.useRef<HTMLDivElement>(null);
@@ -680,7 +681,11 @@ function IssueDetailView({
       />
       <div
         data-slot="issue-layout"
-        className="grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]"
+        // lg:pt-11: the title is first on the page, so the layout starts at
+        // the scroller's content edge, short of the sidebar's sticky offset
+        // (top-10 = 40px, plus the aside's 4px -m-1), which would push the
+        // sidebar down from the title's top. 44px is that offset.
+        className="grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:pt-11"
       >
         <div
           data-slot="issue-main"
@@ -739,40 +744,75 @@ function IssueDetailView({
             </div>
           ) : null}
 
-          {/* Title, with its save status beside it: nothing reserved under it,
-            nothing shifts when "Saving…" appears. */}
-          <div ref={titleRowRef} className="flex items-center gap-3">
-            {canEdit ? (
-              <input
-                ref={titleRef}
-                aria-label={tIssues("titleLabel")}
-                value={title}
-                onChange={(e) => onTitleChange(e.target.value)}
-                onBlur={(e) => saveText("title", e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    e.currentTarget.blur();
+          {/* The page's h1 is the editable title, with its save status beside
+            it (nothing reserved under it, nothing shifts when "Saving…"
+            appears) and "Open in Jira" at the end for a mirrored issue. The
+            meta line under it says who opened the issue and when. */}
+          <header ref={titleRowRef} className="flex flex-col gap-1.5">
+            <div className="flex items-start gap-3">
+              <h1 className="min-w-0 flex-1 text-xl font-semibold break-words">
+                {canEdit ? (
+                  <input
+                    ref={titleRef}
+                    aria-label={tIssues("titleLabel")}
+                    value={title}
+                    onChange={(e) => onTitleChange(e.target.value)}
+                    onBlur={(e) => saveText("title", e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    placeholder={t("titlePlaceholder")}
+                    maxLength={300}
+                    className="w-full min-w-0 rounded-sm bg-transparent font-[inherit] outline-none placeholder:text-muted-foreground/70 focus-visible:ring-3 focus-visible:ring-ring/50"
+                  />
+                ) : (
+                  issue.title
+                )}
+              </h1>
+              {canEdit ? (
+                <SaveStatus
+                  field="title"
+                  state={saveState.title}
+                  onRetry={() => saveText("title", title)}
+                  inline
+                />
+              ) : null}
+              {jiraUrl ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  nativeButton={false}
+                  render={
+                    <a
+                      href={jiraUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    />
                   }
-                }}
-                placeholder={t("titlePlaceholder")}
-                maxLength={300}
-                className="min-w-0 flex-1 rounded-sm bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground/70 focus-visible:ring-3 focus-visible:ring-ring/50"
-              />
-            ) : (
-              <h2 className="min-w-0 flex-1 text-xl font-semibold break-words">
-                {issue.title}
-              </h2>
-            )}
-            {canEdit ? (
-              <SaveStatus
-                field="title"
-                state={saveState.title}
-                onRetry={() => saveText("title", title)}
-                inline
-              />
-            ) : null}
-          </div>
+                >
+                  <JiraMark data-icon="inline-start" />
+                  {t("openInJira")}
+                  <ExternalLink data-icon="inline-end" />
+                </Button>
+              ) : null}
+            </div>
+            <p
+              data-slot="issue-meta"
+              className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground"
+            >
+              <span>
+                {t("openedBy", {
+                  name: issue.createdBy?.name ?? t("unknownUser"),
+                })}
+              </span>
+              <span aria-hidden="true">·</span>
+              <RelativeTime date={issue.createdAt} />
+            </p>
+          </header>
 
           <IssuePropertyChips {...properties} />
           <IssueDatesLine issue={issue} />

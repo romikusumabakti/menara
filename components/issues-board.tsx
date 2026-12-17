@@ -26,6 +26,7 @@ import {
 } from "@/components/compact-trigger";
 import { LabelChips } from "@/components/label-ui";
 import { PersonPicker } from "@/components/person-picker";
+import { PriorityIcon } from "@/components/priority-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -83,13 +84,37 @@ const TYPE_COLOR: Record<IssueType, string> = {
 export const PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
-// Ascending urgency: muted → blue → amber → red.
-export const PRIORITY_DOT: Record<Priority, string> = {
-  low: "bg-muted-foreground",
-  medium: "bg-blue-500",
-  high: "bg-amber-500",
-  urgent: "bg-destructive",
+/**
+ * Jira's stock status name for each Menara status: the default the project's
+ * status map picks for it (`isDefault`) in the usual workflow. The board lists
+ * cards from many projects without their maps, so this stands in for the
+ * per-link default.
+ */
+const JIRA_DEFAULT_NAME: Record<Status, string> = {
+  open: "To Do",
+  in_progress: "In Progress",
+  resolved: "In review",
+  closed: "Done",
 };
+
+/**
+ * The Jira status chip adds nothing when the card sits in the column that
+ * status maps to by default, so it shows only for a different name: one that is
+ * neither the column's label nor the column's default Jira name (compared
+ * ignoring case).
+ */
+export function showsJiraStatus(
+  jiraStatusName: string | null | undefined,
+  status: Status,
+  columnLabel: string
+): jiraStatusName is string {
+  const name = jiraStatusName?.trim().toLowerCase();
+  if (!name) return false;
+  return (
+    name !== columnLabel.toLowerCase() &&
+    name !== JIRA_DEFAULT_NAME[status].toLowerCase()
+  );
+}
 
 // A minimal shape both the project-scoped and global issue lists can produce.
 export type BoardIssue = {
@@ -312,7 +337,7 @@ export function PrioritySelect({
         {PRIORITIES.map((p) => (
           <SelectItem key={p} value={p}>
             <span className="flex items-center gap-2">
-              <span className={cn("size-2 rounded-full", PRIORITY_DOT[p])} />
+              <PriorityIcon priority={p} decorative />
               {t(`priority.${p}`)}
             </span>
           </SelectItem>
@@ -493,11 +518,7 @@ function IssueCard({
     >
       <div className="flex items-center gap-2">
         {issue.type ? <TypeIcon type={issue.type} /> : null}
-        {issue.priority ? (
-          <span
-            className={cn("size-2 rounded-full", PRIORITY_DOT[issue.priority])}
-          />
-        ) : null}
+        {issue.priority ? <PriorityIcon priority={issue.priority} /> : null}
         {/* Links are draggable by default; off, a drag that starts on them
             moves the card instead of dragging the URL. */}
         <Link
@@ -524,8 +545,11 @@ function IssueCard({
       {issue.labels && issue.labels.length > 0 ? (
         <LabelChips labels={issue.labels} max={3} />
       ) : null}
-      {issue.jiraStatusName &&
-      issue.jiraStatusName !== t(`status.${issue.status}`) ? (
+      {showsJiraStatus(
+        issue.jiraStatusName,
+        issue.status,
+        t(`status.${issue.status}`)
+      ) ? (
         <Badge
           data-slot="jira-status"
           variant="outline"

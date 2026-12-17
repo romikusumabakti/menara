@@ -62,14 +62,14 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   // down while the page is at the top).
   await expect(bar).toBeHidden();
   const layoutTop = (
-    await page.locator('[data-slot="issue-layout"]').boundingBox()
+    await page.locator('[data-slot="issue-main"]').boundingBox()
   )?.y;
   const asideTop = (await aside.boundingBox())?.y;
   if (layoutTop === undefined || asideTop === undefined) {
     throw new Error("no layout boxes");
   }
   // The aside's -m-1 p-1 (focus rings clear of its scroll clip) puts its box
-  // 4px above its content, which lines up with the layout's top.
+  // 4px above its content, which lines up with the main column's top (title).
   expect(Math.abs(asideTop + 4 - layoutTop)).toBeLessThanOrEqual(1);
 
   // Long description: collapsed at 480px with Show more.
@@ -234,4 +234,45 @@ test("header jumps keep the shell in place", async ({ page }) => {
   await expect(composer).toBeFocused();
   await expectShellInPlace();
   await expect(composer).toBeInViewport();
+});
+
+// The header and sidebar cleanup: the editable title is the page's only h1,
+// the meta line says who opened it, there is no "← Issues" button, the sidebar
+// is 20rem wide and "Created" is gone from it; the priority is an icon with a
+// name, in the issue list as well.
+test("clean header and sidebar, priority icon", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/en/${KEY}/issues/1`);
+  await expect(page.getByLabel("Title")).toHaveValue(TITLE);
+
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.locator("h1").getByLabel("Title")).toBeVisible();
+  await expect(page.locator('[data-slot="issue-meta"]')).toContainText(
+    "opened"
+  );
+  // No "← Issues" in the page (the breadcrumb in the app header keeps it).
+  const content = page.locator("#main-content");
+  await expect(
+    content.getByRole("link", { name: "Issues", exact: true })
+  ).toHaveCount(0);
+  await expect(content.getByRole("button", { name: "Issues" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open in Jira" })).toHaveCount(0);
+
+  const aside = page.locator('aside[aria-label="Properties"]');
+  const width = (await aside.boundingBox())?.width ?? 0;
+  // The track is 20rem; the aside's -m-1 p-1 (focus rings clear of its
+  // scroll clip) leaves its box at the track width.
+  expect(Math.abs(width - 320)).toBeLessThanOrEqual(10);
+  await expect(aside).not.toContainText("Created");
+  await expect(aside).toContainText("Updated");
+
+  // A long property value wraps instead of cutting off on one line.
+  const box = await aside.locator("button").first().boundingBox();
+  expect(box?.width ?? 0).toBeLessThanOrEqual(320);
+
+  // The issue list shows the same icon, named.
+  await page.goto(`/en/${KEY}/issues`);
+  await expect(
+    page.locator('[data-slot="priority-icon"]').first()
+  ).toBeVisible();
 });

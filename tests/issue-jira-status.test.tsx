@@ -186,4 +186,12 @@ describe("issue board card Jira badge", () => {
     expect(card("Open", "open")).not.toContain('data-slot="jira-status"');
     expect(card(null, "open")).not.toContain('data-slot="jira-status"');
   });
+
+  it("omits it for the Jira default name of the column, whatever its case", () => {
+    expect(card("To Do", "open")).not.toContain('data-slot="jira-status"');
+    expect(card("to do", "open")).not.toContain('data-slot="jira-status"');
+    expect(card("DONE", "closed")).not.toContain('data-slot="jira-status"');
+    // Still shown where the name is not that column's default.
+    expect(card("Done", "open")).toContain('data-slot="jira-status"');
+  });
 });

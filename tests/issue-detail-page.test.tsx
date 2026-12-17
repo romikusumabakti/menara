@@ -249,15 +249,15 @@ describe("issue page layout", () => {
     expect(titleInput().className).toMatch(/focus-visible:ring-/);
   });
 
-  it("shows Created · Updated under the chip row below lg", async () => {
+  it("shows Updated under the chip row below lg", async () => {
     await mount();
     const line = document.querySelector(
       '[data-slot="issue-dates-inline"]'
     ) as HTMLElement;
     expect(line.className).toContain("lg:hidden");
     expect(line.className).toContain("text-muted-foreground");
-    expect(spoken(line)).toMatch(/^Created .+, Updated .+$/);
-    expect(line.querySelectorAll("time")).toHaveLength(2);
+    expect(spoken(line)).toMatch(/^Updated .+$/);
+    expect(line.querySelectorAll("time")).toHaveLength(1);
     // Right after the chip row, not inside it.
     expect(chipRow()?.nextElementSibling).toBe(line);
   });
@@ -272,13 +272,14 @@ describe("issue page layout", () => {
       "Type: Bug",
       "Labels: No labels",
       "Environment: None",
-      "Created",
       "Updated",
     ]) {
       expect(rows).toContain(part);
     }
     // No parent and no candidates: no Parent row (as before).
     expect(rows).not.toContain("Parent");
+    // Created is in the meta line under the title, not here.
+    expect(rows).not.toContain("Created");
     // The dates are text, not pickers.
     const created = sidebar().querySelector('[data-slot="issue-dates"]');
     expect(created?.querySelector("button")).toBeNull();
@@ -292,8 +293,9 @@ describe("issue page layout", () => {
     const status = document.querySelector(
       '[data-slot="save-status"][data-field="title"]'
     ) as HTMLElement;
-    expect(status.parentElement).toBe(input.parentElement);
-    expect(input.parentElement?.className).not.toContain("flex-col");
+    // The input sits in the h1, which shares the row with the status.
+    expect(status.parentElement).toBe(input.parentElement?.parentElement);
+    expect(status.parentElement?.className).not.toContain("flex-col");
     expect(status.className).not.toContain("min-h-");
   });
 
@@ -637,7 +639,7 @@ describe("without issue: write", () => {
     expect(text()).toContain("Checkout total off by one");
     expect(text()).toContain("Seen on staging");
     // The read-only title shares the title row: it must shrink and wrap.
-    const heading = [...document.querySelectorAll("h2")].find(
+    const heading = [...document.querySelectorAll("h1")].find(
       (h) => h.textContent === "Checkout total off by one"
     );
     expect(heading?.className).toContain("min-w-0");

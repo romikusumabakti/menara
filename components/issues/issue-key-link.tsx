@@ -2,12 +2,12 @@ import { Component, type ReactNode, Suspense, use, useState } from "react";
 import { useTranslations } from "use-intl";
 import {
   type IssueType,
-  PRIORITY_DOT,
   type Priority,
   STATUS_DOT,
   type Status,
   TypeIcon,
 } from "@/components/issues-board";
+import { PriorityIcon } from "@/components/priority-icon";
 import {
   PreviewCard,
   PreviewCardContent,
@@ -76,7 +76,7 @@ export function IssueCardBody({ promise }: { promise: Promise<IssueCard> }) {
           {t(`status.${status}`)}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className={cn("size-2 rounded-full", PRIORITY_DOT[priority])} />
+          <PriorityIcon priority={priority} decorative />
           {t(`priority.${priority}`)}
         </span>
         <span className="flex min-w-0 items-center gap-1.5">

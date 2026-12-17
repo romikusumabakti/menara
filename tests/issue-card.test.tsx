@@ -77,3 +77,61 @@ it("a card that fails to load (hidden or missing issue) offers the link instead 
   act(() => root.unmount());
   container.remove();
 });
+
+it("PriorityIcon is named by its priority, one bar more per level, never a color-only dot", async () => {
+  const { PriorityIcon } = await import("@/components/priority-icon");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <PriorityIcon priority="low" />
+        <PriorityIcon priority="high" />
+        <PriorityIcon priority="urgent" />
+        <PriorityIcon priority="medium" decorative />
+      </IntlProvider>
+    );
+  });
+  const named = [...container.querySelectorAll('[role="img"]')];
+  expect(named.map((n) => n.getAttribute("aria-label"))).toEqual([
+    "Low",
+    "High",
+    "Urgent",
+  ]);
+  const filled = (el: Element) =>
+    el.querySelectorAll('[data-filled="true"]').length;
+  expect(filled(named[0] as Element)).toBe(1);
+  expect(filled(named[1] as Element)).toBe(3);
+  // The decorative one (beside its text) is hidden from assistive tech.
+  expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  act(() => root.unmount());
+  container.remove();
+});
+
+it("a board card's priority has an accessible name", async () => {
+  const { IssueBoard } = await import("@/components/issues-board");
+  const { columnsOf } = await import("./support/board-columns");
+  const { renderToString } = await import("react-dom/server");
+  const html = renderToString(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <IssueBoard
+        columns={columnsOf([
+          {
+            id: "i1",
+            number: 1,
+            title: "Urgent thing",
+            status: "open",
+            priority: "urgent",
+            keyPrefix: "ACME",
+          },
+        ])}
+        onStatusChange={() => {}}
+        swimlane="none"
+        showProject={false}
+      />
+    </IntlProvider>
+  );
+  expect(html).toContain('aria-label="Urgent"');
+  expect(html).not.toContain("rounded-full bg-destructive");
+});

@@ -10,7 +10,7 @@ import { stubTableLayout } from "./support/table-layout";
 // The project issue list runs on the server query like the global one: its
 // search, status and sort come from the URL, "select all" takes the loaded
 // rows, j/k walk the loaded rows and load more at the end, and the board
-// filters its full list with the same search.
+// sends the same search to its per-status columns.
 
 let search = new URLSearchParams();
 const replace = vi.fn();
@@ -38,11 +38,17 @@ vi.mock("@/hooks/use-project-name", () => ({
 // The board needs drag-and-drop layout; a list of titles stands in for it.
 vi.mock("@/components/issues-board", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  IssueBoard: ({ issues }: { issues: { title: string }[] }) => (
+  IssueBoard: ({
+    columns,
+  }: {
+    columns: Record<string, { issues: { title: string }[] }>;
+  }) => (
     <ul data-testid="board">
-      {issues.map((i) => (
-        <li key={i.title}>{i.title}</li>
-      ))}
+      {Object.values(columns)
+        .flatMap((c) => c.issues)
+        .map((i) => (
+          <li key={i.title}>{i.title}</li>
+        ))}
     </ul>
   ),
 }));
@@ -69,9 +75,31 @@ vi.mock("@/web/api/issues", async (importOriginal) => {
         },
       };
     },
-    listIssuesQuery: (...args: Parameters<typeof actual.listIssuesQuery>) => ({
-      ...actual.listIssuesQuery(...args),
-      queryFn: async () => boardIssues,
+    boardColumnQuery: (
+      ...args: Parameters<typeof actual.boardColumnQuery>
+    ) => ({
+      ...actual.boardColumnQuery(...args),
+      queryFn: async () => {
+        boardCalls.push(args[0], args[1]);
+        return {
+          rows: boardIssues.filter(
+            (i) => (i as { status: string }).status === args[1]
+          ),
+          total: null,
+          nextCursor: null,
+        };
+      },
+    }),
+    countIssuesByStatusQuery: (
+      ...args: Parameters<typeof actual.countIssuesByStatusQuery>
+    ) => ({
+      ...actual.countIssuesByStatusQuery(...args),
+      queryFn: async () => ({
+        open: 2,
+        in_progress: 0,
+        resolved: 0,
+        closed: 0,
+      }),
     }),
   };
 });
@@ -109,6 +137,7 @@ function issue(n: number, extra: Record<string, unknown> = {}) {
 
 let pages: Record<string, unknown> = {};
 let boardIssues: unknown[] = [];
+const boardCalls: unknown[] = [];
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let restoreLayout = () => {};
@@ -307,19 +336,31 @@ describe("project issues columns", () => {
 });
 
 describe("project issues board", () => {
-  it("filters its full list with the same q as the table", async () => {
+  it("sends the table's q to every column and ignores the status filter", async () => {
     boardIssues = [
       issue(1, { title: "Needle in title" }),
       issue(2, { title: "Other", description: "has a NEEDLE inside" }),
-      issue(3, { title: "Unrelated" }),
     ];
-    await render({ q: "needle", view: "board" });
+    boardCalls.length = 0;
+    await render({ q: "needle", view: "board", status: "closed" });
     expect(calls).toHaveLength(0);
     expect(searchBox()?.value).toBe("needle");
+    // Open and In progress load; Resolved and Closed start collapsed.
+    expect(boardCalls).toEqual([
+      { q: "needle", projectId: "p1", sort: "updatedAt", desc: true },
+      "open",
+      { q: "needle", projectId: "p1", sort: "updatedAt", desc: true },
+      "in_progress",
+    ]);
     const board = container.querySelector('[data-testid="board"]');
     expect(board?.textContent).toContain("Needle in title");
     expect(board?.textContent).toContain("Other");
-    expect(board?.textContent).not.toContain("Unrelated");
+    // The board's columns are the statuses: no status menu on the board.
+    expect(
+      container.querySelector(
+        `[aria-label="${enMessages.issues.filterStatus}"]`
+      )
+    ).toBeNull();
     act(() => root.unmount());
     container.remove();
 

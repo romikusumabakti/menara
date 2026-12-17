@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StatusProperty } from "@/components/issue-property-trigger";
 import { IssueBoard } from "@/components/issues-board";
 import en from "@/messages/en.json";
+import { columnsOf } from "./support/board-columns";
 
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ children }: { children: React.ReactNode }) => (
@@ -160,7 +161,7 @@ describe("issue board card Jira badge", () => {
     renderToString(
       <IntlProvider locale="en" messages={en} timeZone="UTC">
         <IssueBoard
-          issues={[
+          columns={columnsOf([
             {
               id: "i1",
               number: 1,
@@ -169,7 +170,7 @@ describe("issue board card Jira badge", () => {
               keyPrefix: "ACME",
               jiraStatusName,
             },
-          ]}
+          ])}
           onStatusChange={() => {}}
           swimlane="none"
         />

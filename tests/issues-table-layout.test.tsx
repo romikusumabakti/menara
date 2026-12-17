@@ -73,14 +73,14 @@ describe("issue tables use a fixed layout", () => {
   });
 
   it("passes the Jira key to the board cards of both lists", () => {
-    const global = readFileSync("components/global-issues-client.tsx", "utf8");
-    expect(global).toMatch(
-      /keyPrefix: i\.project\.key,\s*jiraKey: i\.jiraKey,/
-    );
-    const project = readFileSync(
+    // One card mapping, shared by the all-issues and the project board.
+    const board = readFileSync("components/paged-issue-board.tsx", "utf8");
+    expect(board).toMatch(/keyPrefix: i\.project\.key,\s*jiraKey: i\.jiraKey,/);
+    for (const list of [
+      "components/global-issues-client.tsx",
       "web/routes/$locale/_app/-components/issues-client.tsx",
-      "utf8"
-    );
-    expect(project).toMatch(/keyPrefix: projectKey,\s*jiraKey: i\.jiraKey,/);
+    ]) {
+      expect(readFileSync(list, "utf8")).toContain("<PagedIssueBoard");
+    }
   });
 });

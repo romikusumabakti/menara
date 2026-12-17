@@ -2698,7 +2698,13 @@
     "board": {
       "cardMenu": "Tindakan untuk isu {key}",
       "moveTo": "Pindahkan ke",
-      "moved": "Dipindahkan ke {status}"
+      "moved": "Dipindahkan ke {status}",
+      "expand": "Bentangkan {status}",
+      "collapse": "Ciutkan {status}",
+      "loadMore": "Muat lagi",
+      "loadingMore": "Memuat lagi…",
+      "loadFailed": "Gagal memuat isu lainnya.",
+      "retry": "Coba lagi"
     },
     "boardEmpty": "Kosong",
     "filterLabel": "Label",
@@ -2736,7 +2742,6 @@
     "bulkDeleted": "Isu dihapus",
     "allPriorities": "Semua prioritas",
     "columnUpdated": "Diperbarui",
-    "boardTruncated": "Menampilkan {shown} isu pertama dari {total}. Persempit filter untuk melihat sisanya.",
     "manageViews": "Tampilan tersimpan",
     "saveViewDescription": "Simpan filter saat ini sebagai tampilan, atau hapus yang tak lagi dipakai.",
     "viewSaveFailed": "Gagal menyimpan tampilan",

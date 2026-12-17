@@ -18,7 +18,8 @@ describe("project issues page", () => {
     expect(src).toContain("IssuesPending");
   });
   it("keeps status in the search", () => {
-    expect(src).toMatch(/validateSearch[\s\S]*status/);
+    expect(src).toMatch(/SEARCH_KEYS = \[[^\]]*"status"/);
+    expect(src).toMatch(/validateSearch[\s\S]*SEARCH_KEYS/);
   });
 });
 

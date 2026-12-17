@@ -2698,7 +2698,13 @@
     "board": {
       "cardMenu": "إجراءات المشكلة {key}",
       "moveTo": "نقل إلى",
-      "moved": "تم النقل إلى {status}"
+      "moved": "تم النقل إلى {status}",
+      "expand": "توسيع {status}",
+      "collapse": "طي {status}",
+      "loadMore": "تحميل المزيد",
+      "loadingMore": "جارٍ تحميل المزيد…",
+      "loadFailed": "تعذّر تحميل المزيد من المشكلات.",
+      "retry": "إعادة المحاولة"
     },
     "boardEmpty": "لا شيء",
     "filterLabel": "التصنيف",
@@ -2736,7 +2742,6 @@
     "bulkDeleted": "تم حذف المشكلات",
     "allPriorities": "كل الأولويات",
     "columnUpdated": "آخر تحديث",
-    "boardTruncated": "يتم عرض أول {shown} من {total} مشكلة. ضيّق التصفية لعرض الباقي.",
     "manageViews": "العروض المحفوظة",
     "saveViewDescription": "احفظ عوامل التصفية الحالية كعرض، أو احذف ما لم تعد بحاجة إليه.",
     "viewSaveFailed": "تعذّر حفظ العرض",

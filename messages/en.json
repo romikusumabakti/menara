@@ -2698,7 +2698,13 @@
     "board": {
       "cardMenu": "Issue actions for {key}",
       "moveTo": "Move to",
-      "moved": "Moved to {status}"
+      "moved": "Moved to {status}",
+      "expand": "Expand {status}",
+      "collapse": "Collapse {status}",
+      "loadMore": "Load more",
+      "loadingMore": "Loading more…",
+      "loadFailed": "Couldn't load more issues.",
+      "retry": "Retry"
     },
     "boardEmpty": "Nothing here",
     "filterLabel": "Label",
@@ -2736,7 +2742,6 @@
     "bulkDeleted": "Issues deleted",
     "allPriorities": "All priorities",
     "columnUpdated": "Updated",
-    "boardTruncated": "Showing the first {shown} of {total} issues. Narrow the filter to see the rest.",
     "manageViews": "Saved views",
     "saveViewDescription": "Save the current filters as a view, or remove one you no longer need.",
     "viewSaveFailed": "Failed to save view",

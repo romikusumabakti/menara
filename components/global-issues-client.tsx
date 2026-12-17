@@ -2,7 +2,6 @@ import {
   type QueryKey,
   useQueryClient,
   useSuspenseInfiniteQuery,
-  useSuspenseQuery,
 } from "@tanstack/react-query";
 import { CircleDot, Trash } from "lucide-react";
 import * as React from "react";
@@ -17,7 +16,6 @@ import {
 import {
   type AssignableUser,
   AssigneeSelect,
-  IssueBoard,
   type Priority,
   PrioritySelect,
   STATUSES,
@@ -36,6 +34,7 @@ import {
   type SavedViewItem,
 } from "@/components/issues-saved-views";
 import { LabelChips } from "@/components/label-ui";
+import { PagedIssueBoard } from "@/components/paged-issue-board";
 import { PersonPicker } from "@/components/person-picker";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
@@ -57,7 +56,7 @@ import {
   useRouter,
   useSearchParams,
 } from "@/i18n/navigation";
-import { BOARD_LIMIT, TABLE_URL_KEY } from "@/lib/issue-query";
+import { TABLE_URL_KEY } from "@/lib/issue-query";
 import type { UserRef } from "@/lib/types";
 import type { NO_REFETCH } from "@/web/api/client";
 import {
@@ -69,8 +68,8 @@ import {
   type IssueListEdit,
   type IssueQuery,
   listAllIssuesInfiniteQuery,
-  listAllIssuesQuery,
   setIssueStatus,
+  toBoardQuery,
   updateIssue,
 } from "@/web/api/issues";
 
@@ -135,50 +134,64 @@ export function GlobalIssuesTable({
   );
 }
 
-/** The board view: one capped slice of the list, no paging. */
+/**
+ * The board view: the toolbar's filters (but the status: the columns are the
+ * statuses) over per-status columns that page on their own.
+ */
 export function GlobalIssuesBoard({
   query,
   ...props
 }: ListProps & { query: IssueQuery }) {
-  const page = useSuspenseQuery(listAllIssuesQuery(query)).data;
+  const { filterBar, isPending } = useIssueToolbar(props);
   return (
-    <GlobalIssuesClient
-      {...props}
-      issues={page.rows}
-      total={page.total ?? page.rows.length}
-    />
+    <div className="flex flex-1 min-h-0 flex-col gap-3">
+      <div className="shrink-0 flex flex-wrap items-center gap-2">
+        {filterBar}
+      </div>
+      {/* A bounded flex column the board fills; the board does its own
+          scrolling (per column, or one scroll for swimlanes). */}
+      <div
+        aria-busy={isPending || undefined}
+        className={`flex flex-1 min-h-0 flex-col transition-opacity ${
+          isPending ? "opacity-60" : ""
+        }`}
+      >
+        <PagedIssueBoard
+          showProject
+          query={toBoardQuery(query)}
+          swimlane={(props.filters.group as Swimlane) ?? "none"}
+          empty={<IssuesEmpty className="border border-dashed" />}
+        />
+      </div>
+    </div>
   );
 }
 
-type InfiniteList = {
-  queryKey: QueryKey;
-  hasNextPage: boolean;
-  isFetchingNextPage: boolean;
-  isError: boolean;
-  fetchNextPage: () => void;
-};
+function IssuesEmpty({ className }: { className?: string }) {
+  const t = useTranslations("issues");
+  return (
+    <Empty className={className}>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <CircleDot />
+        </EmptyMedia>
+        <EmptyTitle>{t("empty")}</EmptyTitle>
+      </EmptyHeader>
+    </Empty>
+  );
+}
 
-function GlobalIssuesClient({
-  issues,
-  total,
-  infinite,
+/**
+ * The toolbar both views share: filters and saved views, all of them URL
+ * params (the page's loader reads them). `isPending` covers the navigation.
+ */
+function useIssueToolbar({
   users,
   allLabels,
   projects,
   savedViews,
   filters,
-}: ListProps & {
-  /** The loaded rows, already filtered and sorted by the server. */
-  issues: GlobalIssue[];
-  /** Rows matching the filters on the server — the toolbar's count. */
-  total: number;
-  /** The table's cursor-paged list; absent for the board. */
-  infinite?: InfiniteList;
-}) {
-  const queryClient = useQueryClient();
-  const t = useTranslations("issues");
-  const tCommon = useTranslations("common");
-  const dialog = useDialog();
+}: ListProps) {
   // next/navigation (not the localized wrapper): these calls rewrite the query
   // of the path we are already on, which is locale-prefixed already. The
   // localized `Link` is still used for hrefs that need the prefix added.
@@ -186,33 +199,6 @@ function GlobalIssuesClient({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = React.useTransition();
-
-  const usersById = React.useMemo(
-    () =>
-      Object.fromEntries(
-        users.map((u): [string, UserRef] => [
-          u.id,
-          { id: u.id, name: u.name, image: u.image },
-        ])
-      ),
-    [users]
-  );
-
-  // Inline edits show instantly and roll back on their own: when the action
-  // fails, the transition ends without new server data and React drops the
-  // optimistic layer. On success the API client's refetch (which `run()`
-  // awaits, inside the same transition) supplies the real row before the layer
-  // is dropped, so there is
-  // no flash of stale values in either direction.
-  const [rows, applyOptimistic] = React.useOptimistic(
-    issues,
-    (state: GlobalIssue[], action: IssueListEdit) =>
-      action.type === "remove"
-        ? state.filter((i) => !action.ids.includes(i.id))
-        : state.map((i) =>
-            action.ids.includes(i.id) ? { ...i, ...action.changes } : i
-          )
-  );
 
   /**
    * Apply a patch to the URL query — the single entry point for every filter,
@@ -248,41 +234,84 @@ function GlobalIssuesClient({
     [searchParams]
   );
 
+  const filterBar = (
+    <IssuesFilterBar
+      filters={filters}
+      onChange={setParams}
+      projects={projects}
+      labels={allLabels}
+      users={users}
+      leading={
+        <IssuesSavedViews
+          views={savedViews}
+          currentParams={currentParams}
+          onApply={applyView}
+        />
+      }
+    />
+  );
+  return { filterBar, isPending };
+}
+
+type InfiniteList = {
+  queryKey: QueryKey;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  isError: boolean;
+  fetchNextPage: () => void;
+};
+
+function GlobalIssuesClient({
+  issues: rows,
+  total,
+  infinite,
+  ...listProps
+}: ListProps & {
+  /** The loaded rows, already filtered and sorted by the server. */
+  issues: GlobalIssue[];
+  /** Rows matching the filters on the server — the toolbar's count. */
+  total: number;
+  /** The table's cursor-paged list. */
+  infinite: InfiniteList;
+}) {
+  const { users, filters } = listProps;
+  const queryClient = useQueryClient();
+  const t = useTranslations("issues");
+  const tCommon = useTranslations("common");
+  const dialog = useDialog();
+  const { filterBar, isPending } = useIssueToolbar(listProps);
+
+  const usersById = React.useMemo(
+    () =>
+      Object.fromEntries(
+        users.map((u): [string, UserRef] => [
+          u.id,
+          { id: u.id, name: u.name, image: u.image },
+        ])
+      ),
+    [users]
+  );
+
   /**
-   * Run a mutation with its optimistic patch. Everything happens inside one
-   * transition so the optimistic state survives until the refreshed server data
-   * (or the failure) lands.
+   * Run a mutation with its patch: the table patches the rows in its cached
+   * pages and keeps them there (Linear-style) instead of refetching the list;
+   * everything else refetches as after any mutation.
    */
-  const listKey = infinite?.queryKey;
+  const listKey = infinite.queryKey;
   const mutate = React.useCallback(
     (
       action: IssueListEdit,
       run: (options?: typeof NO_REFETCH) => Promise<{ success: boolean }>,
       successMessage?: string
     ) => {
-      if (listKey) {
-        // The table patches the rows in its cached pages and keeps them there
-        // (Linear-style) instead of refetching the list; everything else
-        // refetches as after any mutation.
-        void editInfiniteIssues(queryClient, listKey, action, run, {
-          failed: () => toast.error(t("updateFailed")),
-          succeeded: successMessage
-            ? () => toast.success(successMessage)
-            : undefined,
-        });
-        return;
-      }
-      startTransition(async () => {
-        applyOptimistic(action);
-        const result = await run();
-        if (!result.success) {
-          toast.error(t("updateFailed"));
-          return;
-        }
-        if (successMessage) toast.success(successMessage);
+      void editInfiniteIssues(queryClient, listKey, action, run, {
+        failed: () => toast.error(t("updateFailed")),
+        succeeded: successMessage
+          ? () => toast.success(successMessage)
+          : undefined,
       });
     },
-    [applyOptimistic, listKey, queryClient, t]
+    [listKey, queryClient, t]
   );
 
   const onStatusChange = React.useCallback(
@@ -379,203 +408,118 @@ function GlobalIssuesClient({
     [onAssigneeChange, onPriorityChange, onStatusChange, t, users]
   );
 
-  const renderEmpty = (className?: string) => (
-    <Empty className={className}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <CircleDot />
-        </EmptyMedia>
-        <EmptyTitle>{t("empty")}</EmptyTitle>
-      </EmptyHeader>
-    </Empty>
-  );
-
-  const isBoard = filters.view === "board";
-  const boardTruncated = isBoard && total > BOARD_LIMIT;
-
-  // In the table view this goes into the table's own toolbar row, so the
-  // filters and the columns menu share one line instead of stacking two bars
-  // above the rows. The board has no such row and wraps it itself.
-  const filterBar = (
-    <IssuesFilterBar
-      filters={filters}
-      onChange={setParams}
-      projects={projects}
-      labels={allLabels}
-      users={users}
-      leading={
-        <IssuesSavedViews
-          views={savedViews}
-          currentParams={currentParams}
-          onApply={applyView}
-        />
-      }
-    />
-  );
-
+  // The filters go into the table's own toolbar row, so the filters and the
+  // columns menu share one line instead of stacking two bars above the rows.
   return (
     <div className="flex flex-1 min-h-0 flex-col gap-3">
-      {isBoard && (
-        <div className="shrink-0 flex flex-wrap items-center gap-2">
-          {filterBar}
-        </div>
-      )}
-
-      {boardTruncated && (
-        <p
-          role="status"
-          className="shrink-0 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
-        >
-          {t("boardTruncated", { shown: BOARD_LIMIT, total })}
-        </p>
-      )}
-
-      {isBoard ? (
-        // A bounded flex column the board fills; the board does its own
-        // scrolling (per column, or one scroll for swimlanes).
-        <div
-          aria-busy={isPending || undefined}
-          className={`flex flex-1 min-h-0 flex-col transition-opacity ${
-            isPending ? "opacity-60" : ""
-          }`}
-        >
-          {rows.length === 0 ? (
-            renderEmpty("border border-dashed")
-          ) : (
-            <IssueBoard
-              showProject
-              issues={rows.map((i) => ({
-                id: i.id,
-                number: i.number,
-                title: i.title,
-                status: i.status,
-                type: i.type,
-                priority: i.priority,
-                keyPrefix: i.project.key,
-                jiraKey: i.jiraKey,
-                jiraStatusName: i.jiraStatusName,
-                projectName: i.project.name,
-                envName: i.environment ? i.environment.name : null,
-                assignee: i.assignee,
-                labels: i.labels,
-              }))}
-              onStatusChange={onStatusChange}
-              swimlane={(filters.group as Swimlane) ?? "none"}
-            />
-          )}
-        </div>
-      ) : (
-        <DataTable
-          fillHeight
-          dense
-          // Below 2xl the fixed columns (select, key, status, priority,
-          // assignee) take 34.5rem; + 20rem keeps the title at least 20rem
-          // (narrower screens scroll the table instead of squeezing it). At
-          // 1280px with the sidebar open that leaves 50+ title characters,
-          // which is why Project, Created and Updated only join from 2xl.
-          tableClassName="table-fixed min-w-[54.5rem]"
-          toolbar={filterBar}
-          label={t("globalTitle")}
-          columns={columns}
-          // Two relative timestamps in a row is one too many: "Updated" is the
-          // default sort, so "Created" starts hidden and stays one click away.
-          initialColumnVisibility={{ createdAt: false }}
-          data={rows}
-          getRowId={(i) => i.id}
-          urlKey={TABLE_URL_KEY}
-          initialSorting={DEFAULT_SORTING}
-          // Server mode: the rows are the loaded cursor pages.
-          infinite={{
-            total,
-            hasNextPage: infinite?.hasNextPage ?? false,
-            isFetchingNextPage: infinite?.isFetchingNextPage ?? false,
-            isError: infinite?.isError ?? false,
-            fetchNextPage: infinite?.fetchNextPage ?? (() => {}),
-          }}
-          // The toolbar's filters live outside the table's own params.
-          resetKey={JSON.stringify(filters)}
-          countLabel={(count) => t("count", { count })}
-          isPending={isPending}
-          emptyState={renderEmpty()}
-          renderCard={(issue) => (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <TypeIcon type={issue.type} />
-                <Link
-                  href={issueHref(issue)}
-                  className="font-mono text-sm text-muted-foreground"
-                >
-                  {shownKey(issue)}
-                </Link>
-              </div>
-              <Link href={issueHref(issue)} className="font-medium">
-                {issue.title}
-              </Link>
-              <LabelChips labels={issue.labels} max={3} />
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusSelect
-                  variant="compact"
-                  value={issue.status}
-                  onChange={(s) => onStatusChange(issue.id, s)}
-                />
-                <PrioritySelect
-                  variant="compact"
-                  value={issue.priority}
-                  onChange={(p) => onPriorityChange(issue.id, p)}
-                />
-                <AssigneeSelect
-                  variant="compact"
-                  className="max-w-40"
-                  users={assignableIn(users, [issue.project.id])}
-                  value={issue.assignee?.id ?? null}
-                  onChange={(a) => onAssigneeChange(issue.id, a)}
-                />
-              </div>
-            </div>
-          )}
-          bulkActions={(ids, clearSelection) => (
-            <>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<Button variant="outline" size="sm" />}
-                >
-                  {t("bulkStatus")}
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {STATUSES.map((s) => (
-                    <DropdownMenuItem
-                      key={s}
-                      onClick={() => onBulkStatus(ids, s, clearSelection)}
-                    >
-                      {t(`status.${s}`)}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <PersonPicker
-                people={assignableIn(
-                  users,
-                  rows
-                    .filter((i) => ids.includes(i.id))
-                    .map((i) => i.project.id)
-                )}
-                actionLabel={t("bulkAssignee")}
-                noneLabel={t("unassigned")}
-                onChange={(a) => onBulkAssignee(ids, a, clearSelection)}
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-destructive"
-                onClick={() => onBulkDelete(ids, clearSelection)}
+      <DataTable
+        fillHeight
+        dense
+        // Below 2xl the fixed columns (select, key, status, priority,
+        // assignee) take 34.5rem; + 20rem keeps the title at least 20rem
+        // (narrower screens scroll the table instead of squeezing it). At
+        // 1280px with the sidebar open that leaves 50+ title characters,
+        // which is why Project, Created and Updated only join from 2xl.
+        tableClassName="table-fixed min-w-[54.5rem]"
+        toolbar={filterBar}
+        label={t("globalTitle")}
+        columns={columns}
+        // Two relative timestamps in a row is one too many: "Updated" is the
+        // default sort, so "Created" starts hidden and stays one click away.
+        initialColumnVisibility={{ createdAt: false }}
+        data={rows}
+        getRowId={(i) => i.id}
+        urlKey={TABLE_URL_KEY}
+        initialSorting={DEFAULT_SORTING}
+        // Server mode: the rows are the loaded cursor pages.
+        infinite={{
+          total,
+          hasNextPage: infinite.hasNextPage,
+          isFetchingNextPage: infinite.isFetchingNextPage,
+          isError: infinite.isError,
+          fetchNextPage: infinite.fetchNextPage,
+        }}
+        // The toolbar's filters live outside the table's own params.
+        resetKey={JSON.stringify(filters)}
+        countLabel={(count) => t("count", { count })}
+        isPending={isPending}
+        emptyState={<IssuesEmpty />}
+        renderCard={(issue) => (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <TypeIcon type={issue.type} />
+              <Link
+                href={issueHref(issue)}
+                className="font-mono text-sm text-muted-foreground"
               >
-                <Trash className="size-4" />
-                {tCommon("delete")}
-              </Button>
-            </>
-          )}
-        />
-      )}
+                {shownKey(issue)}
+              </Link>
+            </div>
+            <Link href={issueHref(issue)} className="font-medium">
+              {issue.title}
+            </Link>
+            <LabelChips labels={issue.labels} max={3} />
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusSelect
+                variant="compact"
+                value={issue.status}
+                onChange={(s) => onStatusChange(issue.id, s)}
+              />
+              <PrioritySelect
+                variant="compact"
+                value={issue.priority}
+                onChange={(p) => onPriorityChange(issue.id, p)}
+              />
+              <AssigneeSelect
+                variant="compact"
+                className="max-w-40"
+                users={assignableIn(users, [issue.project.id])}
+                value={issue.assignee?.id ?? null}
+                onChange={(a) => onAssigneeChange(issue.id, a)}
+              />
+            </div>
+          </div>
+        )}
+        bulkActions={(ids, clearSelection) => (
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button variant="outline" size="sm" />}
+              >
+                {t("bulkStatus")}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {STATUSES.map((s) => (
+                  <DropdownMenuItem
+                    key={s}
+                    onClick={() => onBulkStatus(ids, s, clearSelection)}
+                  >
+                    {t(`status.${s}`)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <PersonPicker
+              people={assignableIn(
+                users,
+                rows.filter((i) => ids.includes(i.id)).map((i) => i.project.id)
+              )}
+              actionLabel={t("bulkAssignee")}
+              noneLabel={t("unassigned")}
+              onChange={(a) => onBulkAssignee(ids, a, clearSelection)}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-destructive"
+              onClick={() => onBulkDelete(ids, clearSelection)}
+            >
+              <Trash className="size-4" />
+              {tCommon("delete")}
+            </Button>
+          </>
+        )}
+      />
     </div>
   );
 }

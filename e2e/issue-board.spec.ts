@@ -56,13 +56,18 @@ test("drags a card to another column and keeps it there after reload", async ({
 });
 
 // A long Open column scrolls inside itself; the page and the other columns
-// stay put, and a drag near a column's edge scrolls that column.
+// stay put, and a drag near a column's edge scrolls that column. Each column
+// loads 50 cards at a time and counts from the server; Resolved and Closed
+// start collapsed.
 
 const LONG_KEY = `L${Date.now().toString(36).slice(-5).toUpperCase()}`;
 const WIP_TITLE = `Under way ${LONG_KEY}`;
+const OPEN_COUNT = 120;
+const WIP_COUNT = 55;
 
 test.describe("long board", () => {
   test.beforeAll(async ({ browser, baseURL }) => {
+    test.setTimeout(180_000);
     const context = await browser.newContext({
       baseURL,
       storageState: AUTH_FILE,
@@ -75,21 +80,32 @@ test.describe("long board", () => {
       expect(project.ok()).toBe(true);
       const projectId = ((await project.json()) as { data: { id: string } })
         .data.id;
-      const create = async (title: string) => {
+      const create = async (title: string, status?: string) => {
         const res = await context.request.post("/api/issues/create-issue", {
           data: { data: { projectId, title } },
         });
         expect(res.ok()).toBe(true);
-        return ((await res.json()) as { data: { id: string } }).data.id;
+        const id = ((await res.json()) as { data: { id: string } }).data.id;
+        if (status) {
+          const moved = await context.request.post(
+            "/api/issues/set-issue-status",
+            { data: { id, status } }
+          );
+          expect(moved.ok()).toBe(true);
+        }
       };
-      for (let i = 1; i <= 60; i++) {
-        await create(`Open item ${String(i).padStart(2, "0")} ${LONG_KEY}`);
+      // Oldest first: the column lists the most recently updated on top.
+      for (let i = 1; i <= WIP_COUNT - 1; i++) {
+        await create(
+          `Work item ${String(i).padStart(3, "0")} ${LONG_KEY}`,
+          "in_progress"
+        );
       }
-      const wip = await create(WIP_TITLE);
-      const moved = await context.request.post("/api/issues/set-issue-status", {
-        data: { id: wip, status: "in_progress" },
-      });
-      expect(moved.ok()).toBe(true);
+      await create(WIP_TITLE, "in_progress");
+      for (let i = 1; i <= OPEN_COUNT; i++) {
+        await create(`Open item ${String(i).padStart(3, "0")} ${LONG_KEY}`);
+      }
+      await create(`Done item ${LONG_KEY}`, "resolved");
     } finally {
       await context.close();
     }
@@ -97,13 +113,79 @@ test.describe("long board", () => {
 
   const column = (page: Page, status: string) =>
     page.locator(`[data-board-column="${status}"]`);
+  const header = (page: Page, status: string) =>
+    page.locator(`[data-board-header="${status}"]`);
 
   test.beforeEach(async ({ page }) => {
     await page.goto(`/en/${LONG_KEY}/issues`);
     await page.getByRole("button", { name: "Board" }).click();
+    await expect(
+      column(page, "open").locator("[data-board-card]").first()
+    ).toBeVisible();
+  });
+
+  test("each column loads its first 50 cards and counts from the server", async ({
+    page,
+  }) => {
     await expect(column(page, "open").locator("[data-board-card]")).toHaveCount(
-      60
+      50
     );
+    await expect(header(page, "open")).toContainText(String(OPEN_COUNT));
+    await expect(
+      column(page, "in_progress").locator("[data-board-card]")
+    ).toHaveCount(50);
+    await expect(header(page, "in_progress")).toContainText(String(WIP_COUNT));
+  });
+
+  test("scrolling a column to its end loads the rest", async ({ page }) => {
+    const open = column(page, "open");
+    const oldest = open.locator("[data-board-card]", {
+      hasText: `Open item 001 ${LONG_KEY}`,
+    });
+    // Each scroll to the bottom brings the next page into reach.
+    await expect
+      .poll(
+        async () => {
+          await open.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+          return oldest.count();
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(1);
+    await expect(oldest).toBeVisible();
+    // Past 100 loaded cards only the ones in view are rendered.
+    expect(await open.locator("[data-board-card]").count()).toBeLessThan(
+      OPEN_COUNT
+    );
+    await expect(header(page, "open")).toContainText(String(OPEN_COUNT));
+  });
+
+  test("Resolved and Closed start collapsed, and expanding is remembered", async ({
+    page,
+  }) => {
+    const strip = page.locator('[data-board-collapsed="resolved"]');
+    await expect(strip).toContainText("Resolved");
+    await expect(strip).toContainText("1");
+    await expect(page.locator('[data-board-collapsed="closed"]')).toBeVisible();
+    await strip.getByRole("button", { name: "Expand Resolved" }).click();
+    await expect(
+      column(page, "resolved").locator("[data-board-card]", {
+        hasText: `Done item ${LONG_KEY}`,
+      })
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      column(page, "resolved").locator("[data-board-card]", {
+        hasText: `Done item ${LONG_KEY}`,
+      })
+    ).toBeVisible();
+    await expect(page.locator('[data-board-collapsed="resolved"]')).toHaveCount(
+      0
+    );
+    await expect(page.locator('[data-board-collapsed="closed"]')).toBeVisible();
   });
 
   test("board columns scroll independently", async ({ page }) => {
@@ -111,10 +193,10 @@ test.describe("long board", () => {
     const wipCard = column(page, "in_progress")
       .locator("[data-board-card]")
       .first();
-    const header = page.getByText("In progress", { exact: true }).first();
+    const wipHeader = header(page, "in_progress");
     const before = {
       card: (await wipCard.boundingBox())?.y,
-      header: (await header.boundingBox())?.y,
+      header: (await wipHeader.boundingBox())?.y,
     };
 
     const box = await open.boundingBox();
@@ -126,7 +208,7 @@ test.describe("long board", () => {
       .toBeGreaterThan(0);
 
     expect((await wipCard.boundingBox())?.y).toBe(before.card);
-    expect((await header.boundingBox())?.y).toBe(before.header);
+    expect((await wipHeader.boundingBox())?.y).toBe(before.header);
   });
 
   test("the page itself does not scroll in board view", async ({ page }) => {
@@ -166,7 +248,7 @@ test.describe("long board", () => {
     await page.goto("/en/issues?view=board");
     const open = column(page, "open");
     await expect(open.locator("[data-board-card]").first()).toBeVisible();
-    // 60+ open cards overflow the Open column, not the page.
+    // 120+ open issues overflow the Open column, not the page.
     expect(
       await open.evaluate((el) => el.scrollHeight > el.clientHeight + 100)
     ).toBe(true);
@@ -177,15 +259,62 @@ test.describe("long board", () => {
     expect(fits).toBe(true);
   });
 
-  // Runs last: it moves a card out of Open.
-  test("drop onto an empty column", async ({ page }) => {
-    const resolved = column(page, "resolved");
-    await expect(resolved.locator("[data-board-card]")).toHaveCount(0);
+  // The next two run last: they move cards out of Open.
+  test("a drag into a column with unloaded pages moves both counts and the card once", async ({
+    page,
+  }) => {
+    const title = `Open item ${String(OPEN_COUNT).padStart(3, "0")} ${LONG_KEY}`;
+    const card = column(page, "open").locator("[data-board-card]", {
+      hasText: title,
+    });
+    const inProgress = column(page, "in_progress");
+    const moved = inProgress.locator("[data-board-card]", { hasText: title });
+    await card.dragTo(inProgress);
+    await expect(header(page, "open")).toContainText(String(OPEN_COUNT - 1));
+    await expect(header(page, "in_progress")).toContainText(
+      String(WIP_COUNT + 1)
+    );
+    await expect(moved).toHaveCount(1);
+    // Once the server has it and the rest of the column is loaded, it is
+    // still there exactly once.
+    await expect
+      .poll(
+        async () => {
+          await inProgress.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+          return inProgress
+            .locator("[data-board-card]", {
+              hasText: `Work item 001 ${LONG_KEY}`,
+            })
+            .count();
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(1);
+    await inProgress.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(moved).toHaveCount(1);
+    await expect(header(page, "in_progress")).toContainText(
+      String(WIP_COUNT + 1)
+    );
+  });
+
+  test("drop onto a collapsed column", async ({ page }) => {
     const card = column(page, "open").locator("[data-board-card]").first();
     const title = (await card.locator("a").nth(1).textContent()) ?? "";
-    await card.dragTo(resolved);
+    const closed = column(page, "closed");
+    await expect(page.locator('[data-board-collapsed="closed"]')).toContainText(
+      "0"
+    );
+    await card.dragTo(closed);
+    await expect(page.locator('[data-board-collapsed="closed"]')).toContainText(
+      "1"
+    );
+    await page.getByRole("button", { name: "Expand Closed" }).click();
     await expect(
-      resolved.locator("[data-board-card]", { hasText: title })
+      column(page, "closed").locator("[data-board-card]", { hasText: title })
     ).toBeVisible();
   });
 });
@@ -196,9 +325,7 @@ test("the Move to menu works by keyboard", async ({ page }) => {
   const card = page.locator("[data-board-card]", { hasText: TITLE });
   await expect(card).toBeVisible();
   // The first test left it in In progress: the menu offers Open, Resolved,
-  // Closed. Open keeps it on the default "Active" board (Resolved and Closed
-  // drop out of it on the next refetch, and so would this project's only
-  // card, the board with it).
+  // Closed. Open keeps it in a column that starts expanded.
   const target = "Open";
 
   // Into the card from its key link, then Tab to the menu button.

@@ -1,7 +1,6 @@
 import {
   useQueryClient,
   useSuspenseInfiniteQuery,
-  useSuspenseQuery,
 } from "@tanstack/react-query";
 import { CircleDot, LayoutGrid, List, Plus, Search, Trash } from "lucide-react";
 import * as React from "react";
@@ -12,14 +11,12 @@ import { IssueCreateDialog } from "@/components/issue-create-dialog";
 import { issueTableColumns } from "@/components/issue-table-columns";
 import {
   type AssignableUser,
-  IssueBoard,
-  type IssueType,
   type Priority,
   STATUSES,
-  type Status,
   type Swimlane,
 } from "@/components/issues-board";
 import { PageHeader } from "@/components/page-header";
+import { PagedIssueBoard } from "@/components/paged-issue-board";
 import { PersonPicker } from "@/components/person-picker";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
@@ -45,12 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { usePathname, useRouter, useSearchParams } from "@/i18n/navigation";
-import {
-  resolveStatusFilter,
-  STATUS_ALL,
-  TABLE_URL_KEY,
-} from "@/lib/issue-query";
-import { matchesIssueSearch } from "@/lib/issue-search";
+import { STATUS_ALL, TABLE_URL_KEY } from "@/lib/issue-query";
 import type { UserRef } from "@/lib/types";
 import {
   bulkDeleteIssues,
@@ -60,7 +52,7 @@ import {
   type GlobalIssue,
   type IssueListEdit,
   listAllIssuesInfiniteQuery,
-  listIssuesQuery,
+  projectBoardQuery,
   projectIssueQuery,
   setIssueStatus,
   updateIssue,
@@ -83,10 +75,6 @@ export type ProjectIssuesSearch = {
   iss_s?: string;
   iss_d?: string;
 };
-
-/** The board's statuses for the `status` URL param (open + in progress by default). */
-export const boardStatuses = (status: string | undefined) =>
-  resolveStatusFilter(status, "table") ?? undefined;
 
 /** The menu value for the raw `status` param; junk falls back to the default. */
 function statusFilterValue(status: string | undefined) {
@@ -193,28 +181,31 @@ export function IssuesClient({
           aria-label={t("searchPlaceholder")}
         />
       </div>
-      <Select
-        value={statusFilterValue(search.status)}
-        onValueChange={(v) =>
-          router.replace(
-            statusFilterHref(pathname, searchParams, v ?? ACTIVE_ITEM),
-            { scroll: false }
-          )
-        }
-      >
-        <SelectTrigger className="w-44" aria-label={t("filterStatus")}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={ACTIVE_ITEM}>{t("statusActive")}</SelectItem>
-          <SelectItem value={STATUS_ALL}>{t("allStatuses")}</SelectItem>
-          {STATUSES.map((s) => (
-            <SelectItem key={s} value={s}>
-              {t(`status.${s}`)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {/* The board's columns are the statuses, so it has no status filter. */}
+      {isBoard ? null : (
+        <Select
+          value={statusFilterValue(search.status)}
+          onValueChange={(v) =>
+            router.replace(
+              statusFilterHref(pathname, searchParams, v ?? ACTIVE_ITEM),
+              { scroll: false }
+            )
+          }
+        >
+          <SelectTrigger className="w-44" aria-label={t("filterStatus")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ACTIVE_ITEM}>{t("statusActive")}</SelectItem>
+            <SelectItem value={STATUS_ALL}>{t("allStatuses")}</SelectItem>
+            {STATUSES.map((s) => (
+              <SelectItem key={s} value={s}>
+                {t(`status.${s}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
       <div className="flex items-center gap-2 sm:ms-auto">
         {isBoard ? (
           <Select
@@ -276,12 +267,12 @@ export function IssuesClient({
         {isBoard ? (
           <>
             <div className="shrink-0">{toolbar}</div>
-            <ProjectIssuesBoard
-              projectId={projectId}
-              projectKey={projectKey}
-              status={search.status}
-              q={urlQuery}
+            <PagedIssueBoard
+              query={projectBoardQuery(projectId, search)}
               swimlane={swimlane}
+              empty={
+                <IssuesEmpty className="shrink-0 flex-none border border-dashed" />
+              }
             />
           </>
         ) : (
@@ -522,80 +513,5 @@ function ProjectIssuesTable({
         </>
       )}
     />
-  );
-}
-
-/**
- * The board: every issue of the chosen statuses (its columns need them all),
- * narrowed in the browser by the same search the server runs for the table.
- */
-function ProjectIssuesBoard({
-  projectId,
-  projectKey,
-  status,
-  q,
-  swimlane,
-}: {
-  projectId: string;
-  projectKey: string;
-  status: string | undefined;
-  q: string;
-  swimlane: Swimlane;
-}) {
-  const t = useTranslations("issues");
-  const queryClient = useQueryClient();
-  const options = listIssuesQuery(projectId, boardStatuses(status));
-  const issues = useSuspenseQuery(options).data;
-  const visible = React.useMemo(
-    () => issues.filter((i) => matchesIssueSearch(i, q, projectKey)),
-    [issues, q, projectKey]
-  );
-
-  async function onStatusChange(id: string, next: Status) {
-    const queryKey = options.queryKey;
-    await queryClient.cancelQueries({ queryKey });
-    queryClient.setQueryData(queryKey, (old) =>
-      old?.map((i) => (i.id === id ? { ...i, status: next } : i))
-    );
-    let succeeded = false;
-    try {
-      succeeded = (await setIssueStatus(id, next)).success;
-    } catch (error) {
-      console.error("Issue update failed:", error);
-    }
-    if (!succeeded) {
-      toast.error(t("updateFailed"));
-      await queryClient.invalidateQueries({ queryKey });
-      return;
-    }
-    toast.success(t("statusUpdated"));
-  }
-
-  if (visible.length === 0) {
-    return <IssuesEmpty className="shrink-0 flex-none border border-dashed" />;
-  }
-  return (
-    // A bounded flex column the board fills; the board does its own
-    // scrolling (per column, or one scroll for swimlanes).
-    <div className="flex flex-1 min-h-0 flex-col">
-      <IssueBoard
-        issues={visible.map((i) => ({
-          id: i.id,
-          number: i.number,
-          title: i.title,
-          status: i.status as Status,
-          type: i.type as IssueType,
-          priority: i.priority as Priority,
-          keyPrefix: projectKey,
-          jiraKey: i.jiraKey,
-          jiraStatusName: i.jiraStatusName,
-          envName: i.environment ? i.environment.name : null,
-          assignee: i.assignee,
-          labels: i.labels,
-        }))}
-        onStatusChange={onStatusChange}
-        swimlane={swimlane}
-      />
-    </div>
   );
 }

@@ -1,10 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
+import { prefetchIssueBoard } from "@/components/paged-issue-board";
 import { canProject } from "@/lib/permissions";
 import {
   listAllIssuesInfiniteQuery,
-  listIssuesQuery,
+  projectBoardQuery,
   projectIssueQuery,
 } from "@/web/api/issues";
 import {
@@ -16,7 +17,6 @@ import { requireProjectRole } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 import { IssuesPending } from "./-components/env/skeletons";
 import {
-  boardStatuses,
   IssuesClient,
   type ProjectIssuesSearch,
 } from "./-components/issues-client";
@@ -54,13 +54,10 @@ export const Route = createFileRoute("/$locale/_app/$projectKey/issues/")({
     );
     if (!project) throw notFound();
     await Promise.all([
-      // The table opens on its first cursor page; the board takes every
-      // issue of the chosen statuses and searches them in the browser.
+      // The table opens on its first cursor page, the board on the counts
+      // and the first page of each column it shows.
       search.view === "board"
-        ? loaderQuery(
-            queryClient,
-            listIssuesQuery(project.id, boardStatuses(search.status))
-          )
+        ? prefetchIssueBoard(queryClient, projectBoardQuery(project.id, search))
         : queryClient.ensureInfiniteQueryData(
             listAllIssuesInfiniteQuery(projectIssueQuery(project.id, search))
           ),

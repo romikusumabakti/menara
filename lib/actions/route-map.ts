@@ -37,6 +37,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   // --- Issues ---------------------------------------------------------------
   "GET /api/issues/list-issues": "issues.list",
   "GET /api/issues/list-all-issues": "issues.list",
+  "GET /api/issues/count-issues-by-status": "issues.list",
   "GET /api/issues/get-open-issue-counts": "issues.list",
   "GET /api/issues/get-assigned-issue-counts": "issues.list",
   "GET /api/home/my-open-issues": "issues.list",

@@ -299,7 +299,57 @@ describe.skipIf(!enabled)("issue list filters on Postgres", () => {
     ]);
   });
 
-  // The search term is literal, as in the browser's matchesIssueSearch: `%`,
+  // The board's column headers: one total per status for the board's
+  // filters, each equal to that status column's own list total.
+  it("counts per status match each status list's total under the same filters", async () => {
+    const { countIssuesByStatusFor, listAllIssuesFor } = await import(
+      "@/server/services/issues"
+    );
+    const cases: import("@/server/services/issues").IssueQuery[] = [
+      {},
+      { assigneeId: ADMIN },
+      { labelId: ids.ui },
+      { q: "bug" },
+      { projectId: ids.acme, q: "-" },
+      // The status filter does not narrow the counts: the columns are the
+      // statuses.
+      { status: "closed", projectId: ids.acme },
+    ];
+    for (const query of cases) {
+      const counts = await countIssuesByStatusFor(scope, query);
+      for (const status of [
+        "open",
+        "in_progress",
+        "resolved",
+        "closed",
+      ] as const) {
+        const page = await listAllIssuesFor(scope, {
+          ...query,
+          status,
+          view: "board",
+        });
+        expect({ query, status, count: counts[status] }).toEqual({
+          query,
+          status,
+          count: page.total,
+        });
+      }
+    }
+    expect(await countIssuesByStatusFor(scope, { assigneeId: ADMIN })).toEqual({
+      open: 2,
+      in_progress: 0,
+      resolved: 1,
+      closed: 1,
+    });
+    expect(await countIssuesByStatusFor(scope, { labelId: ids.ui })).toEqual({
+      open: 1,
+      in_progress: 1,
+      resolved: 0,
+      closed: 0,
+    });
+  });
+
+  // The search term is literal: `%`,
   // `_` and `\` are not LIKE wildcards. Seeded in its own project and removed
   // again, so the other cases keep their sets.
   it("matches %, _ and \\ in the search literally", async () => {

@@ -2698,7 +2698,13 @@
     "board": {
       "cardMenu": "问题 {key} 的操作",
       "moveTo": "移动到",
-      "moved": "已移动到{status}"
+      "moved": "已移动到{status}",
+      "expand": "展开{status}",
+      "collapse": "折叠{status}",
+      "loadMore": "加载更多",
+      "loadingMore": "正在加载更多…",
+      "loadFailed": "无法加载更多问题。",
+      "retry": "重试"
     },
     "boardEmpty": "空",
     "filterLabel": "标签",
@@ -2736,7 +2742,6 @@
     "bulkDeleted": "问题已删除",
     "allPriorities": "全部优先级",
     "columnUpdated": "更新时间",
-    "boardTruncated": "仅显示前 {shown} 个问题，共 {total} 个。请缩小筛选范围以查看其余内容。",
     "manageViews": "已保存视图",
     "saveViewDescription": "将当前筛选保存为视图，或删除不再需要的视图。",
     "viewSaveFailed": "保存视图失败",

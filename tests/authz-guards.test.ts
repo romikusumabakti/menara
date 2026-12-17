@@ -141,9 +141,18 @@ const SCOPE_CORES: Record<
     },
   },
   "server/services/issues.ts": {
-    listAllIssuesFor: {
+    // The list and the board's counts share one WHERE, which scopes the
+    // projects.
+    issueListWhere: {
       check: /scopedProjectFilter\(scope, issues\.projectId\)/,
+    },
+    listAllIssuesFor: {
+      check: /issueListWhere\(scope, query\)/,
       wrapper: "listAllIssues",
+    },
+    countIssuesByStatusFor: {
+      check: /issueListWhere\(scope, query, false\)/,
+      wrapper: "countIssuesByStatus",
     },
     listIssuesFor: {
       check:

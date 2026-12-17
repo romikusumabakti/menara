@@ -10,6 +10,7 @@ import {
   GlobalIssuesTable,
 } from "@/components/global-issues-client";
 import { PageHeader } from "@/components/page-header";
+import { prefetchIssueBoard } from "@/components/paged-issue-board";
 import { DataTableSkeleton } from "@/components/skeletons/data-table-skeleton";
 import { PageHeaderSkeleton } from "@/components/skeletons/page-header-skeleton";
 import { defaultIssueTarget } from "@/lib/home/layout";
@@ -21,7 +22,7 @@ import {
 import {
   issueQueryFromSearch,
   listAllIssuesInfiniteQuery,
-  listAllIssuesQuery,
+  toBoardQuery,
 } from "@/web/api/issues";
 import { listLabelsQuery } from "@/web/api/labels";
 import { listProjectsQuery } from "@/web/api/project-catalog";
@@ -95,9 +96,10 @@ function loadIssues(
   meId: string
 ) {
   const query = issueQueryFromSearch(search, meId);
-  // The table opens on its first cursor page; the board takes a capped slice.
+  // The table opens on its first cursor page, the board on the counts and
+  // the first page of each column it shows.
   return isBoardView(search)
-    ? loaderQuery(queryClient, listAllIssuesQuery(query))
+    ? prefetchIssueBoard(queryClient, toBoardQuery(query))
     : queryClient.ensureInfiniteQueryData(listAllIssuesInfiniteQuery(query));
 }
 

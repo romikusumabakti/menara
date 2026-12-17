@@ -8,7 +8,6 @@ import {
 import { parseResponse } from "hono/client";
 import type { z } from "zod";
 import {
-  BOARD_LIMIT,
   type IssueSort,
   type IssueView,
   parseIssueParams,
@@ -106,12 +105,6 @@ export async function listAllIssues(query: IssueQuery = {}) {
   );
 }
 
-export const listAllIssuesQuery = (...args: Parameters<typeof listAllIssues>) =>
-  queryOptions({
-    queryKey: ["issues", "listAllIssues", args],
-    queryFn: () => listAllIssues(...args),
-  });
-
 /** Infinite scroll over the list: each page's `nextCursor` opens the next. */
 export const listAllIssuesInfiniteQuery = (
   query: Omit<IssueQuery, "cursor" | "offset">
@@ -128,8 +121,8 @@ export const listAllIssuesInfiniteQuery = (
 export type IssuePage = Awaited<ReturnType<typeof listAllIssues>>;
 
 /**
- * The list query a `/issues` URL asks for. The table pages by cursor (no
- * limit: the server's page size), the board takes one capped slice. Page
+ * The list query a `/issues` URL asks for, paged by cursor (no limit: the
+ * server's page size). The board takes it through `toBoardQuery`. Page
  * params of old URLs (`iss_p`, `iss_ps`) are not read.
  */
 export function issueQueryFromSearch(
@@ -148,7 +141,6 @@ export function issueQueryFromSearch(
     assigneeId: filters.mine === "1" ? meId : filters.assignee,
     sort,
     desc,
-    ...(isBoard ? { offset: 0, limit: BOARD_LIMIT } : {}),
   };
 }
 
@@ -170,6 +162,143 @@ export function projectIssueQuery(
     sort,
     desc,
   };
+}
+
+/**
+ * The board's filters: the list query without the status (the columns are
+ * the statuses), the view or the paging.
+ */
+export type BoardQuery = Omit<
+  IssueQuery,
+  "status" | "view" | "cursor" | "offset" | "limit"
+>;
+
+export function toBoardQuery({
+  status: _status,
+  view: _view,
+  cursor: _cursor,
+  offset: _offset,
+  limit: _limit,
+  ...query
+}: IssueQuery): BoardQuery {
+  return query;
+}
+
+/** Cards a board column loads at a time. */
+export const BOARD_PAGE_SIZE = 50;
+
+/** One board column: the cursor-paged list of one status. */
+export const boardColumnQuery = (query: BoardQuery, status: Status) =>
+  listAllIssuesInfiniteQuery({
+    ...query,
+    status,
+    view: "board",
+    limit: BOARD_PAGE_SIZE,
+  });
+
+/** Issues per status for the board's filters: its column headers. */
+export async function countIssuesByStatus(query: BoardQuery) {
+  return parseResponse(
+    routes["count-issues-by-status"].$get({
+      query: { q: JSON.stringify(query) },
+    })
+  );
+}
+
+export type IssueStatusCounts = Awaited<ReturnType<typeof countIssuesByStatus>>;
+
+export const countIssuesByStatusQuery = ({
+  sort: _sort,
+  desc: _desc,
+  ...query
+}: BoardQuery) =>
+  // The order does not change a count, so a sort change keeps the cache.
+  queryOptions({
+    queryKey: ["issues", "countIssuesByStatus", query],
+    queryFn: () => countIssuesByStatus(query),
+  });
+
+type IssuePages = InfiniteData<IssuePage, string | null>;
+
+/**
+ * Move a board card from one status column to another: the card leaves the
+ * source column's loaded pages and joins the top of the target's first page
+ * (once, whatever the target has loaded), both counts change by one, then the
+ * server is asked. Either way the two columns and the counts refetch after;
+ * on success so does everything else (as after any mutation). Resolves to
+ * whether the server took the move.
+ */
+export async function moveBoardCard(
+  client: QueryClient,
+  query: BoardQuery,
+  move: { id: string; from: Status; to: Status },
+  run: (options: typeof NO_REFETCH) => Promise<{ success: boolean }>
+): Promise<boolean> {
+  const fromKey = boardColumnQuery(query, move.from).queryKey;
+  const toKey = boardColumnQuery(query, move.to).queryKey;
+  const countsKey = countIssuesByStatusQuery(query).queryKey;
+  // An in-flight refetch would overwrite the patch with older rows.
+  await Promise.all(
+    [fromKey, toKey, countsKey].map((queryKey) =>
+      client.cancelQueries({ queryKey })
+    )
+  );
+  let card: GlobalIssue | undefined;
+  patchInfiniteRows(client, fromKey, (row) => {
+    if (row.id !== move.id) return row;
+    card = { ...row, status: move.to };
+    return null;
+  });
+  const moved = card;
+  if (moved) {
+    client.setQueryData<IssuePages>(toKey, (old) => {
+      const [first, ...rest] = old?.pages ?? [];
+      if (!old || !first) return old;
+      const without = (page: IssuePage) => ({
+        ...page,
+        rows: page.rows.filter((row) => row.id !== move.id),
+      });
+      return {
+        ...old,
+        pages: [
+          { ...first, rows: [moved, ...without(first).rows] },
+          ...rest.map(without),
+        ],
+      };
+    });
+  }
+  client.setQueryData<IssueStatusCounts>(countsKey, (old) =>
+    old
+      ? {
+          ...old,
+          [move.from]: Math.max(0, old[move.from] - 1),
+          [move.to]: old[move.to] + 1,
+        }
+      : old
+  );
+
+  let succeeded = false;
+  try {
+    succeeded = (await run(NO_REFETCH)).success;
+  } catch (error) {
+    console.error("Issue update failed:", error);
+  }
+  await Promise.all([
+    client.invalidateQueries({ queryKey: fromKey }),
+    client.invalidateQueries({ queryKey: toKey }),
+    succeeded
+      ? refetchBesidesIssueList(client)
+      : client.invalidateQueries({ queryKey: countsKey }),
+  ]);
+  return succeeded;
+}
+
+/** The board query of a project's issue page: its search and sort. */
+export function projectBoardQuery(
+  projectId: string,
+  search: Record<string, string | string[] | undefined>
+): BoardQuery {
+  return toBoardQuery(projectIssueQuery(projectId, search));
 }
 
 /**

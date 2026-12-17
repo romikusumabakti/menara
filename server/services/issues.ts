@@ -1351,6 +1351,37 @@ export async function listAllIssues(
   return listAllIssuesFor(await accessScopeFromSession(), query);
 }
 
+/** Issues per status: the board's column totals. */
+export type IssueStatusCounts = Record<IssueStatus, number>;
+
+/**
+ * How many issues of each status match `query` (every filter but the status
+ * and the paging): the board's column headers, so a column can say how many
+ * it holds before it has loaded them.
+ */
+export async function countIssuesByStatus(
+  query: IssueQuery = {}
+): Promise<IssueStatusCounts> {
+  return countIssuesByStatusFor(await accessScopeFromSession(), query);
+}
+
+export async function countIssuesByStatusFor(
+  scope: AccessScope,
+  query: IssueQuery = {}
+): Promise<IssueStatusCounts> {
+  const rows = await db
+    .select({ status: issues.status, count: sql<number>`count(*)::int` })
+    .from(issues)
+    .innerJoin(projects, eq(projects.id, issues.projectId))
+    .where(issueListWhere(scope, query, false))
+    .groupBy(issues.status);
+  const counts = Object.fromEntries(
+    issueStatusEnum.enumValues.map((status) => [status, 0])
+  ) as IssueStatusCounts;
+  for (const row of rows) counts[row.status] = Number(row.count);
+  return counts;
+}
+
 /**
  * Issue counts per project and status over the scope's projects, one grouped
  * query: how many issues, how many were updated at or after `since`, and the
@@ -1388,25 +1419,22 @@ export async function countIssuesByProjectFor(
 }
 
 /**
- * listAllIssues for an explicit scope (the assistant worker has no session):
- * the global Issues page's list and search over the scope's projects. A
- * `projectId` filter naming an invisible project matches nothing.
+ * The WHERE of the issue list for `query` over the scope's projects (joined
+ * with `projects`, which the search reads). `byStatus: false` leaves the
+ * status out: the board's counts group by it instead.
  */
-export async function listAllIssuesFor(
+function issueListWhere(
   scope: AccessScope,
-  query: IssueQuery = {}
-): Promise<IssuePage> {
-  const assigneeUser = alias(userTable, "assignee_user");
-  const creatorUser = alias(userTable, "creator_user");
-
+  query: IssueQuery,
+  byStatus = true
+): SQL | undefined {
   const conditions: SQL[] = [];
   const visible = scopedProjectFilter(scope, issues.projectId);
   if (visible) conditions.push(visible);
   const q = query.q?.trim();
   if (q) {
-    // Literal text, as the board's client-side matchesIssueSearch: `%`, `_`
-    // and `\` are escaped (`\` is ILIKE's default escape character), so
-    // "user_id" does not also find "userXid".
+    // Literal text: `%`, `_` and `\` are escaped (`\` is ILIKE's default
+    // escape character), so "user_id" does not also find "userXid".
     const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
     const search = or(
       ilike(issues.title, pattern),
@@ -1422,11 +1450,13 @@ export async function listAllIssuesFor(
   }
   // Every filter value arrives from the URL: validate before it reaches SQL so
   // a junk enum value is ignored rather than throwing a 22P02 from Postgres.
-  const listed = enumMembers(issueStatusSchema, query.statuses);
-  const statuses = listed.length
-    ? listed
-    : resolveStatusFilter(query.status, query.view ?? "table");
-  if (statuses) conditions.push(inArray(issues.status, [...statuses]));
+  if (byStatus) {
+    const listed = enumMembers(issueStatusSchema, query.statuses);
+    const statuses = listed.length
+      ? listed
+      : resolveStatusFilter(query.status, query.view ?? "table");
+    if (statuses) conditions.push(inArray(issues.status, [...statuses]));
+  }
   const priority = issuePrioritySchema.safeParse(query.priority);
   if (priority.success) conditions.push(eq(issues.priority, priority.data));
   const types = enumMembers(issueTypeSchema, query.types);
@@ -1487,7 +1517,22 @@ export async function listAllIssuesFor(
       )
     );
   }
-  const where = conditions.length ? and(...conditions) : undefined;
+  return conditions.length ? and(...conditions) : undefined;
+}
+
+/**
+ * listAllIssues for an explicit scope (the assistant worker has no session):
+ * the global Issues page's list and search over the scope's projects. A
+ * `projectId` filter naming an invisible project matches nothing.
+ */
+export async function listAllIssuesFor(
+  scope: AccessScope,
+  query: IssueQuery = {}
+): Promise<IssuePage> {
+  const assigneeUser = alias(userTable, "assignee_user");
+  const creatorUser = alias(userTable, "creator_user");
+
+  const where = issueListWhere(scope, query);
 
   const ascending = query.desc === false;
   const dir = ascending ? "asc" : "desc";

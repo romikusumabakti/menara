@@ -15,6 +15,7 @@ import {
   bulkDeleteIssues,
   bulkSetAssignee,
   bulkSetStatus,
+  countIssuesByStatus,
   createIssue,
   deleteComment,
   deleteIssue,
@@ -68,6 +69,18 @@ const issueQuerySchema = z.object({
   cursor: z.string().max(512).optional(),
 });
 
+// The board's column totals: the list's filters without the status (the
+// columns are the statuses), the sort or the paging.
+const issueCountQuerySchema = issueQuerySchema.omit({
+  status: true,
+  view: true,
+  sort: true,
+  desc: true,
+  offset: true,
+  limit: true,
+  cursor: true,
+});
+
 export const issuesRouter = sessionRouter()
   .get("/get-open-issue-counts", async (c) =>
     c.json(await getOpenIssueCounts())
@@ -107,6 +120,9 @@ export const issuesRouter = sessionRouter()
   )
   .get("/list-all-issues", jsonQuery(issueQuerySchema), async (c) =>
     c.json(await listAllIssues(c.req.valid("query")))
+  )
+  .get("/count-issues-by-status", jsonQuery(issueCountQuerySchema), async (c) =>
+    c.json(await countIssuesByStatus(c.req.valid("query")))
   )
   .get(
     "/list-issues",

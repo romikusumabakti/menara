@@ -2925,6 +2925,26 @@
     "saveNotSaved": "Not saved",
     "saveRetry": "Retry"
   },
+  "issueTimeline": {
+    "filterLabel": "Activity filter",
+    "all": "All activity",
+    "commentsOnly": "Comments",
+    "someone": "Someone",
+    "changed": "changed {field}",
+    "editedDescription": "edited the description",
+    "none": "None",
+    "deleted": "(deleted)",
+    "field": {
+      "status": "status",
+      "assignee": "assignee",
+      "priority": "priority",
+      "type": "type",
+      "parent": "parent",
+      "labels": "labels",
+      "environment": "environment",
+      "title": "title"
+    }
+  },
   "projectMembers": {
     "selectUser": "Select a user…",
     "add": "Add",

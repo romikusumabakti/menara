@@ -332,6 +332,42 @@ describe.skipIf(!enabled)("issue events on Postgres", () => {
     expect(await events(created.data.id)).toHaveLength(after.length);
   });
 
+  it("marks a value whose row was deleted as missing, not as none", async () => {
+    const { updateIssueFor } = await service();
+    const parent = await seedIssue();
+    const leaver = crypto.randomUUID();
+    await d.insert(schema.users).values({
+      id: leaver,
+      name: "Leaver",
+      email: "leaver@example.com",
+      role: "engineer",
+    });
+    const issue = await seedIssue({ assigneeId: leaver });
+    await updateIssueFor(await scope(ADA), issue.id, {
+      assigneeId: null,
+      parentId: parent.id,
+    });
+    await d.delete(schema.issues).where(eq(schema.issues.id, parent.id));
+    await d.delete(schema.users).where(eq(schema.users.id, leaver));
+    const byField = Object.fromEntries(
+      (await events(issue.id)).map((e) => [e.field, e])
+    );
+    // assignee: from a deleted user, to nobody.
+    expect(byField.assignee).toMatchObject({
+      from: null,
+      fromMissing: true,
+      to: null,
+      toMissing: false,
+    });
+    // parent: from nobody, to a deleted issue.
+    expect(byField.parent).toMatchObject({
+      from: null,
+      fromMissing: false,
+      to: null,
+      toMissing: true,
+    });
+  });
+
   it("reads a deleted actor as null and appears on the detail", async () => {
     const { setIssueStatusFor, getIssueDetailFor } = await service();
     const issue = await seedIssue();

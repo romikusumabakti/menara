@@ -82,6 +82,7 @@ import {
   IssuePropertiesSidebar,
   IssuePropertyChips,
 } from "./issue-detail-properties";
+import { IssueTimeline } from "./issue-timeline";
 
 type EnvOption = { id: string; name: string };
 type TextField = "title" | "description";
@@ -1076,26 +1077,29 @@ function IssueDetailView({
               </span>
             </span>
 
-            {issue.comments.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("noComments")}</p>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {threads.map(({ root, replies }) => (
-                  <CommentThread
-                    key={root.id}
-                    issueId={issue.id}
-                    root={root}
-                    replies={replies}
-                    canEdit={canEdit}
-                    users={users}
-                    viewerId={viewerId}
-                    links={links}
-                    revealId={revealId}
-                    highlightedId={highlightedId}
-                  />
-                ))}
-              </ul>
-            )}
+            <IssueTimeline
+              threads={threads}
+              events={issue.events}
+              empty={
+                <p className="text-sm text-muted-foreground">
+                  {t("noComments")}
+                </p>
+              }
+              renderThread={({ root, replies }) => (
+                <CommentThread
+                  key={root.id}
+                  issueId={issue.id}
+                  root={root}
+                  replies={replies}
+                  canEdit={canEdit}
+                  users={users}
+                  viewerId={viewerId}
+                  links={links}
+                  revealId={revealId}
+                  highlightedId={highlightedId}
+                />
+              )}
+            />
 
             {canEdit ? (
               <div

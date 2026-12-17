@@ -2925,6 +2925,26 @@
     "saveNotSaved": "Belum tersimpan",
     "saveRetry": "Coba lagi"
   },
+  "issueTimeline": {
+    "filterLabel": "Filter aktivitas",
+    "all": "Semua aktivitas",
+    "commentsOnly": "Komentar",
+    "someone": "Seseorang",
+    "changed": "mengubah {field}",
+    "editedDescription": "mengubah deskripsi",
+    "none": "Tidak ada",
+    "deleted": "(dihapus)",
+    "field": {
+      "status": "status",
+      "assignee": "penerima tugas",
+      "priority": "prioritas",
+      "type": "tipe",
+      "parent": "induk",
+      "labels": "label",
+      "environment": "environment",
+      "title": "judul"
+    }
+  },
   "projectMembers": {
     "selectUser": "Pilih pengguna…",
     "add": "Tambah",

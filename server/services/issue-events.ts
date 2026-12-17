@@ -25,6 +25,11 @@ export type IssueEventView = {
   field: IssueEventField;
   from: string | null;
   to: string | null;
+  /** True when `from` / `to` held an id that no longer resolves (a deleted
+   *  user, environment, parent or label): the value reads as null but was not
+   *  "none". */
+  fromMissing: boolean;
+  toMissing: boolean;
   /** A Menara user; a Jira account with no Menara user (name only); null when
    *  the user was deleted and no name was kept. */
   actor:
@@ -112,7 +117,8 @@ export async function recordIssueEvents(
  * An issue's events, oldest first (the newest `limit` of them), with ids of
  * Menara events resolved to display names: assignee to the person's name,
  * environment to its name, parent to its issue key, labels to a comma-joined
- * list of names. An id that no longer resolves reads as null.
+ * list of names. An id that no longer resolves reads as null with the matching
+ * `fromMissing` / `toMissing` set.
  */
 export async function listIssueEvents(
   issueId: string,
@@ -193,30 +199,41 @@ export async function listIssueEvents(
   const resolve = (
     r: { field: string; source: string },
     value: string | null
-  ): string | null => {
+  ): { value: string | null; missing: boolean } => {
     if (value === null || r.source !== "menara" || !(r.field in names)) {
-      return value;
+      return { value, missing: false };
     }
     const map = names[r.field];
-    if (!map) return value;
+    if (!map) return { value, missing: false };
     if (r.field === "labels") {
       const found = value.split(",").flatMap((id) => map.get(id) ?? []);
-      return found.length > 0 ? found.join(", ") : null;
+      return found.length > 0
+        ? { value: found.join(", "), missing: false }
+        : { value: null, missing: true };
     }
-    return map.get(value) ?? null;
+    const name = map.get(value);
+    return name === undefined
+      ? { value: null, missing: true }
+      : { value: name, missing: false };
   };
 
-  return rows.map((r) => ({
-    id: r.id,
-    field: r.field as IssueEventField,
-    from: resolve(r, r.from),
-    to: resolve(r, r.to),
-    actor: r.userId
-      ? { id: r.userId, name: r.userName ?? "", image: r.userImage }
-      : r.actorName
-        ? { name: r.actorName }
-        : null,
-    at: r.at.toISOString(),
-    source: r.source as "menara" | "jira",
-  }));
+  return rows.map((r) => {
+    const from = resolve(r, r.from);
+    const to = resolve(r, r.to);
+    return {
+      id: r.id,
+      field: r.field as IssueEventField,
+      from: from.value,
+      to: to.value,
+      fromMissing: from.missing,
+      toMissing: to.missing,
+      actor: r.userId
+        ? { id: r.userId, name: r.userName ?? "", image: r.userImage }
+        : r.actorName
+          ? { name: r.actorName }
+          : null,
+      at: r.at.toISOString(),
+      source: r.source as "menara" | "jira",
+    };
+  });
 }

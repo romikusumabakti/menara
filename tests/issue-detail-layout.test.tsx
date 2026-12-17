@@ -132,6 +132,7 @@ function issueFixture(over: Partial<Record<string, unknown>> = {}) {
     labels: [],
     parent: null,
     children: [],
+    events: [],
     ...over,
   } as unknown as IssueDetail;
 }

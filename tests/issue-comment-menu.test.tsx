@@ -113,6 +113,7 @@ function issueFixture(comments: Comment[]) {
     parent: null,
     children: [],
     jiraStatusMap: null,
+    events: [],
   } as unknown as IssueDetail;
 }
 

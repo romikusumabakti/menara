@@ -2925,6 +2925,26 @@
     "saveNotSaved": "لم يُحفظ",
     "saveRetry": "إعادة المحاولة"
   },
+  "issueTimeline": {
+    "filterLabel": "تصفية النشاط",
+    "all": "كل النشاط",
+    "commentsOnly": "التعليقات",
+    "someone": "شخص ما",
+    "changed": "غيّر {field}",
+    "editedDescription": "عدّل الوصف",
+    "none": "لا شيء",
+    "deleted": "(محذوف)",
+    "field": {
+      "status": "الحالة",
+      "assignee": "المسؤول",
+      "priority": "الأولوية",
+      "type": "النوع",
+      "parent": "العنصر الأب",
+      "labels": "التصنيفات",
+      "environment": "البيئة",
+      "title": "العنوان"
+    }
+  },
   "projectMembers": {
     "selectUser": "اختر مستخدمًا…",
     "add": "إضافة",

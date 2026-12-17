@@ -2925,6 +2925,26 @@
     "saveNotSaved": "未保存",
     "saveRetry": "重试"
   },
+  "issueTimeline": {
+    "filterLabel": "活动筛选",
+    "all": "全部活动",
+    "commentsOnly": "评论",
+    "someone": "某人",
+    "changed": "更改了{field}",
+    "editedDescription": "编辑了描述",
+    "none": "无",
+    "deleted": "(已删除)",
+    "field": {
+      "status": "状态",
+      "assignee": "经办人",
+      "priority": "优先级",
+      "type": "类型",
+      "parent": "父级",
+      "labels": "标签",
+      "environment": "环境",
+      "title": "标题"
+    }
+  },
   "projectMembers": {
     "selectUser": "选择用户…",
     "add": "添加",

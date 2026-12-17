@@ -2925,6 +2925,26 @@
     "saveNotSaved": "No guardado",
     "saveRetry": "Reintentar"
   },
+  "issueTimeline": {
+    "filterLabel": "Filtro de actividad",
+    "all": "Toda la actividad",
+    "commentsOnly": "Comentarios",
+    "someone": "Alguien",
+    "changed": "cambió {field}",
+    "editedDescription": "editó la descripción",
+    "none": "Ninguno",
+    "deleted": "(eliminado)",
+    "field": {
+      "status": "el estado",
+      "assignee": "el responsable",
+      "priority": "la prioridad",
+      "type": "el tipo",
+      "parent": "el padre",
+      "labels": "las etiquetas",
+      "environment": "el entorno",
+      "title": "el título"
+    }
+  },
   "projectMembers": {
     "selectUser": "Selecciona un usuario…",
     "add": "Añadir",

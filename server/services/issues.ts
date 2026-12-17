@@ -1796,15 +1796,18 @@ export async function listAllIssuesFor(
           creatorName: creatorUser.name,
           creatorImage: creatorUser.image,
           environmentName: environments.name,
-          // True when the issue's Jira status is the default one its project
-          // link maps to the issue's Menara status (the board's chip adds
-          // nothing then). False without a link, a map or a Jira status.
+          // True when the issue's Jira status is the default entry for the
+          // issue's own Menara status in its project link's map (the board's
+          // chip adds nothing then). False when they disagree (moved in
+          // Menara, Jira not caught up: the chip shows), and without a link,
+          // a map or a Jira status.
           jiraStatusIsDefault: sql<boolean>`coalesce((
             select bool_or((entry ->> 'isDefault')::boolean)
             from ${jiraProjectLinks} as link,
               jsonb_array_elements(link.status_map) as entry
             where link.project_id = ${issues.projectId}
               and entry ->> 'id' = ${issues.jiraStatusId}
+              and entry ->> 'status' = ${issues.status}::text
           ), false)`,
           position: keysetPosition(keys),
         })

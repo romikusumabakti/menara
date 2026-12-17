@@ -423,13 +423,18 @@ describe.skipIf(!enabled)("issue list filters on Postgres", () => {
         },
       ],
     });
-    const mk = (n: number, title: string, jiraStatusId: string | null) =>
+    const mk = (
+      n: number,
+      title: string,
+      jiraStatusId: string | null,
+      status: "open" | "in_progress" = "open"
+    ) =>
       d.insert(schema.issues).values({
         projectId: linked,
         number: n,
         title,
         createdById: ADMIN,
-        status: "open",
+        status,
         jiraStatusId,
         jiraStatusName: jiraStatusId ? `name-${jiraStatusId}` : null,
       });
@@ -437,6 +442,8 @@ describe.skipIf(!enabled)("issue list filters on Postgres", () => {
     await mk(2, "linked-other", "11");
     await mk(3, "linked-unmapped", "99");
     await mk(4, "linked-no-jira-status", null);
+    // Moved in Menara, Jira still on open's default: they disagree.
+    await mk(5, "linked-moved-in-menara", "10", "in_progress");
     const page = await listAllIssuesFor(scope, {
       status: "all",
       projectId: linked,
@@ -445,12 +452,15 @@ describe.skipIf(!enabled)("issue list filters on Postgres", () => {
       page.rows.map((r) => [r.title, r.jiraStatusIsDefault])
     );
     // A non-stock default ("Backlog") counts; other mapped, unmapped and
-    // missing statuses do not; a project without a link never does.
+    // missing statuses do not, nor a default of another Menara status (the
+    // chip shows exactly when Jira and Menara disagree); a project without a
+    // link never does.
     expect(flag).toEqual({
       "linked-default": true,
       "linked-other": false,
       "linked-unmapped": false,
       "linked-no-jira-status": false,
+      "linked-moved-in-menara": false,
     });
     const unlinked = await listAllIssuesFor(scope, {
       status: "all",

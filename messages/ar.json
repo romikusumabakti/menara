@@ -2350,6 +2350,7 @@
     "attachmentUploadFailed": "تعذّر حفظ الملف. حاول مرة أخرى.",
     "commentAttachmentInvalid": "أحد الملفات ليس من رفعك لهذا التعليق. أرفقه مرة أخرى.",
     "commentPushNotFailed": "هذا التعليق لا ينتظر إعادة المحاولة.",
+    "commentBodyIncomplete": "كان هذا التعليق مقتطعًا أو به أسطر مخفية عندما قرأته. عدّله في صفحة المشكلة.",
     "jiraAttachmentUploadFailed": "تعذّر رفع ملف إلى Jira، لذا لم يُرسل التعليق إليه.",
     "attachmentInComment": "هذا الملف تابع لتعليق. عدّل التعليق أو احذفه لإزالته."
   },

@@ -2350,6 +2350,7 @@
     "attachmentUploadFailed": "No se pudo guardar el archivo. Inténtalo de nuevo.",
     "commentAttachmentInvalid": "Uno de los archivos no es una subida tuya para este comentario. Adjúntalo de nuevo.",
     "commentPushNotFailed": "Este comentario no está esperando un reintento.",
+    "commentBodyIncomplete": "Este comentario estaba recortado o tenía líneas ocultas cuando lo leíste. Edítalo en la página de la incidencia.",
     "jiraAttachmentUploadFailed": "No se pudo subir un archivo a Jira, así que el comentario no se envió allí.",
     "attachmentInComment": "Este archivo pertenece a un comentario. Edita o elimina el comentario para quitarlo."
   },

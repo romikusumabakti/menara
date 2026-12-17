@@ -1,5 +1,6 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
+import { COMMENT_PUSH_STUCK_AFTER_MS } from "@/lib/comment-push-state";
 import { db } from "@/lib/db";
 import {
   issueAttachments,
@@ -17,6 +18,7 @@ import {
   unescapeMentionLabel,
 } from "@/lib/mentions";
 import { notifyJiraPushFailed } from "@/lib/notifications";
+import { pendingJobData } from "@/lib/queue";
 import { getObjectBytes } from "@/lib/storage";
 import { ISSUE_ATTACHMENT_MAX_BYTES } from "@/lib/validation";
 import { loadAccountByUserId } from "./accounts";
@@ -652,6 +654,21 @@ export async function attachmentPushOptions(
   return { files: byId, contentUrl, mediaIds };
 }
 
+/**
+ * The push columns of a comment for a new state: `push_state_at` is when it
+ * was set (null with the state), so a stuck `pending` can be told apart.
+ */
+export function pushStateValues(
+  pushState: "pending" | "failed" | null,
+  pushError: string | null = null
+): {
+  pushState: "pending" | "failed" | null;
+  pushError: string | null;
+  pushStateAt: Date | null;
+} {
+  return { pushState, pushError, pushStateAt: pushState ? new Date() : null };
+}
+
 /** A comment's push outcome on its row (a tombstone keeps none). */
 async function setPushState(
   commentId: string,
@@ -660,10 +677,62 @@ async function setPushState(
 ): Promise<void> {
   await db
     .update(issueComments)
-    .set({ pushState, pushError })
+    .set(pushStateValues(pushState, pushError))
     .where(
       and(eq(issueComments.id, commentId), isNull(issueComments.deletedAt))
     );
+}
+
+/** The comments some push job still waits to run, or is running, for. */
+async function commentsWithLivePushJob(): Promise<Set<string>> {
+  const jobs = await pendingJobData("jira/push.comment");
+  return new Set(jobs.map((job) => job.commentId));
+}
+
+/** Whether a push job for the comment is still queued or running. */
+export async function commentPushJobLive(commentId: string): Promise<boolean> {
+  return (await commentsWithLivePushJob()).has(commentId);
+}
+
+/**
+ * The push sweep (job `issues/comment-push.sweep`): a comment `pending` for
+ * COMMENT_PUSH_STUCK_AFTER_MS whose push job is gone (a worker that died, an
+ * older build's worker that never clears the state, a Retry the queue
+ * dropped) becomes `failed` / jiraUnavailable, so the page offers Retry
+ * instead of "Sending to Jira…" for ever. A state set again meanwhile (a
+ * Retry) is left alone. Answers how many it failed.
+ */
+export async function failStuckCommentPushes(
+  now: Date = new Date()
+): Promise<number> {
+  const stuckBefore = new Date(now.getTime() - COMMENT_PUSH_STUCK_AFTER_MS);
+  const stale = and(
+    eq(issueComments.pushState, "pending"),
+    isNull(issueComments.deletedAt),
+    or(
+      isNull(issueComments.pushStateAt),
+      lt(issueComments.pushStateAt, stuckBefore)
+    )
+  );
+  const candidates = await db
+    .select({ id: issueComments.id })
+    .from(issueComments)
+    .where(stale);
+  if (candidates.length === 0) return 0;
+  const live = await commentsWithLivePushJob();
+  const stuck = candidates.map((c) => c.id).filter((id) => !live.has(id));
+  if (stuck.length === 0) return 0;
+  const failed = await db
+    .update(issueComments)
+    .set(pushStateValues("failed", "jiraUnavailable"))
+    .where(and(inArray(issueComments.id, stuck), stale))
+    .returning({ id: issueComments.id });
+  if (failed.length > 0) {
+    console.info(
+      `[issues] ${failed.length} comment push(es) stuck pending marked failed`
+    );
+  }
+  return failed.length;
 }
 
 /** The stable code a failed comment push is stored with. */
@@ -676,12 +745,16 @@ function pushFailureCode(
   return writeRefusal(error).code;
 }
 
-/** Worth another automatic try: not a refusal Jira will repeat. */
+/**
+ * Worth another automatic try: not a refusal Jira will repeat. A file
+ * upload never is: its bytes may have reached Jira (a timeout, a 5xx after
+ * the write), so a job retry could attach the same file twice; the comment
+ * fails instead and the person's Retry sends it again.
+ */
 function isTransient(error: unknown): boolean {
-  const cause =
-    error instanceof AttachmentUploadError ? error.cause : (error as unknown);
-  if (!(cause instanceof JiraError)) return true;
-  return cause.status === 0 || cause.status === 429 || cause.status >= 500;
+  if (error instanceof AttachmentUploadError) return false;
+  if (!(error instanceof JiraError)) return true;
+  return error.status === 0 || error.status === 429 || error.status >= 500;
 }
 
 /**

@@ -14,6 +14,7 @@ const {
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
   scheduleCommentDraftPrune,
+  scheduleCommentPushSweep,
   scheduleDiskCheck,
   scheduleEnvironmentArchivePrune,
   scheduleInstanceBackup,
@@ -115,6 +116,20 @@ it("registers the daily comment file prune under one id, in the instance zone", 
         name: "issues/comment-drafts.prune",
         data: {},
       }),
+    ]);
+  }
+});
+
+it("registers the comment push sweep every 5 minutes, under one id", async () => {
+  upsert.mockClear();
+  await scheduleCommentPushSweep();
+  await scheduleCommentPushSweep();
+  expect(upsert).toHaveBeenCalledTimes(2);
+  for (const call of upsert.mock.calls as unknown[][]) {
+    expect(call).toEqual([
+      "issues-comment-push-sweep",
+      { every: 5 * 60_000 },
+      expect.objectContaining({ name: "issues/comment-push.sweep", data: {} }),
     ]);
   }
 });

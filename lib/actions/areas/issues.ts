@@ -13,6 +13,7 @@ import type {
   AgentOutputFilter,
 } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
+import { commentBodyShownWhole } from "@/lib/assistant/tools/issues";
 import { MAX_EMOJI_INPUT_LENGTH } from "@/lib/emoji";
 import { ISSUE_FILTER_KEYS } from "@/lib/issue-query";
 import {
@@ -801,7 +802,7 @@ const commentEditActions = [
     mcpName: "update_issue_comment",
     mcpTitle: "Edit a comment",
     description:
-      "Replace the text of one of the person's own comments on an issue (Markdown, mentions as [@Name](/people/<id>)). Only the comment's author may; a comment synced with Jira is changed in Jira first, and only while the project's Jira link sends changes back (else refused, coded commentPushDisabled). If Jira refuses (jiraCommentRefused) or cannot be reached (jiraUnavailable), nothing changes. People newly mentioned are notified.",
+      "Replace the text of one of the person's own comments on an issue (Markdown, mentions as [@Name](/people/<id>)). Start from the body get_issue shows and keep its file links (/api/issues/attachments/<id>); files the new text no longer links stay attached. A comment get_issue marks bodyComplete false (cut or with redacted lines) cannot be edited here: refused, coded commentBodyIncomplete (the person edits it on the issue page). Only the comment's author may; a comment synced with Jira is changed in Jira first, and only while the project's Jira link sends changes back (else refused, coded commentPushDisabled). If Jira refuses (jiraCommentRefused) or cannot be reached (jiraUnavailable), nothing changes. People newly mentioned are notified.",
     input: z.object({
       key: issueKey,
       commentId,
@@ -818,11 +819,15 @@ const commentEditActions = [
     params: (input) => ({ issue: input.key }),
     run: async (scope, input) => {
       const issue = await issueOf(scope, input.key);
+      // The agent read the body through get_issue: it keeps the files its
+      // text no longer links, and may not rewrite a body it saw cut.
       const { editedAt } = await updateCommentFor(
         scope,
         input.commentId,
         input.body,
-        issue.id
+        issue.id,
+        [],
+        { sawWholeBody: commentBodyShownWhole }
       );
       return { issue: issue.key, commentId: input.commentId, editedAt };
     },

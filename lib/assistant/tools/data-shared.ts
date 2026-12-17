@@ -63,6 +63,14 @@ export function safeText(
   };
 }
 
+/** Whether safeText gives `text` back whole: nothing redacted, nothing cut. */
+export function shownWhole(text: string, maxBytes = MAX_SHORT_TEXT): boolean {
+  const redacted = redactSecretLines(text);
+  return (
+    redacted.redacted === 0 && !capBytes(redacted.text, maxBytes).truncated
+  );
+}
+
 export function withWithheld(meta: ToolMeta, withheld: number): ToolMeta {
   return withheld > 0 ? { ...meta, withheld } : meta;
 }

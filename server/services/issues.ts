@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   and,
   asc,
@@ -48,6 +49,7 @@ import {
 } from "@/lib/assignees";
 import { requireSession } from "@/lib/auth-session";
 import { projectScope, requireProjectPermission } from "@/lib/authz";
+import { COMMENT_PUSH_RETRYABLE_AFTER_MS } from "@/lib/comment-push-state";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -83,12 +85,14 @@ import {
 } from "@/lib/issue-query";
 import { resolveStatusTarget, statusEditColumns } from "@/lib/jira/mapping";
 import {
+  commentPushJobLive,
   deleteJiraAttachments,
   JiraWriteRefusedError,
   loadCommentFiles,
   type PushableField,
   pushCommentDelete,
   pushCommentEdit,
+  pushStateValues,
 } from "@/lib/jira/push";
 import {
   decodeKeysetCursor,
@@ -173,15 +177,27 @@ async function enqueueJiraPush<N extends "jira/push.issue">(
 }
 
 /**
- * Queue the Jira push of a comment. One job per comment at a time (its id is
- * the job id), so a Retry while a try is queued or running does not post
- * the comment twice. Throws when the queue is down.
+ * Queue the Jira push of a comment. The first push is keyed by the comment
+ * (`jira-push-comment-<id>`); a Retry (`retry`) gets a job id of its own, so
+ * it is not swallowed by the last try's job still holding that key while it
+ * finishes. Retry only runs once no push job for the comment is live, or
+ * after one failed (which ends its job's writes), so the comment is never
+ * posted twice. Throws when the queue is down.
  */
-async function enqueueCommentPush(commentId: string): Promise<void> {
+async function enqueueCommentPush(
+  commentId: string,
+  retry = false
+): Promise<void> {
   await enqueue(
     "jira/push.comment",
     { commentId },
-    { attempts: 3, backoffMs: 5_000, jobId: `jira-push-comment-${commentId}` }
+    {
+      attempts: 3,
+      backoffMs: 5_000,
+      jobId: retry
+        ? `jira-push-comment-${commentId}-retry-${randomUUID()}`
+        : `jira-push-comment-${commentId}`,
+    }
   );
 }
 
@@ -998,15 +1014,28 @@ const MAX_COMMENT_LENGTH = 20_000;
  *
  * Files: `attachmentIds` are drafts the author uploaded for this edit
  * (attached with it; uploaded to Jira first for a comment in Jira, a refusal
- * is jiraAttachmentUploadFailed). A file of the comment the new body no
- * longer names is removed: its row, its object and its copy in Jira.
+ * is jiraAttachmentUploadFailed). With `dropUnnamedFiles` (the page's
+ * editor, which shows the whole body) a file of the comment the new body no
+ * longer names is removed: its row, its object and its copy in Jira. Without
+ * it (an agent's edit) those files are kept.
+ *
+ * `sawWholeBody` (an agent's edit) tells whether the caller could read the
+ * stored body whole; when not (cut or redacted), the edit would write back
+ * a partial text and is refused, 409 commentBodyIncomplete.
+ *
+ * A comment in Jira whose push had failed is up to date once Jira took the
+ * edit: its push state is cleared with it.
  */
 export async function updateCommentFor(
   scope: AccessScope,
   commentId: string,
   body: string,
   issueId?: string,
-  attachmentIds: readonly string[] = []
+  attachmentIds: readonly string[] = [],
+  options: {
+    dropUnnamedFiles?: boolean;
+    sawWholeBody?: (storedBody: string) => boolean;
+  } = {}
 ): Promise<{ id: string; editedAt: string | null }> {
   const trimmed = (body ?? "").trim();
   if (!trimmed || trimmed.length > MAX_COMMENT_LENGTH) {
@@ -1019,6 +1048,14 @@ export async function updateCommentFor(
   // our read and our write; the write then misses and the pass is redone.
   for (let pass = 1; ; pass++) {
     const comment = await writableComment(scope, commentId, issueId);
+    if (options.sawWholeBody && !options.sawWholeBody(comment.body)) {
+      const t = await getServerTranslator("actionErrors");
+      throw new CodedHTTPException(
+        409,
+        "commentBodyIncomplete",
+        t("commentBodyIncomplete")
+      );
+    }
     const current = await loadCommentFiles(comment.id);
     const currentIds = new Set(current.map((f) => f.id));
     const drafts = await draftFiles(
@@ -1026,8 +1063,10 @@ export async function updateCommentFor(
       comment.issueId,
       attachmentIds.filter((id) => !currentIds.has(id.toLowerCase()))
     );
-    const kept = current.filter((f) => named.has(f.id));
-    const dropped = current.filter((f) => !named.has(f.id));
+    const keeps = (f: { id: string }) =>
+      named.has(f.id) || !options.dropUnnamedFiles;
+    const kept = current.filter(keeps);
+    const dropped = current.filter((f) => !keeps(f));
     if (
       trimmed === comment.body &&
       drafts.length === 0 &&
@@ -1047,7 +1086,12 @@ export async function updateCommentFor(
     const stored = await db.transaction(async (tx) => {
       const [row] = await tx
         .update(issueComments)
-        .set({ body: trimmed, editedAt })
+        .set({
+          body: trimmed,
+          editedAt,
+          // Jira took this body (above): nothing is left to send.
+          ...(comment.jiraCommentId ? pushStateValues(null) : {}),
+        })
         .where(
           and(
             eq(issueComments.id, comment.id),
@@ -1179,8 +1223,7 @@ export async function deleteCommentFor(
           .set({
             body: "",
             deletedAt: new Date(),
-            pushState: null,
-            pushError: null,
+            ...pushStateValues(null),
           })
           .where(unchanged)
           .returning({ id: issueComments.id });
@@ -1209,6 +1252,7 @@ export async function deleteCommentFor(
   }
 }
 
+/** The page's edit: its editor shows the whole body, so it may drop files. */
 export async function updateComment(
   commentId: string,
   body: string,
@@ -1219,16 +1263,19 @@ export async function updateComment(
     commentId,
     body,
     undefined,
-    attachmentIds
+    attachmentIds,
+    { dropUnnamedFiles: true }
   );
 }
 
 /**
  * Send a comment whose Jira push failed again (the "Not sent to Jira ·
  * Retry" badge): it goes back to `pending` and a push job is queued. Anyone
- * who may write the issue can retry. A comment whose push did not fail is
- * 409 commentPushNotFailed; a deleted one 409 commentDeleted. `issueId`
- * pins the comment to the issue an agent named.
+ * who may write the issue can retry. A comment `pending` for
+ * COMMENT_PUSH_RETRYABLE_AFTER_MS with no live push job (a worker that died,
+ * a job that never cleared it) counts as failed. Any other comment is 409
+ * commentPushNotFailed; a deleted one 409 commentDeleted. `issueId` pins
+ * the comment to the issue an agent named.
  */
 export async function retryCommentPushFor(
   scope: AccessScope,
@@ -1242,6 +1289,7 @@ export async function retryCommentPushFor(
       issueId: issueComments.issueId,
       deletedAt: issueComments.deletedAt,
       pushState: issueComments.pushState,
+      pushStateAt: issueComments.pushStateAt,
       projectId: issues.projectId,
     })
     .from(issueComments)
@@ -1262,17 +1310,32 @@ export async function retryCommentPushFor(
   );
   if (row.deletedAt) return commentDeleted();
   const t = await getServerTranslator("actionErrors");
-  const [claimed] = await db
-    .update(issueComments)
-    .set({ pushState: "pending", pushError: null })
-    .where(
-      and(
-        eq(issueComments.id, row.id),
-        eq(issueComments.pushState, "failed"),
-        isNull(issueComments.deletedAt)
-      )
+  const staleBefore = new Date(Date.now() - COMMENT_PUSH_RETRYABLE_AFTER_MS);
+  const stalePending = and(
+    eq(issueComments.pushState, "pending"),
+    or(
+      isNull(issueComments.pushStateAt),
+      lt(issueComments.pushStateAt, staleBefore)
     )
-    .returning({ id: issueComments.id });
+  );
+  // A stale `pending` whose job is still queued or running is left to it.
+  const live =
+    row.pushState === "pending" &&
+    (row.pushStateAt === null || row.pushStateAt < staleBefore) &&
+    (await commentPushJobLive(row.id));
+  const [claimed] = live
+    ? []
+    : await db
+        .update(issueComments)
+        .set(pushStateValues("pending"))
+        .where(
+          and(
+            eq(issueComments.id, row.id),
+            or(eq(issueComments.pushState, "failed"), stalePending),
+            isNull(issueComments.deletedAt)
+          )
+        )
+        .returning({ id: issueComments.id });
   if (!claimed) {
     throw new CodedHTTPException(
       409,
@@ -1281,12 +1344,12 @@ export async function retryCommentPushFor(
     );
   }
   try {
-    await enqueueCommentPush(row.id);
+    await enqueueCommentPush(row.id, true);
   } catch (error) {
     console.error("Failed to queue a comment push retry:", error);
     await db
       .update(issueComments)
-      .set({ pushState: "failed", pushError: "jiraUnavailable" })
+      .set(pushStateValues("failed", "jiraUnavailable"))
       .where(eq(issueComments.id, row.id));
     throw new CodedHTTPException(502, "jiraUnavailable", t("jiraUnavailable"));
   }
@@ -1397,7 +1460,7 @@ export async function addCommentFor(
             body: trimmed,
             parentId,
             // Waiting on its push job (lib/jira/push#pushComment).
-            pushState: pushOn ? "pending" : null,
+            ...pushStateValues(pushOn ? "pending" : null),
           })
           .returning({ id: issueComments.id }),
         "issue comment"
@@ -1420,7 +1483,7 @@ export async function addCommentFor(
       if (pushOn) {
         await db
           .update(issueComments)
-          .set({ pushState: "failed", pushError: "jiraUnavailable" })
+          .set(pushStateValues("failed", "jiraUnavailable"))
           .where(eq(issueComments.id, created.id));
       }
     }

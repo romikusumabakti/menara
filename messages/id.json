@@ -2350,6 +2350,7 @@
     "attachmentUploadFailed": "Berkas tidak dapat disimpan. Coba lagi.",
     "commentAttachmentInvalid": "Salah satu berkas bukan unggahan Anda untuk komentar ini. Lampirkan lagi.",
     "commentPushNotFailed": "Komentar ini tidak sedang menunggu dikirim ulang.",
+    "commentBodyIncomplete": "Komentar ini terpotong atau ada baris yang disembunyikan saat Anda membacanya. Edit di halaman isu.",
     "jiraAttachmentUploadFailed": "Sebuah berkas tidak dapat diunggah ke Jira, jadi komentar tidak dikirim ke sana.",
     "attachmentInComment": "Berkas ini milik sebuah komentar. Ubah atau hapus komentarnya untuk menghapus berkas."
   },

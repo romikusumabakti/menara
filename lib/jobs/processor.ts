@@ -67,7 +67,11 @@ import {
   enqueueChangelogBackfill,
   shouldStartChangelogBackfill,
 } from "@/lib/jira/changelog-backfill";
-import { pushComment, pushIssue } from "@/lib/jira/push";
+import {
+  failStuckCommentPushes,
+  pushComment,
+  pushIssue,
+} from "@/lib/jira/push";
 import { pullProject, syncIssueById } from "@/lib/jira/sync";
 import { CodedRunFailure } from "@/lib/jobs/coded-run-failure";
 import {
@@ -2268,6 +2272,9 @@ export async function processJob(job: Job): Promise<unknown> {
     case "issues/comment-drafts.prune":
       parseJobPayload(name, raw);
       return deleteStaleDrafts(new Date());
+    case "issues/comment-push.sweep":
+      parseJobPayload(name, raw);
+      return failStuckCommentPushes(new Date());
     case "assistant/temporary.prune":
       parseJobPayload(name, raw);
       return pruneTemporaryConversations();

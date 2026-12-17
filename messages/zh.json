@@ -2350,6 +2350,7 @@
     "attachmentUploadFailed": "无法保存文件。请重试。",
     "commentAttachmentInvalid": "其中一个文件不是你为此评论上传的。请重新附加。",
     "commentPushNotFailed": "此评论不需要重试。",
+    "commentBodyIncomplete": "你读取此评论时它被截断或有行被隐藏。请在问题页面上编辑。",
     "jiraAttachmentUploadFailed": "有文件无法上传到 Jira，因此评论未发送到 Jira。",
     "attachmentInComment": "此文件属于一条评论。请编辑或删除该评论来移除它。"
   },

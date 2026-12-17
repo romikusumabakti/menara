@@ -557,6 +557,35 @@ describe("get_issue", () => {
     ]);
   });
 
+  it("marks a comment body it cut or redacted bodyComplete false, and only that one", async () => {
+    const cores = fakeCores();
+    const at = new Date("2026-11-03T00:00:00Z");
+    cores.getIssueDetail.mockResolvedValue(
+      detail({
+        comments: [
+          { id: "c1", author: null, createdAt: at, body: "Short and whole" },
+          { id: "c2", author: null, createdAt: at, body: "x".repeat(5000) },
+          {
+            id: "c3",
+            author: null,
+            createdAt: at,
+            body: "Steps\npassword=hunter2",
+          },
+        ],
+      })
+    );
+    const result = await getIssueTool(contextFor(cores), "BETA-45", null);
+    const comments = (result.ok && result.data.comments) as Record<
+      string,
+      unknown
+    >[];
+    expect(comments.map((c) => [c.id, c.bodyComplete])).toEqual([
+      ["c1", undefined],
+      ["c2", false],
+      ["c3", false],
+    ]);
+  });
+
   it("returns the latest 50 change events with person refs", async () => {
     const cores = fakeCores();
     const events: Record<string, unknown>[] = Array.from(

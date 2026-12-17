@@ -975,6 +975,39 @@ describe("running the issue actions", () => {
   });
 
   it.each([
+    ["cut at get_issue's 4 KB", "x".repeat(5000)],
+    ["with a redacted line", "Steps\npassword=hunter2"],
+  ])(
+    "refuses to rewrite a comment get_issue showed %s, coded commentBodyIncomplete",
+    async (_case, body) => {
+      state.rows.issue_comments = [
+        {
+          id: COMMENT_ID,
+          issueId: ISSUE_ID,
+          projectId: PROJECT_ID,
+          authorId: USER_ID,
+          body,
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          editedAt: null,
+          deletedAt: null,
+          jiraCommentId: null,
+          jiraIssueId: null,
+        },
+      ];
+      await expect(
+        runAgentAction(caller(engineer), "issues.updateComment", {
+          key: "ACME-12",
+          commentId: COMMENT_ID,
+          body: "Shorter wording",
+        })
+      ).resolves.toMatchObject({
+        status: "refused",
+        code: "commentBodyIncomplete",
+      });
+    }
+  );
+
+  it.each([
     ["issues.removeReaction", "abc"],
     ["issues.addReaction", ""],
     ["issues.addReaction", "👍".repeat(40)],

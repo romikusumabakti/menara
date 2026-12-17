@@ -174,6 +174,9 @@ export type JobMap = {
   // Delete comment files uploaded but never posted, after a day
   // (repeatable; see scheduleCommentDraftPrune).
   "issues/comment-drafts.prune": Record<string, never>;
+  // Every 5 min: fail comment pushes stuck pending with no live job
+  // (repeatable; see scheduleCommentPushSweep).
+  "issues/comment-push.sweep": Record<string, never>;
   // Hourly: delete temporary assistant chats idle for 24 h
   // (repeatable; see scheduleAssistantTemporaryPrune).
   "assistant/temporary.prune": Record<string, never>;
@@ -672,6 +675,32 @@ export async function scheduleAssistantUploadPrune(
     { every: everyMs },
     {
       name: "assistant/uploads.prune",
+      data: {},
+      opts: {
+        attempts: 1,
+        removeOnComplete: { count: 20 },
+        removeOnFail: { count: 50 },
+      },
+    }
+  );
+}
+
+const COMMENT_PUSH_SWEEP_SCHEDULER_ID = "issues-comment-push-sweep";
+export const COMMENT_PUSH_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * Register the sweep that fails comment pushes stuck `pending`
+ * (lib/jira/push#failStuckCommentPushes). Keyed like the other schedulers,
+ * so every worker boot replaces it instead of stacking a second one.
+ */
+export async function scheduleCommentPushSweep(
+  everyMs: number = COMMENT_PUSH_SWEEP_INTERVAL_MS
+): Promise<void> {
+  await getQueue().upsertJobScheduler(
+    COMMENT_PUSH_SWEEP_SCHEDULER_ID,
+    { every: everyMs },
+    {
+      name: "issues/comment-push.sweep",
       data: {},
       opts: {
         attempts: 1,

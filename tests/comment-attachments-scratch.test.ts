@@ -38,6 +38,8 @@ const stub = vi.hoisted(() => ({
   failUpdate: null as null | (() => Error),
   enqueued: [] as { name: string; data: unknown; jobId?: string }[],
   failEnqueue: false,
+  // Comments a push job is still queued or running for (pendingJobData).
+  liveJobs: [] as string[],
   stored: [] as string[],
   deletedObjects: [] as string[],
 }));
@@ -51,6 +53,7 @@ vi.mock("@/lib/queue", async (importOriginal) => ({
     if (stub.failEnqueue) throw new Error("queue down");
     stub.enqueued.push({ name, data, jobId: opts?.jobId });
   },
+  pendingJobData: async () => stub.liveJobs.map((commentId) => ({ commentId })),
 }));
 vi.mock("@/lib/notifications/bus", () => ({
   publishNotification: async () => {},
@@ -219,6 +222,13 @@ describe.skipIf(!enabled)("comment attachments on Postgres", () => {
     if (!result.id) throw new Error(`comment not added: ${result.message}`);
     return result.id;
   };
+  /** Move a comment's push_state_at `minutes` into the past. */
+  const agePushState = async (id: string, minutes: number) => {
+    await d
+      .update(schema.issueComments)
+      .set({ pushStateAt: new Date(Date.now() - minutes * 60_000) })
+      .where(eq(schema.issueComments.id, id));
+  };
   const jiraError = async (status: number) => {
     const { JiraError } = await import("@/lib/jira/client");
     return new JiraError(status, "");
@@ -318,6 +328,7 @@ describe.skipIf(!enabled)("comment attachments on Postgres", () => {
     stub.failUpdate = null;
     stub.enqueued = [];
     stub.failEnqueue = false;
+    stub.liveJobs = [];
     stub.stored = [];
     stub.deletedObjects = [];
   });
@@ -531,6 +542,123 @@ describe.skipIf(!enabled)("comment attachments on Postgres", () => {
     });
   });
 
+  describe("stuck and failed pushes", () => {
+    it("stamps push_state_at with each state and clears it once pushed", async () => {
+      const { pushComment } = await import("@/lib/jira/push");
+      const issue = await seedIssue();
+      const before = Date.now();
+      const id = await post(issue.id, "Total is wrong");
+      const pending = await commentRow(id);
+      expect(pending?.pushState).toBe("pending");
+      expect(pending?.pushStateAt?.getTime()).toBeGreaterThanOrEqual(
+        before - 1000
+      );
+      expect(await pushComment(id)).toEqual({ pushed: true, fields: [] });
+      expect(await commentRow(id)).toMatchObject({
+        pushState: null,
+        pushStateAt: null,
+      });
+    });
+
+    it("an upload failing transiently fails the push at once: the job never uploads the file again", async () => {
+      const { pushComment } = await import("@/lib/jira/push");
+      const issue = await seedIssue();
+      const file = await upload(ADA, issue.id, "trace.txt");
+      const id = await post(issue.id, `[📎 trace.txt](${file.href})`, [
+        file.id,
+      ]);
+      for (const status of [503, 0]) {
+        stub.failUpload = await jiraError(status).then((e) => () => e);
+        expect(await pushComment(id, undefined, { final: false })).toEqual({
+          pushed: false,
+          reason: "failed",
+        });
+        expect(await commentRow(id)).toMatchObject({
+          pushState: "failed",
+          pushError: "jiraAttachmentUploadFailed",
+        });
+      }
+      expect(calls("add")).toEqual([]);
+    });
+
+    it("Retry after a failure queues a job of its own, not swallowed by the last try's job id", async () => {
+      const { retryCommentPushFor } = await service();
+      const issue = await seedIssue();
+      const id = await post(issue.id, "Total is wrong");
+      await d
+        .update(schema.issueComments)
+        .set({ pushState: "failed", pushError: "jiraUnavailable" })
+        .where(eq(schema.issueComments.id, id));
+      stub.enqueued = [];
+      await retryCommentPushFor(await scope(BO), id);
+      const jobId = stub.enqueued[0]?.jobId ?? "";
+      expect(jobId.startsWith(`jira-push-comment-${id}-retry-`)).toBe(true);
+    });
+
+    it("Retry takes a comment pending over 5 minutes whose job is gone", async () => {
+      const { retryCommentPushFor } = await service();
+      const issue = await seedIssue();
+      const id = await post(issue.id, "Total is wrong");
+      await agePushState(id, 6);
+      stub.enqueued = [];
+      expect(await retryCommentPushFor(await scope(BO), id)).toEqual({
+        id,
+        pushState: "pending",
+      });
+      expect(stub.enqueued).toHaveLength(1);
+      // The clock restarts: an immediate second Retry is refused.
+      const row = await commentRow(id);
+      expect(Date.now() - (row?.pushStateAt?.getTime() ?? 0)).toBeLessThan(
+        60_000
+      );
+      expect(await refusal(retryCommentPushFor(await scope(BO), id))).toEqual({
+        status: 409,
+        code: "commentPushNotFailed",
+      });
+    });
+
+    it("Retry refuses a pending comment under 5 minutes old, or one whose job is still live", async () => {
+      const { retryCommentPushFor } = await service();
+      const issue = await seedIssue();
+      const id = await post(issue.id, "Total is wrong");
+      await agePushState(id, 4);
+      expect(await refusal(retryCommentPushFor(await scope(BO), id))).toEqual({
+        status: 409,
+        code: "commentPushNotFailed",
+      });
+      await agePushState(id, 30);
+      stub.liveJobs = [id];
+      expect(await refusal(retryCommentPushFor(await scope(BO), id))).toEqual({
+        status: 409,
+        code: "commentPushNotFailed",
+      });
+      expect((await commentRow(id))?.pushState).toBe("pending");
+    });
+
+    it("the push sweep fails comments pending 15 minutes with no live job, and only those", async () => {
+      const { failStuckCommentPushes } = await import("@/lib/jira/push");
+      // Only this test's comments wait on a push.
+      await d
+        .update(schema.issueComments)
+        .set({ pushState: null, pushError: null, pushStateAt: null });
+      const issue = await seedIssue();
+      const stuck = await post(issue.id, "Stuck");
+      const running = await post(issue.id, "Still running");
+      const recent = await post(issue.id, "Recent");
+      await agePushState(stuck, 16);
+      await agePushState(running, 16);
+      await agePushState(recent, 10);
+      stub.liveJobs = [running];
+      expect(await failStuckCommentPushes()).toBe(1);
+      expect(await commentRow(stuck)).toMatchObject({
+        pushState: "failed",
+        pushError: "jiraUnavailable",
+      });
+      expect((await commentRow(running))?.pushState).toBe("pending");
+      expect((await commentRow(recent))?.pushState).toBe("pending");
+    });
+  });
+
   describe("edit and delete", () => {
     /** A comment already in Jira with one file uploaded there. */
     const pushedComment = async () => {
@@ -567,16 +695,88 @@ describe.skipIf(!enabled)("comment attachments on Postgres", () => {
       );
     });
 
-    it("an edit that drops a file removes it here and in Jira", async () => {
+    it("the page's edit that drops a file removes it here and in Jira", async () => {
       const { updateCommentFor } = await service();
       const { file, id, jiraAttachmentId } = await pushedComment();
       const storageKey = (await attachment(file.id))?.storageKey;
-      await updateCommentFor(await scope(ADA), id, "No screenshot after all");
+      await updateCommentFor(
+        await scope(ADA),
+        id,
+        "No screenshot after all",
+        undefined,
+        [],
+        { dropUnnamedFiles: true }
+      );
       expect(await attachment(file.id)).toBeUndefined();
       expect(stub.deletedObjects).toEqual([storageKey]);
       expect(calls("deleteAttachment").map((c) => c.args[0])).toEqual([
         jiraAttachmentId,
       ]);
+    });
+
+    it("an agent's edit that no longer links a file keeps it, here and in Jira", async () => {
+      const { updateCommentFor } = await service();
+      const { file, id } = await pushedComment();
+      await updateCommentFor(
+        await scope(ADA),
+        id,
+        "Reworded without the link",
+        undefined,
+        [],
+        { sawWholeBody: () => true }
+      );
+      expect((await commentRow(id))?.body).toBe("Reworded without the link");
+      expect(await attachment(file.id)).toMatchObject({
+        state: "attached",
+        commentId: id,
+      });
+      expect(stub.deletedObjects).toEqual([]);
+      expect(calls("deleteAttachment")).toEqual([]);
+    });
+
+    it("an agent's edit of a body it could not read whole is refused, coded commentBodyIncomplete", async () => {
+      const { updateCommentFor } = await service();
+      const { commentBodyShownWhole } = await import(
+        "@/lib/assistant/tools/issues"
+      );
+      const issue = await seedIssue();
+      const file = await upload(ADA, issue.id, "shot.png");
+      const long = `${"Long notes. ".repeat(400)}![shot.png](${file.href})`;
+      const id = await post(issue.id, long, [file.id]);
+      expect(
+        await refusal(
+          updateCommentFor(await scope(ADA), id, "Long notes.", undefined, [], {
+            sawWholeBody: commentBodyShownWhole,
+          })
+        )
+      ).toEqual({ status: 409, code: "commentBodyIncomplete" });
+      expect((await commentRow(id))?.body).toBe(long);
+      expect(await attachment(file.id)).toMatchObject({ state: "attached" });
+    });
+
+    it("an edit Jira took clears the comment's failed push state", async () => {
+      const { updateCommentFor } = await service();
+      const { file, id } = await pushedComment();
+      await d
+        .update(schema.issueComments)
+        .set({
+          pushState: "failed",
+          pushError: "jiraUnavailable",
+          pushStateAt: new Date(),
+        })
+        .where(eq(schema.issueComments.id, id));
+      await updateCommentFor(
+        await scope(ADA),
+        id,
+        `Look again ![shot.png](${file.href})`
+      );
+      expect(calls("update")).toHaveLength(1);
+      expect(await commentRow(id)).toMatchObject({
+        body: `Look again ![shot.png](${file.href})`,
+        pushState: null,
+        pushError: null,
+        pushStateAt: null,
+      });
     });
 
     it("an upload Jira refuses during an edit changes nothing, coded jiraAttachmentUploadFailed", async () => {

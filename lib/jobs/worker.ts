@@ -14,6 +14,7 @@ import {
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
   scheduleCommentDraftPrune,
+  scheduleCommentPushSweep,
   scheduleDeployLockSweep,
   scheduleDiskCheck,
   scheduleEnvironmentArchivePrune,
@@ -148,6 +149,12 @@ export function startWorker(): Worker | null {
   // Redis.
   scheduleCommentDraftPrune().catch((error) => {
     console.error("Failed to schedule the comment file prune:", error);
+  });
+
+  // Every 5 min: comment pushes stuck pending with no job become failed, so
+  // Retry is offered; its scheduler lives in Redis.
+  scheduleCommentPushSweep().catch((error) => {
+    console.error("Failed to schedule the comment push sweep:", error);
   });
 
   // The hourly prune of temporary assistant chats idle for 24 h; its

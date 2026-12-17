@@ -148,6 +148,7 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
   "proxmox.sync": z.object({}).strict(),
   "assistant/uploads.prune": z.object({}).strict(),
   "issues/comment-drafts.prune": z.object({}).strict(),
+  "issues/comment-push.sweep": z.object({}).strict(),
   "assistant/temporary.prune": z.object({}).strict(),
   "approvals/expire": z.object({}).strict(),
   "notifications/push": z.object({

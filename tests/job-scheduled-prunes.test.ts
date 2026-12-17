@@ -20,10 +20,12 @@ vi.mock("@/server/services/environment-archives", () => ({
 }));
 const push = vi.hoisted(() => ({
   pushComment: vi.fn(async (..._args: unknown[]) => ({ pushed: true })),
+  failStuckCommentPushes: vi.fn(async (_now: Date) => 0),
 }));
 vi.mock("@/lib/jira/push", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jira/push")>()),
   pushComment: push.pushComment,
+  failStuckCommentPushes: push.failStuckCommentPushes,
 }));
 vi.mock("@/server/services/comment-attachments", () => ({
   deleteStaleDrafts: prunes.commentDrafts,
@@ -64,6 +66,13 @@ describe("scheduled prunes run with the payload the scheduler stores", () => {
     await processJob(job("issues/comment-drafts.prune", {}));
     expect(prunes.commentDrafts).toHaveBeenCalledOnce();
     expect(prunes.commentDrafts.mock.calls[0]?.[0]).toBeInstanceOf(Date);
+  });
+
+  it("issues/comment-push.sweep", async () => {
+    push.failStuckCommentPushes.mockClear();
+    await processJob(job("issues/comment-push.sweep", {}));
+    expect(push.failStuckCommentPushes).toHaveBeenCalledOnce();
+    expect(push.failStuckCommentPushes.mock.calls[0]?.[0]).toBeInstanceOf(Date);
   });
 
   it("approvals/expire", async () => {

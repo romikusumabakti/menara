@@ -2350,6 +2350,7 @@
     "attachmentUploadFailed": "The file could not be stored. Try again.",
     "commentAttachmentInvalid": "One of the files is not an upload of yours for this comment. Attach it again.",
     "commentPushNotFailed": "This comment is not waiting for a retry.",
+    "commentBodyIncomplete": "This comment was cut or had lines hidden when you read it. Edit it on the issue page.",
     "jiraAttachmentUploadFailed": "A file could not be uploaded to Jira, so the comment was not sent there.",
     "attachmentInComment": "This file belongs to a comment. Edit or delete the comment to remove it."
   },

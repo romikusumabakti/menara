@@ -1795,6 +1795,10 @@ export const issueComments = pgTable(
     // an error (see pushError).
     pushState: text("push_state"),
     pushError: text("push_error"),
+    // When push_state last changed (null with it, and on rows from before
+    // the column): Retry takes a `pending` comment older than 5 minutes, and
+    // the push sweep fails one older than 15 with no live job.
+    pushStateAt: timestamp("push_state_at"),
   },
   (t) => [
     // The detail page lists a thread oldest-first.

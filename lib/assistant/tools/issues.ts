@@ -33,6 +33,8 @@ export const DEFAULT_ISSUE_LIST_LIMIT = 20;
 export const MAX_ISSUE_DESCRIPTION_BYTES = 16 * 1024;
 export const MAX_ISSUE_COMMENTS = 50;
 export const MAX_ISSUE_COMMENT_BYTES = 4 * 1024;
+/** Newest change events get_issue returns. */
+export const MAX_ISSUE_EVENTS = 50;
 /** People or candidates named in an ambiguity message. */
 const MAX_CANDIDATES = 5;
 
@@ -276,6 +278,11 @@ function detailData(
       author: c.author ? personRef(c.author) : null,
       at: iso(c.createdAt),
       body: text(c.body, MAX_ISSUE_COMMENT_BYTES),
+      // The caller may edit and delete it; editedAt and deletedAt appear only
+      // when set (a deleted comment's body is empty).
+      canEdit: c.canEdit,
+      editedAt: c.editedAt ? iso(c.editedAt) : null,
+      deletedAt: c.deletedAt ? iso(c.deletedAt) : null,
       // Emoji with counts and who reacted; `mine` = the person did.
       reactions: c.reactions?.length
         ? c.reactions.map(({ emoji, count, mine, names }) => ({
@@ -285,6 +292,21 @@ function detailData(
             names,
           }))
         : null,
+    })
+  );
+  const events = issue.events.slice(-MAX_ISSUE_EVENTS).map((e) =>
+    compact({
+      field: e.field,
+      // Names and keys, not ids; a description change carries no values.
+      from: e.from === null ? null : text(e.from),
+      to: e.to === null ? null : text(e.to),
+      actor: !e.actor
+        ? null
+        : "id" in e.actor
+          ? personRef(e.actor)
+          : { name: e.actor.name },
+      at: e.at,
+      source: e.source,
     })
   );
   const key = issueKey({
@@ -316,6 +338,8 @@ function detailData(
       issue.comments.length > comments.length
         ? issue.comments.length - comments.length
         : null,
+    // Field changes, oldest first (the latest ${MAX_ISSUE_EVENTS}).
+    events,
   });
 }
 

@@ -10,6 +10,7 @@ import { requireSession } from "@/lib/auth-session";
 import { db } from "@/lib/db";
 import { issueLabels, type Label, labels } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
+import { labelsValue, recordIssueEvents } from "@/server/services/issue-events";
 
 /** All workspace labels, name-ordered — for chips and the label filter/picker. */
 export async function listLabels(): Promise<Label[]> {
@@ -52,11 +53,27 @@ export async function setIssueLabelsFor(
   await requireProjectPermissionIn(scope, { issueId }, { issue: ["write"] });
   try {
     await db.transaction(async (tx) => {
+      const previous = await tx
+        .select({ labelId: issueLabels.labelId })
+        .from(issueLabels)
+        .where(eq(issueLabels.issueId, issueId));
       await tx.delete(issueLabels).where(eq(issueLabels.issueId, issueId));
       if (labelIds.length > 0) {
         await tx
           .insert(issueLabels)
           .values(labelIds.map((labelId) => ({ issueId, labelId })));
+      }
+      // Stored as sorted label ids, resolved to names on read.
+      const from = labelsValue(previous.map((p) => p.labelId));
+      const to = labelsValue(labelIds);
+      if (from !== to) {
+        await recordIssueEvents(
+          tx,
+          issueId,
+          scope.userId,
+          [{ field: "labels", from, to }],
+          "menara"
+        );
       }
     });
   } catch (error) {

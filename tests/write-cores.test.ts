@@ -100,6 +100,7 @@ vi.mock("@/lib/db", async () => {
     }),
     transaction: async (fn: (tx: unknown) => unknown) =>
       fn({
+        select: () => ({ from: () => ({ where: async () => [] }) }),
         delete: () => ({ where: async () => {} }),
         insert: () => ({ values: async () => {} }),
       }),

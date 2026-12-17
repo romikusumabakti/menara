@@ -63,7 +63,11 @@ import {
   MAX_LIST_MESSAGE_CHARS,
   MAX_PATCH_BYTES,
 } from "./tools/history";
-import { getIssueTool, MAX_ISSUE_COMMENTS } from "./tools/issues";
+import {
+  getIssueTool,
+  MAX_ISSUE_COMMENTS,
+  MAX_ISSUE_EVENTS,
+} from "./tools/issues";
 import type { ProjectRef } from "./tools/links";
 import { readUploadTool } from "./tools/uploads";
 import { MAX_UPLOAD_TEXT_CHARS } from "./upload-types";
@@ -128,7 +132,7 @@ const DEFINITIONS = {
     }),
   },
   get_issue: {
-    description: `Get one Menara issue for a project the user can see, by its Menara key ("ACME-12") or its Jira key ("KST-123"): status, type, priority, assignee, labels, parent and children, description and the latest ${MAX_ISSUE_COMMENTS} comments. Both keys can exist; with no source the Menara key is tried first and "otherMatch" names a different issue the Jira key also matches. For issues mirrored from Jira the result has the jiraKey and the attachment list (names, types, sizes only); read_attachment takes that jiraKey. Unknown or invisible keys return not found. Find keys with list_issues.`,
+    description: `Get one Menara issue for a project the user can see, by its Menara key ("ACME-12") or its Jira key ("KST-123"): status, type, priority, assignee, labels, parent and children, description, the latest ${MAX_ISSUE_COMMENTS} comments and the latest ${MAX_ISSUE_EVENTS} field changes (who changed what, from and to). Both keys can exist; with no source the Menara key is tried first and "otherMatch" names a different issue the Jira key also matches. For issues mirrored from Jira the result has the jiraKey and the attachment list (names, types, sizes only); read_attachment takes that jiraKey. Unknown or invisible keys return not found. Find keys with list_issues.`,
     inputSchema: z.strictObject({
       key: str(
         'Menara issue key (e.g. "ACME-12") or Jira key (e.g. "KST-123").'

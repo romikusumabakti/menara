@@ -120,6 +120,14 @@ import {
 } from "@/lib/validation";
 import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import {
+  type IssueEventChange,
+  type IssueEventView,
+  issueFieldChanges,
+  labelsValue,
+  listIssueEvents,
+  recordIssueEvents,
+} from "@/server/services/issue-events";
 import { getProjectWithEnvironments } from "@/server/services/project-catalog";
 import {
   type AssignableUserRow,
@@ -317,6 +325,8 @@ export type IssueDetail = Issue & {
   /** The project link's status map, for a synced issue whose link pushes
    *  edits back; null otherwise (the four Menara statuses apply). */
   jiraStatusMap: JiraStatusMapEntry[] | null;
+  /** Field change history, oldest first (the newest 500). */
+  events: IssueEventView[];
   /** Oldest first; a reply's `parentId` names its root (one level). */
   comments: (IssueComment & {
     author: UserRef | null;
@@ -480,8 +490,10 @@ export async function getIssueDetailFor(
       scope.userId
     );
     const canWrite = can(scope, project.id, { issue: ["write"] });
+    const events = await listIssueEvents(issue.id);
     return {
       ...withLabels,
+      events,
       comments: issue.comments.map((c) => ({
         ...c,
         // A tombstone shows no text, whatever the row still holds.
@@ -1832,6 +1844,23 @@ export async function createIssueFor(
           .insert(issueLabels)
           .values(labelIds.map((labelId) => ({ issueId: issue.id, labelId })));
       }
+      // What was set at creation besides the defaults: from nothing to the
+      // value, so the history opens with the assignee, parent, environment
+      // and labels the issue started with.
+      await recordIssueEvents(
+        tx,
+        issue.id,
+        actorId,
+        (
+          [
+            { field: "assignee", from: null, to: issue.assigneeId },
+            { field: "parent", from: null, to: issue.parentId },
+            { field: "environment", from: null, to: issue.environmentId },
+            { field: "labels", from: null, to: labelsValue(labelIds) },
+          ] satisfies IssueEventChange[]
+        ).filter((c) => c.to !== null),
+        "menara"
+      );
       return issue;
     });
     const projectKey = await projectKeyOf(input.projectId);
@@ -2030,18 +2059,31 @@ export async function updateIssueFor(
     return { success: false, message: "Invalid issue data" };
   }
   try {
-    const [updated] = await db
-      .update(issues)
-      .set({ ...changes, updatedAt: new Date() })
-      .where(
-        and(
-          eq(issues.id, id),
-          expectedUpdatedAt === undefined
-            ? undefined
-            : sql`date_trunc('milliseconds', ${issues.updatedAt}) = ${new Date(expectedUpdatedAt).toISOString()}::timestamp`
+    // The change and its history events commit together.
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(issues)
+        .set({ ...changes, updatedAt: new Date() })
+        .where(
+          and(
+            eq(issues.id, id),
+            expectedUpdatedAt === undefined
+              ? undefined
+              : sql`date_trunc('milliseconds', ${issues.updatedAt}) = ${new Date(expectedUpdatedAt).toISOString()}::timestamp`
+          )
         )
-      )
-      .returning();
+        .returning();
+      if (row && before) {
+        await recordIssueEvents(
+          tx,
+          id,
+          actorId,
+          issueFieldChanges(before, row),
+          "menara"
+        );
+      }
+      return row;
+    });
     if (!updated) {
       if (expectedUpdatedAt !== undefined && (await issueExists(id))) {
         const t = await getServerTranslator("actionErrors");
@@ -2204,10 +2246,31 @@ export async function bulkSetStatusFor(
           ),
       []
     );
-    await db
-      .update(issues)
-      .set({ status: parsed.data, updatedAt: new Date() })
-      .where(inArray(issues.id, ids));
+    await db.transaction(async (tx) => {
+      const moved = await tx
+        .select({ id: issues.id, status: issues.status })
+        .from(issues)
+        .where(
+          and(
+            inArray(issues.id, ids),
+            sql`${issues.status} is distinct from ${parsed.data}`
+          )
+        )
+        .for("update");
+      await tx
+        .update(issues)
+        .set({ status: parsed.data, updatedAt: new Date() })
+        .where(inArray(issues.id, ids));
+      for (const issue of moved) {
+        await recordIssueEvents(
+          tx,
+          issue.id,
+          actorId,
+          [{ field: "status", from: issue.status, to: parsed.data }],
+          "menara"
+        );
+      }
+    });
     // One row per issue per recipient, but one push per recipient.
     const keys = await projectKeysOf(moving.map((i) => i.projectId));
     await createBulkNotifications(
@@ -2278,23 +2341,46 @@ export async function bulkSetAssigneeFor(
       return { success: false, message: "Invalid issue data" };
   }
   try {
-    const updated = await db
-      .update(issues)
-      .set({ assigneeId, updatedAt: new Date() })
-      .where(
-        and(
-          inArray(issues.id, ids),
-          sql`${issues.assigneeId} is distinct from ${assigneeId}`
-        )
-      )
-      .returning({
-        id: issues.id,
-        projectId: issues.projectId,
-        number: issues.number,
-        title: issues.title,
-        jiraKey: issues.jiraKey,
-        jiraIssueId: issues.jiraIssueId,
-      });
+    const updated = await db.transaction(async (tx) => {
+      const distinct = and(
+        inArray(issues.id, ids),
+        sql`${issues.assigneeId} is distinct from ${assigneeId}`
+      );
+      const previous = await tx
+        .select({ id: issues.id, assigneeId: issues.assigneeId })
+        .from(issues)
+        .where(distinct)
+        .for("update");
+      const rows = await tx
+        .update(issues)
+        .set({ assigneeId, updatedAt: new Date() })
+        .where(distinct)
+        .returning({
+          id: issues.id,
+          projectId: issues.projectId,
+          number: issues.number,
+          title: issues.title,
+          jiraKey: issues.jiraKey,
+          jiraIssueId: issues.jiraIssueId,
+        });
+      const was = new Map(previous.map((p) => [p.id, p.assigneeId]));
+      for (const issue of rows) {
+        await recordIssueEvents(
+          tx,
+          issue.id,
+          actorId,
+          [
+            {
+              field: "assignee",
+              from: was.get(issue.id) ?? null,
+              to: assigneeId,
+            },
+          ],
+          "menara"
+        );
+      }
+      return rows;
+    });
     const keys = await projectKeysOf(updated.map((i) => i.projectId));
     // One row per issue, but one push for the assignee.
     const assignee = recipientsExcept([assigneeId], actorId);

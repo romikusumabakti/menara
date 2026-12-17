@@ -1,4 +1,5 @@
 import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
+import { ZodError } from "zod";
 import { db } from "@/lib/db";
 import { issues, jiraProjectLinks } from "@/lib/db/schema";
 import { enqueue } from "@/lib/queue";
@@ -13,7 +14,8 @@ import { createContext, resolveLink } from "./sync";
  * Walks the project's mirrored issues in id order and imports each one's
  * changelog (lib/jira/changelog.ts, idempotent), storing the last finished
  * issue on the link as its cursor: a run that fails part way resumes after
- * that issue. Requests are spaced to at most two per second, so a project of
+ * that issue. An issue whose history Jira refuses or answers unreadably is
+ * logged and skipped (skipsIssue). Requests are spaced to at most two per second, so a project of
  * a thousand issues takes about ten minutes and leaves the rate limit to the
  * sweeps and pushes.
  *
@@ -36,6 +38,24 @@ function pacer(minIntervalMs: number): () => Promise<void> {
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
     last = Date.now();
   };
+}
+
+/**
+ * A failure that belongs to one issue, which the backfill skips: a Jira 4xx
+ * (gone, no permission, bad request) other than 429 and 401, or an answer
+ * that does not parse. Rate limits, 5xx, network errors and bad credentials
+ * (401: every issue would fail) throw, so the job retries from the cursor.
+ */
+function skipsIssue(error: unknown): boolean {
+  if (error instanceof JiraError) {
+    return (
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 429 &&
+      error.status !== 401
+    );
+  }
+  return error instanceof ZodError || error instanceof SyntaxError;
 }
 
 export async function backfillChangelog(
@@ -74,8 +94,15 @@ export async function backfillChangelog(
           { pace }
         );
       } catch (error) {
-        // Deleted in Jira (or moved out of reach): nothing left to import.
-        if (!(error instanceof JiraError && error.status === 404)) throw error;
+        if (!skipsIssue(error)) throw error;
+        // This issue's history can't be read (deleted or out of reach in
+        // Jira, refused, or an answer we can't parse): log it and move on,
+        // so one bad issue does not stop the backfill at the same cursor on
+        // every run.
+        console.warn(
+          `[jira] changelog backfill skipped issue ${issue.id}:`,
+          error instanceof Error ? error.message : "unknown error"
+        );
       }
       outcome.issues++;
       cursor = issue.id;

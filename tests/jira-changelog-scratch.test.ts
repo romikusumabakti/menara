@@ -86,9 +86,13 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
   let previousUrl: string | undefined;
   let projectId = "";
   let nextNumber = 1;
-  // Remote issue id → its changelog; ids in `failing` answer 400 once.
+  // Remote issue id → its changelog; ids in `failing` answer 400 once, in
+  // `throttled` 429 (Retry-After 0) until removed, in `garbled` a body that
+  // does not parse.
   let changelogs = new Map<string, RawEntry[]>();
   let failing = new Set<string>();
+  let throttled = new Set<string>();
+  let garbled = new Set<string>();
   let requested: string[] = [];
   // How many `/myself` calls answer 400 before one succeeds.
   let myselfFailures = 0;
@@ -140,6 +144,13 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
         if (m?.[2] === "changelog" && m[1]) {
           requested.push(m[1]);
           if (failing.delete(m[1])) return new Response("bad", { status: 400 });
+          if (throttled.has(m[1])) {
+            return new Response("slow down", {
+              status: 429,
+              headers: { "Retry-After": "0" },
+            });
+          }
+          if (garbled.has(m[1])) return Response.json({ values: "nope" });
           const values = changelogs.get(m[1]) ?? [];
           return Response.json({
             startAt: 0,
@@ -262,6 +273,8 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
   beforeEach(async () => {
     changelogs = new Map();
     failing = new Set();
+    throttled = new Set();
+    garbled = new Set();
     requested = [];
     myselfFailures = 0;
     myselfCalls = 0;
@@ -445,7 +458,7 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
     ]);
   });
 
-  it("backfills every mirrored issue and resumes after a failure", async () => {
+  it("backfills every mirrored issue and resumes after a transient failure", async () => {
     const { backfillChangelog } = await import("@/lib/jira/changelog-backfill");
     const issues = [
       await seedIssue("10011"),
@@ -469,15 +482,17 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
         },
       ]);
     }
-    failing.add("10012");
+    // Rate limited (the client's own three tries, then the job's retry).
+    throttled.add("10012");
 
     await expect(
       backfillChangelog(projectId, { minIntervalMs: 0 })
     ).rejects.toThrow();
-    expect(requested).toEqual(["10011", "10012"]);
+    expect(requested).toEqual(["10011", "10012", "10012", "10012"]);
     expect((await link()).changelogBackfillCursor).toBe(issues[0]?.id);
     expect((await link()).changelogBackfilledAt).toBeNull();
 
+    throttled.clear();
     requested = [];
     const outcome = await backfillChangelog(projectId, { minIntervalMs: 0 });
     expect(requested).toEqual(["10012", "10013"]);
@@ -490,6 +505,39 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
       .from(schema.issueEvents)
       .where(and(eq(schema.issueEvents.source, "jira")));
     expect(stored).toHaveLength(3);
+  });
+
+  it("skips an issue Jira refuses or answers unreadably, logs it and finishes", async () => {
+    const { backfillChangelog } = await import("@/lib/jira/changelog-backfill");
+    await d
+      .update(schema.jiraProjectLinks)
+      .set({ changelogBackfillCursor: null, changelogBackfilledAt: null })
+      .where(eq(schema.jiraProjectLinks.projectId, projectId));
+    await d.delete(schema.issues).where(eq(schema.issues.projectId, projectId));
+    const ids = ["10021", "10022", "10023"];
+    for (const id of ids) await seedIssue(id);
+    for (const [i, id] of ids.entries()) {
+      changelogs.set(id, [
+        {
+          id: `2020${i}`,
+          author: { accountId: "acc-ada", displayName: "Ada" },
+          created: "2026-03-01T10:00:00.000+0000",
+          items: [statusItem("3", "In Progress")],
+        },
+      ]);
+    }
+    failing.add("10021");
+    garbled.add("10022");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const outcome = await backfillChangelog(projectId, { minIntervalMs: 0 });
+    expect(requested).toEqual(ids);
+    expect(outcome).toMatchObject({ issues: 3, events: 1 });
+    const after = await link();
+    expect(after.changelogBackfillCursor).toBeNull();
+    expect(after.changelogBackfilledAt).toBeInstanceOf(Date);
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 
   it("starts the backfill once, after a sweep, until it has finished", async () => {

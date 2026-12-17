@@ -19,7 +19,6 @@ import {
   type IssueType,
   TypeIcon,
 } from "@/components/issues-board";
-import { JiraMark } from "@/components/jira-mark";
 import type { EditorHandle } from "@/components/knowledge-editor";
 import { Markdown } from "@/components/markdown";
 import { MarkdownEditor } from "@/components/markdown-editor";
@@ -794,7 +793,6 @@ function IssueDetailView({
                     />
                   }
                 >
-                  <JiraMark data-icon="inline-start" />
                   {t("openInJira")}
                   <ExternalLink data-icon="inline-end" />
                 </Button>

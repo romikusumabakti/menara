@@ -540,4 +540,23 @@ describe("header and sidebar cleanup", () => {
     expect(value?.className).toContain("line-clamp-2");
     expect(value?.className).not.toMatch(/(^|\s)truncate(\s|$)/);
   });
+
+  it("lets a long parent title wrap to two lines, with the full text in the tooltip content", async () => {
+    const title =
+      "Rework the whole checkout pipeline so vouchers, taxes and shipping are computed on the server";
+    await mount({
+      siblings: [{ id: "p1", number: 3, jiraKey: null, title }],
+      issue: issueFixture({
+        parentId: "p1",
+        parent: { id: "p1", number: 3, jiraKey: null, title },
+      }),
+    });
+    const aside = document.querySelector("aside") as HTMLElement;
+    const full = `SHOP-3 · ${title}`;
+    const value = [...aside.querySelectorAll("span")].find(
+      (s) => s.textContent === full
+    );
+    expect(value?.className).toContain("line-clamp-2");
+    expect(value?.className).not.toMatch(/(^|\s)truncate(\s|$)/);
+  });
 });

@@ -228,6 +228,8 @@ export type IssueWithMeta = Issue & {
 // Adds the owning project — for the cross-project (global) issues view.
 export type GlobalIssue = IssueWithMeta & {
   project: { id: string; name: string; key: string };
+  /** The Jira status is the project link's default for the Menara status. */
+  jiraStatusIsDefault: boolean;
 };
 
 /** Map of projectId → count of not-yet-resolved issues, for the grid badges. */
@@ -1603,6 +1605,16 @@ export async function listAllIssuesFor(
           creatorName: creatorUser.name,
           creatorImage: creatorUser.image,
           environmentName: environments.name,
+          // True when the issue's Jira status is the default one its project
+          // link maps to the issue's Menara status (the board's chip adds
+          // nothing then). False without a link, a map or a Jira status.
+          jiraStatusIsDefault: sql<boolean>`coalesce((
+            select bool_or((entry ->> 'isDefault')::boolean)
+            from ${jiraProjectLinks} as link,
+              jsonb_array_elements(link.status_map) as entry
+            where link.project_id = ${issues.projectId}
+              and entry ->> 'id' = ${issues.jiraStatusId}
+          ), false)`,
           position: keysetPosition(keys),
         })
         .from(issues)
@@ -1629,6 +1641,7 @@ export async function listAllIssuesFor(
 
     const shaped = pageRows.map((r) => ({
       ...r.issue,
+      jiraStatusIsDefault: r.jiraStatusIsDefault,
       project: {
         id: r.issue.projectId,
         name: r.projectName,

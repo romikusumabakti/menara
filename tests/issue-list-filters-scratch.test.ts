@@ -383,4 +383,81 @@ describe.skipIf(!enabled)("issue list filters on Postgres", () => {
       await client`delete from projects where id = ${wild}`;
     }
   });
+
+  it("flags a Jira status that is the link's default for the Menara status", async () => {
+    const { listAllIssuesFor } = await import("@/server/services/issues");
+    const [connection] = await d
+      .insert(schema.jiraConnections)
+      .values({
+        name: "Test",
+        baseUrl: "https://example.test",
+        apiToken: "x",
+        webhookSecret: "w",
+      })
+      .returning();
+    const linked = one(
+      await d
+        .insert(schema.projects)
+        .values({ name: "LINKED", key: "LINKED" })
+        .returning()
+    ).id;
+    await d.insert(schema.jiraProjectLinks).values({
+      projectId: linked,
+      connectionId: connection?.id ?? "",
+      jiraProjectKey: "LNK",
+      enabled: true,
+      statusMap: [
+        {
+          id: "10",
+          name: "Backlog",
+          category: "new",
+          status: "open",
+          isDefault: true,
+        },
+        {
+          id: "11",
+          name: "Ready for QA",
+          category: "new",
+          status: "open",
+          isDefault: false,
+        },
+      ],
+    });
+    const mk = (n: number, title: string, jiraStatusId: string | null) =>
+      d.insert(schema.issues).values({
+        projectId: linked,
+        number: n,
+        title,
+        createdById: ADMIN,
+        status: "open",
+        jiraStatusId,
+        jiraStatusName: jiraStatusId ? `name-${jiraStatusId}` : null,
+      });
+    await mk(1, "linked-default", "10");
+    await mk(2, "linked-other", "11");
+    await mk(3, "linked-unmapped", "99");
+    await mk(4, "linked-no-jira-status", null);
+    const page = await listAllIssuesFor(scope, {
+      status: "all",
+      projectId: linked,
+    });
+    const flag = Object.fromEntries(
+      page.rows.map((r) => [r.title, r.jiraStatusIsDefault])
+    );
+    // A non-stock default ("Backlog") counts; other mapped, unmapped and
+    // missing statuses do not; a project without a link never does.
+    expect(flag).toEqual({
+      "linked-default": true,
+      "linked-other": false,
+      "linked-unmapped": false,
+      "linked-no-jira-status": false,
+    });
+    const unlinked = await listAllIssuesFor(scope, {
+      status: "all",
+      projectId: ids.acme,
+    });
+    expect(unlinked.rows.every((r) => r.jiraStatusIsDefault === false)).toBe(
+      true
+    );
+  });
 });

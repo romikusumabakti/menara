@@ -157,7 +157,10 @@ describe("StatusProperty with a Jira status", () => {
 });
 
 describe("issue board card Jira badge", () => {
-  const card = (jiraStatusName: string | null, status: "open" | "closed") =>
+  const card = (
+    jiraStatusName: string | null,
+    jiraStatusIsDefault: boolean | undefined
+  ) =>
     renderToString(
       <IntlProvider locale="en" messages={en} timeZone="UTC">
         <IssueBoard
@@ -166,9 +169,10 @@ describe("issue board card Jira badge", () => {
               id: "i1",
               number: 1,
               title: "Synced",
-              status,
+              status: "open",
               keyPrefix: "ACME",
               jiraStatusName,
+              jiraStatusIsDefault,
             },
           ])}
           onStatusChange={() => {}}
@@ -177,21 +181,18 @@ describe("issue board card Jira badge", () => {
       </IntlProvider>
     );
 
-  it("shows the Jira name when it differs from the column label", () => {
-    expect(card("Ready for QA", "open")).toContain('data-slot="jira-status"');
-    expect(card("Ready for QA", "open")).toContain("Ready for QA");
+  it("hides the chip for the project's default status, whatever its name", () => {
+    expect(card("Backlog", true)).not.toContain('data-slot="jira-status"');
   });
 
-  it("omits it when it equals the column label or is missing", () => {
-    expect(card("Open", "open")).not.toContain('data-slot="jira-status"');
-    expect(card(null, "open")).not.toContain('data-slot="jira-status"');
+  it("shows it for a mapped status that is not the default", () => {
+    const html = card("Ready for QA", false);
+    expect(html).toContain('data-slot="jira-status"');
+    expect(html).toContain("Ready for QA");
   });
 
-  it("omits it for the Jira default name of the column, whatever its case", () => {
-    expect(card("To Do", "open")).not.toContain('data-slot="jira-status"');
-    expect(card("to do", "open")).not.toContain('data-slot="jira-status"');
-    expect(card("DONE", "closed")).not.toContain('data-slot="jira-status"');
-    // Still shown where the name is not that column's default.
-    expect(card("Done", "open")).toContain('data-slot="jira-status"');
+  it("shows none for an issue without a Jira status", () => {
+    expect(card(null, false)).not.toContain('data-slot="jira-status"');
+    expect(card(null, undefined)).not.toContain('data-slot="jira-status"');
   });
 });

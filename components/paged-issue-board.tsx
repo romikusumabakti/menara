@@ -85,6 +85,7 @@ function toCard(i: GlobalIssue): BoardIssue {
     keyPrefix: i.project.key,
     jiraKey: i.jiraKey,
     jiraStatusName: i.jiraStatusName,
+    jiraStatusIsDefault: i.jiraStatusIsDefault,
     projectName: i.project.name,
     envName: i.environment ? i.environment.name : null,
     assignee: i.assignee,

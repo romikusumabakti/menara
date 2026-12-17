@@ -84,38 +84,6 @@ const TYPE_COLOR: Record<IssueType, string> = {
 export const PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
-/**
- * Jira's stock status name for each Menara status: the default the project's
- * status map picks for it (`isDefault`) in the usual workflow. The board lists
- * cards from many projects without their maps, so this stands in for the
- * per-link default.
- */
-const JIRA_DEFAULT_NAME: Record<Status, string> = {
-  open: "To Do",
-  in_progress: "In Progress",
-  resolved: "In review",
-  closed: "Done",
-};
-
-/**
- * The Jira status chip adds nothing when the card sits in the column that
- * status maps to by default, so it shows only for a different name: one that is
- * neither the column's label nor the column's default Jira name (compared
- * ignoring case).
- */
-export function showsJiraStatus(
-  jiraStatusName: string | null | undefined,
-  status: Status,
-  columnLabel: string
-): jiraStatusName is string {
-  const name = jiraStatusName?.trim().toLowerCase();
-  if (!name) return false;
-  return (
-    name !== columnLabel.toLowerCase() &&
-    name !== JIRA_DEFAULT_NAME[status].toLowerCase()
-  );
-}
-
 // A minimal shape both the project-scoped and global issue lists can produce.
 export type BoardIssue = {
   id: string;
@@ -127,8 +95,14 @@ export type BoardIssue = {
   keyPrefix: string;
   /** The mirrored Jira key, shown instead of `keyPrefix-number`. */
   jiraKey?: string | null;
-  /** The mirrored Jira status's name, shown as a badge when it adds to the column. */
+  /** The mirrored Jira status's name, shown as a badge unless it is the default. */
   jiraStatusName?: string | null;
+  /**
+   * The server's verdict: the Jira status is the project link's default for
+   * the card's Menara status, so the column already says it. Absent counts
+   * as not default.
+   */
+  jiraStatusIsDefault?: boolean;
   envName?: string | null;
   assignee?: UserRef | null;
   projectName?: string | null;
@@ -545,11 +519,7 @@ function IssueCard({
       {issue.labels && issue.labels.length > 0 ? (
         <LabelChips labels={issue.labels} max={3} />
       ) : null}
-      {showsJiraStatus(
-        issue.jiraStatusName,
-        issue.status,
-        t(`status.${issue.status}`)
-      ) ? (
+      {issue.jiraStatusName && !issue.jiraStatusIsDefault ? (
         <Badge
           data-slot="jira-status"
           variant="outline"

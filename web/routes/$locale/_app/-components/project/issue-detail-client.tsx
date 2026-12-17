@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
-import { useTranslations } from "use-intl";
+import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { CopyButton } from "@/components/copy-button";
 import {
   type AssignableUser,
@@ -24,6 +24,15 @@ import { Markdown } from "@/components/markdown";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { RelativeTime } from "@/components/relative-time";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -40,6 +49,7 @@ import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
 import { Link, useRouter } from "@/i18n/navigation";
 import type { LabelLite } from "@/lib/db/schema";
+import { DATE_TIME } from "@/lib/format-date";
 import { isInlineImageMime } from "@/lib/inline-image";
 import { issueKey } from "@/lib/issue-key";
 import { MAX_ATTACHMENT_BYTES } from "@/lib/jira/client";
@@ -47,16 +57,23 @@ import { mentionLink } from "@/lib/mentions";
 import { isPageShortcutTarget } from "@/lib/page-shortcut";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { cn, formatBytes } from "@/lib/utils";
+import { ApiError } from "@/web/api/client";
 import {
   deleteIssueAttachment,
   type IssueAttachmentRow,
 } from "@/web/api/issue-attachments";
 import type { IssueDetail } from "@/web/api/issues";
-import { addComment, updateIssue } from "@/web/api/issues";
+import {
+  addComment,
+  deleteComment,
+  updateComment,
+  updateIssue,
+} from "@/web/api/issues";
 import { listTreeNodesQuery } from "@/web/api/knowledge";
 import { setIssueLabels } from "@/web/api/labels";
 import { recordTestRun, type TestRunRow } from "@/web/api/test-runs";
 import { CollapsibleDescription } from "./collapsible-description";
+import { CommentMenu } from "./comment-menu";
 import { CommentReactions } from "./comment-reactions";
 import { IssueCompactHeader } from "./issue-compact-header";
 import {
@@ -203,6 +220,9 @@ type IssueDetailProps = {
   onReload: () => Promise<IssueDetail | null>;
   /** The signed-in user: a reply to their own comment mentions nobody. */
   viewerId?: string | null;
+  /** The comment a permalink (`?comment=<id>`) points at: its thread opens,
+   *  and it is scrolled to, focused and briefly highlighted. */
+  focusCommentId?: string | null;
 };
 
 function IssueDetailView({
@@ -217,6 +237,7 @@ function IssueDetailView({
   jiraUrl = null,
   onReload,
   viewerId = null,
+  focusCommentId = null,
 }: IssueDetailProps) {
   const t = useTranslations("issueDetail");
   const tIssues = useTranslations("issues");
@@ -459,6 +480,59 @@ function IssueDetailView({
     onPatch: patch,
     onLabelsChange,
   };
+
+  // --- Comment links and the permalink ---------------------------------------
+  const locale = useLocale();
+  const links: CommentLinks = {
+    permalink: (id) =>
+      `${window.location.origin}/${locale}/${projectKey}/issues/${issue.number}?comment=${encodeURIComponent(id)}`,
+    // Jira's own comment anchor on the issue's page.
+    jira: (comment) =>
+      jiraUrl && comment.jiraCommentId && !comment.deletedAt
+        ? `${jiraUrl}?focusedCommentId=${encodeURIComponent(comment.jiraCommentId)}`
+        : null,
+  };
+
+  // A permalink's comment: its thread opens (revealId), then once it is drawn
+  // it is highlighted, scrolled to and focused. Each link is handled once; a
+  // comment that is not on the issue (deleted for good) is told in a toast.
+  const [revealId, setRevealId] = React.useState<string | null>(null);
+  const [highlightedId, setHighlightedId] = React.useState<string | null>(null);
+  const handledLinkRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!focusCommentId || handledLinkRef.current === focusCommentId) return;
+    handledLinkRef.current = focusCommentId;
+    if (!issue.comments.some((c) => c.id === focusCommentId)) {
+      toast.error(tIssues("commentNotFound"));
+      return;
+    }
+    setRevealId(focusCommentId);
+  }, [focusCommentId, issue.comments, tIssues]);
+
+  React.useEffect(() => {
+    if (!revealId) return;
+    let frame = 0;
+    let tries = 0;
+    const waitForComment = () => {
+      if (document.getElementById(commentDomId(revealId))) {
+        setHighlightedId(revealId);
+        setRevealId(null);
+      } else if (++tries <= 60) {
+        frame = requestAnimationFrame(waitForComment);
+      }
+    };
+    waitForComment();
+    return () => cancelAnimationFrame(frame);
+  }, [revealId]);
+
+  React.useEffect(() => {
+    if (!highlightedId) return;
+    const el = document.getElementById(commentDomId(highlightedId));
+    el?.scrollIntoView?.({ block: "center", behavior: scrollBehavior() });
+    el?.focus({ preventScroll: true });
+    const timer = setTimeout(() => setHighlightedId(null), 2500);
+    return () => clearTimeout(timer);
+  }, [highlightedId]);
 
   // --- Attachments, test runs, comments -------------------------------------
   async function onRecordTest(passed: boolean) {
@@ -1015,6 +1089,9 @@ function IssueDetailView({
                     canEdit={canEdit}
                     users={users}
                     viewerId={viewerId}
+                    links={links}
+                    revealId={revealId}
+                    highlightedId={highlightedId}
                   />
                 ))}
               </ul>
@@ -1091,20 +1168,116 @@ function commentThreads(
 }
 
 /**
- * One comment: avatar, then a card with author, time, body, `action` and
- * the reactions row.
+ * The links a comment's ⋯ menu offers: its permalink, and the comment in
+ * Jira when it is there.
+ */
+type CommentLinks = {
+  permalink: (commentId: string) => string;
+  jira: (comment: IssueComment) => string | null;
+};
+
+/** The DOM id of a comment (the permalink's target). */
+const commentDomId = (commentId: string) => `comment-${commentId}`;
+
+/** A refused Jira write: the toast offers to make the change in Jira. */
+const JIRA_WRITE_REFUSALS = new Set(["jiraCommentRefused", "jiraUnavailable"]);
+
+/**
+ * Toasts a refused comment edit or delete: the server's coded message (it is
+ * in the page's language), else `fallback`; with "Edit in Jira" when Jira
+ * refused or could not be reached and the comment is in Jira.
+ */
+function toastCommentRefusal(
+  error: unknown,
+  fallback: string,
+  jiraUrl: string | null,
+  editInJira: string
+) {
+  const apiError = error instanceof ApiError ? error : null;
+  const message =
+    apiError && apiError.status !== 401 ? apiError.message : fallback;
+  if (jiraUrl && apiError?.code && JIRA_WRITE_REFUSALS.has(apiError.code)) {
+    toast.error(message, {
+      action: {
+        label: editInJira,
+        onClick: () => window.open(jiraUrl, "_blank", "noopener,noreferrer"),
+      },
+    });
+    return;
+  }
+  toast.error(message);
+}
+
+/**
+ * One comment: avatar, then a card with author, time, "(edited)", `action`,
+ * the ⋯ menu (CommentMenu), the body and the reactions row. Edit swaps the
+ * body for an inline editor; Delete asks first. A tombstone (deleted, with
+ * replies kept) reads "Comment deleted" and takes no reactions. The comment
+ * carries its permalink id and takes focus when a permalink opens it.
  */
 function CommentItem({
   issueId,
   comment,
   action,
+  users,
+  links,
+  highlighted = false,
+  hasReplies = false,
 }: {
   issueId: string;
   comment: IssueComment;
   action?: React.ReactNode;
+  users: AssignableUser[];
+  links: CommentLinks;
+  highlighted?: boolean;
+  /** A root with replies: deleting it leaves a tombstone. */
+  hasReplies?: boolean;
 }) {
+  const t = useTranslations("issues");
+  const format = useFormatter();
+  const [editing, setEditing] = React.useState(false);
+  const [confirmingDelete, setConfirmingDelete] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const itemRef = React.useRef<HTMLDivElement>(null);
+  const deleted = Boolean(comment.deletedAt);
+  const jiraUrl = links.jira(comment);
+  const canChange = comment.canEdit && !deleted;
+
+  function closeEditor() {
+    setEditing(false);
+    // The editor is gone; focus stays on this comment rather than the page.
+    requestAnimationFrame(() =>
+      itemRef.current?.focus({ preventScroll: true })
+    );
+  }
+
+  async function remove() {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await deleteComment({ commentId: comment.id });
+      setConfirmingDelete(false);
+    } catch (error) {
+      toastCommentRefusal(
+        error,
+        t("commentDeleteFailed"),
+        jiraUrl,
+        t("commentEditInJira")
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
-    <div data-slot="comment" className="flex gap-3">
+    <div
+      ref={itemRef}
+      id={commentDomId(comment.id)}
+      tabIndex={-1}
+      data-slot="comment"
+      data-highlighted={highlighted ? "" : undefined}
+      className="flex scroll-mt-16 gap-3 rounded-lg outline-none transition-shadow duration-500 data-highlighted:ring-2 data-highlighted:ring-primary/50 data-highlighted:ring-offset-4 data-highlighted:ring-offset-background"
+    >
       {comment.author ? (
         <UserAvatar
           user={comment.author}
@@ -1125,22 +1298,166 @@ function CommentItem({
           <span>
             <RelativeTime date={comment.createdAt} />
           </span>
-          {action ? <span className="ms-auto">{action}</span> : null}
+          {comment.editedAt && !deleted ? (
+            <span
+              data-slot="comment-edited"
+              title={t("commentEditedAt", {
+                time: format.dateTime(new Date(comment.editedAt), DATE_TIME),
+              })}
+            >
+              {t("commentEdited")}
+            </span>
+          ) : null}
+          <span className="ms-auto flex items-center gap-1">
+            {action}
+            <CommentMenu
+              permalink={links.permalink(comment.id)}
+              jiraUrl={jiraUrl}
+              canEdit={canChange && !editing}
+              onEdit={() => setEditing(true)}
+              onDelete={() => setConfirmingDelete(true)}
+            />
+          </span>
         </div>
-        {/* Markdown like the description; a single newline stays
-          a line break, as the comment box's text always did. */}
-        <Markdown
-          mode="static"
-          lineBreaks
-          content={comment.body}
-          className="text-sm"
-        />
-        <CommentReactions
-          issueId={issueId}
-          commentId={comment.id}
-          reactions={comment.reactions}
-        />
+        {deleted ? (
+          <p className="text-sm italic text-muted-foreground">
+            {t("commentDeletedText")}
+          </p>
+        ) : editing ? (
+          <CommentEditForm
+            comment={comment}
+            users={users}
+            jiraUrl={jiraUrl}
+            onClose={closeEditor}
+          />
+        ) : (
+          // Markdown like the description; a single newline stays a line
+          // break, as the comment box's text always did.
+          <Markdown
+            mode="static"
+            lineBreaks
+            content={comment.body}
+            className="text-sm"
+          />
+        )}
+        {deleted ? null : (
+          <CommentReactions
+            issueId={issueId}
+            commentId={comment.id}
+            reactions={comment.reactions}
+          />
+        )}
       </Card>
+      <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("commentDeleteTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {hasReplies
+                ? t("commentDeleteWithReplies")
+                : t("commentDeleteDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+            <Button variant="destructive" disabled={deleting} onClick={remove}>
+              {t("commentDeleteConfirm")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+/**
+ * The inline editor of one's own comment: the composer's editor, focused at
+ * the end on open. Save or Ctrl/⌘+Enter saves (an unchanged text just
+ * closes), Cancel or Escape closes. A refusal keeps the editor and the text.
+ */
+function CommentEditForm({
+  comment,
+  users,
+  jiraUrl,
+  onClose,
+}: {
+  comment: IssueComment;
+  users: AssignableUser[];
+  jiraUrl: string | null;
+  onClose: () => void;
+}) {
+  const t = useTranslations("issues");
+  const [text, setText] = React.useState(comment.body);
+  const [saving, setSaving] = React.useState(false);
+  const editorRef = React.useRef<EditorHandle>(null);
+
+  // The editor is created after mount; focus it once it exists.
+  React.useEffect(() => {
+    let frame = 0;
+    let tries = 0;
+    const tryFocus = () => {
+      if (editorRef.current?.focus("end") || ++tries > 60) return;
+      frame = requestAnimationFrame(tryFocus);
+    };
+    tryFocus();
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  async function save() {
+    const body = (editorRef.current?.flush() ?? text).trim();
+    if (!body || saving) return;
+    if (body === comment.body) {
+      onClose();
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateComment({ commentId: comment.id, body });
+    } catch (error) {
+      setSaving(false);
+      toastCommentRefusal(
+        error,
+        t("commentSaveFailed"),
+        jiraUrl,
+        t("commentEditInJira")
+      );
+      return;
+    }
+    setSaving(false);
+    onClose();
+  }
+
+  return (
+    // Escape from the editor cancels, as in the reply composer: an open `@`
+    // or `/` menu stops the key itself, and the editor's popovers portal out.
+    // biome-ignore lint/a11y/noStaticElementInteractions: a keyboard shortcut for the editor inside, not a control
+    <div
+      data-slot="comment-edit"
+      className="flex flex-col gap-2"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && e.currentTarget.contains(e.target as Node)) {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      <MarkdownEditor
+        ref={editorRef}
+        compact
+        value={comment.body}
+        onChange={setText}
+        mentionPeople={users}
+        onSubmit={save}
+        ariaLabel={t("commentEditLabel")}
+      />
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          {t("cancel")}
+        </Button>
+        <Button size="sm" onClick={save} disabled={saving || !text.trim()}>
+          {t("save")}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -1148,9 +1465,10 @@ function CommentItem({
 /**
  * A root comment with its replies indented under it (Linear-style). More
  * than REPLIES_SHOWN replies collapse to the newest one behind "Show N more
- * replies". Reply (writers only) opens an inline composer prefilled with a
- * mention of the root's author; Escape or Cancel closes it and focus goes
- * back to Reply.
+ * replies"; a permalink to a hidden reply (`revealId`) opens them. Reply
+ * (writers only, never on a tombstone) opens an inline composer prefilled
+ * with a mention of the root's author; Escape or Cancel closes it and focus
+ * goes back to Reply.
  */
 function CommentThread({
   issueId,
@@ -1159,6 +1477,9 @@ function CommentThread({
   canEdit,
   users,
   viewerId,
+  links,
+  revealId,
+  highlightedId,
 }: {
   issueId: string;
   root: IssueComment;
@@ -1166,6 +1487,9 @@ function CommentThread({
   canEdit: boolean;
   users: AssignableUser[];
   viewerId: string | null;
+  links: CommentLinks;
+  revealId: string | null;
+  highlightedId: string | null;
 }) {
   const t = useTranslations("issues");
   const [expanded, setExpanded] = React.useState(false);
@@ -1176,6 +1500,7 @@ function CommentThread({
   const composerId = React.useId();
   const collapsed = !expanded && replies.length > REPLIES_SHOWN;
   const shown = collapsed ? replies.slice(-1) : replies;
+  const canReply = canEdit && !root.deletedAt;
 
   // "Show N more replies" unmounts once pressed; focus moves to the first
   // reply it revealed instead of falling back to the page (WCAG 2.4.3).
@@ -1184,6 +1509,13 @@ function CommentThread({
     focusFirstReply.current = false;
     firstReplyRef.current?.focus();
   }, [expanded]);
+
+  // A permalink to one of the hidden replies opens them all.
+  const revealHere =
+    revealId !== null && replies.some((r) => r.id === revealId);
+  React.useEffect(() => {
+    if (revealHere) setExpanded(true);
+  }, [revealHere]);
 
   function closeComposer() {
     setReplying(false);
@@ -1196,8 +1528,12 @@ function CommentThread({
       <CommentItem
         issueId={issueId}
         comment={root}
+        users={users}
+        links={links}
+        highlighted={highlightedId === root.id}
+        hasReplies={replies.length > 0}
         action={
-          canEdit ? (
+          canReply ? (
             <Button
               ref={replyButtonRef}
               size="xs"
@@ -1216,7 +1552,7 @@ function CommentThread({
           ) : null
         }
       />
-      {replies.length > 0 || replying ? (
+      {replies.length > 0 || (replying && canReply) ? (
         <div className="ms-10 flex flex-col gap-2">
           {collapsed ? (
             <Button
@@ -1244,12 +1580,18 @@ function CommentThread({
                   tabIndex={index === 0 && expanded ? -1 : undefined}
                   className="rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
-                  <CommentItem issueId={issueId} comment={reply} />
+                  <CommentItem
+                    issueId={issueId}
+                    comment={reply}
+                    users={users}
+                    links={links}
+                    highlighted={highlightedId === reply.id}
+                  />
                 </li>
               ))}
             </ul>
           ) : null}
-          {replying ? (
+          {replying && canReply ? (
             <ReplyComposer
               id={composerId}
               issueId={issueId}

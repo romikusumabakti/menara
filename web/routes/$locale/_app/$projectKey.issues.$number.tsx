@@ -21,6 +21,7 @@ import { useMe } from "@/web/api/session";
 import { listIssueTestRunsQuery } from "@/web/api/test-runs";
 import { listAssignableUsersQuery } from "@/web/api/users";
 import { loaderQuery } from "@/web/query-client";
+import { issueDetailSearch } from "@/web/search-params";
 import { IssueDetailClient } from "./-components/project/issue-detail-client";
 
 function issueNumber(raw: string): number | null {
@@ -31,6 +32,8 @@ function issueNumber(raw: string): number | null {
 export const Route = createFileRoute(
   "/$locale/_app/$projectKey/issues/$number"
 )({
+  // `?comment=<id>`: a comment permalink (focused once the page is drawn).
+  validateSearch: issueDetailSearch,
   // The number is a positive integer, or this is not an issue URL.
   beforeLoad: ({ params: { number } }) => {
     if (!issueNumber(number)) throw notFound();
@@ -63,6 +66,7 @@ export const Route = createFileRoute(
 
 function IssueDetailPage() {
   const { projectKey, number } = Route.useParams();
+  const { comment: focusCommentId } = Route.useSearch();
   const t = useTranslations("issueDetail");
   const tIssues = useTranslations("issues");
   const queryClient = useQueryClient();
@@ -154,6 +158,7 @@ function IssueDetailPage() {
         canEdit={canEdit}
         jiraUrl={jiraUrl}
         viewerId={me?.user.id ?? null}
+        focusCommentId={focusCommentId ?? null}
         // Always from the server, bypassing the cache's freshness.
         onReload={() =>
           queryClient.fetchQuery({ ...detailQuery, staleTime: 0 })

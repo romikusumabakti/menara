@@ -32,3 +32,15 @@ export function stringifySearch(search: Record<string, unknown>): string {
   const query = params.toString();
   return query ? `?${query}` : "";
 }
+
+/**
+ * The issue page's search params: `comment`, the comment a permalink points
+ * at (`/<locale>/<projectKey>/issues/<number>?comment=<id>`).
+ */
+export function issueDetailSearch(search: Record<string, unknown>): {
+  comment?: string;
+} {
+  return typeof search.comment === "string" && search.comment
+    ? { comment: search.comment }
+    : {};
+}

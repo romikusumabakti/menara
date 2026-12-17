@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "No se pudo eliminar el vínculo con Jira",
     "jiraNotLinked": "Este proyecto no está vinculado a Jira",
     "jiraSyncQueued": "Sincronización en cola",
+    "jiraHistoryImportQueued": "Importación del historial en cola",
     "zoneCreated": "Zona añadida",
     "zoneCreateFailed": "No se pudo añadir la zona",
     "zoneUpdated": "Zona actualizada",
@@ -2336,7 +2337,22 @@
     "jiraAccountUnknown": "Jira no tiene ninguna cuenta con este ID.",
     "jiraAccountCheckFailed": "No se pudo contactar con Jira para comprobar este ID. Inténtalo de nuevo.",
     "jiraAccountUpdated": "Cuenta de Jira actualizada",
-    "invalidEmoji": "Una reacción debe ser exactamente un emoji."
+    "invalidEmoji": "Una reacción debe ser exactamente un emoji.",
+    "commentNotAuthor": "Solo el autor del comentario puede editarlo o eliminarlo.",
+    "commentPushDisabled": "Este comentario está sincronizado con Jira y este proyecto no envía cambios a Jira. Edítalo o elimínalo en Jira.",
+    "commentDeleted": "Este comentario se eliminó.",
+    "jiraCommentRefused": "Jira rechazó el cambio, así que no se cambió nada. Edita o elimina el comentario en Jira.",
+    "jiraUnavailable": "No se pudo contactar con Jira, así que no se cambió nada. Inténtalo de nuevo o haz el cambio en Jira.",
+    "commentEmpty": "Un comentario no puede estar vacío.",
+    "commentTooLong": "El comentario debe tener 20.000 caracteres como máximo.",
+    "commentChanged": "Este comentario cambió mientras lo guardabas. Recarga e inténtalo de nuevo.",
+    "attachmentTooLarge": "El archivo es demasiado grande (25 MB como máximo).",
+    "attachmentUploadFailed": "No se pudo guardar el archivo. Inténtalo de nuevo.",
+    "commentAttachmentInvalid": "Uno de los archivos no es una subida tuya para este comentario. Adjúntalo de nuevo.",
+    "commentPushNotFailed": "Este comentario no está esperando un reintento.",
+    "commentBodyIncomplete": "Este comentario estaba recortado o tenía líneas ocultas cuando lo leíste. Edítalo en la página de la incidencia.",
+    "jiraAttachmentUploadFailed": "No se pudo subir un archivo a Jira, así que el comentario no se envió allí.",
+    "attachmentInComment": "Este archivo pertenece a un comentario. Edita o elimina el comentario para quitarlo."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -2464,7 +2480,11 @@
       "spec": "Especificación",
       "requirement": "Requisito"
     },
-    "mentionPeople": "Personas"
+    "mentionPeople": "Personas",
+    "attachFile": "Adjuntar archivo",
+    "fileUploading": "Subiendo archivo…",
+    "fileTooLarge": "El archivo es demasiado grande (máx. 25 MB)",
+    "fileUploadFailed": "No se pudo subir el archivo"
   },
   "explorer": {
     "listView": "Vista de lista",
@@ -2689,7 +2709,13 @@
     "board": {
       "cardMenu": "Acciones de la incidencia {key}",
       "moveTo": "Mover a",
-      "moved": "Movida a {status}"
+      "moved": "Movida a {status}",
+      "expand": "Expandir {status} ({count})",
+      "collapse": "Contraer {status}",
+      "loadMore": "Cargar más",
+      "loadingMore": "Cargando más…",
+      "loadFailed": "No se pudieron cargar más incidencias.",
+      "retry": "Reintentar"
     },
     "boardEmpty": "Aquí no hay nada",
     "filterLabel": "Etiqueta",
@@ -2727,7 +2753,6 @@
     "bulkDeleted": "Incidencias eliminadas",
     "allPriorities": "Todas las prioridades",
     "columnUpdated": "Actualizada",
-    "boardTruncated": "Mostrando las primeras {shown} de {total} incidencias. Afina el filtro para ver el resto.",
     "manageViews": "Vistas guardadas",
     "saveViewDescription": "Guarda los filtros actuales como una vista o elimina una que ya no necesites.",
     "viewSaveFailed": "No se pudo guardar la vista",
@@ -2755,7 +2780,29 @@
     "addReaction": "Añadir reacción",
     "reactedBy": "{count, plural, one {{names} reaccionó con {emoji}} other {{names} reaccionaron con {emoji}}}",
     "reactions": "Reacciones",
-    "reactionFailed": "No se pudo guardar la reacción."
+    "reactionFailed": "No se pudo guardar la reacción.",
+    "commentActions": "Acciones del comentario",
+    "commentCopyLink": "Copiar enlace",
+    "commentLinkCopied": "Enlace copiado",
+    "commentEdit": "Editar",
+    "commentDelete": "Eliminar",
+    "commentOpenInJira": "Abrir en Jira",
+    "commentEdited": "(editado)",
+    "commentEditedAt": "Editado {time}",
+    "commentDeletedText": "Comentario eliminado",
+    "commentEditLabel": "Editar comentario",
+    "commentSaveFailed": "No se pudo guardar el comentario.",
+    "commentDeleteTitle": "¿Eliminar este comentario?",
+    "commentDeleteDescription": "Esta acción no se puede deshacer.",
+    "commentDeleteWithReplies": "Esta acción no se puede deshacer. Sus respuestas se conservan, bajo \"Comentario eliminado\".",
+    "commentDeleteConfirm": "Eliminar comentario",
+    "commentDeleteFailed": "No se pudo eliminar el comentario.",
+    "commentEditInJira": "Editar en Jira",
+    "commentNotFound": "Ese comentario ya no existe.",
+    "commentPushPending": "Enviando a Jira…",
+    "commentPushFailed": "No enviado a Jira",
+    "commentPushRetry": "Reintentar",
+    "commentPushRetryFailed": "No se pudo volver a enviar el comentario"
   },
   "environmentKinds": {
     "dev": "Dev",
@@ -2858,7 +2905,8 @@
     "saving": "Guardando…",
     "saved": "Guardado",
     "saveFailed": "No se pudo guardar",
-    "createdBy": "Abierta por {name}",
+    "openedBy": "Abierta por {name}",
+    "openInJira": "Abrir en Jira",
     "unknownUser": "Desconocido",
     "notFound": "Incidencia no encontrada.",
     "labels": "Etiquetas",
@@ -2896,7 +2944,28 @@
     "keptCopy": "Copiar {field}",
     "keptDismiss": "Descartar",
     "saveNotSaved": "No guardado",
-    "saveRetry": "Reintentar"
+    "saveRetry": "Reintentar",
+    "attachmentInComment": "en un comentario"
+  },
+  "issueTimeline": {
+    "filterLabel": "Filtro de actividad",
+    "all": "Toda la actividad",
+    "commentsOnly": "Comentarios",
+    "someone": "Alguien",
+    "changed": "cambió {field}",
+    "editedDescription": "editó la descripción",
+    "none": "Ninguno",
+    "deleted": "(eliminado)",
+    "field": {
+      "status": "el estado",
+      "assignee": "el responsable",
+      "priority": "la prioridad",
+      "type": "el tipo",
+      "parent": "el padre",
+      "labels": "las etiquetas",
+      "environment": "el entorno",
+      "title": "el título"
+    }
   },
   "projectMembers": {
     "selectUser": "Selecciona un usuario…",
@@ -3272,6 +3341,7 @@
     "jiraLinkSaved": "{actor} {created, select, true {vinculó {project} al proyecto de Jira {key} en {connection}} other {actualizó el vínculo de Jira de {project} ({key} en {connection})}}",
     "jiraLinkUnlinked": "{actor} desvinculó {project} del proyecto de Jira {key}",
     "jiraLinkSyncRequested": "{actor} solicitó una sincronización {full, select, true {completa } other {}}de Jira de {project}",
+    "jiraLinkHistoryImportRequested": "{actor} solicitó importar el historial de Jira de {project}",
     "cloudflareZoneCreated": "{actor} añadió la zona de Cloudflare {zone}",
     "cloudflareZoneUpdated": "{actor} cambió la zona de Cloudflare {zone} ({changes})",
     "cloudflareZoneDeleted": "{actor} eliminó la zona de Cloudflare {zone}",
@@ -3410,6 +3480,7 @@
     "pushEnabledDescription": "Envía el título, la descripción, el estado, la prioridad, la persona asignada y los comentarios nuevos. En caso de conflicto, gana Jira.",
     "syncNow": "Sincronizar ahora",
     "fullResync": "Reimportación completa",
+    "importHistory": "Importar historial",
     "unlink": "Desvincular",
     "unlinkTitle": "Desvincular Jira",
     "unlinkDescription": "Deja de sincronizar este proyecto. Las incidencias replicadas se conservan: solo se elimina el vínculo, así que volver a vincular más adelante reimporta sin problemas.",
@@ -5383,7 +5454,11 @@
       "delete_jira_connection": "Eliminar un sitio de Jira",
       "test_jira_connection": "Probar credenciales de Jira",
       "add_comment_reaction": "Reaccionar a un comentario",
-      "remove_comment_reaction": "Quitar una reacción de un comentario"
+      "remove_comment_reaction": "Quitar una reacción de un comentario",
+      "update_issue_comment": "Editar un comentario",
+      "delete_issue_comment": "Eliminar un comentario",
+      "import_jira_history": "Importar el historial de Jira",
+      "retry_comment_push": "Reintentar enviar un comentario a Jira"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5916,7 +5991,10 @@
       "list": "Listar incidencias",
       "bulkUpdate": "Cambiar incidencias en bloque",
       "addReaction": "Reaccionar a un comentario",
-      "removeReaction": "Quitar una reacción de un comentario"
+      "removeReaction": "Quitar una reacción de un comentario",
+      "updateComment": "Editar un comentario",
+      "deleteComment": "Eliminar un comentario",
+      "retryCommentPush": "Reintentar enviar un comentario a Jira"
     },
     "savedViews": {
       "list": "Listar vistas guardadas",
@@ -5930,6 +6008,7 @@
       "link": "Vincular un proyecto con Jira",
       "unlink": "Desvincular un proyecto de Jira",
       "sync": "Sincronizar un proyecto con Jira",
+      "importHistory": "Importar el historial de Jira",
       "get": "Consultar el vínculo de Jira de un proyecto",
       "refreshStatusMap": "Actualizar el mapa de estados de Jira"
     },

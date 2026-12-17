@@ -80,7 +80,10 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
     ({
       projectId: ACME,
       full,
-      client: { getComments: async () => ({ comments: [], complete: true }) },
+      client: {
+        getChangelog: async () => ({ values: [], isLast: true }),
+        getComments: async () => ({ comments: [], complete: true }),
+      },
       link: { mappingOverrides: null },
       usersByAccount: new Map(),
       usersByEmail: new Map(),

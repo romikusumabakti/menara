@@ -16,10 +16,22 @@ vi.mock("@/lib/db", () => ({
   db: {
     select: () => ({
       from: () => ({
-        where: () => ({ limit: async () => state.selects.shift() ?? [] }),
+        where: () => ({
+          limit: async () => state.selects.shift() ?? [],
+          // The comment's files (none here).
+          orderBy: async () => [],
+        }),
       }),
     }),
-    update: () => ({ set: () => ({ where: async () => undefined }) }),
+    update: () => ({
+      set: () => ({
+        where: () =>
+          // Awaited directly when the push state is stored.
+          Object.assign(Promise.resolve(), {
+            returning: async () => [{ body: "", changed: false }],
+          }),
+      }),
+    }),
   },
 }));
 vi.mock("@/lib/activity", () => ({ recordActivity: async () => {} }));

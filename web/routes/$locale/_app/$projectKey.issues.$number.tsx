@@ -1,13 +1,6 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { ArrowLeft, ExternalLink } from "lucide-react";
-import { useTranslations } from "use-intl";
-import { PageHeader } from "@/components/page-header";
-import { PageHeaderSkeleton } from "@/components/skeletons/page-header-skeleton";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Link } from "@/i18n/navigation";
-import { issueKey } from "@/lib/issue-key";
 import { canProject } from "@/lib/permissions";
 import { listIssueAttachmentsQuery } from "@/web/api/issue-attachments";
 import { getIssueDetailQuery, listIssuesQuery } from "@/web/api/issues";
@@ -21,6 +14,7 @@ import { useMe } from "@/web/api/session";
 import { listIssueTestRunsQuery } from "@/web/api/test-runs";
 import { listAssignableUsersQuery } from "@/web/api/users";
 import { loaderQuery } from "@/web/query-client";
+import { issueDetailSearch } from "@/web/search-params";
 import { IssueDetailClient } from "./-components/project/issue-detail-client";
 
 function issueNumber(raw: string): number | null {
@@ -31,6 +25,8 @@ function issueNumber(raw: string): number | null {
 export const Route = createFileRoute(
   "/$locale/_app/$projectKey/issues/$number"
 )({
+  // `?comment=<id>`: a comment permalink (focused once the page is drawn).
+  validateSearch: issueDetailSearch,
   // The number is a positive integer, or this is not an issue URL.
   beforeLoad: ({ params: { number } }) => {
     if (!issueNumber(number)) throw notFound();
@@ -63,8 +59,7 @@ export const Route = createFileRoute(
 
 function IssueDetailPage() {
   const { projectKey, number } = Route.useParams();
-  const t = useTranslations("issueDetail");
-  const tIssues = useTranslations("issues");
+  const { comment: focusCommentId } = Route.useSearch();
   const queryClient = useQueryClient();
   const me = useMe();
   const detailQuery = getIssueDetailQuery(projectKey, issueNumber(number) ?? 0);
@@ -108,58 +103,21 @@ function IssueDetailPage() {
     }));
 
   return (
-    <>
-      <PageHeader
-        title={issueKey({
-          projectKey: issue.project.key,
-          number: issue.number,
-          jiraKey: issue.jiraKey,
-        })}
-        subtitle={t("createdBy", {
-          name: issue.createdBy?.name ?? t("unknownUser"),
-        })}
-        action={
-          <div className="flex items-center gap-2">
-            {jiraUrl && (
-              <Button
-                variant="outline"
-                nativeButton={false}
-                render={
-                  <a href={jiraUrl} target="_blank" rel="noreferrer noopener" />
-                }
-              >
-                <ExternalLink className="size-4" />
-                {issue.jiraKey}
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              nativeButton={false}
-              render={<Link href={`/${issue.project.key}/issues`} />}
-            >
-              <ArrowLeft className="size-4" />
-              {tIssues("title")}
-            </Button>
-          </div>
-        }
-      />
-      <IssueDetailClient
-        issue={issue}
-        users={users}
-        environments={environments}
-        siblings={siblings}
-        attachments={attachments}
-        testRuns={testRuns}
-        allLabels={allLabels}
-        canEdit={canEdit}
-        jiraUrl={jiraUrl}
-        viewerId={me?.user.id ?? null}
-        // Always from the server, bypassing the cache's freshness.
-        onReload={() =>
-          queryClient.fetchQuery({ ...detailQuery, staleTime: 0 })
-        }
-      />
-    </>
+    <IssueDetailClient
+      issue={issue}
+      users={users}
+      environments={environments}
+      siblings={siblings}
+      attachments={attachments}
+      testRuns={testRuns}
+      allLabels={allLabels}
+      canEdit={canEdit}
+      jiraUrl={jiraUrl}
+      viewerId={me?.user.id ?? null}
+      focusCommentId={focusCommentId ?? null}
+      // Always from the server, bypassing the cache's freshness.
+      onReload={() => queryClient.fetchQuery({ ...detailQuery, staleTime: 0 })}
+    />
   );
 }
 
@@ -169,35 +127,35 @@ function IssueDetailPage() {
 // then comments; the properties sidebar from `lg`.
 function IssuePending() {
   return (
-    <>
-      <PageHeaderSkeleton />
-      <div className="grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <div className="flex min-w-0 max-w-3xl flex-col gap-6">
-          <Skeleton className="h-8 w-2/3" />
-          {/* The chip row below lg. */}
-          <div className="flex flex-wrap gap-1.5 lg:hidden">
-            {Array.from({ length: 5 }, (_, i) => (
-              <Skeleton key={`chip-${i}`} className="h-6 w-20" />
-            ))}
-          </div>
-          <Skeleton className="h-32 w-full" />
-          <div className="flex flex-col gap-3">
-            <Skeleton className="h-4 w-28" />
-            {Array.from({ length: 2 }, (_, i) => (
-              <div key={`comment-${i}`} className="flex flex-col gap-2">
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            ))}
-          </div>
+    <div className="grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:pt-11">
+      <div className="flex min-w-0 max-w-3xl flex-col gap-6">
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-7 w-2/3" />
+          <Skeleton className="h-4 w-48" />
         </div>
-        {/* Status, priority, assignee, type, labels, environment. */}
-        <div className="hidden flex-col gap-2 lg:flex">
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={`row-${i}`} className="h-8 w-full" />
+        {/* The chip row below lg. */}
+        <div className="flex flex-wrap gap-1.5 lg:hidden">
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={`chip-${i}`} className="h-6 w-20" />
+          ))}
+        </div>
+        <Skeleton className="h-32 w-full" />
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-4 w-28" />
+          {Array.from({ length: 2 }, (_, i) => (
+            <div key={`comment-${i}`} className="flex flex-col gap-2">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-12 w-full" />
+            </div>
           ))}
         </div>
       </div>
-    </>
+      {/* Status, priority, assignee, type, labels, environment. */}
+      <div className="hidden flex-col gap-2 lg:flex">
+        {Array.from({ length: 6 }, (_, i) => (
+          <Skeleton key={`row-${i}`} className="h-8 w-full" />
+        ))}
+      </div>
+    </div>
   );
 }

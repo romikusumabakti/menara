@@ -13,6 +13,8 @@ const {
   scheduleApprovalExpiry,
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
+  scheduleCommentDraftPrune,
+  scheduleCommentPushSweep,
   scheduleDiskCheck,
   scheduleEnvironmentArchivePrune,
   scheduleInstanceBackup,
@@ -97,6 +99,37 @@ it("registers the hourly assistant upload prune under one id", async () => {
       "assistant-uploads-prune",
       { every: 60 * 60 * 1000 },
       expect.objectContaining({ name: "assistant/uploads.prune", data: {} }),
+    ]);
+  }
+});
+
+it("registers the daily comment file prune under one id, in the instance zone", async () => {
+  upsert.mockClear();
+  await scheduleCommentDraftPrune("Asia/Jakarta");
+  await scheduleCommentDraftPrune("Asia/Jakarta");
+  expect(upsert).toHaveBeenCalledTimes(2);
+  for (const call of upsert.mock.calls as unknown[][]) {
+    expect(call).toEqual([
+      "issues-comment-drafts-prune",
+      { pattern: "50 3 * * *", tz: "Asia/Jakarta" },
+      expect.objectContaining({
+        name: "issues/comment-drafts.prune",
+        data: {},
+      }),
+    ]);
+  }
+});
+
+it("registers the comment push sweep every 5 minutes, under one id", async () => {
+  upsert.mockClear();
+  await scheduleCommentPushSweep();
+  await scheduleCommentPushSweep();
+  expect(upsert).toHaveBeenCalledTimes(2);
+  for (const call of upsert.mock.calls as unknown[][]) {
+    expect(call).toEqual([
+      "issues-comment-push-sweep",
+      { every: 5 * 60_000 },
+      expect.objectContaining({ name: "issues/comment-push.sweep", data: {} }),
     ]);
   }
 });

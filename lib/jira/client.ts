@@ -2,17 +2,21 @@ import type { z } from "zod";
 import {
   ISSUE_FIELDS,
   type JiraAttachmentMeta,
+  type JiraChangelogEntry,
   type JiraComment,
   type JiraCreateMetaField,
   type JiraIssue,
   jiraAccountListSchema,
   jiraAccountSchema,
+  jiraAttachmentSchema,
+  jiraChangelogPageSchema,
   jiraCommentPageSchema,
   jiraCommentSchema,
   jiraCreatedIssueSchema,
   jiraCreateMetaFieldsSchema,
   jiraCreateMetaIssueTypesSchema,
   jiraIssueAttachmentsSchema,
+  jiraIssueChangelogSchema,
   jiraIssueSchema,
   jiraMyselfSchema,
   jiraProjectSchema,
@@ -83,6 +87,10 @@ export class AttachmentTooLargeError extends Error {
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
+
+// The media file id in an attachment content redirect (`…/file/<uuid>/…`).
+const MEDIA_FILE_ID =
+  /\/file\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/?]|$)/i;
 
 const MAX_ATTEMPTS = 3;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -176,14 +184,34 @@ export class JiraClient {
   private async request<S extends z.ZodType>(
     path: string,
     options: {
-      method?: "GET" | "POST" | "PUT";
+      method?: "GET" | "POST" | "PUT" | "DELETE";
       body?: unknown;
+      /** A multipart body (an attachment upload), sent instead of `body`. */
+      form?: FormData;
       query?: Record<string, string | number | undefined>;
       schema: S;
       retry?: RetryPolicy;
+      /** A deadline for the whole call, retries included. */
+      timeoutMs?: number;
     }
   ): Promise<z.infer<S>> {
     const policy = options.retry ?? "transient";
+    const deadline =
+      options.timeoutMs === undefined
+        ? undefined
+        : AbortSignal.timeout(options.timeoutMs);
+    const deadlineAt =
+      options.timeoutMs === undefined
+        ? undefined
+        : Date.now() + options.timeoutMs;
+    // Under a deadline, a retry whose wait (a Retry-After can ask for a
+    // minute) would end past it is not attempted: the call fails now.
+    const retryAfter = async (delayMs: number, error: JiraError) => {
+      if (deadlineAt !== undefined && Date.now() + delayMs >= deadlineAt) {
+        throw error;
+      }
+      await sleep(delayMs);
+    };
     const url = new URL(`${this.baseUrl}${this.apiBase}${path}`);
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));
@@ -199,9 +227,19 @@ export class JiraClient {
             Authorization: this.authHeader,
             Accept: "application/json",
             ...(options.body ? { "Content-Type": "application/json" } : {}),
+            // Jira refuses a multipart POST without it (XSRF check); fetch
+            // sets the multipart Content-Type with its boundary itself.
+            ...(options.form ? { "X-Atlassian-Token": "no-check" } : {}),
           },
-          body: options.body ? JSON.stringify(options.body) : undefined,
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          body:
+            options.form ??
+            (options.body ? JSON.stringify(options.body) : undefined),
+          signal: deadline
+            ? AbortSignal.any([
+                AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+                deadline,
+              ])
+            : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           cache: "no-store",
         });
       } catch (error) {
@@ -215,8 +253,14 @@ export class JiraClient {
         );
         // The request may have reached Jira: only a policy that allows a
         // repeat retries it.
-        if (policy !== "transient" || attempt === MAX_ATTEMPTS) throw lastError;
-        await sleep(retryDelayMs(attempt, null));
+        if (
+          policy !== "transient" ||
+          attempt === MAX_ATTEMPTS ||
+          deadline?.aborted
+        ) {
+          throw lastError;
+        }
+        await retryAfter(retryDelayMs(attempt, null), lastError);
         continue;
       }
 
@@ -232,8 +276,13 @@ export class JiraClient {
       const retryable =
         response.status === 429 ||
         (policy === "transient" && response.status >= 500);
-      if (!retryable || attempt === MAX_ATTEMPTS) throw lastError;
-      await sleep(retryDelayMs(attempt, response.headers.get("Retry-After")));
+      if (!retryable || attempt === MAX_ATTEMPTS || deadline?.aborted) {
+        throw lastError;
+      }
+      await retryAfter(
+        retryDelayMs(attempt, response.headers.get("Retry-After")),
+        lastError
+      );
     }
     // Unreachable: the loop either returns or throws.
     throw lastError ?? new JiraError(0, "", "Jira request failed");
@@ -439,6 +488,47 @@ export class JiraClient {
     return { comments, complete: false, total };
   }
 
+  /**
+   * One page of an issue's changelog, oldest first, starting at `startAt`.
+   *
+   * Cloud pages `GET /issue/{id}/changelog` by offset (100 per page). Data
+   * Center has no such endpoint in every supported version, so it reads the
+   * histories inline with `GET /issue/{id}?expand=changelog`, which returns the
+   * whole history in one answer: page 0 is everything and the last page.
+   */
+  async getChangelog(
+    issueId: string,
+    startAt: number
+  ): Promise<{ values: JiraChangelogEntry[]; isLast: boolean }> {
+    if (this.flavor === "datacenter") {
+      if (startAt > 0) return { values: [], isLast: true };
+      const issue = await this.request(
+        `/issue/${encodeURIComponent(issueId)}`,
+        {
+          // Any one field: the answer is wanted for its changelog only.
+          query: { expand: "changelog", fields: "summary" },
+          schema: jiraIssueChangelogSchema,
+        }
+      );
+      return { values: issue.changelog?.histories ?? [], isLast: true };
+    }
+    const page = await this.request(
+      `/issue/${encodeURIComponent(issueId)}/changelog`,
+      {
+        query: { startAt, maxResults: PAGE_SIZE },
+        schema: jiraChangelogPageSchema,
+      }
+    );
+    const read = startAt + page.values.length;
+    const isLast =
+      page.values.length === 0 ||
+      (page.isLast ??
+        (page.total != null
+          ? read >= page.total
+          : page.values.length < (page.maxResults ?? PAGE_SIZE)));
+    return { values: page.values, isLast };
+  }
+
   /** The issue's attachment list (metadata only), from its `attachment` field. */
   async getAttachments(idOrKey: string): Promise<JiraAttachmentMeta[]> {
     const result = await this.request(`/issue/${encodeURIComponent(idOrKey)}`, {
@@ -594,12 +684,14 @@ export class JiraClient {
 
   /**
    * Replace a comment's body (already in the flavor's rich-text shape). A
-   * repeat writes the same body, so it is retried like a read.
+   * repeat writes the same body, so it is retried like a read. `timeoutMs`
+   * bounds the whole call, retries included (a person is waiting on it).
    */
   async updateComment(
     issueId: string,
     commentId: string,
-    body: unknown
+    body: unknown,
+    options: { timeoutMs?: number } = {}
   ): Promise<void> {
     await this.request(
       `/issue/${encodeURIComponent(issueId)}/comment/${encodeURIComponent(commentId)}`,
@@ -607,8 +699,99 @@ export class JiraClient {
         method: "PUT",
         body: { body },
         schema: jiraCommentSchema.partial().loose(),
+        timeoutMs: options.timeoutMs,
       }
     );
+  }
+
+  /**
+   * Delete a comment. Retried like a read: a repeat after a delete that
+   * landed answers 404, which the caller reads as gone. `timeoutMs` as for
+   * updateComment.
+   */
+  async deleteComment(
+    issueId: string,
+    commentId: string,
+    options: { timeoutMs?: number } = {}
+  ): Promise<void> {
+    await this.request(
+      `/issue/${encodeURIComponent(issueId)}/comment/${encodeURIComponent(commentId)}`,
+      {
+        method: "DELETE",
+        schema: jiraCommentSchema.partial().loose(),
+        timeoutMs: options.timeoutMs,
+      }
+    );
+  }
+
+  /**
+   * Upload one file to an issue (`POST /issue/{id}/attachments`, multipart).
+   * Retried on 429 only: a repeat after a 5xx or a timeout could attach the
+   * file twice. `timeoutMs` bounds the whole call.
+   */
+  async uploadAttachment(
+    issueId: string,
+    file: { name: string; bytes: Uint8Array; mime: string },
+    options: { timeoutMs?: number } = {}
+  ): Promise<{ id: string }> {
+    const form = new FormData();
+    form.append(
+      "file",
+      new Blob([file.bytes as BlobPart], { type: file.mime }),
+      file.name
+    );
+    const created = await this.request(
+      `/issue/${encodeURIComponent(issueId)}/attachments`,
+      {
+        method: "POST",
+        form,
+        schema: jiraAttachmentSchema.array().min(1),
+        retry: "rate-limit",
+        timeoutMs: options.timeoutMs,
+      }
+    );
+    // `.min(1)` above: the first entry is there.
+    return { id: (created[0] as { id: string }).id };
+  }
+
+  /**
+   * Delete one attachment (`DELETE /attachment/{id}`). A JiraError with
+   * status 404 means it is gone already.
+   */
+  async deleteAttachment(
+    id: string,
+    options: { timeoutMs?: number } = {}
+  ): Promise<void> {
+    await this.request(`/attachment/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      schema: jiraAttachmentSchema.partial().loose(),
+      timeoutMs: options.timeoutMs,
+    });
+  }
+
+  /**
+   * The Media Services file id of an attachment, which an ADF `media` node
+   * needs (Jira Cloud only; null on Data Center). Undocumented: read from the
+   * redirect `GET /attachment/content/{id}` answers with, whose `Location`
+   * is `…/file/<uuid>/binary…`. Null when there is no such redirect.
+   */
+  async getMediaId(attachmentId: string): Promise<string | null> {
+    if (this.flavor !== "cloud") return null;
+    const url = `${this.baseUrl}${this.apiBase}/attachment/content/${encodeURIComponent(attachmentId)}`;
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Authorization: this.authHeader, Accept: "*/*" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      cache: "no-store",
+    });
+    await response.body?.cancel();
+    if (response.status < 300 || response.status >= 400) {
+      if (response.ok) return null;
+      throw new JiraError(response.status, "");
+    }
+    const location = response.headers.get("Location") ?? "";
+    return MEDIA_FILE_ID.exec(location)?.[1]?.toLowerCase() ?? null;
   }
 
   /**

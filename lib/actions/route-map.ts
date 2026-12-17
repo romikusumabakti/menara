@@ -37,6 +37,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   // --- Issues ---------------------------------------------------------------
   "GET /api/issues/list-issues": "issues.list",
   "GET /api/issues/list-all-issues": "issues.list",
+  "GET /api/issues/count-issues-by-status": "issues.list",
   "GET /api/issues/get-open-issue-counts": "issues.list",
   "GET /api/issues/get-assigned-issue-counts": "issues.list",
   "GET /api/home/my-open-issues": "issues.list",
@@ -50,6 +51,9 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/issues/add-comment": "issueComment.add",
   "POST /api/issues/add-comment-reaction": "issues.addReaction",
   "POST /api/issues/remove-comment-reaction": "issues.removeReaction",
+  "POST /api/issues/update-comment": "issues.updateComment",
+  "POST /api/issues/delete-comment": "issues.deleteComment",
+  "POST /api/issues/retry-comment-push": "issues.retryCommentPush",
   "POST /api/issues/set-issue-status": "issues.setStatus",
   "POST /api/issues/bulk-set-status": "issues.bulkUpdate",
   "POST /api/issues/bulk-set-assignee": "issues.bulkUpdate",
@@ -67,6 +71,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/integrations/jira/save-jira-link": "jira.link",
   "POST /api/integrations/jira/unlink-jira-project": "jira.unlink",
   "POST /api/integrations/jira/sync-jira-project-now": "jira.sync",
+  "POST /api/integrations/jira/import-jira-history": "jira.importHistory",
   "POST /api/integrations/jira/refresh-jira-status-map":
     "jira.refreshStatusMap",
 

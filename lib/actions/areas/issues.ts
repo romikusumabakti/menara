@@ -13,6 +13,7 @@ import type {
   AgentOutputFilter,
 } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
+import { commentBodyShownWhole } from "@/lib/assistant/tools/issues";
 import { MAX_EMOJI_INPUT_LENGTH } from "@/lib/emoji";
 import { ISSUE_FILTER_KEYS } from "@/lib/issue-query";
 import {
@@ -48,12 +49,16 @@ import {
 import {
   addCommentReactionFor,
   bulkDeleteIssuesFor,
+  deleteCommentFor,
   deleteIssueFor,
   removeCommentReactionFor,
+  retryCommentPushFor,
   setIssueStatusFor,
+  updateCommentFor,
 } from "@/server/services/issues";
 import {
   getJiraLinkFor,
+  importJiraHistoryFor,
   jiraConnectionByName,
   refreshJiraStatusMapFor,
   saveJiraLinkFor,
@@ -693,6 +698,29 @@ const jiraActions = [
       return { queued: project.key, full: input.full };
     },
   }),
+  issueAreaAction({
+    id: "jira.importHistory",
+    mcpName: "import_jira_history",
+    mcpTitle: "Import Jira history",
+    description:
+      "Queue the import of a linked project's Jira change history (status, assignee, priority and other field changes) into the issues' activity; a stopped import resumes, stored changes are skipped.",
+    input: jiraProject,
+    permission: INTEGRATION_ADMIN,
+    risk: "write",
+    strong: true,
+    idempotent: true,
+    params: (input) => ({ project: input.project }),
+    run: async (scope, input, via) => {
+      await requireJiraAdmin(scope, via);
+      const project = await resolveProject(viewerRef(scope), input.project);
+      succeeded(
+        "import_jira_history",
+        await importJiraHistoryFor(scope, project.id, via),
+        "Failed to queue the history import"
+      );
+      return { queued: project.key };
+    },
+  }),
 ];
 
 // Emoji reactions on a comment: anyone who reads the issue may react, as on
@@ -755,6 +783,91 @@ const reactionActions = [
         issue.id
       );
       return { issue: issue.key, commentId: input.commentId, reactions };
+    },
+  }),
+];
+
+// Editing and deleting the person's own comment, as on the issue page: the
+// author only (an admin gets no extra right), never a deleted one, and a comment
+// that is in Jira only while the project's link pushes. Jira takes the
+// change first; a refusal changes nothing. Deleting cannot be undone
+// (approval).
+const commentId = z
+  .uuid()
+  .describe("The comment's id, from get_issue (a reply's id works too)");
+
+const commentEditActions = [
+  issueAreaAction({
+    id: "issues.updateComment",
+    mcpName: "update_issue_comment",
+    mcpTitle: "Edit a comment",
+    description:
+      "Replace the text of one of the person's own comments on an issue (Markdown, mentions as [@Name](/people/<id>)). Start from the body get_issue shows and keep its file links (/api/issues/attachments/<id>); files the new text no longer links stay attached. A comment get_issue marks bodyComplete false (cut or with redacted lines) cannot be edited here: refused, coded commentBodyIncomplete (the person edits it on the issue page). Only the comment's author may; a comment synced with Jira is changed in Jira first, and only while the project's Jira link sends changes back (else refused, coded commentPushDisabled). If Jira refuses (jiraCommentRefused) or cannot be reached (jiraUnavailable), nothing changes. People newly mentioned are notified.",
+    input: z.object({
+      key: issueKey,
+      commentId,
+      body: z
+        .string()
+        .trim()
+        .min(1)
+        .max(20_000)
+        .describe("The comment's new text, in Markdown"),
+    }),
+    permission: ISSUE_WRITE,
+    risk: "write",
+    target: issueTarget,
+    params: (input) => ({ issue: input.key }),
+    run: async (scope, input) => {
+      const issue = await issueOf(scope, input.key);
+      // The agent read the body through get_issue: it keeps the files its
+      // text no longer links, and may not rewrite a body it saw cut.
+      const { editedAt } = await updateCommentFor(
+        scope,
+        input.commentId,
+        input.body,
+        issue.id,
+        [],
+        { sawWholeBody: commentBodyShownWhole }
+      );
+      return { issue: issue.key, commentId: input.commentId, editedAt };
+    },
+  }),
+  issueAreaAction({
+    id: "issues.deleteComment",
+    mcpName: "delete_issue_comment",
+    mcpTitle: "Delete a comment",
+    description:
+      "Delete one of the person's own comments on an issue, for good. A comment with replies stays as \"Comment deleted\" so its thread is kept; its reactions and attached files go. Only the comment's author may; a comment synced with Jira is deleted in Jira first (same rules and refusals as update_issue_comment). Waits for the person's approval.",
+    input: z.object({ key: issueKey, commentId }),
+    permission: ISSUE_WRITE,
+    risk: "destructive",
+    target: issueTarget,
+    params: (input) => ({ issue: input.key }),
+    run: async (scope, input) => {
+      const issue = await issueOf(scope, input.key);
+      const { mode } = await deleteCommentFor(scope, input.commentId, issue.id);
+      return { issue: issue.key, commentId: input.commentId, mode };
+    },
+  }),
+  issueAreaAction({
+    id: "issues.retryCommentPush",
+    mcpName: "retry_comment_push",
+    mcpTitle: "Retry sending a comment to Jira",
+    description:
+      "Send a comment to Jira again after its push failed (get_issue shows it with pushState failed and the reason in pushError, e.g. jiraAttachmentUploadFailed or jiraUnavailable). The comment goes back to pending and is sent in the background. Refused (commentPushNotFailed) when the comment's push did not fail.",
+    input: z.object({ key: issueKey, commentId }),
+    permission: ISSUE_WRITE,
+    risk: "write",
+    target: issueTarget,
+    params: (input) => ({ issue: input.key }),
+    run: async (scope, input) => {
+      const issue = await issueOf(scope, input.key);
+      const { pushState } = await retryCommentPushFor(
+        scope,
+        input.commentId,
+        issue.id
+      );
+      return { issue: issue.key, commentId: input.commentId, pushState };
     },
   }),
 ];
@@ -883,4 +996,5 @@ export const ISSUE_ACTIONS: AnyActionDefinition[] = [
   ...jiraActions,
   ...attachmentActions,
   ...reactionActions,
+  ...commentEditActions,
 ];

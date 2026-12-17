@@ -62,7 +62,16 @@ import { checkAllServersDisk, recordMeasuredDisk } from "@/lib/disk/monitor";
 import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
-import { pushComment, pushIssue } from "@/lib/jira/push";
+import {
+  backfillChangelog,
+  enqueueChangelogBackfill,
+  shouldStartChangelogBackfill,
+} from "@/lib/jira/changelog-backfill";
+import {
+  failStuckCommentPushes,
+  pushComment,
+  pushIssue,
+} from "@/lib/jira/push";
 import { pullProject, syncIssueById } from "@/lib/jira/sync";
 import { CodedRunFailure } from "@/lib/jobs/coded-run-failure";
 import {
@@ -151,6 +160,7 @@ import {
   uploadRemoteFile,
 } from "@/lib/ssh";
 import { type SshTarget, sshTarget } from "@/lib/ssh-connect";
+import { deleteStaleDrafts } from "@/server/services/comment-attachments";
 import { pruneEnvironmentArchives } from "@/server/services/environment-archives";
 import { runInstanceUpdateCheck } from "@/server/services/instance-updates";
 import { runKeyJob } from "@/server/services/server-key-jobs";
@@ -2158,6 +2168,23 @@ async function claimDatabaseRun(
 // Every branch parses `job.data` against the payload contract in
 // lib/jobs/payloads before the handler sees it: BullMQ data is untyped JSON out
 // of Redis, and these handlers build shell pipelines and SQL DDL from it.
+/**
+ * After a sweep: start the changelog backfill when the project never finished
+ * one. Never fails the sweep; the next sweep asks again.
+ */
+async function startChangelogBackfill(projectId: string): Promise<void> {
+  try {
+    if (await shouldStartChangelogBackfill(projectId)) {
+      await enqueueChangelogBackfill(projectId);
+    }
+  } catch (error) {
+    console.error(
+      `Could not start the Jira changelog backfill for ${projectId}:`,
+      error
+    );
+  }
+}
+
 export async function processJob(job: Job): Promise<unknown> {
   const name = normalizeJobName(job.name);
   const raw = migrateLegacyPayload(name, job.data);
@@ -2199,7 +2226,9 @@ export async function processJob(job: Job): Promise<unknown> {
       return handleMockEnvironmentTimeResetLegacy(parseJobPayload(name, raw));
     case "jira/sync.project": {
       const data = parseJobPayload(name, raw);
-      return pullProject(data.projectId, { full: data.full });
+      const outcome = await pullProject(data.projectId, { full: data.full });
+      await startChangelogBackfill(data.projectId);
+      return outcome;
     }
     case "jira/issue.changed": {
       const data = parseJobPayload(name, raw);
@@ -2210,7 +2239,13 @@ export async function processJob(job: Job): Promise<unknown> {
       return pushIssue(data.issueId, data.fields, data.actorId);
     }
     case "jira/push.comment":
-      return pushComment(parseJobPayload(name, raw).commentId);
+      // A transient failure throws while BullMQ has tries left (the comment
+      // stays pending); the last try records the failure on the comment.
+      return pushComment(parseJobPayload(name, raw).commentId, undefined, {
+        final: job.attemptsMade + 1 >= (job.opts?.attempts ?? 1),
+      });
+    case "jira/changelog.backfill":
+      return backfillChangelog(parseJobPayload(name, raw).projectId);
     case "deploy/run.requested":
       return handleDeploy(parseJobPayload(name, raw));
     case "release/prepare.requested":
@@ -2234,6 +2269,12 @@ export async function processJob(job: Job): Promise<unknown> {
     case "assistant/uploads.prune":
       parseJobPayload(name, raw);
       return pruneUnsentUploads();
+    case "issues/comment-drafts.prune":
+      parseJobPayload(name, raw);
+      return deleteStaleDrafts(new Date());
+    case "issues/comment-push.sweep":
+      parseJobPayload(name, raw);
+      return failStuckCommentPushes(new Date());
     case "assistant/temporary.prune":
       parseJobPayload(name, raw);
       return pruneTemporaryConversations();

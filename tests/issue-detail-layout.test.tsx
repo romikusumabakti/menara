@@ -132,6 +132,7 @@ function issueFixture(over: Partial<Record<string, unknown>> = {}) {
     labels: [],
     parent: null,
     children: [],
+    events: [],
     ...over,
   } as unknown as IssueDetail;
 }
@@ -454,5 +455,108 @@ describe("collapsible description", () => {
     await descriptionHeight(900);
     await descriptionHeight(300);
     expect(toggle()).toBeNull();
+  });
+});
+
+describe("header and sidebar cleanup", () => {
+  it("has exactly one h1 and it holds the (editable) title", async () => {
+    await mount();
+    const headings = document.querySelectorAll("h1");
+    expect(headings).toHaveLength(1);
+    expect(headings[0]?.contains(titleInput())).toBe(true);
+    expect(headings[0]?.textContent).not.toContain("SHOP-12");
+  });
+
+  it("read-only, the title text is the h1", async () => {
+    await mount({ canEdit: false });
+    const headings = document.querySelectorAll("h1");
+    expect(headings).toHaveLength(1);
+    expect(headings[0]?.textContent).toBe("Checkout total off by one");
+  });
+
+  it("has no Issues back button", async () => {
+    await mount();
+    expect(
+      [...document.querySelectorAll("a, button")].some(
+        (el) => el.textContent?.trim() === "Issues"
+      )
+    ).toBe(false);
+  });
+
+  it("shows Open in Jira only for an issue that is linked", async () => {
+    await mount();
+    expect(document.body.textContent).not.toContain("Open in Jira");
+    await act(async () => root.unmount());
+    root = createRoot(main);
+    await mount({
+      issue: issueFixture({ jiraKey: "ACME-9" }),
+      jiraUrl: "https://acme.atlassian.net/browse/ACME-9",
+    });
+    const link = [...document.querySelectorAll("a")].find(
+      (a) => a.textContent?.trim() === "Open in Jira"
+    );
+    expect(link?.getAttribute("href")).toBe(
+      "https://acme.atlassian.net/browse/ACME-9"
+    );
+    expect(link?.getAttribute("target")).toBe("_blank");
+  });
+
+  it("states who opened it and when, with the absolute time on hover", async () => {
+    await mount();
+    const meta = document.querySelector(
+      '[data-slot="issue-meta"]'
+    ) as HTMLElement;
+    expect(meta.textContent).toContain("Rina Hartono opened");
+    expect(meta.querySelector("time")?.getAttribute("title")).toBeTruthy();
+  });
+
+  it("drops the Created row from the sidebar and keeps Updated", async () => {
+    await mount();
+    const dates = document.querySelector('[data-slot="issue-dates"]');
+    expect(dates?.textContent).toContain("Updated");
+    expect(dates?.textContent).not.toContain("Created");
+  });
+
+  it("gives the sidebar 20rem", async () => {
+    await mount();
+    expect(
+      document.querySelector('[data-slot="issue-layout"]')?.className
+    ).toContain("lg:grid-cols-[minmax(0,1fr)_20rem]");
+  });
+
+  it("lets a long assignee name wrap to two lines instead of truncating", async () => {
+    const name = "Maria Fernanda de los Angeles Hartono-Santoso Wijayakusuma";
+    await mount({
+      users: [{ id: USER, name, image: null }],
+      issue: issueFixture({
+        assigneeId: USER,
+        assignee: { id: USER, name, image: null },
+      }),
+    });
+    const aside = document.querySelector("aside") as HTMLElement;
+    const value = [...aside.querySelectorAll("span")].find(
+      (s) => s.textContent === name
+    );
+    expect(value?.className).toContain("line-clamp-2");
+    expect(value?.className).not.toMatch(/(^|\s)truncate(\s|$)/);
+  });
+
+  it("lets a long parent title wrap to two lines, with the full text in the tooltip content", async () => {
+    const title =
+      "Rework the whole checkout pipeline so vouchers, taxes and shipping are computed on the server";
+    await mount({
+      siblings: [{ id: "p1", number: 3, jiraKey: null, title }],
+      issue: issueFixture({
+        parentId: "p1",
+        parent: { id: "p1", number: 3, jiraKey: null, title },
+      }),
+    });
+    const aside = document.querySelector("aside") as HTMLElement;
+    const full = `SHOP-3 · ${title}`;
+    const value = [...aside.querySelectorAll("span")].find(
+      (s) => s.textContent === full
+    );
+    expect(value?.className).toContain("line-clamp-2");
+    expect(value?.className).not.toMatch(/(^|\s)truncate(\s|$)/);
   });
 });

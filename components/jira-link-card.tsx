@@ -41,6 +41,7 @@ import { DATE_TIME } from "@/lib/format-date";
 import type { Serialized } from "@/web/api/client";
 import {
   type getJiraLink,
+  importJiraHistory,
   refreshJiraStatusMap,
   saveJiraLink,
   syncJiraProjectNow,
@@ -130,6 +131,17 @@ export function JiraLinkCard({
   function onSync(full: boolean) {
     startTransition(async () => {
       const result = await syncJiraProjectNow(projectId, full);
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message ?? "");
+    });
+  }
+
+  function onImportHistory() {
+    startTransition(async () => {
+      const result = await importJiraHistory(projectId);
       if (!result.success) {
         toast.error(result.message);
         return;
@@ -328,6 +340,15 @@ export function JiraLinkCard({
                     disabled={loading}
                   >
                     {t("fullResync")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onImportHistory}
+                    disabled={loading}
+                  >
+                    {t("importHistory")}
                   </Button>
                   <Button
                     type="button"

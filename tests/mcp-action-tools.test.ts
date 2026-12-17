@@ -601,6 +601,10 @@ const ISSUE_AREA_WRITES: Record<string, ProjectPermissions | "signedIn"> = {
   // Reacting to a comment needs only read access to the issue.
   add_comment_reaction: { project: ["read"] },
   remove_comment_reaction: { project: ["read"] },
+  // Editing or deleting one's own comment needs issue write rights.
+  update_issue_comment: { issue: ["write"] },
+  delete_issue_comment: { issue: ["write"] },
+  retry_comment_push: { issue: ["write"] },
 };
 
 // Batch 12b's knowledge tools: each listed where the role holds the org
@@ -732,6 +736,7 @@ const JIRA_LINK_TOOLS = [
   "link_jira_project",
   "unlink_jira_project",
   "sync_jira_project",
+  "import_jira_history",
 ];
 
 // Batch 12b's people tools: org rights, strong ones included (a strong

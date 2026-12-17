@@ -8,7 +8,6 @@ import {
 import { parseResponse } from "hono/client";
 import type { z } from "zod";
 import {
-  BOARD_LIMIT,
   type IssueSort,
   type IssueView,
   parseIssueParams,
@@ -92,12 +91,37 @@ export async function getIssueDetail(projectKey: string, number: number) {
   );
 }
 
+/** How often the issue page polls while a comment's Jira push is pending. */
+export const PENDING_PUSH_POLL_MS = 3_000;
+
+/**
+ * The detail query's refetch interval: every PENDING_PUSH_POLL_MS while a
+ * comment waits on its Jira push (the job runs after the post's refetch, so
+ * "Sending to Jira…" would never change otherwise), off once none does.
+ */
+export function pendingPushRefetchInterval(
+  issue:
+    | {
+        comments: readonly {
+          pushState?: string | null;
+          deletedAt?: unknown;
+        }[];
+      }
+    | null
+    | undefined
+): number | false {
+  return issue?.comments.some((c) => c.pushState === "pending" && !c.deletedAt)
+    ? PENDING_PUSH_POLL_MS
+    : false;
+}
+
 export const getIssueDetailQuery = (
   ...args: Parameters<typeof getIssueDetail>
 ) =>
   queryOptions({
     queryKey: ["issues", "getIssueDetail", args],
     queryFn: () => getIssueDetail(...args),
+    refetchInterval: (query) => pendingPushRefetchInterval(query.state.data),
   });
 
 export async function listAllIssues(query: IssueQuery = {}) {
@@ -105,12 +129,6 @@ export async function listAllIssues(query: IssueQuery = {}) {
     routes["list-all-issues"].$get({ query: { q: JSON.stringify(query) } })
   );
 }
-
-export const listAllIssuesQuery = (...args: Parameters<typeof listAllIssues>) =>
-  queryOptions({
-    queryKey: ["issues", "listAllIssues", args],
-    queryFn: () => listAllIssues(...args),
-  });
 
 /** Infinite scroll over the list: each page's `nextCursor` opens the next. */
 export const listAllIssuesInfiniteQuery = (
@@ -128,8 +146,8 @@ export const listAllIssuesInfiniteQuery = (
 export type IssuePage = Awaited<ReturnType<typeof listAllIssues>>;
 
 /**
- * The list query a `/issues` URL asks for. The table pages by cursor (no
- * limit: the server's page size), the board takes one capped slice. Page
+ * The list query a `/issues` URL asks for, paged by cursor (no limit: the
+ * server's page size). The board takes it through `toBoardQuery`. Page
  * params of old URLs (`iss_p`, `iss_ps`) are not read.
  */
 export function issueQueryFromSearch(
@@ -148,7 +166,6 @@ export function issueQueryFromSearch(
     assigneeId: filters.mine === "1" ? meId : filters.assignee,
     sort,
     desc,
-    ...(isBoard ? { offset: 0, limit: BOARD_LIMIT } : {}),
   };
 }
 
@@ -170,6 +187,143 @@ export function projectIssueQuery(
     sort,
     desc,
   };
+}
+
+/**
+ * The board's filters: the list query without the status (the columns are
+ * the statuses), the view or the paging.
+ */
+export type BoardQuery = Omit<
+  IssueQuery,
+  "status" | "view" | "cursor" | "offset" | "limit"
+>;
+
+export function toBoardQuery({
+  status: _status,
+  view: _view,
+  cursor: _cursor,
+  offset: _offset,
+  limit: _limit,
+  ...query
+}: IssueQuery): BoardQuery {
+  return query;
+}
+
+/** Cards a board column loads at a time. */
+export const BOARD_PAGE_SIZE = 50;
+
+/** One board column: the cursor-paged list of one status. */
+export const boardColumnQuery = (query: BoardQuery, status: Status) =>
+  listAllIssuesInfiniteQuery({
+    ...query,
+    status,
+    view: "board",
+    limit: BOARD_PAGE_SIZE,
+  });
+
+/** Issues per status for the board's filters: its column headers. */
+export async function countIssuesByStatus(query: BoardQuery) {
+  return parseResponse(
+    routes["count-issues-by-status"].$get({
+      query: { q: JSON.stringify(query) },
+    })
+  );
+}
+
+export type IssueStatusCounts = Awaited<ReturnType<typeof countIssuesByStatus>>;
+
+export const countIssuesByStatusQuery = ({
+  sort: _sort,
+  desc: _desc,
+  ...query
+}: BoardQuery) =>
+  // The order does not change a count, so a sort change keeps the cache.
+  queryOptions({
+    queryKey: ["issues", "countIssuesByStatus", query],
+    queryFn: () => countIssuesByStatus(query),
+  });
+
+type IssuePages = InfiniteData<IssuePage, string | null>;
+
+/**
+ * Move a board card from one status column to another: the card leaves the
+ * source column's loaded pages and joins the top of the target's first page
+ * (once, whatever the target has loaded), both counts change by one, then the
+ * server is asked. Either way the two columns and the counts refetch after;
+ * on success so does everything else (as after any mutation). Resolves to
+ * whether the server took the move.
+ */
+export async function moveBoardCard(
+  client: QueryClient,
+  query: BoardQuery,
+  move: { id: string; from: Status; to: Status },
+  run: (options: typeof NO_REFETCH) => Promise<{ success: boolean }>
+): Promise<boolean> {
+  const fromKey = boardColumnQuery(query, move.from).queryKey;
+  const toKey = boardColumnQuery(query, move.to).queryKey;
+  const countsKey = countIssuesByStatusQuery(query).queryKey;
+  // An in-flight refetch would overwrite the patch with older rows.
+  await Promise.all(
+    [fromKey, toKey, countsKey].map((queryKey) =>
+      client.cancelQueries({ queryKey })
+    )
+  );
+  let card: GlobalIssue | undefined;
+  patchInfiniteRows(client, fromKey, (row) => {
+    if (row.id !== move.id) return row;
+    card = { ...row, status: move.to };
+    return null;
+  });
+  const moved = card;
+  if (moved) {
+    client.setQueryData<IssuePages>(toKey, (old) => {
+      const [first, ...rest] = old?.pages ?? [];
+      if (!old || !first) return old;
+      const without = (page: IssuePage) => ({
+        ...page,
+        rows: page.rows.filter((row) => row.id !== move.id),
+      });
+      return {
+        ...old,
+        pages: [
+          { ...first, rows: [moved, ...without(first).rows] },
+          ...rest.map(without),
+        ],
+      };
+    });
+  }
+  client.setQueryData<IssueStatusCounts>(countsKey, (old) =>
+    old
+      ? {
+          ...old,
+          [move.from]: Math.max(0, old[move.from] - 1),
+          [move.to]: old[move.to] + 1,
+        }
+      : old
+  );
+
+  let succeeded = false;
+  try {
+    succeeded = (await run(NO_REFETCH)).success;
+  } catch (error) {
+    console.error("Issue update failed:", error);
+  }
+  await Promise.all([
+    client.invalidateQueries({ queryKey: fromKey }),
+    client.invalidateQueries({ queryKey: toKey }),
+    succeeded
+      ? refetchBesidesIssueList(client)
+      : client.invalidateQueries({ queryKey: countsKey }),
+  ]);
+  return succeeded;
+}
+
+/** The board query of a project's issue page: its search and sort. */
+export function projectBoardQuery(
+  projectId: string,
+  search: Record<string, string | string[] | undefined>
+): BoardQuery {
+  return toBoardQuery(projectIssueQuery(projectId, search));
 }
 
 /**
@@ -285,13 +439,19 @@ export const getIssueFormOptionsQuery = (
 export async function addComment(
   issueId: Body<"add-comment">["issueId"],
   body: Body<"add-comment">["body"],
-  parentCommentId?: Body<"add-comment">["parentCommentId"]
+  parentCommentId?: Body<"add-comment">["parentCommentId"],
+  attachmentIds?: Body<"add-comment">["attachmentIds"]
 ) {
   return orFailure(
     () =>
       parseResponse(
         routes["add-comment"].$post({
-          json: { issueId, body, parentCommentId },
+          json: {
+            issueId,
+            body,
+            parentCommentId,
+            ...(attachmentIds?.length ? { attachmentIds } : {}),
+          },
         })
       ),
     (message) => ({ success: false, message }) as const
@@ -315,6 +475,27 @@ export async function removeCommentReaction(
   return parseResponse(
     routes["remove-comment-reaction"].$post({ json: body }, NO_REFETCH)
   );
+}
+
+/**
+ * Edit or delete one's own comment. A refusal rejects (ApiError, with its
+ * code: commentNotAuthor, commentPushDisabled, commentDeleted,
+ * jiraCommentRefused, jiraUnavailable, …); nothing changed then.
+ */
+export async function updateComment(body: Body<"update-comment">) {
+  return parseResponse(routes["update-comment"].$post({ json: body }));
+}
+
+export async function deleteComment(body: Body<"delete-comment">) {
+  return parseResponse(routes["delete-comment"].$post({ json: body }));
+}
+
+/**
+ * Send a comment whose Jira push failed again; it shows "Sending to Jira…"
+ * after the refetch. A refusal rejects (ApiError: commentPushNotFailed, …).
+ */
+export async function retryCommentPush(body: Body<"retry-comment-push">) {
+  return parseResponse(routes["retry-comment-push"].$post({ json: body }));
 }
 
 export async function createIssue(data: Body<"create-issue">["data"]) {

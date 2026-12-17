@@ -4,6 +4,7 @@ import { IntlProvider } from "use-intl";
 import { describe, expect, it, vi } from "vitest";
 import { IssueBoard, type Swimlane } from "@/components/issues-board";
 import en from "@/messages/en.json";
+import { columnsOf } from "./support/board-columns";
 
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ children }: { children: React.ReactNode }) => (
@@ -47,7 +48,7 @@ function board(swimlane: Swimlane) {
   return renderToString(
     <IntlProvider locale="en" messages={en} timeZone="UTC">
       <IssueBoard
-        issues={issues}
+        columns={columnsOf(issues)}
         onStatusChange={() => {}}
         swimlane={swimlane}
       />
@@ -60,10 +61,10 @@ describe("issue board card key", () => {
     const html = renderToString(
       <IntlProvider locale="en" messages={en} timeZone="UTC">
         <IssueBoard
-          issues={[
+          columns={columnsOf([
             { ...issues[0]!, number: 7, keyPrefix: "ACME", jiraKey: "BETA-7" },
             { ...issues[1]!, number: 12, keyPrefix: "ACME" },
-          ]}
+          ])}
           onStatusChange={() => {}}
           swimlane="none"
         />

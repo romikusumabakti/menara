@@ -411,6 +411,7 @@ describe("get_issue", () => {
     parent: null,
     children: [],
     comments: [],
+    events: [],
     ...over,
   });
   const mirrored = (over: Record<string, unknown> = {}) => ({
@@ -507,6 +508,130 @@ describe("get_issue", () => {
           {},
         ],
       },
+    });
+  });
+
+  it("gives each comment canEdit, editedAt and deletedAt", async () => {
+    const cores = fakeCores();
+    cores.getIssueDetail.mockResolvedValue(
+      detail({
+        comments: [
+          {
+            id: "c1",
+            parentId: null,
+            author: null,
+            createdAt: new Date("2026-11-03T00:00:00Z"),
+            body: "Edited",
+            canEdit: true,
+            editedAt: new Date("2026-11-03T01:00:00Z"),
+            deletedAt: null,
+          },
+          {
+            id: "c2",
+            parentId: null,
+            author: null,
+            createdAt: new Date("2026-11-04T00:00:00Z"),
+            body: "",
+            canEdit: false,
+            editedAt: null,
+            deletedAt: new Date("2026-11-04T02:00:00Z"),
+          },
+        ],
+      })
+    );
+    const result = await getIssueTool(contextFor(cores), "BETA-45", null);
+    expect(result.ok && result.data.comments).toEqual([
+      {
+        id: "c1",
+        at: "2026-11-03T00:00:00Z",
+        body: "Edited",
+        canEdit: true,
+        editedAt: "2026-11-03T01:00:00Z",
+      },
+      {
+        id: "c2",
+        at: "2026-11-04T00:00:00Z",
+        canEdit: false,
+        deletedAt: "2026-11-04T02:00:00Z",
+      },
+    ]);
+  });
+
+  it("marks a comment body it cut or redacted bodyComplete false, and only that one", async () => {
+    const cores = fakeCores();
+    const at = new Date("2026-11-03T00:00:00Z");
+    cores.getIssueDetail.mockResolvedValue(
+      detail({
+        comments: [
+          { id: "c1", author: null, createdAt: at, body: "Short and whole" },
+          { id: "c2", author: null, createdAt: at, body: "x".repeat(5000) },
+          {
+            id: "c3",
+            author: null,
+            createdAt: at,
+            body: "Steps\npassword=hunter2",
+          },
+        ],
+      })
+    );
+    const result = await getIssueTool(contextFor(cores), "BETA-45", null);
+    const comments = (result.ok && result.data.comments) as Record<
+      string,
+      unknown
+    >[];
+    expect(comments.map((c) => [c.id, c.bodyComplete])).toEqual([
+      ["c1", undefined],
+      ["c2", false],
+      ["c3", false],
+    ]);
+  });
+
+  it("returns the latest 50 change events with person refs", async () => {
+    const cores = fakeCores();
+    const events: Record<string, unknown>[] = Array.from(
+      { length: 55 },
+      (_, i) => ({
+        id: `e${i}`,
+        field: "status",
+        from: "open",
+        to: i === 54 ? "resolved" : "in_progress",
+        actor:
+          i === 54
+            ? { id: "u2", name: "Sari", image: null }
+            : { name: "Jira User" },
+        at: "2026-11-05T00:00:00.000Z",
+        source: i === 54 ? "menara" : "jira",
+      })
+    );
+    events.push({
+      id: "last",
+      field: "description",
+      from: null,
+      to: null,
+      actor: null,
+      at: "2026-11-06T00:00:00.000Z",
+      source: "menara",
+    });
+    cores.getIssueDetail.mockResolvedValue(detail({ events }));
+    const result = await getIssueTool(contextFor(cores), "BETA-45", null);
+    const got = (result.ok && result.data.events) as Record<string, unknown>[];
+    expect(got).toHaveLength(50);
+    expect(got.at(-1)).toEqual({
+      field: "description",
+      at: "2026-11-06T00:00:00.000Z",
+      source: "menara",
+    });
+    expect(got.at(-2)).toEqual({
+      field: "status",
+      from: "open",
+      to: "resolved",
+      actor: { name: "Sari", profileUrl: "https://app.example.com/people/u2" },
+      at: "2026-11-05T00:00:00.000Z",
+      source: "menara",
+    });
+    expect(got[0]).toMatchObject({
+      actor: { name: "Jira User" },
+      source: "jira",
     });
   });
 

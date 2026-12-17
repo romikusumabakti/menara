@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "a87e46ed-c6dc-427f-a4f3-1edf63cc65b0",
+  "prevIds": [
+    "4eb5acea-4684-4753-81d0-d144e96e855c"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "issue_comments",
+        "push_state_at"
+      ],
+      "writes": [
+        "s|col|public.issue_comments.push_state_at",
+        "n|col|public.issue_comments.push_state_at",
+        "e|col|public.issue_comments.push_state_at"
+      ],
+      "reads": [
+        "n|tbl|public.issue_comments",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "issue_comments",
+        "name": "push_state_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

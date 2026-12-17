@@ -123,6 +123,9 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
   "jira/push.comment": z.object({
     commentId: uuidSchema,
   }),
+  "jira/changelog.backfill": z.object({
+    projectId: uuidSchema,
+  }),
   "deploy/run.requested": z.object({
     deploymentId: uuidSchema,
     runId: uuidSchema,
@@ -144,6 +147,8 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
   "disk.check": z.object({}).strict(),
   "proxmox.sync": z.object({}).strict(),
   "assistant/uploads.prune": z.object({}).strict(),
+  "issues/comment-drafts.prune": z.object({}).strict(),
+  "issues/comment-push.sweep": z.object({}).strict(),
   "assistant/temporary.prune": z.object({}).strict(),
   "approvals/expire": z.object({}).strict(),
   "notifications/push": z.object({

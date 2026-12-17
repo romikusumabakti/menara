@@ -415,6 +415,9 @@ const WRITE_TOOLS = [
   "add_issue_comment",
   "add_comment_reaction",
   "remove_comment_reaction",
+  "update_issue_comment",
+  "delete_issue_comment",
+  "retry_comment_push",
   "bulk_update_issues",
   "record_test_run",
   "create_document",
@@ -564,6 +567,7 @@ const ADMIN_WRITE_TOOLS = [
   "link_jira_project",
   "unlink_jira_project",
   "sync_jira_project",
+  "import_jira_history",
   // knowledge:manage is admin-only.
   "create_knowledge_collection",
   "update_knowledge_collection",

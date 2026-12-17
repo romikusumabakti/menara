@@ -140,7 +140,6 @@ export function IssuePropertiesSidebar(props: PropertiesProps) {
         data-slot="issue-dates"
         className="mt-2 flex flex-col gap-0.5 border-t pt-2"
       >
-        <DateRow label={t("columnCreated")} date={props.issue.createdAt} />
         <DateRow label={t("columnUpdated")} date={props.issue.updatedAt} />
       </div>
     </aside>
@@ -161,7 +160,8 @@ export function IssuePropertyChips(props: PropertiesProps) {
   );
 }
 
-/** Below `lg`: the sidebar's dates as one muted line under the chip row. */
+/** Below `lg`: the sidebar's Updated date as a muted line under the chip row
+ *  (Created is in the meta line under the title). */
 export function IssueDatesLine({ issue }: { issue: PropertiesProps["issue"] }) {
   const t = useTranslations("issues");
   return (
@@ -169,11 +169,6 @@ export function IssueDatesLine({ issue }: { issue: PropertiesProps["issue"] }) {
       data-slot="issue-dates-inline"
       className="-mt-4 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground lg:hidden"
     >
-      <span>
-        {t("columnCreated")} <RelativeTime date={issue.createdAt} />
-      </span>
-      <span aria-hidden="true">·</span>
-      <span className="sr-only">, </span>
       <span>
         {t("columnUpdated")} <RelativeTime date={issue.updatedAt} />
       </span>

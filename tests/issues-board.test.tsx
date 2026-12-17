@@ -9,6 +9,7 @@ import {
   type Status,
 } from "@/components/issues-board";
 import en from "@/messages/en.json";
+import { columnsOf } from "./support/board-columns";
 
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
@@ -75,7 +76,10 @@ beforeEach(async () => {
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={en} timeZone="UTC">
-        <IssueBoard issues={issues} onStatusChange={onStatusChange} />
+        <IssueBoard
+          columns={columnsOf(issues)}
+          onStatusChange={onStatusChange}
+        />
       </IntlProvider>
     );
   });
@@ -135,5 +139,84 @@ describe("issue board card", () => {
     expect(menuItem(en.issues.status.closed)).toBeDefined();
     await press(menuItem(en.issues.status.closed), "Enter");
     expect(onStatusChange).toHaveBeenCalledExactlyOnceWith("i1", "closed");
+  });
+});
+
+describe("issue board columns", () => {
+  async function show(props: Partial<React.ComponentProps<typeof IssueBoard>>) {
+    await act(async () => {
+      root.render(
+        <IntlProvider locale="en" messages={en} timeZone="UTC">
+          <IssueBoard
+            columns={columnsOf(issues)}
+            onStatusChange={onStatusChange}
+            {...props}
+          />
+        </IntlProvider>
+      );
+    });
+    await settle();
+  }
+  const header = (status: Status) =>
+    container.querySelector(`[data-board-header="${status}"]`);
+
+  it("the header shows the server's count, not the loaded cards", async () => {
+    const columns = columnsOf(issues);
+    columns.open = { ...columns.open, total: 44, hasNextPage: true };
+    await show({ columns });
+    expect(
+      container.querySelectorAll('[data-board-column="open"] [data-board-card]')
+    ).toHaveLength(1);
+    expect(header("open")?.textContent).toContain("44");
+  });
+
+  it("a collapsed column is a strip with its name and count and no cards", async () => {
+    const onToggleCollapsed = vi.fn();
+    const columns = columnsOf(issues);
+    columns.resolved = { issues: [], total: 12 };
+    await show({
+      columns,
+      collapsed: new Set<Status>(["resolved", "closed"]),
+      onToggleCollapsed,
+    });
+    const strip = container.querySelector(
+      '[data-board-collapsed="resolved"]'
+    ) as HTMLElement | null;
+    expect(strip?.textContent).toContain(en.issues.status.resolved);
+    expect(strip?.textContent).toContain("12");
+    expect(strip?.querySelector("[data-board-card]")).toBeNull();
+    expect(container.querySelector('[data-board-collapsed="open"]')).toBeNull();
+    const expand = strip?.querySelector("button");
+    expect(expand?.getAttribute("aria-expanded")).toBe("false");
+    // The accessible name carries the count, not only the status.
+    expect(expand?.getAttribute("aria-label")).toBe(
+      `Expand ${en.issues.status.resolved} (12)`
+    );
+    await click(expand);
+    expect(onToggleCollapsed).toHaveBeenCalledExactlyOnceWith("resolved");
+  });
+
+  it("with swimlanes the headers keep the status totals", async () => {
+    const columns = columnsOf(issues);
+    columns.open = { ...columns.open, total: 44 };
+    await show({ columns, swimlane: "assignee" });
+    expect(header("open")?.textContent).toContain("44");
+  });
+});
+
+describe("board truncation notice", () => {
+  it("is gone from every language and from the page", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const l of ["en", "id", "es", "zh", "ar"]) {
+      expect(readFileSync(`messages/${l}.json`, "utf8")).not.toContain(
+        "boardTruncated"
+      );
+    }
+    expect(
+      readFileSync("components/global-issues-client.tsx", "utf8")
+    ).not.toContain("boardTruncated");
+    expect(readFileSync("lib/issue-query.ts", "utf8")).not.toContain(
+      "BOARD_LIMIT"
+    );
   });
 });

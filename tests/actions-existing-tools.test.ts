@@ -259,6 +259,7 @@ const NEW_ISSUE_AREA_TOOLS = [
   "link_jira_project",
   "unlink_jira_project",
   "sync_jira_project",
+  "import_jira_history",
   "list_issue_attachments",
   "list_issue_test_runs",
   "read_issue_attachment",
@@ -269,6 +270,9 @@ const NEW_ISSUE_AREA_TOOLS = [
   "get_mock_time",
   "add_comment_reaction",
   "remove_comment_reaction",
+  "update_issue_comment",
+  "delete_issue_comment",
+  "retry_comment_push",
 ];
 const NEW_KNOWLEDGE_TOOLS = [
   "list_knowledge_collections",

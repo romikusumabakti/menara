@@ -326,3 +326,74 @@ export type JiraCreateMetaField = z.infer<typeof jiraCreateMetaFieldSchema>;
 export const jiraCreatedIssueSchema = z
   .object({ id: z.string(), key: z.string() })
   .loose();
+
+// --- Changelog (Cloud: /issue/{id}/changelog; Data Center: expand=changelog) --
+
+/**
+ * One changed field of a changelog entry. Jira names the display values
+ * `fromString`/`toString`; they are renamed `fromText`/`toText` here, since an
+ * absent `toString` key would otherwise read as `Object.prototype.toString`.
+ * `from`/`to` are the raw values (a status id, an account id, a username on
+ * Data Center).
+ */
+export const jiraChangelogItemSchema = z
+  .object({
+    field: z.string(),
+    // Cloud only: the field's id ("status", "customfield_10010").
+    fieldId: z.string().nullish(),
+    // "jira" for system fields, "custom" for custom fields.
+    fieldtype: z.string().nullish(),
+    from: z.string().nullish(),
+    fromString: z.string().nullish(),
+    to: z.string().nullish(),
+    toString: z.string().nullish(),
+  })
+  .loose()
+  .transform((item) => ({
+    field: item.field,
+    fieldId: item.fieldId ?? null,
+    fieldtype: item.fieldtype ?? null,
+    from: item.from ?? null,
+    fromText: item.fromString ?? null,
+    to: item.to ?? null,
+    toText: item.toString ?? null,
+  }));
+
+export const jiraChangelogEntrySchema = z
+  .object({
+    id: z.union([z.string(), z.number()]).transform(String),
+    // Absent for changes made by an anonymous or deleted account.
+    author: jiraUserSchema.nullish(),
+    created: z.string(),
+    items: z.array(jiraChangelogItemSchema).default([]),
+  })
+  .loose();
+
+export type JiraChangelogItem = z.infer<typeof jiraChangelogItemSchema>;
+export type JiraChangelogEntry = z.infer<typeof jiraChangelogEntrySchema>;
+
+/** Cloud's `GET /issue/{id}/changelog`: offset pages, oldest first. */
+export const jiraChangelogPageSchema = z
+  .object({
+    values: z.array(jiraChangelogEntrySchema).default([]),
+    startAt: z.number().nullish(),
+    maxResults: z.number().nullish(),
+    total: z.number().nullish(),
+    isLast: z.boolean().nullish(),
+  })
+  .loose();
+
+/** Data Center's `GET /issue/{id}?expand=changelog`: the histories inline. */
+export const jiraIssueChangelogSchema = z
+  .object({
+    changelog: z
+      .object({
+        histories: z.array(jiraChangelogEntrySchema).default([]),
+        startAt: z.number().nullish(),
+        maxResults: z.number().nullish(),
+        total: z.number().nullish(),
+      })
+      .loose()
+      .nullish(),
+  })
+  .loose();

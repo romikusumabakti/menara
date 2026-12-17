@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "Failed to remove the Jira link",
     "jiraNotLinked": "This project is not linked to Jira",
     "jiraSyncQueued": "Sync queued",
+    "jiraHistoryImportQueued": "History import queued",
     "zoneCreated": "Zone added",
     "zoneCreateFailed": "Could not add the zone",
     "zoneUpdated": "Zone updated",
@@ -2336,7 +2337,22 @@
     "jiraAccountUnknown": "Jira has no account with this ID.",
     "jiraAccountCheckFailed": "Jira couldn't be reached to check this ID. Try again.",
     "jiraAccountUpdated": "Jira account updated",
-    "invalidEmoji": "A reaction must be exactly one emoji."
+    "invalidEmoji": "A reaction must be exactly one emoji.",
+    "commentNotAuthor": "Only the comment's author can edit or delete it.",
+    "commentPushDisabled": "This comment is synced with Jira, and this project doesn't send changes to Jira. Edit or delete it in Jira.",
+    "commentDeleted": "This comment was deleted.",
+    "jiraCommentRefused": "Jira refused the change, so nothing was changed. Edit or delete the comment in Jira.",
+    "jiraUnavailable": "Jira couldn't be reached, so nothing was changed. Try again, or make the change in Jira.",
+    "commentEmpty": "A comment can't be empty.",
+    "commentTooLong": "Keep the comment to 20,000 characters or fewer.",
+    "commentChanged": "This comment changed while you were saving. Reload and try again.",
+    "attachmentTooLarge": "The file is too large (25 MB at most).",
+    "attachmentUploadFailed": "The file could not be stored. Try again.",
+    "commentAttachmentInvalid": "One of the files is not an upload of yours for this comment. Attach it again.",
+    "commentPushNotFailed": "This comment is not waiting for a retry.",
+    "commentBodyIncomplete": "This comment was cut or had lines hidden when you read it. Edit it on the issue page.",
+    "jiraAttachmentUploadFailed": "A file could not be uploaded to Jira, so the comment was not sent there.",
+    "attachmentInComment": "This file belongs to a comment. Edit or delete the comment to remove it."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -2464,7 +2480,11 @@
       "spec": "Spec",
       "requirement": "Requirement"
     },
-    "mentionPeople": "People"
+    "mentionPeople": "People",
+    "attachFile": "Attach file",
+    "fileUploading": "Uploading file…",
+    "fileTooLarge": "File is too large (max 25 MB)",
+    "fileUploadFailed": "Failed to upload file"
   },
   "explorer": {
     "listView": "List view",
@@ -2689,7 +2709,13 @@
     "board": {
       "cardMenu": "Issue actions for {key}",
       "moveTo": "Move to",
-      "moved": "Moved to {status}"
+      "moved": "Moved to {status}",
+      "expand": "Expand {status} ({count})",
+      "collapse": "Collapse {status}",
+      "loadMore": "Load more",
+      "loadingMore": "Loading more…",
+      "loadFailed": "Couldn't load more issues.",
+      "retry": "Retry"
     },
     "boardEmpty": "Nothing here",
     "filterLabel": "Label",
@@ -2727,7 +2753,6 @@
     "bulkDeleted": "Issues deleted",
     "allPriorities": "All priorities",
     "columnUpdated": "Updated",
-    "boardTruncated": "Showing the first {shown} of {total} issues. Narrow the filter to see the rest.",
     "manageViews": "Saved views",
     "saveViewDescription": "Save the current filters as a view, or remove one you no longer need.",
     "viewSaveFailed": "Failed to save view",
@@ -2755,7 +2780,29 @@
     "addReaction": "Add reaction",
     "reactedBy": "{names} reacted with {emoji}",
     "reactions": "Reactions",
-    "reactionFailed": "Couldn't save the reaction."
+    "reactionFailed": "Couldn't save the reaction.",
+    "commentActions": "Comment actions",
+    "commentCopyLink": "Copy link",
+    "commentLinkCopied": "Link copied",
+    "commentEdit": "Edit",
+    "commentDelete": "Delete",
+    "commentOpenInJira": "Open in Jira",
+    "commentEdited": "(edited)",
+    "commentEditedAt": "Edited {time}",
+    "commentDeletedText": "Comment deleted",
+    "commentEditLabel": "Edit comment",
+    "commentSaveFailed": "Couldn't save the comment.",
+    "commentDeleteTitle": "Delete this comment?",
+    "commentDeleteDescription": "This can't be undone.",
+    "commentDeleteWithReplies": "This can't be undone. Its replies stay, under \"Comment deleted\".",
+    "commentDeleteConfirm": "Delete comment",
+    "commentDeleteFailed": "Couldn't delete the comment.",
+    "commentEditInJira": "Edit in Jira",
+    "commentNotFound": "That comment no longer exists.",
+    "commentPushPending": "Sending to Jira…",
+    "commentPushFailed": "Not sent to Jira",
+    "commentPushRetry": "Retry",
+    "commentPushRetryFailed": "Could not send the comment again"
   },
   "environmentKinds": {
     "dev": "Dev",
@@ -2858,7 +2905,8 @@
     "saving": "Saving…",
     "saved": "Saved",
     "saveFailed": "Failed to save",
-    "createdBy": "Opened by {name}",
+    "openedBy": "{name} opened",
+    "openInJira": "Open in Jira",
     "unknownUser": "Unknown",
     "notFound": "Issue not found.",
     "labels": "Labels",
@@ -2896,7 +2944,28 @@
     "keptCopy": "Copy {field}",
     "keptDismiss": "Dismiss",
     "saveNotSaved": "Not saved",
-    "saveRetry": "Retry"
+    "saveRetry": "Retry",
+    "attachmentInComment": "in a comment"
+  },
+  "issueTimeline": {
+    "filterLabel": "Activity filter",
+    "all": "All activity",
+    "commentsOnly": "Comments",
+    "someone": "Someone",
+    "changed": "changed {field}",
+    "editedDescription": "edited the description",
+    "none": "None",
+    "deleted": "(deleted)",
+    "field": {
+      "status": "status",
+      "assignee": "assignee",
+      "priority": "priority",
+      "type": "type",
+      "parent": "parent",
+      "labels": "labels",
+      "environment": "environment",
+      "title": "title"
+    }
   },
   "projectMembers": {
     "selectUser": "Select a user…",
@@ -3272,6 +3341,7 @@
     "jiraLinkSaved": "{actor} {created, select, true {linked {project} to the Jira project {key} on {connection}} other {updated the Jira link of {project} ({key} on {connection})}}",
     "jiraLinkUnlinked": "{actor} unlinked {project} from the Jira project {key}",
     "jiraLinkSyncRequested": "{actor} requested a {full, select, true {full } other {}}Jira sync of {project}",
+    "jiraLinkHistoryImportRequested": "{actor} requested a Jira history import of {project}",
     "cloudflareZoneCreated": "{actor} added the Cloudflare zone {zone}",
     "cloudflareZoneUpdated": "{actor} changed the Cloudflare zone {zone} ({changes})",
     "cloudflareZoneDeleted": "{actor} deleted the Cloudflare zone {zone}",
@@ -3410,6 +3480,7 @@
     "pushEnabledDescription": "Push title, description, status, priority, assignee, and new comments. Jira wins on conflict.",
     "syncNow": "Sync now",
     "fullResync": "Full re-import",
+    "importHistory": "Import history",
     "unlink": "Unlink",
     "unlinkTitle": "Unlink Jira",
     "unlinkDescription": "Stop syncing this project. Mirrored issues stay — only the link is removed, so relinking later re-imports cleanly.",
@@ -5383,7 +5454,11 @@
       "delete_jira_connection": "Delete a Jira site",
       "test_jira_connection": "Test Jira credentials",
       "add_comment_reaction": "React to a comment",
-      "remove_comment_reaction": "Remove a comment reaction"
+      "remove_comment_reaction": "Remove a comment reaction",
+      "update_issue_comment": "Edit a comment",
+      "delete_issue_comment": "Delete a comment",
+      "import_jira_history": "Import Jira history",
+      "retry_comment_push": "Retry sending a comment to Jira"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5916,7 +5991,10 @@
       "list": "List issues",
       "bulkUpdate": "Change issues in bulk",
       "addReaction": "React to a comment",
-      "removeReaction": "Remove a comment reaction"
+      "removeReaction": "Remove a comment reaction",
+      "updateComment": "Edit a comment",
+      "deleteComment": "Delete a comment",
+      "retryCommentPush": "Retry sending a comment to Jira"
     },
     "savedViews": {
       "list": "List saved views",
@@ -5930,6 +6008,7 @@
       "link": "Link a project to Jira",
       "unlink": "Unlink a project from Jira",
       "sync": "Sync a project with Jira",
+      "importHistory": "Import Jira history",
       "get": "Get a project's Jira link",
       "refreshStatusMap": "Refresh the Jira status map"
     },

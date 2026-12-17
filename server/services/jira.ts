@@ -28,6 +28,7 @@ import {
   jiraProjectLinks,
   type SafeJiraConnection,
 } from "@/lib/db/schema";
+import { enqueueChangelogBackfill } from "@/lib/jira/changelog-backfill";
 import { JiraClient, JiraError, normalizeBaseUrl } from "@/lib/jira/client";
 import { applyStatusMapEdits, normalizeOverrides } from "@/lib/jira/mapping";
 import { credentialsFor, ENUM_VALUES, refreshStatusMap } from "@/lib/jira/sync";
@@ -851,6 +852,49 @@ export async function syncJiraProjectNowFor(
     },
   });
   return { success: true, message: t("jiraSyncQueued") };
+}
+
+/**
+ * "Import history" — queues the changelog backfill (lib/jira/changelog-backfill)
+ * for a linked project. A backfill that stopped part way resumes from its
+ * cursor; after a finished one it starts over (stored entries are skipped).
+ */
+export async function importJiraHistory(
+  projectId: string
+): Promise<ActionResponse> {
+  return importJiraHistoryFor(await accessScopeFromSession(), projectId);
+}
+
+/** importJiraHistory for a scope (the session's, or an agent's). */
+export async function importJiraHistoryFor(
+  scope: AccessScope,
+  projectId: string,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireProjectPermissionIn(
+    scope,
+    { projectId },
+    { environment: ["update"] }
+  );
+  const t = await getServerTranslator("actionErrors");
+  const [link] = await db
+    .update(jiraProjectLinks)
+    .set({ changelogBackfilledAt: null })
+    .where(eq(jiraProjectLinks.projectId, projectId))
+    .returning({ projectId: jiraProjectLinks.projectId });
+  if (!link) return { success: false, message: t("jiraNotLinked") };
+  await enqueueChangelogBackfill(projectId);
+  await recordActivity({
+    actorId: scope.userId,
+    action: "jiraLink.historyImportRequested",
+    entityType: "project",
+    entityId: projectId,
+    data: {
+      project: await projectNameOf(projectId),
+      ...viaActivityData(via),
+    },
+  });
+  return { success: true, message: t("jiraHistoryImportQueued") };
 }
 
 /**

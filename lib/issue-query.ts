@@ -77,13 +77,6 @@ export const ISSUE_FILTER_KEYS = [
   "group",
 ] as const;
 
-/**
- * The board renders every matching issue at once (columns have no pager), so it
- * is capped instead of paged. Above this the UI says the view is truncated
- * rather than silently lying about the backlog.
- */
-export const BOARD_LIMIT = 200;
-
 export type IssueParams = {
   /** Raw filter values, defaults omitted — also the saved-view payload. */
   filters: Record<string, string>;

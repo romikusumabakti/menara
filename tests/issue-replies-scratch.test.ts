@@ -236,7 +236,7 @@ describe.skipIf(!enabled)("comment replies on Postgres", () => {
         undefined,
         root.id
       )
-    ).toEqual({ success: true });
+    ).toMatchObject({ success: true });
 
     const [, reply] = await commentsOf(issue.id);
     expect(reply).toMatchObject({ body: "Confirmed", parentId: root.id });

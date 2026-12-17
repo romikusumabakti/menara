@@ -55,7 +55,10 @@ import {
   UploadPlaceholder,
 } from "@/lib/knowledge-upload-placeholder";
 import { cn } from "@/lib/utils";
-import { KNOWLEDGE_IMAGE_MAX_BYTES } from "@/lib/validation";
+import {
+  ISSUE_ATTACHMENT_MAX_BYTES,
+  KNOWLEDGE_IMAGE_MAX_BYTES,
+} from "@/lib/validation";
 
 export type { BlockHandleLabels } from "@/components/editor/block-handle";
 export type {
@@ -73,6 +76,17 @@ export type UploadLabels = {
   tooLarge: string;
   failed: string;
 };
+
+/** Labels for files other than images (an editor with `onUpload`). */
+export type FileUploadLabels = UploadLabels;
+
+/**
+ * Stores one file for the document and answers where it is served from: an
+ * image is inserted as an image, any other file as a `[📎 name](href)` link.
+ */
+export type UploadFile = (
+  file: File
+) => Promise<{ href: string; filename: string; mime: string }>;
 
 // Image files out of a clipboard/drag FileList. The server re-validates by
 // sniffing bytes — this is only a fast client-side filter.
@@ -93,6 +107,8 @@ function imageFiles(list: FileList | null | undefined): File[] {
 /** What a parent may ask of the editor (see the `ref` prop). */
 export type EditorHandle = {
   flush: () => string;
+  /** Opens the file picker of an editor with `onUpload` (no-op without). */
+  attachFiles: () => void;
   /** Puts the caret at the end (or the start), without scrolling: the caller
    *  scrolls. False while the editor is not created yet. */
   focus: (at?: "start" | "end") => boolean;
@@ -121,6 +137,8 @@ export function KnowledgeEditor({
   onSubmit,
   onBlur,
   ariaLabel,
+  onUpload,
+  fileUploadLabels,
   ref,
 }: {
   value: string;
@@ -161,6 +179,11 @@ export function KnowledgeEditor({
   onBlur?: (markdown: string) => void;
   /** The editing surface's accessible name (it has no visible label). */
   ariaLabel?: string;
+  /** Where pasted, dropped and attached files go (any type, up to 25 MB),
+   *  instead of the knowledge image store (images only). A compact editor
+   *  takes files only with it. */
+  onUpload?: UploadFile;
+  fileUploadLabels?: FileUploadLabels;
   /** `flush()` reports a pending (debounced) change now and returns the
    *  current markdown — for a submit that may come mid-debounce. */
   ref?: Ref<EditorHandle>;
@@ -196,6 +219,12 @@ export function KnowledgeEditor({
   const [withMentions] = useState(() => mentionPeople !== undefined);
   // The hidden file input the `/` Image command opens.
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Fixed at mount like the paste/drop handlers that read it: files of any
+  // type go to `onUpload`.
+  const [anyFiles] = useState(() => onUpload !== undefined);
+  // What paste, drop and the picker hand to the upload.
+  const pickFiles = (list: FileList | null | undefined) =>
+    anyFiles ? Array.from(list ?? []) : imageFiles(list);
 
   // onChange is debounced: serializing the whole doc to markdown on every
   // keystroke is O(doc) and re-renders the parent form each time. Coalesce to
@@ -331,17 +360,17 @@ export function KnowledgeEditor({
       },
       // Upload images pasted from the clipboard or dropped into the editor.
       handlePaste: (_view, event) => {
-        if (compact) return false;
-        const files = imageFiles(event.clipboardData?.files);
+        if (compact && !anyFiles) return false;
+        const files = pickFiles(event.clipboardData?.files);
         if (files.length === 0) return false;
         event.preventDefault();
         for (const f of files) uploadRef.current(f);
         return true;
       },
       handleDrop: (view, event) => {
-        if (compact) return false;
+        if (compact && !anyFiles) return false;
         const drag = event as DragEvent;
-        const files = imageFiles(drag.dataTransfer?.files);
+        const files = pickFiles(drag.dataTransfer?.files);
         if (files.length === 0) return false;
         event.preventDefault();
         // Insert at the drop point, not wherever the cursor happens to be.
@@ -388,15 +417,79 @@ export function KnowledgeEditor({
     },
     focus: (at = "end") =>
       editor ? editor.commands.focus(at, { scrollIntoView: false }) : false,
+    attachFiles: () => {
+      if (anyFiles) fileInputRef.current?.click();
+    },
   }));
 
   const [pickerOpen, setPickerOpen] = useState(false);
+
+  // A file through `onUpload`: the placeholder (a preview for an image, the
+  // label alone otherwise) marks the insert point until the server answers,
+  // then an image, or a `📎 name` link to the file.
+  const uploadAnyFile = async (
+    upload: UploadFile,
+    file: File,
+    pos?: number
+  ) => {
+    if (!editor) return;
+    const image = file.type.startsWith("image/");
+    const labels = image ? uploadLabels : (fileUploadLabels ?? uploadLabels);
+    if (file.size > ISSUE_ATTACHMENT_MAX_BYTES) {
+      if (labels) toast.error(labels.tooLarge);
+      return;
+    }
+    const id = {};
+    const previewUrl = image ? URL.createObjectURL(file) : "";
+    addUploadPlaceholder(editor.view, {
+      id,
+      pos: pos ?? editor.state.selection.from,
+      previewUrl,
+      label: labels?.uploading ?? "Uploading…",
+    });
+    try {
+      const stored = await upload(file);
+      if (editor.isDestroyed) return;
+      const at = findUploadPlaceholder(editor.state, id);
+      removeUploadPlaceholder(editor.view, id);
+      if (at === null) return;
+      editor
+        .chain()
+        .focus()
+        .insertContentAt(
+          at,
+          stored.mime.startsWith("image/")
+            ? {
+                type: "image",
+                attrs: { src: stored.href, alt: stored.filename },
+              }
+            : [
+                {
+                  type: "text",
+                  text: `📎 ${stored.filename}`,
+                  marks: [{ type: "link", attrs: { href: stored.href } }],
+                },
+                { type: "text", text: " " },
+              ]
+        )
+        .run();
+    } catch {
+      if (!editor.isDestroyed) removeUploadPlaceholder(editor.view, id);
+      if (labels) toast.error(labels.failed);
+    } finally {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    }
+  };
 
   // Reassigned after every render (in an effect — ref writes during render
   // break React's purity rules) so it always closes over the current editor.
   useEffect(() => {
     uploadRef.current = async (file: File, pos?: number) => {
       if (!editor) return;
+      if (onUpload) {
+        await uploadAnyFile(onUpload, file, pos);
+        return;
+      }
       if (file.size > KNOWLEDGE_IMAGE_MAX_BYTES) {
         if (uploadLabels) toast.error(uploadLabels.tooLarge);
         return;
@@ -577,12 +670,12 @@ export function KnowledgeEditor({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept={anyFiles ? undefined : "image/*"}
         multiple
         hidden
         tabIndex={-1}
         onChange={(e) => {
-          for (const f of imageFiles(e.target.files)) uploadRef.current(f);
+          for (const f of pickFiles(e.target.files)) uploadRef.current(f);
           e.target.value = "";
         }}
       />

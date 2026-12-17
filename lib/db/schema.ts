@@ -1786,6 +1786,19 @@ export const issueComments = pgTable(
     ),
     // Where the comment was written: Menara, or Jira (mirrored by sync).
     origin: text("origin").notNull().default("menara"),
+    // Set when the body was edited after posting.
+    editedAt: timestamp("edited_at"),
+    // Soft delete: a deleted comment with replies stays as a tombstone.
+    deletedAt: timestamp("deleted_at"),
+    // Jira push outcome for a Menara-origin comment on a linked issue:
+    // null once pushed (or never needed), pending while queued, failed after
+    // an error (see pushError).
+    pushState: text("push_state"),
+    pushError: text("push_error"),
+    // When push_state last changed (null with it, and on rows from before
+    // the column): Retry takes a `pending` comment older than 5 minutes, and
+    // the push sweep fails one older than 15 with no live job.
+    pushStateAt: timestamp("push_state_at"),
   },
   (t) => [
     // The detail page lists a thread oldest-first.
@@ -1800,6 +1813,10 @@ export const issueComments = pgTable(
     check(
       "issue_comments_origin_check",
       sql`${t.origin} in ('menara', 'jira')`
+    ),
+    check(
+      "issue_comments_push_state_check",
+      sql`${t.pushState} in ('pending', 'failed')`
     ),
   ]
 );
@@ -1838,6 +1855,43 @@ export const issueCommentReactions = pgTable(
   ]
 );
 
+// Field-level change history of an issue, from Menara edits and mirrored from
+// Jira changelogs. Values are display strings captured at write time. The
+// actor is a Menara user, or a Jira account with no Menara user.
+export const issueEvents = pgTable(
+  "issue_events",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    issueId: uuid("issue_id")
+      .notNull()
+      .references(() => issues.id, { onDelete: "cascade" }),
+    actorId: uuid("actor_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    jiraAccountId: text("jira_account_id"),
+    actorName: text("actor_name"),
+    // An IssueEventField (lib/issue-events.ts).
+    field: text("field").notNull(),
+    fromValue: text("from_value"),
+    toValue: text("to_value"),
+    at: timestamp("at").notNull(),
+    source: text("source").notNull(),
+    // Jira changelog history id, for idempotent sync.
+    jiraChangelogId: text("jira_changelog_id"),
+  },
+  (t) => [
+    index("issue_events_issue_at_idx").on(t.issueId, t.at),
+    // Changelog ids are per Jira site and several sites may be connected, so
+    // the key is scoped to the issue.
+    uniqueIndex("issue_events_issue_changelog_field_idx")
+      .on(t.issueId, t.jiraChangelogId, t.field)
+      .where(sql`${t.jiraChangelogId} is not null`),
+    // FK index: user deletion sets null by actor.
+    index("issue_events_actor_idx").on(t.actorId),
+    check("issue_events_source_check", sql`${t.source} in ('menara', 'jira')`),
+  ]
+);
+
 // File/image attachments on an issue. Bytes live in object storage (same bucket
 // as KB assets); this row is metadata + the stable id the download route serves.
 // Unlike KB attachments (whose markdown body is the source of truth), an issue
@@ -1862,8 +1916,27 @@ export const issueAttachments = pgTable(
       onDelete: "set null",
     }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
+    // The comment this file was attached to; null for issue-level files.
+    commentId: uuid("comment_id").references(() => issueComments.id, {
+      name: "issue_attachments_comment_id_issue_comments_id_fk",
+      onDelete: "cascade",
+    }),
+    // Remote attachment id once the file has been pushed to Jira.
+    jiraAttachmentId: text("jira_attachment_id"),
+    // "draft" is uploaded but not yet posted with a comment; stale drafts are
+    // swept by age.
+    state: text("state").notNull().default("attached"),
   },
-  (t) => [index("issue_attachments_issue_idx").on(t.issueId)]
+  (t) => [
+    index("issue_attachments_issue_idx").on(t.issueId),
+    index("issue_attachments_comment_idx").on(t.commentId),
+    // Draft sweep: oldest drafts first.
+    index("issue_attachments_state_created_idx").on(t.state, t.createdAt),
+    check(
+      "issue_attachments_state_check",
+      sql`${t.state} in ('draft', 'attached')`
+    ),
+  ]
 );
 
 // Metadata of the attachments on a mirrored Jira issue. The bytes stay in Jira
@@ -2680,6 +2753,13 @@ export const jiraProjectLinks = pgTable(
     lastSyncAt: timestamp("last_sync_at"),
     lastSyncStatus: jiraSyncStatusEnum("last_sync_status"),
     lastSyncError: text("last_sync_error"),
+    // The changelog backfill (lib/jira/changelog-backfill.ts) walks the
+    // project's mirrored issues by id: the last issue it finished, so a run
+    // that failed resumes after it. null = start from the first issue.
+    changelogBackfillCursor: uuid("changelog_backfill_cursor"),
+    // When the backfill last finished; null = never, which is what starts it
+    // after the next sweep.
+    changelogBackfilledAt: timestamp("changelog_backfilled_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

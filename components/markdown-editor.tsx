@@ -5,6 +5,7 @@ import {
   type EditorHandle,
   KnowledgeEditor,
   type LinkableDoc,
+  type UploadFile,
 } from "@/components/knowledge-editor";
 
 /**
@@ -32,6 +33,7 @@ export function MarkdownEditor({
   onSubmit,
   onBlur,
   ariaLabel,
+  onUpload,
   ref,
 }: {
   value: string;
@@ -42,7 +44,8 @@ export function MarkdownEditor({
   /** Grow to fill a flex-column parent (see KnowledgeEditor). */
   fill?: boolean;
   borderless?: boolean;
-  /** A short form (a comment box): no block handle, no images. */
+  /** A short form (a comment box): no block handle, and files only with
+   *  `onUpload`. */
   compact?: boolean;
   /** People offered after `@`; the mention is stored as plain `@Name`. */
   mentionPeople?: readonly MentionPerson[];
@@ -52,6 +55,9 @@ export function MarkdownEditor({
   onBlur?: (markdown: string) => void;
   /** The editing surface's accessible name. */
   ariaLabel?: string;
+  /** Where pasted, dropped and attached files go: images are shown, other
+   *  files linked as a chip (`attachFiles()` on the ref opens the picker). */
+  onUpload?: UploadFile;
   /** `flush()` returns the current markdown, a pending change included. */
   ref?: Ref<EditorHandle>;
 }) {
@@ -73,6 +79,12 @@ export function MarkdownEditor({
       onSubmit={onSubmit}
       onBlur={onBlur}
       ariaLabel={ariaLabel}
+      onUpload={onUpload}
+      fileUploadLabels={{
+        uploading: t("fileUploading"),
+        tooLarge: t("fileTooLarge"),
+        failed: t("fileUploadFailed"),
+      }}
       ref={ref}
       linkLabels={{
         title: t("linkDocument"),

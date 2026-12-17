@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   and,
   asc,
@@ -48,6 +49,7 @@ import {
 } from "@/lib/assignees";
 import { requireSession } from "@/lib/auth-session";
 import { projectScope, requireProjectPermission } from "@/lib/authz";
+import { COMMENT_PUSH_RETRYABLE_AFTER_MS } from "@/lib/comment-push-state";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -57,6 +59,7 @@ import {
   type IssuePriority,
   type IssueStatus,
   type IssueType,
+  issueAttachments,
   issueCommentReactions,
   issueComments,
   issueLabels,
@@ -81,7 +84,16 @@ import {
   resolveStatusFilter,
 } from "@/lib/issue-query";
 import { resolveStatusTarget, statusEditColumns } from "@/lib/jira/mapping";
-import type { PushableField } from "@/lib/jira/push";
+import {
+  commentPushJobLive,
+  deleteJiraAttachments,
+  JiraWriteRefusedError,
+  loadCommentFiles,
+  type PushableField,
+  pushCommentDelete,
+  pushCommentEdit,
+  pushStateValues,
+} from "@/lib/jira/push";
 import {
   decodeKeysetCursor,
   encodeCursor,
@@ -113,6 +125,20 @@ import {
 } from "@/lib/validation";
 import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import {
+  attachDrafts,
+  deleteStoredObjects,
+  draftFiles,
+  referencedAttachmentIds,
+} from "@/server/services/comment-attachments";
+import {
+  type IssueEventChange,
+  type IssueEventView,
+  issueFieldChanges,
+  labelsValue,
+  listIssueEvents,
+  recordIssueEvents,
+} from "@/server/services/issue-events";
 import { getProjectWithEnvironments } from "@/server/services/project-catalog";
 import {
   type AssignableUserRow,
@@ -139,14 +165,57 @@ const JIRA_PUSHABLE: Record<string, PushableField> = {
  * issue edit. A Redis outage must not fail the edit that already committed, so
  * the enqueue swallows its own errors — the reconcile sweep is the backstop.
  */
-async function enqueueJiraPush<
-  N extends "jira/push.issue" | "jira/push.comment",
->(name: N, data: JobMap[N]): Promise<void> {
+async function enqueueJiraPush<N extends "jira/push.issue">(
+  name: N,
+  data: JobMap[N]
+): Promise<void> {
   try {
     await enqueue(name, data, { attempts: 3, backoffMs: 5_000 });
   } catch (error) {
     console.error("Failed to enqueue Jira push:", error);
   }
+}
+
+/**
+ * Queue the Jira push of a comment. The first push is keyed by the comment
+ * (`jira-push-comment-<id>`); a Retry (`retry`) gets a job id of its own, so
+ * it is not swallowed by the last try's job still holding that key while it
+ * finishes. Retry only runs once no push job for the comment is live, or
+ * after one failed (which ends its job's writes), so the comment is never
+ * posted twice. Throws when the queue is down.
+ */
+async function enqueueCommentPush(
+  commentId: string,
+  retry = false
+): Promise<void> {
+  await enqueue(
+    "jira/push.comment",
+    { commentId },
+    {
+      attempts: 3,
+      backoffMs: 5_000,
+      jobId: retry
+        ? `jira-push-comment-${commentId}-retry-${randomUUID()}`
+        : `jira-push-comment-${commentId}`,
+    }
+  );
+}
+
+/** The project of `issueId` sends comments to Jira (linked, pushing). */
+async function commentPushOn(issueId: string): Promise<boolean> {
+  const [row] = await db
+    .select({
+      enabled: jiraProjectLinks.enabled,
+      pushEnabled: jiraProjectLinks.pushEnabled,
+    })
+    .from(issues)
+    .innerJoin(
+      jiraProjectLinks,
+      eq(jiraProjectLinks.projectId, issues.projectId)
+    )
+    .where(and(eq(issues.id, issueId), isNotNull(issues.jiraIssueId)))
+    .limit(1);
+  return Boolean(row?.enabled && row.pushEnabled);
 }
 
 /**
@@ -213,6 +282,8 @@ export type IssueWithMeta = Issue & {
 // Adds the owning project — for the cross-project (global) issues view.
 export type GlobalIssue = IssueWithMeta & {
   project: { id: string; name: string; key: string };
+  /** The Jira status is the project link's default for the Menara status. */
+  jiraStatusIsDefault: boolean;
 };
 
 /** Map of projectId → count of not-yet-resolved issues, for the grid badges. */
@@ -310,10 +381,14 @@ export type IssueDetail = Issue & {
   /** The project link's status map, for a synced issue whose link pushes
    *  edits back; null otherwise (the four Menara statuses apply). */
   jiraStatusMap: JiraStatusMapEntry[] | null;
+  /** Field change history, oldest first (the newest 500). */
+  events: IssueEventView[];
   /** Oldest first; a reply's `parentId` names its root (one level). */
   comments: (IssueComment & {
     author: UserRef | null;
     reactions: ReactionSummary[];
+    /** The viewer may edit and delete it (commentWriteAccess, issue:write). */
+    canEdit: boolean;
   })[];
 };
 
@@ -450,6 +525,7 @@ export async function getIssueDetailFor(
       parent = p ?? null;
     }
     let jiraStatusMap: JiraStatusMapEntry[] | null = null;
+    let jiraPushOn = false;
     if (issue.jiraIssueId) {
       const [link] = await db
         .select({
@@ -460,7 +536,8 @@ export async function getIssueDetailFor(
         .from(jiraProjectLinks)
         .where(eq(jiraProjectLinks.projectId, project.id))
         .limit(1);
-      if (link?.enabled && link.pushEnabled && link.statusMap?.length) {
+      jiraPushOn = Boolean(link?.enabled && link.pushEnabled);
+      if (jiraPushOn && link?.statusMap?.length) {
         jiraStatusMap = link.statusMap;
       }
     }
@@ -468,11 +545,18 @@ export async function getIssueDetailFor(
       eq(issueComments.issueId, issue.id),
       scope.userId
     );
+    const canWrite = can(scope, project.id, { issue: ["write"] });
+    const events = await listIssueEvents(issue.id);
     return {
       ...withLabels,
+      events,
       comments: issue.comments.map((c) => ({
         ...c,
+        // A tombstone shows no text, whatever the row still holds.
+        body: c.deletedAt ? "" : c.body,
         reactions: reactions.get(c.id) ?? [],
+        canEdit:
+          canWrite && commentWriteAccess(scope, { ...c, jiraPushOn }) === "ok",
       })),
       parent,
       children,
@@ -614,28 +698,35 @@ export async function resolveIssueKey(
 export async function addComment(
   issueId: string,
   body: string,
-  parentCommentId?: string
-): Promise<{ success: boolean; message?: string }> {
+  parentCommentId?: string,
+  attachmentIds?: readonly string[]
+): Promise<{ success: boolean; message?: string; id?: string }> {
   return addCommentFor(
     await accessScopeFromSession(),
     issueId,
     body,
     undefined,
-    parentCommentId
+    parentCommentId,
+    attachmentIds
   );
 }
 
 /**
  * The root a reply to `parentCommentId` belongs under: threads are one level
  * deep (Jira's model), so a reply to a reply goes under that reply's root. A
- * parent missing or on another issue is a 404.
+ * parent missing or on another issue is a 404; a tombstone takes no new
+ * replies (409 commentDeleted).
  */
 async function replyRootId(
   issueId: string,
   parentCommentId: string
 ): Promise<string> {
   const [parent] = await db
-    .select({ id: issueComments.id, parentId: issueComments.parentId })
+    .select({
+      id: issueComments.id,
+      parentId: issueComments.parentId,
+      deletedAt: issueComments.deletedAt,
+    })
     .from(issueComments)
     .where(
       and(
@@ -648,7 +739,14 @@ async function replyRootId(
     const t = await getServerTranslator("actionErrors");
     throw new CodedHTTPException(404, "commentNotFound", t("commentNotFound"));
   }
+  if (parent.deletedAt) return commentDeleted();
   return parent.parentId ?? parent.id;
+}
+
+/** A refusal to reply or react to a tombstone ("Comment deleted"). */
+async function commentDeleted(): Promise<never> {
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(409, "commentDeleted", t("commentDeleted"));
 }
 
 /** A refusal for a comment that is missing or the scope cannot see. */
@@ -662,13 +760,16 @@ async function commentNotFound(): Promise<never> {
  * (lib/emoji normalizeEmoji: `❤` and `❤️` are one reaction). `emoji` must be
  * one emoji (else a coded 400), and the comment must exist on an issue the scope can read (on `issueId`,
  * when the caller named the issue). A comment the scope cannot see answers
- * exactly like a missing one, so the refusal never tells it exists.
+ * exactly like a missing one, so the refusal never tells it exists. With
+ * `refuseDeleted` (adding a reaction) a tombstone is refused, coded
+ * commentDeleted; taking a reaction back stays a no-op there.
  */
 async function reactableComment(
   scope: AccessScope,
   commentId: string,
   emoji: string,
-  issueId?: string
+  issueId?: string,
+  { refuseDeleted = false }: { refuseDeleted?: boolean } = {}
 ): Promise<string> {
   const stored = normalizeEmoji(emoji);
   if (stored === null) {
@@ -677,7 +778,11 @@ async function reactableComment(
   }
   if (!uuidSchema.safeParse(commentId).success) return commentNotFound();
   const [row] = await db
-    .select({ issueId: issueComments.issueId, projectId: issues.projectId })
+    .select({
+      issueId: issueComments.issueId,
+      projectId: issues.projectId,
+      deletedAt: issueComments.deletedAt,
+    })
     .from(issueComments)
     .innerJoin(issues, eq(issues.id, issueComments.issueId))
     .where(eq(issueComments.id, commentId))
@@ -689,6 +794,7 @@ async function reactableComment(
   ) {
     return commentNotFound();
   }
+  if (refuseDeleted && row.deletedAt) return commentDeleted();
   return stored;
 }
 
@@ -710,7 +816,9 @@ export async function addCommentReactionFor(
   emoji: string,
   issueId?: string
 ): Promise<CommentReactionResult> {
-  const stored = await reactableComment(scope, commentId, emoji, issueId);
+  const stored = await reactableComment(scope, commentId, emoji, issueId, {
+    refuseDeleted: true,
+  });
   await db
     .insert(issueCommentReactions)
     .values({ commentId, userId: scope.userId, emoji: stored })
@@ -778,6 +886,543 @@ export async function removeCommentReaction(
   );
 }
 
+/** Why a comment can or cannot be edited or deleted by the scope. */
+export type CommentWriteAccess =
+  "ok" | "notAuthor" | "pushDisabled" | "deleted";
+
+/**
+ * The rights rule for editing and deleting a comment: only its author, never
+ * an admin on their behalf (a Jira comment counts as the author's when sync
+ * mapped its Jira account to them), never a tombstone, and a comment that is
+ * in Jira only while the project's link pushes (`jiraPushOn`), because the
+ * change must reach Jira first. Issue write rights are checked separately.
+ */
+export function commentWriteAccess(
+  scope: Pick<AccessScope, "userId">,
+  comment: Pick<IssueComment, "authorId" | "deletedAt" | "jiraCommentId"> & {
+    jiraPushOn: boolean;
+  }
+): CommentWriteAccess {
+  if (comment.deletedAt) return "deleted";
+  if (comment.authorId === null || comment.authorId !== scope.userId) {
+    return "notAuthor";
+  }
+  if (comment.jiraCommentId && !comment.jiraPushOn) return "pushDisabled";
+  return "ok";
+}
+
+const COMMENT_ACCESS_REFUSALS = {
+  notAuthor: { status: 403, code: "commentNotAuthor" },
+  pushDisabled: { status: 409, code: "commentPushDisabled" },
+  deleted: { status: 409, code: "commentDeleted" },
+} as const;
+
+/** A Jira refusal of a comment write, as the coded refusal the user sees. */
+async function jiraWriteRefusal(error: JiraWriteRefusedError): Promise<never> {
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(
+    error.code === "jiraCommentRefused" ? 409 : 502,
+    error.code,
+    t(error.code)
+  );
+}
+
+/** Run a Jira comment write, its failure turned into a coded refusal. */
+async function writeToJira<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (error instanceof JiraWriteRefusedError) {
+      await jiraWriteRefusal(error);
+    }
+    throw error;
+  }
+}
+
+/**
+ * The comment `commentId` names, checked for an edit or a delete by the
+ * scope: it exists on an issue the scope reads (on `issueId`, when the caller
+ * named the issue; else it answers like a missing one), the scope has issue
+ * write rights there, and commentWriteAccess allows it.
+ */
+async function writableComment(
+  scope: AccessScope,
+  commentId: string,
+  issueId?: string
+) {
+  if (!uuidSchema.safeParse(commentId).success) return commentNotFound();
+  const [row] = await db
+    .select({
+      id: issueComments.id,
+      issueId: issueComments.issueId,
+      authorId: issueComments.authorId,
+      body: issueComments.body,
+      editedAt: issueComments.editedAt,
+      deletedAt: issueComments.deletedAt,
+      jiraCommentId: issueComments.jiraCommentId,
+      projectId: issues.projectId,
+    })
+    .from(issueComments)
+    .innerJoin(issues, eq(issues.id, issueComments.issueId))
+    .where(eq(issueComments.id, commentId))
+    .limit(1);
+  if (
+    !row ||
+    (issueId !== undefined && row.issueId !== issueId) ||
+    !can(scope, row.projectId, { project: ["read"] })
+  ) {
+    return commentNotFound();
+  }
+  await requireProjectPermissionIn(
+    scope,
+    { projectId: row.projectId },
+    { issue: ["write"] }
+  );
+  let jiraPushOn = false;
+  if (row.jiraCommentId) {
+    const [link] = await db
+      .select({
+        enabled: jiraProjectLinks.enabled,
+        pushEnabled: jiraProjectLinks.pushEnabled,
+      })
+      .from(jiraProjectLinks)
+      .where(eq(jiraProjectLinks.projectId, row.projectId))
+      .limit(1);
+    jiraPushOn = Boolean(link?.enabled && link.pushEnabled);
+  }
+  const access = commentWriteAccess(scope, { ...row, jiraPushOn });
+  if (access !== "ok") {
+    const { status, code } = COMMENT_ACCESS_REFUSALS[access];
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(status, code, t(code));
+  }
+  return row;
+}
+
+/** The longest comment body, in characters (addCommentFor's cap). */
+const MAX_COMMENT_LENGTH = 20_000;
+
+/**
+ * Edit one's own comment (commentWriteAccess). A comment that is in Jira is
+ * changed there first, synchronously (10 s at most): only when Jira took it
+ * is the new body stored, so a refusal or a timeout changes nothing (coded
+ * jiraCommentRefused / jiraUnavailable). Sets `edited_at`; the issue's
+ * `updated_at` stays (an edit is not news). People the new body mentions and
+ * the old one did not are notified, nobody else. An unchanged body changes
+ * nothing (`editedAt` stays what it was). `issueId` pins the comment to the
+ * issue an agent named.
+ *
+ * Files: `attachmentIds` are drafts the author uploaded for this edit
+ * (attached with it; uploaded to Jira first for a comment in Jira, a refusal
+ * is jiraAttachmentUploadFailed). With `dropUnnamedFiles` (the page's
+ * editor, which shows the whole body) a file of the comment the new body no
+ * longer names is removed: its row, its object and its copy in Jira. Without
+ * it (an agent's edit) those files are kept.
+ *
+ * `sawWholeBody` (an agent's edit) tells whether the caller could read the
+ * stored body whole; when not (cut or redacted), the edit would write back
+ * a partial text and is refused, 409 commentBodyIncomplete.
+ *
+ * A comment in Jira whose push had failed is up to date once Jira took the
+ * edit: its push state is cleared with it.
+ */
+export async function updateCommentFor(
+  scope: AccessScope,
+  commentId: string,
+  body: string,
+  issueId?: string,
+  attachmentIds: readonly string[] = [],
+  options: {
+    dropUnnamedFiles?: boolean;
+    sawWholeBody?: (storedBody: string) => boolean;
+  } = {}
+): Promise<{ id: string; editedAt: string | null }> {
+  const trimmed = (body ?? "").trim();
+  if (!trimmed || trimmed.length > MAX_COMMENT_LENGTH) {
+    const code = trimmed ? "commentTooLong" : "commentEmpty";
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(400, code, t(code));
+  }
+  const named = referencedAttachmentIds(trimmed);
+  // Up to two passes: a push job may give the comment its Jira id between
+  // our read and our write; the write then misses and the pass is redone.
+  for (let pass = 1; ; pass++) {
+    const comment = await writableComment(scope, commentId, issueId);
+    if (options.sawWholeBody && !options.sawWholeBody(comment.body)) {
+      const t = await getServerTranslator("actionErrors");
+      throw new CodedHTTPException(
+        409,
+        "commentBodyIncomplete",
+        t("commentBodyIncomplete")
+      );
+    }
+    const current = await loadCommentFiles(comment.id);
+    const currentIds = new Set(current.map((f) => f.id));
+    const drafts = await draftFiles(
+      scope.userId,
+      comment.issueId,
+      attachmentIds.filter((id) => !currentIds.has(id.toLowerCase()))
+    );
+    const keeps = (f: { id: string }) =>
+      named.has(f.id) || !options.dropUnnamedFiles;
+    const kept = current.filter(keeps);
+    const dropped = current.filter((f) => !keeps(f));
+    if (
+      trimmed === comment.body &&
+      drafts.length === 0 &&
+      dropped.length === 0
+    ) {
+      return {
+        id: comment.id,
+        editedAt: comment.editedAt?.toISOString() ?? null,
+      };
+    }
+    const uploaded = comment.jiraCommentId
+      ? await writeToJira(() =>
+          pushCommentEdit(comment.id, trimmed, [...kept, ...drafts])
+        )
+      : new Map<string, string>();
+    const editedAt = new Date();
+    const stored = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(issueComments)
+        .set({
+          body: trimmed,
+          editedAt,
+          // Jira took this body (above): nothing is left to send.
+          ...(comment.jiraCommentId ? pushStateValues(null) : {}),
+        })
+        .where(
+          and(
+            eq(issueComments.id, comment.id),
+            isNull(issueComments.deletedAt),
+            sameJiraCommentId(comment.jiraCommentId)
+          )
+        )
+        .returning({ id: issueComments.id });
+      if (!row) return false;
+      await attachDrafts(
+        tx,
+        comment.id,
+        drafts.map((f) => f.id)
+      );
+      for (const [fileId, jiraAttachmentId] of uploaded) {
+        await tx
+          .update(issueAttachments)
+          .set({ jiraAttachmentId })
+          .where(eq(issueAttachments.id, fileId));
+      }
+      if (dropped.length > 0) {
+        await tx.delete(issueAttachments).where(
+          inArray(
+            issueAttachments.id,
+            dropped.map((f) => f.id)
+          )
+        );
+      }
+      return true;
+    });
+    if (!stored) {
+      // Deleted (the next pass refuses it) or given another Jira id.
+      if (pass < 2) continue;
+      return commentChanged();
+    }
+    await deleteStoredObjects(dropped.map((f) => f.storageKey));
+    await deleteJiraAttachments(
+      comment.issueId,
+      dropped.flatMap((f) => (f.jiraAttachmentId ? [f.jiraAttachmentId] : []))
+    );
+    await notifyNewMentions(scope, comment, trimmed);
+    return { id: comment.id, editedAt: editedAt.toISOString() };
+  }
+}
+
+/** The comment still has the Jira id `jiraCommentId` (null: still none). */
+function sameJiraCommentId(jiraCommentId: string | null): SQL {
+  return sql`${issueComments.jiraCommentId} is not distinct from ${jiraCommentId}`;
+}
+
+/** A comment that kept changing under an edit or a delete (two passes). */
+async function commentChanged(): Promise<never> {
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(409, "commentChanged", t("commentChanged"));
+}
+
+/** After an edit: notify the people the new body mentions and the old not. */
+async function notifyNewMentions(
+  scope: AccessScope,
+  comment: { issueId: string; body: string },
+  body: string
+): Promise<void> {
+  try {
+    const context = await mentionContext(comment.issueId);
+    if (context) {
+      const before = new Set(
+        mentionedUsers(comment.body, context.users).map((u) => u.id)
+      );
+      await notifyMentions(context, body, scope.userId, before);
+    }
+  } catch (error) {
+    // The edit is stored; a failed notification must not report it failed.
+    console.error("Failed to notify mentions of an edited comment:", error);
+  }
+}
+
+/**
+ * Delete one's own comment (commentWriteAccess). A comment that is in Jira is
+ * deleted there first, synchronously, as for updateCommentFor; a refusal
+ * changes nothing. A root with replies becomes a tombstone (`tombstone`: body
+ * cleared, `deleted_at` set, its reactions and attached files removed, the
+ * replies keep their thread); any other comment is deleted with its
+ * reactions and files (`deleted`). Files leave object storage best-effort.
+ * No notification; the issue's `updated_at` stays.
+ */
+export async function deleteCommentFor(
+  scope: AccessScope,
+  commentId: string,
+  issueId?: string
+): Promise<{ id: string; mode: "tombstone" | "deleted" }> {
+  // Two passes at most, as in updateCommentFor: a write that misses because
+  // the comment got (another) Jira id meanwhile is redone with that id.
+  for (let pass = 1; ; pass++) {
+    const comment = await writableComment(scope, commentId, issueId);
+    const [reply] = await db
+      .select({ id: issueComments.id })
+      .from(issueComments)
+      .where(eq(issueComments.parentId, comment.id))
+      .limit(1);
+    if (comment.jiraCommentId) {
+      await writeToJira(() => pushCommentDelete(comment.id));
+    }
+    const mode = reply ? "tombstone" : "deleted";
+    const unchanged = and(
+      eq(issueComments.id, comment.id),
+      isNull(issueComments.deletedAt),
+      sameJiraCommentId(comment.jiraCommentId)
+    );
+    const removed = await db.transaction(async (tx) => {
+      const files = await tx
+        .select({
+          storageKey: issueAttachments.storageKey,
+          jiraAttachmentId: issueAttachments.jiraAttachmentId,
+        })
+        .from(issueAttachments)
+        .where(eq(issueAttachments.commentId, comment.id));
+      if (mode === "deleted") {
+        // Reactions and files go with the row (cascade).
+        const [gone] = await tx
+          .delete(issueComments)
+          .where(unchanged)
+          .returning({ id: issueComments.id });
+        if (!gone) return null;
+      } else {
+        const [kept] = await tx
+          .update(issueComments)
+          // A queued push skips a tombstone (pushComment), so nothing is
+          // pending for it any more.
+          .set({
+            body: "",
+            deletedAt: new Date(),
+            ...pushStateValues(null),
+          })
+          .where(unchanged)
+          .returning({ id: issueComments.id });
+        if (!kept) return null;
+        await tx
+          .delete(issueCommentReactions)
+          .where(eq(issueCommentReactions.commentId, comment.id));
+        await tx
+          .delete(issueAttachments)
+          .where(eq(issueAttachments.commentId, comment.id));
+      }
+      return files;
+    });
+    if (removed === null) {
+      if (pass < 2) continue;
+      return commentChanged();
+    }
+    await deleteStoredObjects(removed.map((f) => f.storageKey));
+    // The comment's files Menara uploaded to Jira go too (best-effort), so
+    // Jira keeps no orphaned copies.
+    await deleteJiraAttachments(
+      comment.issueId,
+      removed.flatMap((f) => (f.jiraAttachmentId ? [f.jiraAttachmentId] : []))
+    );
+    return { id: comment.id, mode };
+  }
+}
+
+/** The page's edit: its editor shows the whole body, so it may drop files. */
+export async function updateComment(
+  commentId: string,
+  body: string,
+  attachmentIds?: readonly string[]
+): Promise<{ id: string; editedAt: string | null }> {
+  return updateCommentFor(
+    await accessScopeFromSession(),
+    commentId,
+    body,
+    undefined,
+    attachmentIds,
+    { dropUnnamedFiles: true }
+  );
+}
+
+/**
+ * Send a comment whose Jira push failed again (the "Not sent to Jira ·
+ * Retry" badge): it goes back to `pending` and a push job is queued. Anyone
+ * who may write the issue can retry. A comment `pending` for
+ * COMMENT_PUSH_RETRYABLE_AFTER_MS with no live push job (a worker that died,
+ * a job that never cleared it) counts as failed. Any other comment is 409
+ * commentPushNotFailed; a deleted one 409 commentDeleted. `issueId` pins
+ * the comment to the issue an agent named.
+ */
+export async function retryCommentPushFor(
+  scope: AccessScope,
+  commentId: string,
+  issueId?: string
+): Promise<{ id: string; pushState: "pending" }> {
+  if (!uuidSchema.safeParse(commentId).success) return commentNotFound();
+  const [row] = await db
+    .select({
+      id: issueComments.id,
+      issueId: issueComments.issueId,
+      deletedAt: issueComments.deletedAt,
+      pushState: issueComments.pushState,
+      pushStateAt: issueComments.pushStateAt,
+      projectId: issues.projectId,
+    })
+    .from(issueComments)
+    .innerJoin(issues, eq(issues.id, issueComments.issueId))
+    .where(eq(issueComments.id, commentId))
+    .limit(1);
+  if (
+    !row ||
+    (issueId !== undefined && row.issueId !== issueId) ||
+    !can(scope, row.projectId, { project: ["read"] })
+  ) {
+    return commentNotFound();
+  }
+  await requireProjectPermissionIn(
+    scope,
+    { projectId: row.projectId },
+    { issue: ["write"] }
+  );
+  if (row.deletedAt) return commentDeleted();
+  const t = await getServerTranslator("actionErrors");
+  const staleBefore = new Date(Date.now() - COMMENT_PUSH_RETRYABLE_AFTER_MS);
+  const stalePending = and(
+    eq(issueComments.pushState, "pending"),
+    or(
+      isNull(issueComments.pushStateAt),
+      lt(issueComments.pushStateAt, staleBefore)
+    )
+  );
+  // A stale `pending` whose job is still queued or running is left to it.
+  const live =
+    row.pushState === "pending" &&
+    (row.pushStateAt === null || row.pushStateAt < staleBefore) &&
+    (await commentPushJobLive(row.id));
+  const [claimed] = live
+    ? []
+    : await db
+        .update(issueComments)
+        .set(pushStateValues("pending"))
+        .where(
+          and(
+            eq(issueComments.id, row.id),
+            or(eq(issueComments.pushState, "failed"), stalePending),
+            isNull(issueComments.deletedAt)
+          )
+        )
+        .returning({ id: issueComments.id });
+  if (!claimed) {
+    throw new CodedHTTPException(
+      409,
+      "commentPushNotFailed",
+      t("commentPushNotFailed")
+    );
+  }
+  try {
+    await enqueueCommentPush(row.id, true);
+  } catch (error) {
+    console.error("Failed to queue a comment push retry:", error);
+    await db
+      .update(issueComments)
+      .set(pushStateValues("failed", "jiraUnavailable"))
+      .where(eq(issueComments.id, row.id));
+    throw new CodedHTTPException(502, "jiraUnavailable", t("jiraUnavailable"));
+  }
+  return { id: row.id, pushState: "pending" };
+}
+
+export async function retryCommentPush(
+  commentId: string
+): Promise<{ id: string; pushState: "pending" }> {
+  return retryCommentPushFor(await accessScopeFromSession(), commentId);
+}
+
+export async function deleteComment(
+  commentId: string
+): Promise<{ id: string; mode: "tombstone" | "deleted" }> {
+  return deleteCommentFor(await accessScopeFromSession(), commentId);
+}
+
+/**
+ * What a mention notification needs about an issue: its reference and the
+ * people who can see its project (only they are candidates: the notification
+ * carries the issue's key and title). Null when the issue is gone.
+ */
+async function mentionContext(issueId: string) {
+  const issue = await db.query.issues.findFirst({
+    where: { id: issueId },
+    columns: {
+      number: true,
+      title: true,
+      projectId: true,
+      jiraKey: true,
+      createdById: true,
+      assigneeId: true,
+    },
+    with: { project: { columns: { key: true } } },
+  });
+  if (!issue?.project) return null;
+  const users = await db
+    .select({ id: userTable.id, name: userTable.name })
+    .from(userTable)
+    .where(
+      projectVisibleUsersWhere(eq(projectMembers.projectId, issue.projectId))
+    );
+  const ref = {
+    projectId: issue.projectId,
+    projectKey: issue.project.key,
+    number: issue.number,
+    jiraKey: issue.jiraKey,
+    title: issue.title,
+  };
+  return { issue, users, ref };
+}
+
+/**
+ * Notify the people `body` mentions (see lib/mentions: person links by id,
+ * legacy `@name` by name), except the actor and those in `skip`. Answers
+ * everyone mentioned, notified or not.
+ */
+async function notifyMentions(
+  context: NonNullable<Awaited<ReturnType<typeof mentionContext>>>,
+  body: string,
+  actorId: string,
+  skip: ReadonlySet<string> = new Set()
+): Promise<Set<string>> {
+  const mentioned = new Set<string>();
+  for (const u of mentionedUsers(body, context.users)) {
+    mentioned.add(u.id);
+    if (u.id === actorId || skip.has(u.id)) continue;
+    await notifyIssueMention({ ...context.ref, userId: u.id, actorId });
+  }
+  return mentioned;
+}
+
 /**
  * addComment for a scope (the session's, or an MCP token's): the same checks,
  * Jira push and mention notifications, plus an `issue.commented` row. With
@@ -788,8 +1433,9 @@ export async function addCommentFor(
   issueId: string,
   body: string,
   via?: WriteVia,
-  parentCommentId?: string
-): Promise<{ success: boolean; message?: string }> {
+  parentCommentId?: string,
+  attachmentIds: readonly string[] = []
+): Promise<{ success: boolean; message?: string; id?: string }> {
   await requireProjectPermissionIn(scope, { issueId }, { issue: ["write"] });
   const actorId = scope.userId;
   const trimmed = (body ?? "").trim();
@@ -800,61 +1446,51 @@ export async function addCommentFor(
   const parentId = parentCommentId
     ? await replyRootId(issueId, parentCommentId)
     : null;
+  // Refuses (coded) a file that is not the author's own draft on this issue.
+  const drafts = await draftFiles(actorId, issueId, attachmentIds);
+  const pushOn = await commentPushOn(issueId);
   try {
-    const created = one(
-      await db
-        .insert(issueComments)
-        .values({
-          issueId,
-          authorId: actorId,
-          body: trimmed,
-          parentId,
-        })
-        .returning({ id: issueComments.id }),
-      "issue comment"
-    );
-    // Mirror it to Jira if the project is linked with push on. The job itself
-    // re-checks the link and skips comments that already carry a remote id, so
-    // enqueuing unconditionally is safe and keeps this action free of Jira
-    // knowledge.
-    await enqueueJiraPush("jira/push.comment", { commentId: created.id });
-    // Notify mentioned users (see lib/mentions: person links by id, legacy `@name` by name). Only
-    // users who can see the project are candidates: the notification carries
-    // the issue's key and title.
-    const issue = await db.query.issues.findFirst({
-      where: { id: issueId },
-      columns: {
-        number: true,
-        title: true,
-        projectId: true,
-        jiraKey: true,
-        createdById: true,
-        assigneeId: true,
-      },
-      with: { project: { columns: { key: true } } },
+    const created = await db.transaction(async (tx) => {
+      const row = one(
+        await tx
+          .insert(issueComments)
+          .values({
+            issueId,
+            authorId: actorId,
+            body: trimmed,
+            parentId,
+            // Waiting on its push job (lib/jira/push#pushComment).
+            ...pushStateValues(pushOn ? "pending" : null),
+          })
+          .returning({ id: issueComments.id }),
+        "issue comment"
+      );
+      await attachDrafts(
+        tx,
+        row.id,
+        drafts.map((f) => f.id)
+      );
+      return row;
     });
-    if (issue?.project) {
-      const users = await db
-        .select({ id: userTable.id, name: userTable.name })
-        .from(userTable)
-        .where(
-          projectVisibleUsersWhere(
-            eq(projectMembers.projectId, issue.projectId)
-          )
-        );
-      const ref = {
-        projectId: issue.projectId,
-        projectKey: issue.project.key,
-        number: issue.number,
-        jiraKey: issue.jiraKey,
-        title: issue.title,
-      };
-      const mentioned = new Set<string>();
-      for (const u of mentionedUsers(trimmed, users)) {
-        mentioned.add(u.id);
-        if (u.id === actorId) continue;
-        await notifyIssueMention({ ...ref, userId: u.id, actorId });
+    // Mirror it to Jira if the project is linked with push on. The job
+    // re-checks the link and skips comments that already carry a remote id,
+    // so it is queued for every comment.
+    try {
+      await enqueueCommentPush(created.id);
+    } catch (error) {
+      console.error("Failed to enqueue Jira push:", error);
+      // The comment is stored; a linked one shows "Not sent to Jira · Retry".
+      if (pushOn) {
+        await db
+          .update(issueComments)
+          .set(pushStateValues("failed", "jiraUnavailable"))
+          .where(eq(issueComments.id, created.id));
       }
+    }
+    const context = await mentionContext(issueId);
+    if (context) {
+      const { issue, ref } = context;
+      const mentioned = await notifyMentions(context, trimmed, actorId);
       // Everyone else following the issue: its reporter, assignee and earlier
       // commenters, minus the author and whoever the mention already told.
       // For a reply that already takes in the root's author and everyone in
@@ -887,7 +1523,7 @@ export async function addCommentFor(
         entityId: issueId,
         data: {
           key: issueKey({
-            projectKey: issue.project.key,
+            projectKey: ref.projectKey,
             number: issue.number,
             jiraKey: issue.jiraKey,
           }),
@@ -895,7 +1531,7 @@ export async function addCommentFor(
         },
       });
     }
-    return { success: true };
+    return { success: true, id: created.id };
   } catch (error) {
     console.error("Failed to add comment:", error);
     return { success: false, message: "Failed to add comment" };
@@ -971,6 +1607,37 @@ export async function listAllIssues(
   return listAllIssuesFor(await accessScopeFromSession(), query);
 }
 
+/** Issues per status: the board's column totals. */
+export type IssueStatusCounts = Record<IssueStatus, number>;
+
+/**
+ * How many issues of each status match `query` (every filter but the status
+ * and the paging): the board's column headers, so a column can say how many
+ * it holds before it has loaded them.
+ */
+export async function countIssuesByStatus(
+  query: IssueQuery = {}
+): Promise<IssueStatusCounts> {
+  return countIssuesByStatusFor(await accessScopeFromSession(), query);
+}
+
+export async function countIssuesByStatusFor(
+  scope: AccessScope,
+  query: IssueQuery = {}
+): Promise<IssueStatusCounts> {
+  const rows = await db
+    .select({ status: issues.status, count: sql<number>`count(*)::int` })
+    .from(issues)
+    .innerJoin(projects, eq(projects.id, issues.projectId))
+    .where(issueListWhere(scope, query, false))
+    .groupBy(issues.status);
+  const counts = Object.fromEntries(
+    issueStatusEnum.enumValues.map((status) => [status, 0])
+  ) as IssueStatusCounts;
+  for (const row of rows) counts[row.status] = Number(row.count);
+  return counts;
+}
+
 /**
  * Issue counts per project and status over the scope's projects, one grouped
  * query: how many issues, how many were updated at or after `since`, and the
@@ -1008,25 +1675,22 @@ export async function countIssuesByProjectFor(
 }
 
 /**
- * listAllIssues for an explicit scope (the assistant worker has no session):
- * the global Issues page's list and search over the scope's projects. A
- * `projectId` filter naming an invisible project matches nothing.
+ * The WHERE of the issue list for `query` over the scope's projects (joined
+ * with `projects`, which the search reads). `byStatus: false` leaves the
+ * status out: the board's counts group by it instead.
  */
-export async function listAllIssuesFor(
+function issueListWhere(
   scope: AccessScope,
-  query: IssueQuery = {}
-): Promise<IssuePage> {
-  const assigneeUser = alias(userTable, "assignee_user");
-  const creatorUser = alias(userTable, "creator_user");
-
+  query: IssueQuery,
+  byStatus = true
+): SQL | undefined {
   const conditions: SQL[] = [];
   const visible = scopedProjectFilter(scope, issues.projectId);
   if (visible) conditions.push(visible);
   const q = query.q?.trim();
   if (q) {
-    // Literal text, as the board's client-side matchesIssueSearch: `%`, `_`
-    // and `\` are escaped (`\` is ILIKE's default escape character), so
-    // "user_id" does not also find "userXid".
+    // Literal text: `%`, `_` and `\` are escaped (`\` is ILIKE's default
+    // escape character), so "user_id" does not also find "userXid".
     const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
     const search = or(
       ilike(issues.title, pattern),
@@ -1042,11 +1706,13 @@ export async function listAllIssuesFor(
   }
   // Every filter value arrives from the URL: validate before it reaches SQL so
   // a junk enum value is ignored rather than throwing a 22P02 from Postgres.
-  const listed = enumMembers(issueStatusSchema, query.statuses);
-  const statuses = listed.length
-    ? listed
-    : resolveStatusFilter(query.status, query.view ?? "table");
-  if (statuses) conditions.push(inArray(issues.status, [...statuses]));
+  if (byStatus) {
+    const listed = enumMembers(issueStatusSchema, query.statuses);
+    const statuses = listed.length
+      ? listed
+      : resolveStatusFilter(query.status, query.view ?? "table");
+    if (statuses) conditions.push(inArray(issues.status, [...statuses]));
+  }
   const priority = issuePrioritySchema.safeParse(query.priority);
   if (priority.success) conditions.push(eq(issues.priority, priority.data));
   const types = enumMembers(issueTypeSchema, query.types);
@@ -1107,7 +1773,22 @@ export async function listAllIssuesFor(
       )
     );
   }
-  const where = conditions.length ? and(...conditions) : undefined;
+  return conditions.length ? and(...conditions) : undefined;
+}
+
+/**
+ * listAllIssues for an explicit scope (the assistant worker has no session):
+ * the global Issues page's list and search over the scope's projects. A
+ * `projectId` filter naming an invisible project matches nothing.
+ */
+export async function listAllIssuesFor(
+  scope: AccessScope,
+  query: IssueQuery = {}
+): Promise<IssuePage> {
+  const assigneeUser = alias(userTable, "assignee_user");
+  const creatorUser = alias(userTable, "creator_user");
+
+  const where = issueListWhere(scope, query);
 
   const ascending = query.desc === false;
   const dir = ascending ? "asc" : "desc";
@@ -1178,6 +1859,19 @@ export async function listAllIssuesFor(
           creatorName: creatorUser.name,
           creatorImage: creatorUser.image,
           environmentName: environments.name,
+          // True when the issue's Jira status is the default entry for the
+          // issue's own Menara status in its project link's map (the board's
+          // chip adds nothing then). False when they disagree (moved in
+          // Menara, Jira not caught up: the chip shows), and without a link,
+          // a map or a Jira status.
+          jiraStatusIsDefault: sql<boolean>`coalesce((
+            select bool_or((entry ->> 'isDefault')::boolean)
+            from ${jiraProjectLinks} as link,
+              jsonb_array_elements(link.status_map) as entry
+            where link.project_id = ${issues.projectId}
+              and entry ->> 'id' = ${issues.jiraStatusId}
+              and entry ->> 'status' = ${issues.status}::text
+          ), false)`,
           position: keysetPosition(keys),
         })
         .from(issues)
@@ -1204,6 +1898,7 @@ export async function listAllIssuesFor(
 
     const shaped = pageRows.map((r) => ({
       ...r.issue,
+      jiraStatusIsDefault: r.jiraStatusIsDefault,
       project: {
         id: r.issue.projectId,
         name: r.projectName,
@@ -1464,6 +2159,23 @@ export async function createIssueFor(
           .insert(issueLabels)
           .values(labelIds.map((labelId) => ({ issueId: issue.id, labelId })));
       }
+      // What was set at creation besides the defaults: from nothing to the
+      // value, so the history opens with the assignee, parent, environment
+      // and labels the issue started with.
+      await recordIssueEvents(
+        tx,
+        issue.id,
+        actorId,
+        (
+          [
+            { field: "assignee", from: null, to: issue.assigneeId },
+            { field: "parent", from: null, to: issue.parentId },
+            { field: "environment", from: null, to: issue.environmentId },
+            { field: "labels", from: null, to: labelsValue(labelIds) },
+          ] satisfies IssueEventChange[]
+        ).filter((c) => c.to !== null),
+        "menara"
+      );
       return issue;
     });
     const projectKey = await projectKeyOf(input.projectId);
@@ -1662,18 +2374,31 @@ export async function updateIssueFor(
     return { success: false, message: "Invalid issue data" };
   }
   try {
-    const [updated] = await db
-      .update(issues)
-      .set({ ...changes, updatedAt: new Date() })
-      .where(
-        and(
-          eq(issues.id, id),
-          expectedUpdatedAt === undefined
-            ? undefined
-            : sql`date_trunc('milliseconds', ${issues.updatedAt}) = ${new Date(expectedUpdatedAt).toISOString()}::timestamp`
+    // The change and its history events commit together.
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(issues)
+        .set({ ...changes, updatedAt: new Date() })
+        .where(
+          and(
+            eq(issues.id, id),
+            expectedUpdatedAt === undefined
+              ? undefined
+              : sql`date_trunc('milliseconds', ${issues.updatedAt}) = ${new Date(expectedUpdatedAt).toISOString()}::timestamp`
+          )
         )
-      )
-      .returning();
+        .returning();
+      if (row && before) {
+        await recordIssueEvents(
+          tx,
+          id,
+          actorId,
+          issueFieldChanges(before, row),
+          "menara"
+        );
+      }
+      return row;
+    });
     if (!updated) {
       if (expectedUpdatedAt !== undefined && (await issueExists(id))) {
         const t = await getServerTranslator("actionErrors");
@@ -1836,10 +2561,31 @@ export async function bulkSetStatusFor(
           ),
       []
     );
-    await db
-      .update(issues)
-      .set({ status: parsed.data, updatedAt: new Date() })
-      .where(inArray(issues.id, ids));
+    await db.transaction(async (tx) => {
+      const moved = await tx
+        .select({ id: issues.id, status: issues.status })
+        .from(issues)
+        .where(
+          and(
+            inArray(issues.id, ids),
+            sql`${issues.status} is distinct from ${parsed.data}`
+          )
+        )
+        .for("update");
+      await tx
+        .update(issues)
+        .set({ status: parsed.data, updatedAt: new Date() })
+        .where(inArray(issues.id, ids));
+      for (const issue of moved) {
+        await recordIssueEvents(
+          tx,
+          issue.id,
+          actorId,
+          [{ field: "status", from: issue.status, to: parsed.data }],
+          "menara"
+        );
+      }
+    });
     // One row per issue per recipient, but one push per recipient.
     const keys = await projectKeysOf(moving.map((i) => i.projectId));
     await createBulkNotifications(
@@ -1910,23 +2656,46 @@ export async function bulkSetAssigneeFor(
       return { success: false, message: "Invalid issue data" };
   }
   try {
-    const updated = await db
-      .update(issues)
-      .set({ assigneeId, updatedAt: new Date() })
-      .where(
-        and(
-          inArray(issues.id, ids),
-          sql`${issues.assigneeId} is distinct from ${assigneeId}`
-        )
-      )
-      .returning({
-        id: issues.id,
-        projectId: issues.projectId,
-        number: issues.number,
-        title: issues.title,
-        jiraKey: issues.jiraKey,
-        jiraIssueId: issues.jiraIssueId,
-      });
+    const updated = await db.transaction(async (tx) => {
+      const distinct = and(
+        inArray(issues.id, ids),
+        sql`${issues.assigneeId} is distinct from ${assigneeId}`
+      );
+      const previous = await tx
+        .select({ id: issues.id, assigneeId: issues.assigneeId })
+        .from(issues)
+        .where(distinct)
+        .for("update");
+      const rows = await tx
+        .update(issues)
+        .set({ assigneeId, updatedAt: new Date() })
+        .where(distinct)
+        .returning({
+          id: issues.id,
+          projectId: issues.projectId,
+          number: issues.number,
+          title: issues.title,
+          jiraKey: issues.jiraKey,
+          jiraIssueId: issues.jiraIssueId,
+        });
+      const was = new Map(previous.map((p) => [p.id, p.assigneeId]));
+      for (const issue of rows) {
+        await recordIssueEvents(
+          tx,
+          issue.id,
+          actorId,
+          [
+            {
+              field: "assignee",
+              from: was.get(issue.id) ?? null,
+              to: assigneeId,
+            },
+          ],
+          "menara"
+        );
+      }
+      return rows;
+    });
     const keys = await projectKeysOf(updated.map((i) => i.projectId));
     // One row per issue, but one push for the assignee.
     const assignee = recipientsExcept([assigneeId], actorId);

@@ -299,7 +299,57 @@ describe.skipIf(!enabled)("issue list filters on Postgres", () => {
     ]);
   });
 
-  // The search term is literal, as in the browser's matchesIssueSearch: `%`,
+  // The board's column headers: one total per status for the board's
+  // filters, each equal to that status column's own list total.
+  it("counts per status match each status list's total under the same filters", async () => {
+    const { countIssuesByStatusFor, listAllIssuesFor } = await import(
+      "@/server/services/issues"
+    );
+    const cases: import("@/server/services/issues").IssueQuery[] = [
+      {},
+      { assigneeId: ADMIN },
+      { labelId: ids.ui },
+      { q: "bug" },
+      { projectId: ids.acme, q: "-" },
+      // The status filter does not narrow the counts: the columns are the
+      // statuses.
+      { status: "closed", projectId: ids.acme },
+    ];
+    for (const query of cases) {
+      const counts = await countIssuesByStatusFor(scope, query);
+      for (const status of [
+        "open",
+        "in_progress",
+        "resolved",
+        "closed",
+      ] as const) {
+        const page = await listAllIssuesFor(scope, {
+          ...query,
+          status,
+          view: "board",
+        });
+        expect({ query, status, count: counts[status] }).toEqual({
+          query,
+          status,
+          count: page.total,
+        });
+      }
+    }
+    expect(await countIssuesByStatusFor(scope, { assigneeId: ADMIN })).toEqual({
+      open: 2,
+      in_progress: 0,
+      resolved: 1,
+      closed: 1,
+    });
+    expect(await countIssuesByStatusFor(scope, { labelId: ids.ui })).toEqual({
+      open: 1,
+      in_progress: 1,
+      resolved: 0,
+      closed: 0,
+    });
+  });
+
+  // The search term is literal: `%`,
   // `_` and `\` are not LIKE wildcards. Seeded in its own project and removed
   // again, so the other cases keep their sets.
   it("matches %, _ and \\ in the search literally", async () => {
@@ -332,5 +382,92 @@ describe.skipIf(!enabled)("issue list filters on Postgres", () => {
       await client`delete from issues where project_id = ${wild}`;
       await client`delete from projects where id = ${wild}`;
     }
+  });
+
+  it("flags a Jira status that is the link's default for the Menara status", async () => {
+    const { listAllIssuesFor } = await import("@/server/services/issues");
+    const [connection] = await d
+      .insert(schema.jiraConnections)
+      .values({
+        name: "Test",
+        baseUrl: "https://example.test",
+        apiToken: "x",
+        webhookSecret: "w",
+      })
+      .returning();
+    const linked = one(
+      await d
+        .insert(schema.projects)
+        .values({ name: "LINKED", key: "LINKED" })
+        .returning()
+    ).id;
+    await d.insert(schema.jiraProjectLinks).values({
+      projectId: linked,
+      connectionId: connection?.id ?? "",
+      jiraProjectKey: "LNK",
+      enabled: true,
+      statusMap: [
+        {
+          id: "10",
+          name: "Backlog",
+          category: "new",
+          status: "open",
+          isDefault: true,
+        },
+        {
+          id: "11",
+          name: "Ready for QA",
+          category: "new",
+          status: "open",
+          isDefault: false,
+        },
+      ],
+    });
+    const mk = (
+      n: number,
+      title: string,
+      jiraStatusId: string | null,
+      status: "open" | "in_progress" = "open"
+    ) =>
+      d.insert(schema.issues).values({
+        projectId: linked,
+        number: n,
+        title,
+        createdById: ADMIN,
+        status,
+        jiraStatusId,
+        jiraStatusName: jiraStatusId ? `name-${jiraStatusId}` : null,
+      });
+    await mk(1, "linked-default", "10");
+    await mk(2, "linked-other", "11");
+    await mk(3, "linked-unmapped", "99");
+    await mk(4, "linked-no-jira-status", null);
+    // Moved in Menara, Jira still on open's default: they disagree.
+    await mk(5, "linked-moved-in-menara", "10", "in_progress");
+    const page = await listAllIssuesFor(scope, {
+      status: "all",
+      projectId: linked,
+    });
+    const flag = Object.fromEntries(
+      page.rows.map((r) => [r.title, r.jiraStatusIsDefault])
+    );
+    // A non-stock default ("Backlog") counts; other mapped, unmapped and
+    // missing statuses do not, nor a default of another Menara status (the
+    // chip shows exactly when Jira and Menara disagree); a project without a
+    // link never does.
+    expect(flag).toEqual({
+      "linked-default": true,
+      "linked-other": false,
+      "linked-unmapped": false,
+      "linked-no-jira-status": false,
+      "linked-moved-in-menara": false,
+    });
+    const unlinked = await listAllIssuesFor(scope, {
+      status: "all",
+      projectId: ids.acme,
+    });
+    expect(unlinked.rows.every((r) => r.jiraStatusIsDefault === false)).toBe(
+      true
+    );
   });
 });

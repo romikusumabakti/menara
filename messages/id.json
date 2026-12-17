@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "Gagal menghapus tautan Jira",
     "jiraNotLinked": "Proyek ini belum tertaut ke Jira",
     "jiraSyncQueued": "Sinkronisasi diantrikan",
+    "jiraHistoryImportQueued": "Impor riwayat masuk antrean",
     "zoneCreated": "Zone ditambahkan",
     "zoneCreateFailed": "Gagal menambahkan zone",
     "zoneUpdated": "Zone diperbarui",
@@ -2336,7 +2337,22 @@
     "jiraAccountUnknown": "Jira tidak punya akun dengan ID ini.",
     "jiraAccountCheckFailed": "Jira tidak dapat dihubungi untuk memeriksa ID ini. Coba lagi.",
     "jiraAccountUpdated": "Akun Jira diperbarui",
-    "invalidEmoji": "Reaksi harus berupa tepat satu emoji."
+    "invalidEmoji": "Reaksi harus berupa tepat satu emoji.",
+    "commentNotAuthor": "Hanya penulis komentar yang dapat mengubah atau menghapusnya.",
+    "commentPushDisabled": "Komentar ini tersinkron dengan Jira, dan proyek ini tidak mengirim perubahan ke Jira. Ubah atau hapus di Jira.",
+    "commentDeleted": "Komentar ini sudah dihapus.",
+    "jiraCommentRefused": "Jira menolak perubahan, jadi tidak ada yang berubah. Ubah atau hapus komentar di Jira.",
+    "jiraUnavailable": "Jira tidak dapat dihubungi, jadi tidak ada yang berubah. Coba lagi, atau lakukan perubahan di Jira.",
+    "commentEmpty": "Komentar tidak boleh kosong.",
+    "commentTooLong": "Komentar maksimal 20.000 karakter.",
+    "commentChanged": "Komentar ini berubah saat Anda menyimpan. Muat ulang lalu coba lagi.",
+    "attachmentTooLarge": "Berkas terlalu besar (maksimal 25 MB).",
+    "attachmentUploadFailed": "Berkas tidak dapat disimpan. Coba lagi.",
+    "commentAttachmentInvalid": "Salah satu berkas bukan unggahan Anda untuk komentar ini. Lampirkan lagi.",
+    "commentPushNotFailed": "Komentar ini tidak sedang menunggu dikirim ulang.",
+    "commentBodyIncomplete": "Komentar ini terpotong atau ada baris yang disembunyikan saat Anda membacanya. Edit di halaman isu.",
+    "jiraAttachmentUploadFailed": "Sebuah berkas tidak dapat diunggah ke Jira, jadi komentar tidak dikirim ke sana.",
+    "attachmentInComment": "Berkas ini milik sebuah komentar. Ubah atau hapus komentarnya untuk menghapus berkas."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -2464,7 +2480,11 @@
       "spec": "Spesifikasi",
       "requirement": "Kebutuhan"
     },
-    "mentionPeople": "Orang"
+    "mentionPeople": "Orang",
+    "attachFile": "Lampirkan berkas",
+    "fileUploading": "Mengunggah berkas…",
+    "fileTooLarge": "Berkas terlalu besar (maks. 25 MB)",
+    "fileUploadFailed": "Gagal mengunggah berkas"
   },
   "explorer": {
     "listView": "Tampilan daftar",
@@ -2689,7 +2709,13 @@
     "board": {
       "cardMenu": "Tindakan untuk isu {key}",
       "moveTo": "Pindahkan ke",
-      "moved": "Dipindahkan ke {status}"
+      "moved": "Dipindahkan ke {status}",
+      "expand": "Bentangkan {status} ({count})",
+      "collapse": "Ciutkan {status}",
+      "loadMore": "Muat lagi",
+      "loadingMore": "Memuat lagi…",
+      "loadFailed": "Gagal memuat isu lainnya.",
+      "retry": "Coba lagi"
     },
     "boardEmpty": "Kosong",
     "filterLabel": "Label",
@@ -2727,7 +2753,6 @@
     "bulkDeleted": "Isu dihapus",
     "allPriorities": "Semua prioritas",
     "columnUpdated": "Diperbarui",
-    "boardTruncated": "Menampilkan {shown} isu pertama dari {total}. Persempit filter untuk melihat sisanya.",
     "manageViews": "Tampilan tersimpan",
     "saveViewDescription": "Simpan filter saat ini sebagai tampilan, atau hapus yang tak lagi dipakai.",
     "viewSaveFailed": "Gagal menyimpan tampilan",
@@ -2755,7 +2780,29 @@
     "addReaction": "Tambah reaksi",
     "reactedBy": "{names} memberi reaksi {emoji}",
     "reactions": "Reaksi",
-    "reactionFailed": "Reaksi gagal disimpan."
+    "reactionFailed": "Reaksi gagal disimpan.",
+    "commentActions": "Tindakan komentar",
+    "commentCopyLink": "Salin tautan",
+    "commentLinkCopied": "Tautan disalin",
+    "commentEdit": "Edit",
+    "commentDelete": "Hapus",
+    "commentOpenInJira": "Buka di Jira",
+    "commentEdited": "(diedit)",
+    "commentEditedAt": "Diedit {time}",
+    "commentDeletedText": "Komentar dihapus",
+    "commentEditLabel": "Edit komentar",
+    "commentSaveFailed": "Komentar gagal disimpan.",
+    "commentDeleteTitle": "Hapus komentar ini?",
+    "commentDeleteDescription": "Tindakan ini tidak dapat dibatalkan.",
+    "commentDeleteWithReplies": "Tindakan ini tidak dapat dibatalkan. Balasannya tetap ada, di bawah \"Komentar dihapus\".",
+    "commentDeleteConfirm": "Hapus komentar",
+    "commentDeleteFailed": "Komentar gagal dihapus.",
+    "commentEditInJira": "Edit di Jira",
+    "commentNotFound": "Komentar tersebut sudah tidak ada.",
+    "commentPushPending": "Mengirim ke Jira…",
+    "commentPushFailed": "Tidak terkirim ke Jira",
+    "commentPushRetry": "Coba lagi",
+    "commentPushRetryFailed": "Komentar tidak dapat dikirim ulang"
   },
   "environmentKinds": {
     "dev": "Dev",
@@ -2858,7 +2905,8 @@
     "saving": "Menyimpan…",
     "saved": "Tersimpan",
     "saveFailed": "Gagal menyimpan",
-    "createdBy": "Dibuka oleh {name}",
+    "openedBy": "Dibuka oleh {name}",
+    "openInJira": "Buka di Jira",
     "unknownUser": "Tidak diketahui",
     "notFound": "Isu tidak ditemukan.",
     "labels": "Label",
@@ -2896,7 +2944,28 @@
     "keptCopy": "Salin {field}",
     "keptDismiss": "Tutup",
     "saveNotSaved": "Belum tersimpan",
-    "saveRetry": "Coba lagi"
+    "saveRetry": "Coba lagi",
+    "attachmentInComment": "di komentar"
+  },
+  "issueTimeline": {
+    "filterLabel": "Filter aktivitas",
+    "all": "Semua aktivitas",
+    "commentsOnly": "Komentar",
+    "someone": "Seseorang",
+    "changed": "mengubah {field}",
+    "editedDescription": "mengubah deskripsi",
+    "none": "Tidak ada",
+    "deleted": "(dihapus)",
+    "field": {
+      "status": "status",
+      "assignee": "penerima tugas",
+      "priority": "prioritas",
+      "type": "tipe",
+      "parent": "induk",
+      "labels": "label",
+      "environment": "environment",
+      "title": "judul"
+    }
   },
   "projectMembers": {
     "selectUser": "Pilih pengguna…",
@@ -3272,6 +3341,7 @@
     "jiraLinkSaved": "{actor} {created, select, true {menautkan {project} ke proyek Jira {key} di {connection}} other {memperbarui tautan Jira {project} ({key} di {connection})}}",
     "jiraLinkUnlinked": "{actor} melepas tautan {project} dari proyek Jira {key}",
     "jiraLinkSyncRequested": "{actor} meminta sinkronisasi Jira {full, select, true {penuh } other {}}untuk {project}",
+    "jiraLinkHistoryImportRequested": "{actor} meminta impor riwayat Jira untuk {project}",
     "cloudflareZoneCreated": "{actor} menambahkan zona Cloudflare {zone}",
     "cloudflareZoneUpdated": "{actor} mengubah zona Cloudflare {zone} ({changes})",
     "cloudflareZoneDeleted": "{actor} menghapus zona Cloudflare {zone}",
@@ -3410,6 +3480,7 @@
     "pushEnabledDescription": "Kirim judul, deskripsi, status, prioritas, assignee, dan komentar baru. Saat konflik, Jira menang.",
     "syncNow": "Sinkron sekarang",
     "fullResync": "Impor ulang penuh",
+    "importHistory": "Impor riwayat",
     "unlink": "Lepas tautan",
     "unlinkTitle": "Lepas tautan Jira",
     "unlinkDescription": "Hentikan sinkronisasi proyek ini. Isu hasil mirror tetap ada — hanya tautannya yang dihapus, jadi menautkan ulang nanti akan mengimpor dengan bersih.",
@@ -5383,7 +5454,11 @@
       "delete_jira_connection": "Hapus situs Jira",
       "test_jira_connection": "Uji kredensial Jira",
       "add_comment_reaction": "Beri reaksi pada komentar",
-      "remove_comment_reaction": "Hapus reaksi komentar"
+      "remove_comment_reaction": "Hapus reaksi komentar",
+      "update_issue_comment": "Ubah komentar",
+      "delete_issue_comment": "Hapus komentar",
+      "import_jira_history": "Impor riwayat Jira",
+      "retry_comment_push": "Kirim ulang komentar ke Jira"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5916,7 +5991,10 @@
       "list": "Daftar issue",
       "bulkUpdate": "Ubah beberapa issue sekaligus",
       "addReaction": "Beri reaksi pada komentar",
-      "removeReaction": "Hapus reaksi komentar"
+      "removeReaction": "Hapus reaksi komentar",
+      "updateComment": "Ubah komentar",
+      "deleteComment": "Hapus komentar",
+      "retryCommentPush": "Kirim ulang komentar ke Jira"
     },
     "savedViews": {
       "list": "Daftar tampilan tersimpan",
@@ -5930,6 +6008,7 @@
       "link": "Tautkan proyek ke Jira",
       "unlink": "Lepas tautan proyek dari Jira",
       "sync": "Sinkronkan proyek dengan Jira",
+      "importHistory": "Impor riwayat Jira",
       "get": "Lihat tautan Jira proyek",
       "refreshStatusMap": "Muat ulang pemetaan status Jira"
     },

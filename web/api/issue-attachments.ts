@@ -28,6 +28,31 @@ export async function deleteIssueAttachment(
     (message) => ({ success: false, message }) as const
   );
 }
+
+/**
+ * Store a file for a comment being written on the issue (a draft until the
+ * comment names it in `attachmentIds`). A raw multipart upload, outside the
+ * API client; rejects when the server refuses or is unreachable.
+ */
+export async function uploadCommentAttachment(
+  issueId: string,
+  file: File
+): Promise<{ id: string; href: string; mime: string; filename: string }> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(
+    `/api/issues/${encodeURIComponent(issueId)}/comment-attachments`,
+    { method: "POST", body: form }
+  );
+  if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+  return (await res.json()) as {
+    id: string;
+    href: string;
+    mime: string;
+    filename: string;
+  };
+}
+
 export type IssueAttachmentRow = Awaited<
   ReturnType<typeof listIssueAttachments>
 >[number];

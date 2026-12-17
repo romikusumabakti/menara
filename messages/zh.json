@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "移除 Jira 关联失败",
     "jiraNotLinked": "本项目尚未关联 Jira",
     "jiraSyncQueued": "同步已加入队列",
+    "jiraHistoryImportQueued": "历史导入已排队",
     "zoneCreated": "已添加区域",
     "zoneCreateFailed": "无法添加区域",
     "zoneUpdated": "已更新区域",
@@ -2336,7 +2337,22 @@
     "jiraAccountUnknown": "Jira 中没有此 ID 的账户。",
     "jiraAccountCheckFailed": "无法连接 Jira 核对此 ID，请重试。",
     "jiraAccountUpdated": "Jira 账户已更新",
-    "invalidEmoji": "回应必须是一个表情符号。"
+    "invalidEmoji": "回应必须是一个表情符号。",
+    "commentNotAuthor": "只有评论作者可以编辑或删除它。",
+    "commentPushDisabled": "此评论与 Jira 同步，而此项目不会将更改发送到 Jira。请在 Jira 中编辑或删除。",
+    "commentDeleted": "此评论已被删除。",
+    "jiraCommentRefused": "Jira 拒绝了此更改，因此未做任何更改。请在 Jira 中编辑或删除该评论。",
+    "jiraUnavailable": "无法连接 Jira，因此未做任何更改。请重试，或在 Jira 中进行更改。",
+    "commentEmpty": "评论不能为空。",
+    "commentTooLong": "评论不能超过 20,000 个字符。",
+    "commentChanged": "保存时此评论已被更改。请重新加载后重试。",
+    "attachmentTooLarge": "文件太大（最多 25 MB）。",
+    "attachmentUploadFailed": "无法保存文件。请重试。",
+    "commentAttachmentInvalid": "其中一个文件不是你为此评论上传的。请重新附加。",
+    "commentPushNotFailed": "此评论不需要重试。",
+    "commentBodyIncomplete": "你读取此评论时它被截断或有行被隐藏。请在问题页面上编辑。",
+    "jiraAttachmentUploadFailed": "有文件无法上传到 Jira，因此评论未发送到 Jira。",
+    "attachmentInComment": "此文件属于一条评论。请编辑或删除该评论来移除它。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -2464,7 +2480,11 @@
       "spec": "规格",
       "requirement": "需求"
     },
-    "mentionPeople": "人员"
+    "mentionPeople": "人员",
+    "attachFile": "附加文件",
+    "fileUploading": "正在上传文件…",
+    "fileTooLarge": "文件太大（最大 25 MB）",
+    "fileUploadFailed": "文件上传失败"
   },
   "explorer": {
     "listView": "列表视图",
@@ -2689,7 +2709,13 @@
     "board": {
       "cardMenu": "问题 {key} 的操作",
       "moveTo": "移动到",
-      "moved": "已移动到{status}"
+      "moved": "已移动到{status}",
+      "expand": "展开{status}（{count}）",
+      "collapse": "折叠{status}",
+      "loadMore": "加载更多",
+      "loadingMore": "正在加载更多…",
+      "loadFailed": "无法加载更多问题。",
+      "retry": "重试"
     },
     "boardEmpty": "空",
     "filterLabel": "标签",
@@ -2727,7 +2753,6 @@
     "bulkDeleted": "问题已删除",
     "allPriorities": "全部优先级",
     "columnUpdated": "更新时间",
-    "boardTruncated": "仅显示前 {shown} 个问题，共 {total} 个。请缩小筛选范围以查看其余内容。",
     "manageViews": "已保存视图",
     "saveViewDescription": "将当前筛选保存为视图，或删除不再需要的视图。",
     "viewSaveFailed": "保存视图失败",
@@ -2755,7 +2780,29 @@
     "addReaction": "添加回应",
     "reactedBy": "{names} 回应了 {emoji}",
     "reactions": "回应",
-    "reactionFailed": "无法保存回应。"
+    "reactionFailed": "无法保存回应。",
+    "commentActions": "评论操作",
+    "commentCopyLink": "复制链接",
+    "commentLinkCopied": "链接已复制",
+    "commentEdit": "编辑",
+    "commentDelete": "删除",
+    "commentOpenInJira": "在 Jira 中打开",
+    "commentEdited": "（已编辑）",
+    "commentEditedAt": "编辑于 {time}",
+    "commentDeletedText": "评论已删除",
+    "commentEditLabel": "编辑评论",
+    "commentSaveFailed": "无法保存评论。",
+    "commentDeleteTitle": "删除此评论？",
+    "commentDeleteDescription": "此操作无法撤销。",
+    "commentDeleteWithReplies": "此操作无法撤销。其回复将保留在“评论已删除”下。",
+    "commentDeleteConfirm": "删除评论",
+    "commentDeleteFailed": "无法删除评论。",
+    "commentEditInJira": "在 Jira 中编辑",
+    "commentNotFound": "该评论已不存在。",
+    "commentPushPending": "正在发送到 Jira…",
+    "commentPushFailed": "未发送到 Jira",
+    "commentPushRetry": "重试",
+    "commentPushRetryFailed": "无法重新发送评论"
   },
   "environmentKinds": {
     "dev": "开发",
@@ -2858,7 +2905,8 @@
     "saving": "保存中…",
     "saved": "已保存",
     "saveFailed": "保存失败",
-    "createdBy": "由 {name} 创建",
+    "openedBy": "由 {name} 创建",
+    "openInJira": "在 Jira 中打开",
     "unknownUser": "未知",
     "notFound": "未找到该问题。",
     "labels": "标签",
@@ -2896,7 +2944,28 @@
     "keptCopy": "复制{field}",
     "keptDismiss": "关闭",
     "saveNotSaved": "未保存",
-    "saveRetry": "重试"
+    "saveRetry": "重试",
+    "attachmentInComment": "在评论中"
+  },
+  "issueTimeline": {
+    "filterLabel": "活动筛选",
+    "all": "全部活动",
+    "commentsOnly": "评论",
+    "someone": "某人",
+    "changed": "更改了{field}",
+    "editedDescription": "编辑了描述",
+    "none": "无",
+    "deleted": "(已删除)",
+    "field": {
+      "status": "状态",
+      "assignee": "经办人",
+      "priority": "优先级",
+      "type": "类型",
+      "parent": "父级",
+      "labels": "标签",
+      "environment": "环境",
+      "title": "标题"
+    }
   },
   "projectMembers": {
     "selectUser": "选择用户…",
@@ -3272,6 +3341,7 @@
     "jiraLinkSaved": "{actor} {created, select, true {将 {project} 关联到 {connection} 上的 Jira 项目 {key}} other {更新了 {project} 的 Jira 关联（{connection} 上的 {key}）}}",
     "jiraLinkUnlinked": "{actor} 取消了 {project} 与 Jira 项目 {key} 的关联",
     "jiraLinkSyncRequested": "{actor} 请求对 {project} 进行{full, select, true {完整的 } other {}}Jira 同步",
+    "jiraLinkHistoryImportRequested": "{actor} 请求导入 {project} 的 Jira 历史",
     "cloudflareZoneCreated": "{actor} 添加了 Cloudflare 区域 {zone}",
     "cloudflareZoneUpdated": "{actor} 修改了 Cloudflare 区域 {zone}（{changes}）",
     "cloudflareZoneDeleted": "{actor} 删除了 Cloudflare 区域 {zone}",
@@ -3410,6 +3480,7 @@
     "pushEnabledDescription": "推送标题、描述、状态、优先级、指派人和新评论。发生冲突时以 Jira 为准。",
     "syncNow": "立即同步",
     "fullResync": "全量重新导入",
+    "importHistory": "导入历史",
     "unlink": "解除关联",
     "unlinkTitle": "解除 Jira 关联",
     "unlinkDescription": "停止同步本项目。已镜像的问题会保留，只移除关联，之后重新关联可以干净地重新导入。",
@@ -5383,7 +5454,11 @@
       "delete_jira_connection": "删除 Jira 站点",
       "test_jira_connection": "测试 Jira 凭据",
       "add_comment_reaction": "回应评论",
-      "remove_comment_reaction": "移除评论回应"
+      "remove_comment_reaction": "移除评论回应",
+      "update_issue_comment": "编辑评论",
+      "delete_issue_comment": "删除评论",
+      "import_jira_history": "导入 Jira 历史",
+      "retry_comment_push": "重试将评论发送到 Jira"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5916,7 +5991,10 @@
       "list": "列出问题",
       "bulkUpdate": "批量修改问题",
       "addReaction": "回应评论",
-      "removeReaction": "移除评论回应"
+      "removeReaction": "移除评论回应",
+      "updateComment": "编辑评论",
+      "deleteComment": "删除评论",
+      "retryCommentPush": "重试将评论发送到 Jira"
     },
     "savedViews": {
       "list": "列出已保存的视图",
@@ -5930,6 +6008,7 @@
       "link": "将项目关联到 Jira",
       "unlink": "取消项目与 Jira 的关联",
       "sync": "与 Jira 同步项目",
+      "importHistory": "导入 Jira 历史",
       "get": "查看项目的 Jira 关联",
       "refreshStatusMap": "刷新 Jira 状态映射"
     },

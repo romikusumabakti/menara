@@ -33,14 +33,19 @@ function renderPlaceholder(previewUrl: string, label: string): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className =
     "my-3 animate-pulse rounded-md border border-dashed bg-muted/30 p-2";
-  const img = document.createElement("img");
-  img.src = previewUrl;
-  img.alt = "";
-  img.className = "max-w-full rounded-md opacity-50";
   const caption = document.createElement("div");
   caption.className = "mt-1 text-xs text-muted-foreground";
   caption.textContent = label;
-  wrap.append(img, caption);
+  // A file that is not an image has no preview, only the label.
+  if (previewUrl) {
+    const img = document.createElement("img");
+    img.src = previewUrl;
+    img.alt = "";
+    img.className = "max-w-full rounded-md opacity-50";
+    wrap.append(img, caption);
+  } else {
+    wrap.append(caption);
+  }
   return wrap;
 }
 

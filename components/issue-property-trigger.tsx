@@ -14,7 +14,6 @@ import {
   AssigneeSelect,
   type IssueType,
   JiraStatusSelect,
-  PRIORITY_DOT,
   type Priority,
   PrioritySelect,
   STATUS_DOT,
@@ -24,8 +23,14 @@ import {
   TypeSelect,
 } from "@/components/issues-board";
 import { LabelChips, LabelPicker } from "@/components/label-ui";
+import { PriorityIcon } from "@/components/priority-icon";
 import { SearchSelect } from "@/components/search-select";
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/user/user-avatar";
 import type { JiraStatusMapEntry, LabelLite } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
@@ -44,7 +49,10 @@ export type PropertyVariant = "chip" | "row";
 type Common = { variant: PropertyVariant; readOnly?: boolean };
 
 const CHIP = "max-w-60 font-normal";
-const ROW = "w-full min-w-0 justify-start font-normal";
+// Values wrap to two lines (the Button's fixed height gives way) with the
+// full value in a tooltip.
+const ROW =
+  "h-auto min-h-7 w-full min-w-0 justify-start py-1 text-left font-normal whitespace-normal";
 
 function triggerElement(variant: PropertyVariant): React.ReactElement {
   return variant === "chip" ? (
@@ -84,9 +92,22 @@ function PropertyContent({
     <>
       {icon}
       <span className="sr-only">{label}: </span>
-      <span className="flex min-w-0 items-center gap-1.5 truncate">
-        {value}
-      </span>
+      {variant === "row" && typeof value === "string" ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span className="min-w-0 break-words line-clamp-2 text-left" />
+            }
+          >
+            {value}
+          </TooltipTrigger>
+          <TooltipContent>{value}</TooltipContent>
+        </Tooltip>
+      ) : (
+        <span className="flex min-w-0 items-center gap-1.5 truncate">
+          {value}
+        </span>
+      )}
     </>
   );
 }
@@ -111,7 +132,7 @@ function PropertyShell({
         // Sized like the triggers' icons (the Button sizes those).
         variant === "chip"
           ? "h-6 max-w-60 rounded-[min(var(--radius-md),8px)] border px-2 text-xs [&_svg:not([class*='size-'])]:size-3"
-          : "h-8 px-2.5 [&_svg:not([class*='size-'])]:size-4"
+          : "min-h-8 px-2.5 py-1 [&_svg:not([class*='size-'])]:size-4"
       )}
     >
       {content}
@@ -220,7 +241,7 @@ export function PriorityProperty({
       variant={common.variant}
       label={label}
       emptyLabel={label}
-      icon={<Dot className={PRIORITY_DOT[value]} />}
+      icon={<PriorityIcon priority={value} decorative />}
       value={t(`priority.${value}`)}
     />
   );

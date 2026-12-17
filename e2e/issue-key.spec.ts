@@ -9,6 +9,11 @@ test.use({ storageState: AUTH_FILE });
 const KEY = `K${Date.now().toString(36).slice(-5).toUpperCase()}`;
 const JIRA_KEY = `BETA${Date.now().toString(36).slice(-3).toUpperCase()}-7`;
 
+// The issue's key is the breadcrumb's current page; the h1 is its title (an
+// input for a writer, so its value is read, not its text).
+const currentCrumb = (page: import("@playwright/test").Page) =>
+  page.locator('nav[aria-label="Breadcrumb"] span[aria-current="page"]');
+
 test.beforeAll(async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     baseURL,
@@ -48,17 +53,17 @@ test("a Menara key opens its issue, shown by its Jira key when mirrored", async 
 }) => {
   await page.goto(`/en/issues/key/${KEY.toLowerCase()}-1`);
   await expect(page).toHaveURL(new RegExp(`/en/${KEY}/issues/1$`));
-  await expect(
-    page.getByRole("heading", { level: 1, name: JIRA_KEY })
-  ).toBeVisible();
+  await expect(currentCrumb(page)).toHaveText(JIRA_KEY);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByLabel("Title")).toHaveValue("Key target");
 });
 
 test("a Menara key of an unmirrored issue shows that key", async ({ page }) => {
   await page.goto(`/en/issues/key/${KEY}-2`);
   await expect(page).toHaveURL(new RegExp(`/en/${KEY}/issues/2$`));
-  await expect(
-    page.getByRole("heading", { level: 1, name: `${KEY}-2` })
-  ).toBeVisible();
+  await expect(currentCrumb(page)).toHaveText(`${KEY}-2`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByLabel("Title")).toHaveValue("Menara-only target");
 });
 
 test("a mirrored Jira key opens its issue", async ({ page }) => {

@@ -658,6 +658,14 @@ const ACTIONS: Record<string, Expected> = {
     input: { project: "ACME", full: true },
     params: { project: "ACME", full: "true" },
   },
+  "jira.importHistory": {
+    tool: "import_jira_history",
+    permission: INTEGRATION_MANAGE,
+    risk: "write",
+    strong: true,
+    input: { project: "ACME" },
+    params: { project: "ACME" },
+  },
   "attachments.list": {
     tool: "list_issue_attachments",
     permission: PROJECT_READ,
@@ -692,6 +700,20 @@ const ACTIONS: Record<string, Expected> = {
     risk: "write",
     input: { key: "ACME-12", commentId: COMMENT_ID, emoji: "👍" },
     params: { issue: "ACME-12", emoji: "👍" },
+  },
+  "issues.updateComment": {
+    tool: "update_issue_comment",
+    permission: ISSUE_WRITE,
+    risk: "write",
+    input: { key: "ACME-12", commentId: COMMENT_ID, body: "Fixed wording" },
+    params: { issue: "ACME-12" },
+  },
+  "issues.deleteComment": {
+    tool: "delete_issue_comment",
+    permission: ISSUE_WRITE,
+    risk: "destructive",
+    input: { key: "ACME-12", commentId: COMMENT_ID },
+    params: { issue: "ACME-12" },
   },
   "attachments.delete": {
     tool: "delete_issue_attachment",
@@ -887,6 +909,103 @@ describe("running the issue actions", () => {
     ]);
     expect(approvals.requestApproval).not.toHaveBeenCalled();
   });
+
+  it("asks an approval before deleting a comment, and refuses someone else's", async () => {
+    state.rows.issue_comments = [
+      {
+        id: COMMENT_ID,
+        issueId: ISSUE_ID,
+        projectId: PROJECT_ID,
+        authorId: "0197f3a0-1b2c-7def-8000-0123456789a1",
+        deletedAt: null,
+        jiraCommentId: null,
+        jiraIssueId: null,
+      },
+    ];
+    await expect(
+      runAgentAction(caller(engineer), "issues.deleteComment", {
+        key: "ACME-12",
+        commentId: COMMENT_ID,
+      })
+    ).resolves.toMatchObject({ status: "approvalRequired" });
+    expect(approvals.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ reasons: ["irreversible"], strong: false })
+    );
+    expect(state.deleted).toEqual([]);
+
+    approvals.consumeApproval.mockResolvedValueOnce({
+      status: "consumed",
+      id: "approval-7",
+    });
+    await expect(
+      runAgentAction(caller(engineer), "issues.deleteComment", {
+        key: "ACME-12",
+        commentId: COMMENT_ID,
+      })
+    ).resolves.toMatchObject({ status: "refused", code: "commentNotAuthor" });
+    expect(state.deleted).toEqual([]);
+  });
+
+  it("edits the person's own comment without an approval", async () => {
+    state.rows.issue_comments = [
+      {
+        id: COMMENT_ID,
+        issueId: ISSUE_ID,
+        projectId: PROJECT_ID,
+        authorId: USER_ID,
+        body: "Old wording",
+        createdAt: new Date("2026-12-01T00:00:00Z"),
+        editedAt: null,
+        deletedAt: null,
+        jiraCommentId: null,
+        jiraIssueId: null,
+      },
+    ];
+    await expect(
+      runAgentAction(caller(engineer), "issues.updateComment", {
+        key: "ACME-12",
+        commentId: COMMENT_ID,
+        body: "New wording",
+      })
+    ).resolves.toMatchObject({
+      status: "ok",
+      output: { issue: "ACME-12", commentId: COMMENT_ID },
+    });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["cut at get_issue's 4 KB", "x".repeat(5000)],
+    ["with a redacted line", "Steps\npassword=hunter2"],
+  ])(
+    "refuses to rewrite a comment get_issue showed %s, coded commentBodyIncomplete",
+    async (_case, body) => {
+      state.rows.issue_comments = [
+        {
+          id: COMMENT_ID,
+          issueId: ISSUE_ID,
+          projectId: PROJECT_ID,
+          authorId: USER_ID,
+          body,
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          editedAt: null,
+          deletedAt: null,
+          jiraCommentId: null,
+          jiraIssueId: null,
+        },
+      ];
+      await expect(
+        runAgentAction(caller(engineer), "issues.updateComment", {
+          key: "ACME-12",
+          commentId: COMMENT_ID,
+          body: "Shorter wording",
+        })
+      ).resolves.toMatchObject({
+        status: "refused",
+        code: "commentBodyIncomplete",
+      });
+    }
+  );
 
   it.each([
     ["issues.removeReaction", "abc"],

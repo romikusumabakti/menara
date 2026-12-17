@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "تعذّر حذف ربط Jira",
     "jiraNotLinked": "هذا المشروع غير مرتبط بـ Jira",
     "jiraSyncQueued": "تمت جدولة المزامنة",
+    "jiraHistoryImportQueued": "تمت جدولة استيراد السجل",
     "zoneCreated": "تمت إضافة النطاق",
     "zoneCreateFailed": "تعذّرت إضافة النطاق",
     "zoneUpdated": "تم تحديث النطاق",
@@ -2336,7 +2337,22 @@
     "jiraAccountUnknown": "لا يوجد في Jira حساب بهذا المعرّف.",
     "jiraAccountCheckFailed": "تعذّر الوصول إلى Jira للتحقق من هذا المعرّف. حاول مرة أخرى.",
     "jiraAccountUpdated": "تم تحديث حساب Jira",
-    "invalidEmoji": "يجب أن يكون التفاعل رمزًا تعبيريًا واحدًا بالضبط."
+    "invalidEmoji": "يجب أن يكون التفاعل رمزًا تعبيريًا واحدًا بالضبط.",
+    "commentNotAuthor": "يمكن لكاتب التعليق فقط تعديله أو حذفه.",
+    "commentPushDisabled": "هذا التعليق متزامن مع Jira، وهذا المشروع لا يرسل التغييرات إلى Jira. عدّله أو احذفه في Jira.",
+    "commentDeleted": "تم حذف هذا التعليق.",
+    "jiraCommentRefused": "رفض Jira التغيير، لذا لم يتغير شيء. عدّل التعليق أو احذفه في Jira.",
+    "jiraUnavailable": "تعذّر الوصول إلى Jira، لذا لم يتغير شيء. حاول مرة أخرى، أو أجرِ التغيير في Jira.",
+    "commentEmpty": "لا يمكن أن يكون التعليق فارغًا.",
+    "commentTooLong": "يجب ألا يتجاوز التعليق 20,000 حرف.",
+    "commentChanged": "تغيّر هذا التعليق أثناء الحفظ. أعد التحميل وحاول مرة أخرى.",
+    "attachmentTooLarge": "الملف كبير جدًا (25 ميغابايت كحد أقصى).",
+    "attachmentUploadFailed": "تعذّر حفظ الملف. حاول مرة أخرى.",
+    "commentAttachmentInvalid": "أحد الملفات ليس من رفعك لهذا التعليق. أرفقه مرة أخرى.",
+    "commentPushNotFailed": "هذا التعليق لا ينتظر إعادة المحاولة.",
+    "commentBodyIncomplete": "كان هذا التعليق مقتطعًا أو به أسطر مخفية عندما قرأته. عدّله في صفحة المشكلة.",
+    "jiraAttachmentUploadFailed": "تعذّر رفع ملف إلى Jira، لذا لم يُرسل التعليق إليه.",
+    "attachmentInComment": "هذا الملف تابع لتعليق. عدّل التعليق أو احذفه لإزالته."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -2464,7 +2480,11 @@
       "spec": "مواصفات",
       "requirement": "متطلب"
     },
-    "mentionPeople": "الأشخاص"
+    "mentionPeople": "الأشخاص",
+    "attachFile": "إرفاق ملف",
+    "fileUploading": "جارٍ رفع الملف…",
+    "fileTooLarge": "الملف كبير جدًا (25 ميغابايت كحد أقصى)",
+    "fileUploadFailed": "فشل رفع الملف"
   },
   "explorer": {
     "listView": "عرض القائمة",
@@ -2689,7 +2709,13 @@
     "board": {
       "cardMenu": "إجراءات المشكلة {key}",
       "moveTo": "نقل إلى",
-      "moved": "تم النقل إلى {status}"
+      "moved": "تم النقل إلى {status}",
+      "expand": "توسيع {status} ({count})",
+      "collapse": "طي {status}",
+      "loadMore": "تحميل المزيد",
+      "loadingMore": "جارٍ تحميل المزيد…",
+      "loadFailed": "تعذّر تحميل المزيد من المشكلات.",
+      "retry": "إعادة المحاولة"
     },
     "boardEmpty": "لا شيء",
     "filterLabel": "التصنيف",
@@ -2727,7 +2753,6 @@
     "bulkDeleted": "تم حذف المشكلات",
     "allPriorities": "كل الأولويات",
     "columnUpdated": "آخر تحديث",
-    "boardTruncated": "يتم عرض أول {shown} من {total} مشكلة. ضيّق التصفية لعرض الباقي.",
     "manageViews": "العروض المحفوظة",
     "saveViewDescription": "احفظ عوامل التصفية الحالية كعرض، أو احذف ما لم تعد بحاجة إليه.",
     "viewSaveFailed": "تعذّر حفظ العرض",
@@ -2755,7 +2780,29 @@
     "addReaction": "إضافة تفاعل",
     "reactedBy": "تفاعل {names} بـ {emoji}",
     "reactions": "التفاعلات",
-    "reactionFailed": "تعذّر حفظ التفاعل."
+    "reactionFailed": "تعذّر حفظ التفاعل.",
+    "commentActions": "إجراءات التعليق",
+    "commentCopyLink": "نسخ الرابط",
+    "commentLinkCopied": "تم نسخ الرابط",
+    "commentEdit": "تعديل",
+    "commentDelete": "حذف",
+    "commentOpenInJira": "فتح في Jira",
+    "commentEdited": "(معدّل)",
+    "commentEditedAt": "عُدّل {time}",
+    "commentDeletedText": "تم حذف التعليق",
+    "commentEditLabel": "تعديل التعليق",
+    "commentSaveFailed": "تعذّر حفظ التعليق.",
+    "commentDeleteTitle": "حذف هذا التعليق؟",
+    "commentDeleteDescription": "لا يمكن التراجع عن هذا الإجراء.",
+    "commentDeleteWithReplies": "لا يمكن التراجع عن هذا الإجراء. تبقى الردود تحت \"تم حذف التعليق\".",
+    "commentDeleteConfirm": "حذف التعليق",
+    "commentDeleteFailed": "تعذّر حذف التعليق.",
+    "commentEditInJira": "تعديل في Jira",
+    "commentNotFound": "هذا التعليق لم يعد موجودًا.",
+    "commentPushPending": "جارٍ الإرسال إلى Jira…",
+    "commentPushFailed": "لم يُرسل إلى Jira",
+    "commentPushRetry": "إعادة المحاولة",
+    "commentPushRetryFailed": "تعذّر إرسال التعليق مرة أخرى"
   },
   "environmentKinds": {
     "dev": "تطوير",
@@ -2858,7 +2905,8 @@
     "saving": "جارٍ الحفظ…",
     "saved": "تم الحفظ",
     "saveFailed": "فشل الحفظ",
-    "createdBy": "فتحها {name}",
+    "openedBy": "فتحها {name}",
+    "openInJira": "فتح في Jira",
     "unknownUser": "غير معروف",
     "notFound": "لم يتم العثور على المشكلة.",
     "labels": "التصنيفات",
@@ -2896,7 +2944,28 @@
     "keptCopy": "نسخ {field}",
     "keptDismiss": "إغلاق",
     "saveNotSaved": "لم يُحفظ",
-    "saveRetry": "إعادة المحاولة"
+    "saveRetry": "إعادة المحاولة",
+    "attachmentInComment": "في تعليق"
+  },
+  "issueTimeline": {
+    "filterLabel": "تصفية النشاط",
+    "all": "كل النشاط",
+    "commentsOnly": "التعليقات",
+    "someone": "شخص ما",
+    "changed": "غيّر {field}",
+    "editedDescription": "عدّل الوصف",
+    "none": "لا شيء",
+    "deleted": "(محذوف)",
+    "field": {
+      "status": "الحالة",
+      "assignee": "المسؤول",
+      "priority": "الأولوية",
+      "type": "النوع",
+      "parent": "العنصر الأب",
+      "labels": "التصنيفات",
+      "environment": "البيئة",
+      "title": "العنوان"
+    }
   },
   "projectMembers": {
     "selectUser": "اختر مستخدمًا…",
@@ -3272,6 +3341,7 @@
     "jiraLinkSaved": "{created, select, true {ربط {actor} المشروع {project} بمشروع Jira ‏{key} على {connection}} other {حدّث {actor} ربط Jira للمشروع {project} ({key} على {connection})}}",
     "jiraLinkUnlinked": "فصل {actor} المشروع {project} عن مشروع Jira ‏{key}",
     "jiraLinkSyncRequested": "طلب {actor} مزامنة Jira {full, select, true {كاملة } other {}}للمشروع {project}",
+    "jiraLinkHistoryImportRequested": "طلب {actor} استيراد سجل Jira للمشروع {project}",
     "cloudflareZoneCreated": "أضاف {actor} نطاق Cloudflare ‏{zone}",
     "cloudflareZoneUpdated": "غيّر {actor} نطاق Cloudflare ‏{zone} ({changes})",
     "cloudflareZoneDeleted": "حذف {actor} نطاق Cloudflare ‏{zone}",
@@ -3410,6 +3480,7 @@
     "pushEnabledDescription": "إرسال العنوان والوصف والحالة والأولوية والمسؤول والتعليقات الجديدة. عند التعارض تفوز Jira.",
     "syncNow": "مزامنة الآن",
     "fullResync": "استيراد كامل",
+    "importHistory": "استيراد السجل",
     "unlink": "فك الربط",
     "unlinkTitle": "فك ربط Jira",
     "unlinkDescription": "إيقاف مزامنة هذا المشروع. تبقى المهام المنسوخة — يُحذف الربط فقط، لذا يمكن إعادة الربط لاحقًا واستيرادها بنظافة.",
@@ -5383,7 +5454,11 @@
       "delete_jira_connection": "حذف موقع Jira",
       "test_jira_connection": "اختبار بيانات اعتماد Jira",
       "add_comment_reaction": "التفاعل مع تعليق",
-      "remove_comment_reaction": "إزالة تفاعل من تعليق"
+      "remove_comment_reaction": "إزالة تفاعل من تعليق",
+      "update_issue_comment": "تعديل تعليق",
+      "delete_issue_comment": "حذف تعليق",
+      "import_jira_history": "استيراد سجل Jira",
+      "retry_comment_push": "إعادة محاولة إرسال تعليق إلى Jira"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5916,7 +5991,10 @@
       "list": "عرض المشكلات",
       "bulkUpdate": "تعديل مشكلات دفعة واحدة",
       "addReaction": "التفاعل مع تعليق",
-      "removeReaction": "إزالة تفاعل من تعليق"
+      "removeReaction": "إزالة تفاعل من تعليق",
+      "updateComment": "تعديل تعليق",
+      "deleteComment": "حذف تعليق",
+      "retryCommentPush": "إعادة محاولة إرسال تعليق إلى Jira"
     },
     "savedViews": {
       "list": "عرض طرق العرض المحفوظة",
@@ -5930,6 +6008,7 @@
       "link": "ربط مشروع بـ Jira",
       "unlink": "إلغاء ربط مشروع بـ Jira",
       "sync": "مزامنة مشروع مع Jira",
+      "importHistory": "استيراد سجل Jira",
       "get": "عرض ربط مشروع بـ Jira",
       "refreshStatusMap": "تحديث خريطة حالات Jira"
     },

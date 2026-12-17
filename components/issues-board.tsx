@@ -5,9 +5,12 @@ import {
 } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import {
   Bookmark,
   Bug,
+  ChevronsLeftRight,
+  ChevronsRightLeft,
   Ellipsis,
   type LucideIcon,
   SquareCheck,
@@ -23,6 +26,7 @@ import {
 } from "@/components/compact-trigger";
 import { LabelChips } from "@/components/label-ui";
 import { PersonPicker } from "@/components/person-picker";
+import { PriorityIcon } from "@/components/priority-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,6 +48,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { UserName } from "@/components/user/user-name";
+import { useLoadMore } from "@/hooks/use-load-more";
 import { Link } from "@/i18n/navigation";
 import type { JiraStatusMapEntry, LabelLite } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
@@ -79,14 +84,6 @@ const TYPE_COLOR: Record<IssueType, string> = {
 export const PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
-// Ascending urgency: muted → blue → amber → red.
-export const PRIORITY_DOT: Record<Priority, string> = {
-  low: "bg-muted-foreground",
-  medium: "bg-blue-500",
-  high: "bg-amber-500",
-  urgent: "bg-destructive",
-};
-
 // A minimal shape both the project-scoped and global issue lists can produce.
 export type BoardIssue = {
   id: string;
@@ -98,8 +95,14 @@ export type BoardIssue = {
   keyPrefix: string;
   /** The mirrored Jira key, shown instead of `keyPrefix-number`. */
   jiraKey?: string | null;
-  /** The mirrored Jira status's name, shown as a badge when it adds to the column. */
+  /** The mirrored Jira status's name, shown as a badge unless it is the default. */
   jiraStatusName?: string | null;
+  /**
+   * The server's verdict: the Jira status is the project link's default for
+   * the card's Menara status, so the column already says it. Absent counts
+   * as not default.
+   */
+  jiraStatusIsDefault?: boolean;
   envName?: string | null;
   assignee?: UserRef | null;
   projectName?: string | null;
@@ -308,7 +311,7 @@ export function PrioritySelect({
         {PRIORITIES.map((p) => (
           <SelectItem key={p} value={p}>
             <span className="flex items-center gap-2">
-              <span className={cn("size-2 rounded-full", PRIORITY_DOT[p])} />
+              <PriorityIcon priority={p} decorative />
               {t(`priority.${p}`)}
             </span>
           </SelectItem>
@@ -454,7 +457,6 @@ function IssueCard({
   showProject: boolean;
   onStatusChange: (id: string, status: Status) => void;
 }) {
-  const t = useTranslations("issues");
   const ref = React.useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = React.useState(false);
   const key = issueKey({
@@ -489,11 +491,7 @@ function IssueCard({
     >
       <div className="flex items-center gap-2">
         {issue.type ? <TypeIcon type={issue.type} /> : null}
-        {issue.priority ? (
-          <span
-            className={cn("size-2 rounded-full", PRIORITY_DOT[issue.priority])}
-          />
-        ) : null}
+        {issue.priority ? <PriorityIcon priority={issue.priority} /> : null}
         {/* Links are draggable by default; off, a drag that starts on them
             moves the card instead of dragging the URL. */}
         <Link
@@ -520,8 +518,7 @@ function IssueCard({
       {issue.labels && issue.labels.length > 0 ? (
         <LabelChips labels={issue.labels} max={3} />
       ) : null}
-      {issue.jiraStatusName &&
-      issue.jiraStatusName !== t(`status.${issue.status}`) ? (
+      {issue.jiraStatusName && !issue.jiraStatusIsDefault ? (
         <Badge
           data-slot="jira-status"
           variant="outline"
@@ -543,64 +540,247 @@ function IssueCard({
   );
 }
 
-// The status-column kanban for one set of issues. Reused per swimlane band.
-// With `fill` (no swimlanes) the four columns fill the board's height from xl
-// up, each scrolling its own cards under a header that stays put; narrower,
-// the columns wrap into rows and the board scrolls as one.
-function StatusColumns({
-  issues,
-  lane = "",
-  fill = false,
-  showProject,
-  onStatusChange,
-}: {
+/**
+ * One status column of the board: the cards it has loaded so far (a page at
+ * a time, most recent first) and how many issues of that status match the
+ * filters on the server, loaded or not.
+ */
+export type BoardColumn = {
   issues: BoardIssue[];
-  lane?: string;
-  fill?: boolean;
-  showProject: boolean;
-  onStatusChange: (id: string, status: Status) => void;
+  /** The status's total for the board's filters: the header count. */
+  total: number;
+  hasNextPage?: boolean;
+  isFetchingNextPage?: boolean;
+  /** No page has arrived yet. */
+  isLoading?: boolean;
+  /** The last page request failed; `fetchNextPage` retries it. */
+  isError?: boolean;
+  fetchNextPage?: () => void;
+};
+
+export type BoardColumns = Record<Status, BoardColumn>;
+
+const NO_COLLAPSED: ReadonlySet<Status> = new Set();
+
+// A column renders every loaded card up to this many, and only the ones in
+// view past it: short columns stay plain (no measuring), a column scrolled
+// deep into a large backlog stays light.
+const VIRTUALIZE_FROM = 100;
+const CARD_ESTIMATE = 96;
+const CARD_GAP = 8;
+const LIST_PADDING = 8;
+
+// The board's rows (the headers, the columns, each swimlane band) share one
+// layout so their cells line up: a grid that wraps below xl, from xl a row
+// where a collapsed column is a narrow strip and the others share the rest.
+const BOARD_ROW = "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:flex";
+const cellClass = (collapsed: boolean) =>
+  collapsed ? "xl:w-10 xl:flex-none" : "xl:min-w-0 xl:flex-1";
+
+function StatusName({ status }: { status: Status }) {
+  const t = useTranslations("issues");
+  return (
+    <>
+      <span
+        className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[status])}
+      />
+      <span className="text-sm font-medium">{t(`status.${status}`)}</span>
+    </>
+  );
+}
+
+// A column's header: its status and the server's count, plus the button
+// that folds it into a strip when the board lets columns collapse.
+function ColumnHeader({
+  status,
+  total,
+  onToggle,
+}: {
+  status: Status;
+  total: number;
+  onToggle?: (status: Status) => void;
 }) {
   const t = useTranslations("issues");
   return (
     <div
-      className={cn(
-        "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4",
-        fill && "xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)]"
-      )}
+      data-board-header={status}
+      className="flex h-6 shrink-0 items-center gap-2 px-1"
     >
-      {STATUSES.map((status) => {
-        const column = issues.filter((i) => i.status === status);
+      <StatusName status={status} />
+      <span className="text-xs text-muted-foreground tabular-nums">
+        {total}
+      </span>
+      {onToggle ? (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="ms-auto text-muted-foreground"
+          aria-expanded
+          aria-label={t("board.collapse", { status: t(`status.${status}`) })}
+          onClick={() => onToggle(status)}
+        >
+          <ChevronsRightLeft />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+// A collapsed column: a strip with its status and count that expands on
+// click (from xl a narrow vertical strip, below a one-line row). Still a drop
+// target, so a card can be moved there without opening it.
+function CollapsedColumn({
+  status,
+  total,
+  lane,
+  onToggle,
+}: {
+  status: Status;
+  total: number;
+  lane: string;
+  onToggle: (status: Status) => void;
+}) {
+  const t = useTranslations("issues");
+  return (
+    <ColumnDropZone
+      status={status}
+      lane={lane}
+      className="rounded-lg border bg-muted/40 xl:h-full"
+    >
+      <div data-board-collapsed={status} data-board-header={status}>
+        <button
+          type="button"
+          aria-expanded={false}
+          // The accessible name carries the count the strip shows.
+          aria-label={t("board.expand", {
+            status: t(`status.${status}`),
+            count: total,
+          })}
+          onClick={() => onToggle(status)}
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 xl:flex-col xl:py-2"
+        >
+          <ChevronsLeftRight className="size-3.5 shrink-0 text-muted-foreground" />
+          <span
+            className={cn(
+              "size-2 shrink-0 rounded-full xl:order-first",
+              STATUS_DOT[status]
+            )}
+          />
+          <span className="text-sm font-medium xl:[writing-mode:vertical-rl]">
+            {t(`status.${status}`)}
+          </span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {total}
+          </span>
+        </button>
+      </div>
+    </ColumnDropZone>
+  );
+}
+
+// What sits under a column's loaded cards: the sentinel that asks for the
+// next page as it scrolls into view (or a button where nothing scrolls the
+// column on its own), the loading line, or a failed page's retry.
+function ColumnMore({
+  column,
+  sentinel,
+}: {
+  column: BoardColumn;
+  sentinel?: React.RefCallback<HTMLElement>;
+}) {
+  const t = useTranslations("issues");
+  if (column.isError) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-2 text-xs text-muted-foreground">
+        <span>{t("board.loadFailed")}</span>
+        <Button
+          variant="outline"
+          size="xs"
+          onClick={() => column.fetchNextPage?.()}
+        >
+          {t("board.retry")}
+        </Button>
+      </div>
+    );
+  }
+  if (column.isFetchingNextPage) {
+    return (
+      <p className="py-2 text-center text-xs text-muted-foreground">
+        {t("board.loadingMore")}
+      </p>
+    );
+  }
+  if (!column.hasNextPage) return null;
+  if (sentinel) return <div ref={sentinel} aria-hidden className="h-px" />;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="w-full text-muted-foreground"
+      onClick={() => column.fetchNextPage?.()}
+    >
+      {t("board.loadMore")}
+    </Button>
+  );
+}
+
+function ColumnEmpty({ loading }: { loading?: boolean }) {
+  const t = useTranslations("issues");
+  const tCommon = useTranslations("common");
+  return (
+    <p className="px-1 py-4 text-center text-xs text-muted-foreground">
+      {loading ? tCommon("loading") : t("boardEmpty")}
+    </p>
+  );
+}
+
+// The cards of a long column, only the ones in view. The card being dragged
+// stays mounted while the column scrolls under the drag (auto-scroll), so
+// the drag keeps its source element.
+function VirtualCards({
+  issues,
+  scroller,
+  pinnedId,
+  renderCard,
+}: {
+  issues: BoardIssue[];
+  scroller: HTMLDivElement;
+  pinnedId: string | null;
+  renderCard: (issue: BoardIssue) => React.ReactNode;
+}) {
+  const pinned = pinnedId ? issues.findIndex((i) => i.id === pinnedId) : -1;
+  const virtualizer = useVirtualizer({
+    count: issues.length,
+    getScrollElement: () => scroller,
+    estimateSize: () => CARD_ESTIMATE,
+    getItemKey: (index) => issues[index]?.id ?? index,
+    gap: CARD_GAP,
+    paddingStart: LIST_PADDING,
+    paddingEnd: LIST_PADDING,
+    overscan: 6,
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      if (pinned < 0 || indexes.includes(pinned)) return indexes;
+      return [...indexes, pinned].sort((a, b) => a - b);
+    },
+  });
+  return (
+    <div
+      className="relative shrink-0"
+      style={{ height: virtualizer.getTotalSize() }}
+    >
+      {virtualizer.getVirtualItems().map((item) => {
+        const issue = issues[item.index];
+        if (!issue) return null;
         return (
           <div
-            key={status}
-            className={cn("flex flex-col gap-2", fill && "xl:min-h-0")}
+            key={item.key}
+            data-index={item.index}
+            ref={virtualizer.measureElement}
+            className="absolute inset-x-2 top-0 flex flex-col"
+            style={{ transform: `translateY(${item.start}px)` }}
           >
-            <div className="flex shrink-0 items-center gap-2 px-1">
-              <span className={cn("size-2 rounded-full", STATUS_DOT[status])} />
-              <span className="text-sm font-medium">
-                {t(`status.${status}`)}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {column.length}
-              </span>
-            </div>
-            <ColumnDropZone status={status} lane={lane} fill={fill}>
-              {column.length === 0 ? (
-                <p className="px-1 py-4 text-center text-xs text-muted-foreground">
-                  {t("boardEmpty")}
-                </p>
-              ) : (
-                column.map((issue) => (
-                  <IssueCard
-                    key={issue.id}
-                    issue={issue}
-                    lane={lane}
-                    showProject={showProject}
-                    onStatusChange={onStatusChange}
-                  />
-                ))
-              )}
-            </ColumnDropZone>
+            {renderCard(issue)}
           </div>
         );
       })}
@@ -608,24 +788,89 @@ function StatusColumns({
   );
 }
 
-// A status column's card list, highlighted while a card is dragged over it.
-// With `fill` it is also the column's scroll container, and a drag near its
-// top or bottom edge scrolls it.
+// A status column without swimlanes: its own scroll box (filling the
+// board's height from xl, capped below) that loads the next page as its end
+// scrolls into view, virtualized once it holds many cards.
+function ScrollingColumn({
+  status,
+  column,
+  pinnedId,
+  renderCard,
+}: {
+  status: Status;
+  column: BoardColumn;
+  pinnedId: string | null;
+  renderCard: (issue: BoardIssue, lane: string) => React.ReactNode;
+}) {
+  const [scroller, setScroller] = React.useState<HTMLDivElement | null>(null);
+  const sentinel = useLoadMore({
+    hasNextPage: column.hasNextPage ?? false,
+    isFetching: column.isFetchingNextPage ?? false,
+    isError: column.isError ?? false,
+    onLoadMore: () => column.fetchNextPage?.(),
+    root: scroller,
+  });
+  const card = (issue: BoardIssue) => renderCard(issue, "");
+  let cards: React.ReactNode;
+  if (column.issues.length === 0) {
+    cards = column.isError ? null : <ColumnEmpty loading={column.isLoading} />;
+  } else if (column.issues.length > VIRTUALIZE_FROM && scroller) {
+    cards = (
+      <VirtualCards
+        issues={column.issues}
+        scroller={scroller}
+        pinnedId={pinnedId}
+        renderCard={card}
+      />
+    );
+  } else {
+    cards = (
+      <div className="flex flex-col gap-2 p-2">{column.issues.map(card)}</div>
+    );
+  }
+  return (
+    <ColumnDropZone
+      status={status}
+      lane=""
+      scroll
+      onElement={setScroller}
+      className="max-h-[70vh] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1"
+    >
+      {cards}
+      <ColumnMore column={column} sentinel={sentinel} />
+    </ColumnDropZone>
+  );
+}
+
+// A status column's card list (or a collapsed strip's), highlighted while a
+// card is dragged over it. With `scroll` it is also the column's scroll
+// container, and a drag near its top or bottom edge scrolls it.
 function ColumnDropZone({
   status,
   lane,
-  fill,
+  scroll = false,
+  onElement,
+  className,
   children,
 }: {
   status: Status;
   lane: string;
-  fill: boolean;
+  scroll?: boolean;
+  /** Receives the zone's element (the column's scroller with `scroll`). */
+  onElement?: (element: HTMLDivElement | null) => void;
+  className?: string;
   children: React.ReactNode;
 }) {
-  const ref = React.useRef<HTMLDivElement>(null);
+  const [element, setElement] = React.useState<HTMLDivElement | null>(null);
   const [over, setOver] = React.useState(false);
+  const ref = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      setElement(node);
+      onElement?.(node);
+    },
+    [onElement]
+  );
   React.useEffect(() => {
-    const element = ref.current;
     if (!element) return;
     const canTake = (data: Record<string | symbol, unknown>) =>
       acceptsCard(data, { lane });
@@ -639,7 +884,7 @@ function ColumnDropZone({
         onDrop: () => setOver(false),
       }),
     ];
-    if (fill) {
+    if (scroll) {
       cleanups.push(
         autoScrollForElements({
           element,
@@ -650,14 +895,14 @@ function ColumnDropZone({
     return () => {
       for (const cleanup of cleanups) cleanup();
     };
-  }, [status, lane, fill]);
+  }, [element, status, lane, scroll]);
   return (
     <div
       ref={ref}
       data-board-column={status}
       className={cn(
-        "flex min-h-16 flex-col gap-2 rounded-lg border border-dashed p-2 transition-colors",
-        fill && "xl:min-h-0 xl:flex-1 xl:overflow-y-auto",
+        "flex min-h-16 flex-col rounded-lg border border-dashed transition-colors",
+        className,
         over && "border-primary/50 bg-muted/50"
       )}
     >
@@ -666,17 +911,26 @@ function ColumnDropZone({
   );
 }
 
-/** Moves a dropped card: one monitor per board, whatever the swimlanes. */
-function useCardDrops(onStatusChange: (id: string, status: Status) => void) {
+/**
+ * Moves a dropped card: one monitor per board, whatever the swimlanes.
+ * Returns the id of the card being dragged (null between drags).
+ */
+function useCardDrops(
+  onStatusChange: (id: string, status: Status) => void
+): string | null {
   const onStatusChangeRef = React.useRef(onStatusChange);
   React.useEffect(() => {
     onStatusChangeRef.current = onStatusChange;
   });
+  const [draggingId, setDraggingId] = React.useState<string | null>(null);
   React.useEffect(
     () =>
       monitorForElements({
         canMonitor: ({ source }) => isCardDrag(source.data),
+        onDragStart: ({ source }) =>
+          setDraggingId((source.data as CardDragData).id),
         onDrop: ({ source, location }) => {
+          setDraggingId(null);
           const card = source.data as CardDragData;
           const target = location.current.dropTargets[0]?.data.status as
             | Status
@@ -687,26 +941,38 @@ function useCardDrops(onStatusChange: (id: string, status: Status) => void) {
       }),
     []
   );
+  return draggingId;
 }
 
-// Kanban-by-status board. Optional swimlanes split the issues into horizontal
-// bands by assignee, each an independent status kanban; a card moves by
-// dragging it to another status column (within its band; the band is not a
-// drop target for the assignee) or via its own "Move to" menu.
+// Kanban-by-status board. Each column is one status: its header shows the
+// server's count for the filters, its cards are the pages loaded so far.
+// A card moves by dragging it to another status column (within its band with
+// swimlanes; the band is not a drop target for the assignee) or via its own
+// "Move to" menu. Columns in `collapsed` show as a strip with their count.
+//
+// Optional swimlanes split the loaded cards into horizontal bands by
+// assignee, each a row of the status columns. The bands come from the cards
+// loaded so far: a column loads its next page from the "Load more" button
+// under the bands, and the new cards join their bands.
 //
 // The board owns its scrolling: callers give it a bounded flex column and
-// it fills it. Without swimlanes each column scrolls on its own (from xl up);
-// with them the bands scroll together in one outer scroll.
+// it fills it. Without swimlanes each column scrolls on its own and loads
+// its next page as its end comes into view; with them the bands scroll
+// together in one outer scroll.
 export function IssueBoard({
-  issues,
+  columns,
   onStatusChange,
   showProject = false,
   swimlane = "none",
+  collapsed = NO_COLLAPSED,
+  onToggleCollapsed,
 }: {
-  issues: BoardIssue[];
+  columns: BoardColumns;
   onStatusChange: (id: string, status: Status) => void;
   showProject?: boolean;
   swimlane?: Swimlane;
+  collapsed?: ReadonlySet<Status>;
+  onToggleCollapsed?: (status: Status) => void;
 }) {
   const t = useTranslations("issues");
   const [announcement, setAnnouncement] = React.useState("");
@@ -719,7 +985,7 @@ export function IssueBoard({
     },
     [onStatusChange, t]
   );
-  useCardDrops(move);
+  const draggingId = useCardDrops(move);
   const lanes = swimlane === "assignee";
   // The outer scroll (the whole board below xl, the bands with swimlanes)
   // scrolls too when a drag nears its edge. A ref callback, so it follows
@@ -731,6 +997,17 @@ export function IssueBoard({
       canScroll: ({ source }) => isCardDrag(source.data),
     });
   }, []);
+  const renderCard = (issue: BoardIssue, lane: string) => (
+    <IssueCard
+      key={issue.id}
+      issue={issue}
+      lane={lane}
+      showProject={showProject}
+      onStatusChange={move}
+    />
+  );
+  const isCollapsed = (status: Status) =>
+    onToggleCollapsed !== undefined && collapsed.has(status);
 
   const live = (
     <p role="status" aria-live="polite" data-board-live="" className="sr-only">
@@ -745,24 +1022,56 @@ export function IssueBoard({
         className="flex min-h-0 flex-1 flex-col overflow-y-auto xl:overflow-hidden"
       >
         {live}
-        <StatusColumns
-          issues={issues}
-          fill
-          showProject={showProject}
-          onStatusChange={move}
-        />
+        <div className={cn(BOARD_ROW, "xl:min-h-0 xl:flex-1")}>
+          {STATUSES.map((status) =>
+            isCollapsed(status) && onToggleCollapsed ? (
+              <div key={status} className={cellClass(true)}>
+                <CollapsedColumn
+                  status={status}
+                  total={columns[status].total}
+                  lane=""
+                  onToggle={onToggleCollapsed}
+                />
+              </div>
+            ) : (
+              <div
+                key={status}
+                className={cn(
+                  "flex flex-col gap-2 xl:min-h-0",
+                  cellClass(false)
+                )}
+              >
+                <ColumnHeader
+                  status={status}
+                  total={columns[status].total}
+                  onToggle={onToggleCollapsed}
+                />
+                <ScrollingColumn
+                  status={status}
+                  column={columns[status]}
+                  pinnedId={draggingId}
+                  renderCard={renderCard}
+                />
+              </div>
+            )
+          )}
+        </div>
       </div>
     );
   }
 
   const noneLabel = t("unassigned");
-  // Group, keeping the "none" bucket last and the rest alphabetical.
+  // Group the loaded cards, keeping the "none" bucket last and the rest
+  // alphabetical.
   const groups = new Map<string, BoardIssue[]>();
-  for (const i of issues) {
-    const key = i.assignee?.name || noneLabel;
-    const arr = groups.get(key);
-    if (arr) arr.push(i);
-    else groups.set(key, [i]);
+  for (const status of STATUSES) {
+    if (isCollapsed(status)) continue;
+    for (const i of columns[status].issues) {
+      const key = i.assignee?.name || noneLabel;
+      const arr = groups.get(key);
+      if (arr) arr.push(i);
+      else groups.set(key, [i]);
+    }
   }
   const ordered = [...groups.keys()].sort((a, b) => {
     if (a === noneLabel) return 1;
@@ -776,22 +1085,68 @@ export function IssueBoard({
       className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto"
     >
       {live}
-      {ordered.map((group) => (
-        <div key={group} className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold">{group}</span>
-            <span className="text-xs text-muted-foreground">
-              {groups.get(group)?.length ?? 0}
-            </span>
+      <div className={BOARD_ROW}>
+        {STATUSES.map((status) => (
+          <div key={status} className={cellClass(isCollapsed(status))}>
+            {isCollapsed(status) && onToggleCollapsed ? (
+              <CollapsedColumn
+                status={status}
+                total={columns[status].total}
+                lane=""
+                onToggle={onToggleCollapsed}
+              />
+            ) : (
+              <ColumnHeader
+                status={status}
+                total={columns[status].total}
+                onToggle={onToggleCollapsed}
+              />
+            )}
           </div>
-          <StatusColumns
-            issues={groups.get(group) ?? []}
-            lane={group}
-            showProject={showProject}
-            onStatusChange={move}
-          />
-        </div>
-      ))}
+        ))}
+      </div>
+      {ordered.map((group) => {
+        const cards = groups.get(group) ?? [];
+        return (
+          <div key={group} className="flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold">{group}</span>
+              <span className="text-xs text-muted-foreground">
+                {cards.length}
+              </span>
+            </div>
+            <div className={BOARD_ROW}>
+              {STATUSES.map((status) => {
+                const column = cards.filter((i) => i.status === status);
+                return (
+                  <div key={status} className={cellClass(isCollapsed(status))}>
+                    <ColumnDropZone
+                      status={status}
+                      lane={group}
+                      className="h-full gap-2 p-2"
+                    >
+                      {isCollapsed(status) ? null : column.length === 0 ? (
+                        <ColumnEmpty />
+                      ) : (
+                        column.map((issue) => renderCard(issue, group))
+                      )}
+                    </ColumnDropZone>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+      <div className={BOARD_ROW}>
+        {STATUSES.map((status) => (
+          <div key={status} className={cellClass(isCollapsed(status))}>
+            {isCollapsed(status) ? null : (
+              <ColumnMore column={columns[status]} />
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

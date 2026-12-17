@@ -16,6 +16,7 @@ import {
   bulkSetAssignee,
   bulkSetStatus,
   createIssue,
+  deleteComment,
   deleteIssue,
   getAssignedIssueCounts,
   getIssueCard,
@@ -28,6 +29,7 @@ import {
   removeCommentReaction,
   resolveIssueKey,
   setIssueStatus,
+  updateComment,
   updateIssue,
 } from "@/server/services/issues";
 import { json, jsonQuery, query } from "@/server/validation";
@@ -154,6 +156,21 @@ export const issuesRouter = sessionRouter()
     const { commentId, emoji } = c.req.valid("json");
     return c.json(await removeCommentReaction(commentId, emoji));
   })
+  // Edit or delete one's own comment. Empty and overlong bodies are the
+  // service's coded refusals (commentEmpty, commentTooLong).
+  .post(
+    "/update-comment",
+    json(z.object({ commentId: uuidSchema, body: z.string().max(100_000) })),
+    async (c) => {
+      const { commentId, body } = c.req.valid("json");
+      return c.json(await updateComment(commentId, body));
+    }
+  )
+  .post(
+    "/delete-comment",
+    json(z.object({ commentId: uuidSchema })),
+    async (c) => c.json(await deleteComment(c.req.valid("json").commentId))
+  )
   .post(
     "/create-issue",
     json(z.object({ data: issueInputSchema })),

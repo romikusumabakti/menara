@@ -404,6 +404,14 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     addCommentReactionFor: /await reactableComment\(scope,/,
     removeCommentReactionFor: /await reactableComment\(scope,/,
     reactableComment: /can\(scope, row\.projectId, \{ project: \["read"\] \}\)/,
+    // Comment edit/delete: writableComment owns the issue-write check (and
+    // the author-only rule, commentWriteAccess).
+    updateComment: /return updateCommentFor\(await accessScopeFromSession\(\)/,
+    deleteComment: /return deleteCommentFor\(await accessScopeFromSession\(\)/,
+    updateCommentFor: /await writableComment\(scope,/,
+    deleteCommentFor: /await writableComment\(scope,/,
+    writableComment:
+      /requireProjectPermissionIn\([\s\S]*issue: \["write"\][\s\S]*commentWriteAccess\(scope,/,
     createIssueFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
     updateIssueFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
     // setIssueStatus delegates to updateIssue, which owns the guard.
@@ -760,19 +768,24 @@ describe("environment writes validate their owner", () => {
 
 // A notification carries the issue's key and title, so recipients must be able
 // to see the project. Every notifyIssueMention call site must draw its
-// recipients from projectVisibleUsersWhere.
+// recipients from projectVisibleUsersWhere: the one call is notifyMentions,
+// over the candidates mentionContext selects.
 describe("mention notifications only reach users who can see the project", () => {
   const source = readFileSync("server/services/issues.ts", "utf8");
-  it("addCommentFor selects mention candidates with projectVisibleUsersWhere", () => {
-    const fn = body(source, "addCommentFor");
-    expect(fn).toMatch(
+  it("mentionContext selects mention candidates with projectVisibleUsersWhere", () => {
+    expect(body(source, "mentionContext")).toMatch(
       /projectVisibleUsersWhere\(\s*eq\(projectMembers\.projectId, issue\.projectId\)/
     );
-    expect(fn.indexOf("projectVisibleUsersWhere(")).toBeLessThan(
-      fn.indexOf("notifyIssueMention(")
+    expect(body(source, "notifyMentions")).toMatch(
+      /mentionedUsers\(body, context\.users\)[\s\S]*notifyIssueMention\(/
     );
+    for (const fn of ["addCommentFor", "updateCommentFor"]) {
+      expect(body(source, fn), fn).toMatch(
+        /await mentionContext\([\s\S]*await notifyMentions\(context,/
+      );
+    }
   });
-  it("notifyIssueMention is only called from addCommentFor", () => {
+  it("notifyIssueMention is only called from notifyMentions", () => {
     const files = Array.from(
       globSync("**/*.{ts,tsx}", { cwd: "server/services" }),
       (f) => `server/services/${f}`

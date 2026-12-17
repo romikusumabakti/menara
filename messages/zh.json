@@ -2336,7 +2336,14 @@
     "jiraAccountUnknown": "Jira 中没有此 ID 的账户。",
     "jiraAccountCheckFailed": "无法连接 Jira 核对此 ID，请重试。",
     "jiraAccountUpdated": "Jira 账户已更新",
-    "invalidEmoji": "回应必须是一个表情符号。"
+    "invalidEmoji": "回应必须是一个表情符号。",
+    "commentNotAuthor": "只有评论作者可以编辑或删除它。",
+    "commentPushDisabled": "此评论与 Jira 同步，而此项目不会将更改发送到 Jira。请在 Jira 中编辑或删除。",
+    "commentDeleted": "此评论已被删除。",
+    "jiraCommentRefused": "Jira 拒绝了此更改，因此未做任何更改。请在 Jira 中编辑或删除该评论。",
+    "jiraUnavailable": "无法连接 Jira，因此未做任何更改。请重试，或在 Jira 中进行更改。",
+    "commentEmpty": "评论不能为空。",
+    "commentTooLong": "评论不能超过 20,000 个字符。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -5383,7 +5390,9 @@
       "delete_jira_connection": "删除 Jira 站点",
       "test_jira_connection": "测试 Jira 凭据",
       "add_comment_reaction": "回应评论",
-      "remove_comment_reaction": "移除评论回应"
+      "remove_comment_reaction": "移除评论回应",
+      "update_issue_comment": "编辑评论",
+      "delete_issue_comment": "删除评论"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5916,7 +5925,9 @@
       "list": "列出问题",
       "bulkUpdate": "批量修改问题",
       "addReaction": "回应评论",
-      "removeReaction": "移除评论回应"
+      "removeReaction": "移除评论回应",
+      "updateComment": "编辑评论",
+      "deleteComment": "删除评论"
     },
     "savedViews": {
       "list": "列出已保存的视图",

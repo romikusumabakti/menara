@@ -693,6 +693,20 @@ const ACTIONS: Record<string, Expected> = {
     input: { key: "ACME-12", commentId: COMMENT_ID, emoji: "👍" },
     params: { issue: "ACME-12", emoji: "👍" },
   },
+  "issues.updateComment": {
+    tool: "update_issue_comment",
+    permission: ISSUE_WRITE,
+    risk: "write",
+    input: { key: "ACME-12", commentId: COMMENT_ID, body: "Fixed wording" },
+    params: { issue: "ACME-12" },
+  },
+  "issues.deleteComment": {
+    tool: "delete_issue_comment",
+    permission: ISSUE_WRITE,
+    risk: "destructive",
+    input: { key: "ACME-12", commentId: COMMENT_ID },
+    params: { issue: "ACME-12" },
+  },
   "attachments.delete": {
     tool: "delete_issue_attachment",
     permission: ISSUE_WRITE,
@@ -885,6 +899,70 @@ describe("running the issue actions", () => {
         values: { commentId: COMMENT_ID, userId: USER_ID, emoji: "👍" },
       },
     ]);
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("asks an approval before deleting a comment, and refuses someone else's", async () => {
+    state.rows.issue_comments = [
+      {
+        id: COMMENT_ID,
+        issueId: ISSUE_ID,
+        projectId: PROJECT_ID,
+        authorId: "0197f3a0-1b2c-7def-8000-0123456789a1",
+        deletedAt: null,
+        jiraCommentId: null,
+        jiraIssueId: null,
+      },
+    ];
+    await expect(
+      runAgentAction(caller(engineer), "issues.deleteComment", {
+        key: "ACME-12",
+        commentId: COMMENT_ID,
+      })
+    ).resolves.toMatchObject({ status: "approvalRequired" });
+    expect(approvals.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ reasons: ["irreversible"], strong: false })
+    );
+    expect(state.deleted).toEqual([]);
+
+    approvals.consumeApproval.mockResolvedValueOnce({
+      status: "consumed",
+      id: "approval-7",
+    });
+    await expect(
+      runAgentAction(caller(engineer), "issues.deleteComment", {
+        key: "ACME-12",
+        commentId: COMMENT_ID,
+      })
+    ).resolves.toMatchObject({ status: "refused", code: "commentNotAuthor" });
+    expect(state.deleted).toEqual([]);
+  });
+
+  it("edits the person's own comment without an approval", async () => {
+    state.rows.issue_comments = [
+      {
+        id: COMMENT_ID,
+        issueId: ISSUE_ID,
+        projectId: PROJECT_ID,
+        authorId: USER_ID,
+        body: "Old wording",
+        createdAt: new Date("2026-12-01T00:00:00Z"),
+        editedAt: null,
+        deletedAt: null,
+        jiraCommentId: null,
+        jiraIssueId: null,
+      },
+    ];
+    await expect(
+      runAgentAction(caller(engineer), "issues.updateComment", {
+        key: "ACME-12",
+        commentId: COMMENT_ID,
+        body: "New wording",
+      })
+    ).resolves.toMatchObject({
+      status: "ok",
+      output: { issue: "ACME-12", commentId: COMMENT_ID },
+    });
     expect(approvals.requestApproval).not.toHaveBeenCalled();
   });
 

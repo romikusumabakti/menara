@@ -176,14 +176,20 @@ export class JiraClient {
   private async request<S extends z.ZodType>(
     path: string,
     options: {
-      method?: "GET" | "POST" | "PUT";
+      method?: "GET" | "POST" | "PUT" | "DELETE";
       body?: unknown;
       query?: Record<string, string | number | undefined>;
       schema: S;
       retry?: RetryPolicy;
+      /** A deadline for the whole call, retries included. */
+      timeoutMs?: number;
     }
   ): Promise<z.infer<S>> {
     const policy = options.retry ?? "transient";
+    const deadline =
+      options.timeoutMs === undefined
+        ? undefined
+        : AbortSignal.timeout(options.timeoutMs);
     const url = new URL(`${this.baseUrl}${this.apiBase}${path}`);
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));
@@ -201,7 +207,12 @@ export class JiraClient {
             ...(options.body ? { "Content-Type": "application/json" } : {}),
           },
           body: options.body ? JSON.stringify(options.body) : undefined,
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: deadline
+            ? AbortSignal.any([
+                AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+                deadline,
+              ])
+            : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           cache: "no-store",
         });
       } catch (error) {
@@ -215,7 +226,13 @@ export class JiraClient {
         );
         // The request may have reached Jira: only a policy that allows a
         // repeat retries it.
-        if (policy !== "transient" || attempt === MAX_ATTEMPTS) throw lastError;
+        if (
+          policy !== "transient" ||
+          attempt === MAX_ATTEMPTS ||
+          deadline?.aborted
+        ) {
+          throw lastError;
+        }
         await sleep(retryDelayMs(attempt, null));
         continue;
       }
@@ -232,7 +249,9 @@ export class JiraClient {
       const retryable =
         response.status === 429 ||
         (policy === "transient" && response.status >= 500);
-      if (!retryable || attempt === MAX_ATTEMPTS) throw lastError;
+      if (!retryable || attempt === MAX_ATTEMPTS || deadline?.aborted) {
+        throw lastError;
+      }
       await sleep(retryDelayMs(attempt, response.headers.get("Retry-After")));
     }
     // Unreachable: the loop either returns or throws.
@@ -594,12 +613,14 @@ export class JiraClient {
 
   /**
    * Replace a comment's body (already in the flavor's rich-text shape). A
-   * repeat writes the same body, so it is retried like a read.
+   * repeat writes the same body, so it is retried like a read. `timeoutMs`
+   * bounds the whole call, retries included (a person is waiting on it).
    */
   async updateComment(
     issueId: string,
     commentId: string,
-    body: unknown
+    body: unknown,
+    options: { timeoutMs?: number } = {}
   ): Promise<void> {
     await this.request(
       `/issue/${encodeURIComponent(issueId)}/comment/${encodeURIComponent(commentId)}`,
@@ -607,6 +628,27 @@ export class JiraClient {
         method: "PUT",
         body: { body },
         schema: jiraCommentSchema.partial().loose(),
+        timeoutMs: options.timeoutMs,
+      }
+    );
+  }
+
+  /**
+   * Delete a comment. Retried like a read: a repeat after a delete that
+   * landed answers 404, which the caller reads as gone. `timeoutMs` as for
+   * updateComment.
+   */
+  async deleteComment(
+    issueId: string,
+    commentId: string,
+    options: { timeoutMs?: number } = {}
+  ): Promise<void> {
+    await this.request(
+      `/issue/${encodeURIComponent(issueId)}/comment/${encodeURIComponent(commentId)}`,
+      {
+        method: "DELETE",
+        schema: jiraCommentSchema.partial().loose(),
+        timeoutMs: options.timeoutMs,
       }
     );
   }

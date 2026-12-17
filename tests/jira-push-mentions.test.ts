@@ -19,7 +19,13 @@ vi.mock("@/lib/db", () => ({
         where: () => ({ limit: async () => state.selects.shift() ?? [] }),
       }),
     }),
-    update: () => ({ set: () => ({ where: async () => undefined }) }),
+    update: () => ({
+      set: () => ({
+        where: () => ({
+          returning: async () => [{ body: "", changed: false }],
+        }),
+      }),
+    }),
   },
 }));
 vi.mock("@/lib/activity", () => ({ recordActivity: async () => {} }));

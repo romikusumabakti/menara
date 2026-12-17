@@ -2336,7 +2336,14 @@
     "jiraAccountUnknown": "Jira has no account with this ID.",
     "jiraAccountCheckFailed": "Jira couldn't be reached to check this ID. Try again.",
     "jiraAccountUpdated": "Jira account updated",
-    "invalidEmoji": "A reaction must be exactly one emoji."
+    "invalidEmoji": "A reaction must be exactly one emoji.",
+    "commentNotAuthor": "Only the comment's author can edit or delete it.",
+    "commentPushDisabled": "This comment is synced with Jira, and this project doesn't send changes to Jira. Edit or delete it in Jira.",
+    "commentDeleted": "This comment was deleted.",
+    "jiraCommentRefused": "Jira refused the change, so nothing was changed. Edit or delete the comment in Jira.",
+    "jiraUnavailable": "Jira couldn't be reached, so nothing was changed. Try again, or make the change in Jira.",
+    "commentEmpty": "A comment can't be empty.",
+    "commentTooLong": "Keep the comment to 20,000 characters or fewer."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -5383,7 +5390,9 @@
       "delete_jira_connection": "Delete a Jira site",
       "test_jira_connection": "Test Jira credentials",
       "add_comment_reaction": "React to a comment",
-      "remove_comment_reaction": "Remove a comment reaction"
+      "remove_comment_reaction": "Remove a comment reaction",
+      "update_issue_comment": "Edit a comment",
+      "delete_issue_comment": "Delete a comment"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5916,7 +5925,9 @@
       "list": "List issues",
       "bulkUpdate": "Change issues in bulk",
       "addReaction": "React to a comment",
-      "removeReaction": "Remove a comment reaction"
+      "removeReaction": "Remove a comment reaction",
+      "updateComment": "Edit a comment",
+      "deleteComment": "Delete a comment"
     },
     "savedViews": {
       "list": "List saved views",

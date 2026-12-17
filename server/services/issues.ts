@@ -57,6 +57,7 @@ import {
   type IssuePriority,
   type IssueStatus,
   type IssueType,
+  issueAttachments,
   issueCommentReactions,
   issueComments,
   issueLabels,
@@ -81,7 +82,12 @@ import {
   resolveStatusFilter,
 } from "@/lib/issue-query";
 import { resolveStatusTarget, statusEditColumns } from "@/lib/jira/mapping";
-import type { PushableField } from "@/lib/jira/push";
+import {
+  JiraWriteRefusedError,
+  type PushableField,
+  pushCommentDelete,
+  pushCommentEdit,
+} from "@/lib/jira/push";
 import {
   decodeKeysetCursor,
   encodeCursor,
@@ -102,6 +108,7 @@ import {
   recipientsExcept,
 } from "@/lib/notifications";
 import { enqueue, type JobMap } from "@/lib/queue";
+import { deleteObject } from "@/lib/storage";
 import type { ActionResponse, IssueCard, UserRef } from "@/lib/types";
 import {
   issueInputSchema,
@@ -314,6 +321,8 @@ export type IssueDetail = Issue & {
   comments: (IssueComment & {
     author: UserRef | null;
     reactions: ReactionSummary[];
+    /** The viewer may edit and delete it (commentWriteAccess, issue:write). */
+    canEdit: boolean;
   })[];
 };
 
@@ -450,6 +459,7 @@ export async function getIssueDetailFor(
       parent = p ?? null;
     }
     let jiraStatusMap: JiraStatusMapEntry[] | null = null;
+    let jiraPushOn = false;
     if (issue.jiraIssueId) {
       const [link] = await db
         .select({
@@ -460,7 +470,8 @@ export async function getIssueDetailFor(
         .from(jiraProjectLinks)
         .where(eq(jiraProjectLinks.projectId, project.id))
         .limit(1);
-      if (link?.enabled && link.pushEnabled && link.statusMap?.length) {
+      jiraPushOn = Boolean(link?.enabled && link.pushEnabled);
+      if (jiraPushOn && link?.statusMap?.length) {
         jiraStatusMap = link.statusMap;
       }
     }
@@ -468,11 +479,16 @@ export async function getIssueDetailFor(
       eq(issueComments.issueId, issue.id),
       scope.userId
     );
+    const canWrite = can(scope, project.id, { issue: ["write"] });
     return {
       ...withLabels,
       comments: issue.comments.map((c) => ({
         ...c,
+        // A tombstone shows no text, whatever the row still holds.
+        body: c.deletedAt ? "" : c.body,
         reactions: reactions.get(c.id) ?? [],
+        canEdit:
+          canWrite && commentWriteAccess(scope, { ...c, jiraPushOn }) === "ok",
       })),
       parent,
       children,
@@ -778,6 +794,313 @@ export async function removeCommentReaction(
   );
 }
 
+/** Why a comment can or cannot be edited or deleted by the scope. */
+export type CommentWriteAccess =
+  "ok" | "notAuthor" | "pushDisabled" | "deleted";
+
+/**
+ * The rights rule for editing and deleting a comment: only its author, never
+ * an admin on their behalf (a Jira comment counts as the author's when sync
+ * mapped its Jira account to them), never a tombstone, and a comment that is
+ * in Jira only while the project's link pushes (`jiraPushOn`), because the
+ * change must reach Jira first. Issue write rights are checked separately.
+ */
+export function commentWriteAccess(
+  scope: Pick<AccessScope, "userId">,
+  comment: Pick<IssueComment, "authorId" | "deletedAt" | "jiraCommentId"> & {
+    jiraPushOn: boolean;
+  }
+): CommentWriteAccess {
+  if (comment.deletedAt) return "deleted";
+  if (comment.authorId === null || comment.authorId !== scope.userId) {
+    return "notAuthor";
+  }
+  if (comment.jiraCommentId && !comment.jiraPushOn) return "pushDisabled";
+  return "ok";
+}
+
+const COMMENT_ACCESS_REFUSALS = {
+  notAuthor: { status: 403, code: "commentNotAuthor" },
+  pushDisabled: { status: 409, code: "commentPushDisabled" },
+  deleted: { status: 409, code: "commentDeleted" },
+} as const;
+
+/** A Jira refusal of a comment write, as the coded refusal the user sees. */
+async function jiraWriteRefusal(error: JiraWriteRefusedError): Promise<never> {
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(
+    error.code === "jiraCommentRefused" ? 409 : 502,
+    error.code,
+    t(error.code)
+  );
+}
+
+/** Run a Jira comment write, its failure turned into a coded refusal. */
+async function writeToJira(write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    if (error instanceof JiraWriteRefusedError) {
+      await jiraWriteRefusal(error);
+    }
+    throw error;
+  }
+}
+
+/**
+ * The comment `commentId` names, checked for an edit or a delete by the
+ * scope: it exists on an issue the scope reads (on `issueId`, when the caller
+ * named the issue; else it answers like a missing one), the scope has issue
+ * write rights there, and commentWriteAccess allows it.
+ */
+async function writableComment(
+  scope: AccessScope,
+  commentId: string,
+  issueId?: string
+) {
+  if (!uuidSchema.safeParse(commentId).success) return commentNotFound();
+  const [row] = await db
+    .select({
+      id: issueComments.id,
+      issueId: issueComments.issueId,
+      authorId: issueComments.authorId,
+      body: issueComments.body,
+      editedAt: issueComments.editedAt,
+      deletedAt: issueComments.deletedAt,
+      jiraCommentId: issueComments.jiraCommentId,
+      projectId: issues.projectId,
+    })
+    .from(issueComments)
+    .innerJoin(issues, eq(issues.id, issueComments.issueId))
+    .where(eq(issueComments.id, commentId))
+    .limit(1);
+  if (
+    !row ||
+    (issueId !== undefined && row.issueId !== issueId) ||
+    !can(scope, row.projectId, { project: ["read"] })
+  ) {
+    return commentNotFound();
+  }
+  await requireProjectPermissionIn(
+    scope,
+    { projectId: row.projectId },
+    { issue: ["write"] }
+  );
+  let jiraPushOn = false;
+  if (row.jiraCommentId) {
+    const [link] = await db
+      .select({
+        enabled: jiraProjectLinks.enabled,
+        pushEnabled: jiraProjectLinks.pushEnabled,
+      })
+      .from(jiraProjectLinks)
+      .where(eq(jiraProjectLinks.projectId, row.projectId))
+      .limit(1);
+    jiraPushOn = Boolean(link?.enabled && link.pushEnabled);
+  }
+  const access = commentWriteAccess(scope, { ...row, jiraPushOn });
+  if (access !== "ok") {
+    const { status, code } = COMMENT_ACCESS_REFUSALS[access];
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(status, code, t(code));
+  }
+  return row;
+}
+
+/** The longest comment body, in characters (addCommentFor's cap). */
+const MAX_COMMENT_LENGTH = 20_000;
+
+/**
+ * Edit one's own comment (commentWriteAccess). A comment that is in Jira is
+ * changed there first, synchronously (10 s at most): only when Jira took it
+ * is the new body stored, so a refusal or a timeout changes nothing (coded
+ * jiraCommentRefused / jiraUnavailable). Sets `edited_at`; the issue's
+ * `updated_at` stays (an edit is not news). People the new body mentions and
+ * the old one did not are notified, nobody else. An unchanged body changes
+ * nothing (`editedAt` stays what it was). `issueId` pins the comment to the
+ * issue an agent named.
+ */
+export async function updateCommentFor(
+  scope: AccessScope,
+  commentId: string,
+  body: string,
+  issueId?: string
+): Promise<{ id: string; editedAt: string | null }> {
+  const trimmed = (body ?? "").trim();
+  if (!trimmed || trimmed.length > MAX_COMMENT_LENGTH) {
+    const code = trimmed ? "commentTooLong" : "commentEmpty";
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(400, code, t(code));
+  }
+  const comment = await writableComment(scope, commentId, issueId);
+  if (trimmed === comment.body) {
+    return {
+      id: comment.id,
+      editedAt: comment.editedAt?.toISOString() ?? null,
+    };
+  }
+  if (comment.jiraCommentId) {
+    await writeToJira(() => pushCommentEdit(comment.id, trimmed));
+  }
+  const editedAt = new Date();
+  const [stored] = await db
+    .update(issueComments)
+    .set({ body: trimmed, editedAt })
+    .where(
+      and(eq(issueComments.id, comment.id), isNull(issueComments.deletedAt))
+    )
+    .returning({ id: issueComments.id });
+  // Deleted in the meantime: nothing left to edit.
+  if (!stored) {
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(409, "commentDeleted", t("commentDeleted"));
+  }
+  try {
+    const context = await mentionContext(comment.issueId);
+    if (context) {
+      const before = new Set(
+        mentionedUsers(comment.body, context.users).map((u) => u.id)
+      );
+      await notifyMentions(context, trimmed, scope.userId, before);
+    }
+  } catch (error) {
+    // The edit is stored; a failed notification must not report it failed.
+    console.error("Failed to notify mentions of an edited comment:", error);
+  }
+  return { id: comment.id, editedAt: editedAt.toISOString() };
+}
+
+/**
+ * Delete one's own comment (commentWriteAccess). A comment that is in Jira is
+ * deleted there first, synchronously, as for updateCommentFor; a refusal
+ * changes nothing. A root with replies becomes a tombstone (`tombstone`: body
+ * cleared, `deleted_at` set, its reactions and attached files removed, the
+ * replies keep their thread); any other comment is deleted with its
+ * reactions and files (`deleted`). Files leave object storage best-effort.
+ * No notification; the issue's `updated_at` stays.
+ */
+export async function deleteCommentFor(
+  scope: AccessScope,
+  commentId: string,
+  issueId?: string
+): Promise<{ id: string; mode: "tombstone" | "deleted" }> {
+  const comment = await writableComment(scope, commentId, issueId);
+  const [reply] = await db
+    .select({ id: issueComments.id })
+    .from(issueComments)
+    .where(eq(issueComments.parentId, comment.id))
+    .limit(1);
+  if (comment.jiraCommentId) {
+    await writeToJira(() => pushCommentDelete(comment.id));
+  }
+  const mode = reply ? "tombstone" : "deleted";
+  const storageKeys = await db.transaction(async (tx) => {
+    const files = await tx
+      .delete(issueAttachments)
+      .where(eq(issueAttachments.commentId, comment.id))
+      .returning({ storageKey: issueAttachments.storageKey });
+    if (mode === "deleted") {
+      await tx.delete(issueComments).where(eq(issueComments.id, comment.id));
+    } else {
+      await tx
+        .delete(issueCommentReactions)
+        .where(eq(issueCommentReactions.commentId, comment.id));
+      await tx
+        .update(issueComments)
+        // A queued push skips a tombstone (pushComment), so nothing is
+        // pending for it any more.
+        .set({
+          body: "",
+          deletedAt: new Date(),
+          pushState: null,
+          pushError: null,
+        })
+        .where(eq(issueComments.id, comment.id));
+    }
+    return files.map((f) => f.storageKey);
+  });
+  for (const key of storageKeys) {
+    try {
+      await deleteObject(key);
+    } catch (error) {
+      // The row is gone either way; an orphaned object can be swept later.
+      console.error(
+        `Failed to delete comment attachment object ${key}:`,
+        error
+      );
+    }
+  }
+  return { id: comment.id, mode };
+}
+
+export async function updateComment(
+  commentId: string,
+  body: string
+): Promise<{ id: string; editedAt: string | null }> {
+  return updateCommentFor(await accessScopeFromSession(), commentId, body);
+}
+
+export async function deleteComment(
+  commentId: string
+): Promise<{ id: string; mode: "tombstone" | "deleted" }> {
+  return deleteCommentFor(await accessScopeFromSession(), commentId);
+}
+
+/**
+ * What a mention notification needs about an issue: its reference and the
+ * people who can see its project (only they are candidates: the notification
+ * carries the issue's key and title). Null when the issue is gone.
+ */
+async function mentionContext(issueId: string) {
+  const issue = await db.query.issues.findFirst({
+    where: { id: issueId },
+    columns: {
+      number: true,
+      title: true,
+      projectId: true,
+      jiraKey: true,
+      createdById: true,
+      assigneeId: true,
+    },
+    with: { project: { columns: { key: true } } },
+  });
+  if (!issue?.project) return null;
+  const users = await db
+    .select({ id: userTable.id, name: userTable.name })
+    .from(userTable)
+    .where(
+      projectVisibleUsersWhere(eq(projectMembers.projectId, issue.projectId))
+    );
+  const ref = {
+    projectId: issue.projectId,
+    projectKey: issue.project.key,
+    number: issue.number,
+    jiraKey: issue.jiraKey,
+    title: issue.title,
+  };
+  return { issue, users, ref };
+}
+
+/**
+ * Notify the people `body` mentions (see lib/mentions: person links by id,
+ * legacy `@name` by name), except the actor and those in `skip`. Answers
+ * everyone mentioned, notified or not.
+ */
+async function notifyMentions(
+  context: NonNullable<Awaited<ReturnType<typeof mentionContext>>>,
+  body: string,
+  actorId: string,
+  skip: ReadonlySet<string> = new Set()
+): Promise<Set<string>> {
+  const mentioned = new Set<string>();
+  for (const u of mentionedUsers(body, context.users)) {
+    mentioned.add(u.id);
+    if (u.id === actorId || skip.has(u.id)) continue;
+    await notifyIssueMention({ ...context.ref, userId: u.id, actorId });
+  }
+  return mentioned;
+}
+
 /**
  * addComment for a scope (the session's, or an MCP token's): the same checks,
  * Jira push and mention notifications, plus an `issue.commented` row. With
@@ -818,43 +1141,10 @@ export async function addCommentFor(
     // enqueuing unconditionally is safe and keeps this action free of Jira
     // knowledge.
     await enqueueJiraPush("jira/push.comment", { commentId: created.id });
-    // Notify mentioned users (see lib/mentions: person links by id, legacy `@name` by name). Only
-    // users who can see the project are candidates: the notification carries
-    // the issue's key and title.
-    const issue = await db.query.issues.findFirst({
-      where: { id: issueId },
-      columns: {
-        number: true,
-        title: true,
-        projectId: true,
-        jiraKey: true,
-        createdById: true,
-        assigneeId: true,
-      },
-      with: { project: { columns: { key: true } } },
-    });
-    if (issue?.project) {
-      const users = await db
-        .select({ id: userTable.id, name: userTable.name })
-        .from(userTable)
-        .where(
-          projectVisibleUsersWhere(
-            eq(projectMembers.projectId, issue.projectId)
-          )
-        );
-      const ref = {
-        projectId: issue.projectId,
-        projectKey: issue.project.key,
-        number: issue.number,
-        jiraKey: issue.jiraKey,
-        title: issue.title,
-      };
-      const mentioned = new Set<string>();
-      for (const u of mentionedUsers(trimmed, users)) {
-        mentioned.add(u.id);
-        if (u.id === actorId) continue;
-        await notifyIssueMention({ ...ref, userId: u.id, actorId });
-      }
+    const context = await mentionContext(issueId);
+    if (context) {
+      const { issue, ref } = context;
+      const mentioned = await notifyMentions(context, trimmed, actorId);
       // Everyone else following the issue: its reporter, assignee and earlier
       // commenters, minus the author and whoever the mention already told.
       // For a reply that already takes in the root's author and everyone in
@@ -887,7 +1177,7 @@ export async function addCommentFor(
         entityId: issueId,
         data: {
           key: issueKey({
-            projectKey: issue.project.key,
+            projectKey: ref.projectKey,
             number: issue.number,
             jiraKey: issue.jiraKey,
           }),

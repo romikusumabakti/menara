@@ -2336,7 +2336,14 @@
     "jiraAccountUnknown": "Jira tidak punya akun dengan ID ini.",
     "jiraAccountCheckFailed": "Jira tidak dapat dihubungi untuk memeriksa ID ini. Coba lagi.",
     "jiraAccountUpdated": "Akun Jira diperbarui",
-    "invalidEmoji": "Reaksi harus berupa tepat satu emoji."
+    "invalidEmoji": "Reaksi harus berupa tepat satu emoji.",
+    "commentNotAuthor": "Hanya penulis komentar yang dapat mengubah atau menghapusnya.",
+    "commentPushDisabled": "Komentar ini tersinkron dengan Jira, dan proyek ini tidak mengirim perubahan ke Jira. Ubah atau hapus di Jira.",
+    "commentDeleted": "Komentar ini sudah dihapus.",
+    "jiraCommentRefused": "Jira menolak perubahan, jadi tidak ada yang berubah. Ubah atau hapus komentar di Jira.",
+    "jiraUnavailable": "Jira tidak dapat dihubungi, jadi tidak ada yang berubah. Coba lagi, atau lakukan perubahan di Jira.",
+    "commentEmpty": "Komentar tidak boleh kosong.",
+    "commentTooLong": "Komentar maksimal 20.000 karakter."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -5383,7 +5390,9 @@
       "delete_jira_connection": "Hapus situs Jira",
       "test_jira_connection": "Uji kredensial Jira",
       "add_comment_reaction": "Beri reaksi pada komentar",
-      "remove_comment_reaction": "Hapus reaksi komentar"
+      "remove_comment_reaction": "Hapus reaksi komentar",
+      "update_issue_comment": "Ubah komentar",
+      "delete_issue_comment": "Hapus komentar"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5916,7 +5925,9 @@
       "list": "Daftar issue",
       "bulkUpdate": "Ubah beberapa issue sekaligus",
       "addReaction": "Beri reaksi pada komentar",
-      "removeReaction": "Hapus reaksi komentar"
+      "removeReaction": "Hapus reaksi komentar",
+      "updateComment": "Ubah komentar",
+      "deleteComment": "Hapus komentar"
     },
     "savedViews": {
       "list": "Daftar tampilan tersimpan",

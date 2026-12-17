@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { issueComments, issues, projects, users } from "@/lib/db/schema";
@@ -394,6 +394,77 @@ function flatReplyBody(
   return parts.join("\n\n");
 }
 
+type CommentRow = typeof issueComments.$inferSelect;
+type ResolvedLink = NonNullable<Awaited<ReturnType<typeof resolveLink>>>;
+
+async function userName(userId: string | null): Promise<string | null> {
+  if (!userId) return null;
+  const [row] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row?.name ?? null;
+}
+
+/**
+ * What Jira shows for a Menara comment, as rich text: the attribution line
+ * (the connection posts as its token's owner, so it names the real author),
+ * and for a reply either the root's remote id (`parentId`, threaded) or a
+ * flat body that quotes the root. A comment written in Jira is sent as is:
+ * Jira already shows its author.
+ */
+async function jiraCommentBody(
+  comment: Pick<CommentRow, "body" | "authorId" | "parentId" | "origin">,
+  resolved: ResolvedLink,
+  replyMode: ReplyPushMode
+): Promise<{ richText: unknown; parentId?: string }> {
+  const flavor = resolved.connection.flavor;
+  const convert = async (markdown: string) =>
+    markdownToRichText(markdown, flavor, {
+      accountByUserId: await loadAccountByUserId(),
+    });
+  if (comment.origin === "jira")
+    return { richText: await convert(comment.body) };
+
+  const author = await userName(comment.authorId);
+  // A reply: threaded under its root's remote id when the mode and the
+  // connection allow and the root is in Jira already, else flat.
+  let text = comment.body;
+  let parentId: string | undefined;
+  if (comment.parentId) {
+    const [root] = await db
+      .select({
+        body: issueComments.body,
+        authorId: issueComments.authorId,
+        jiraCommentId: issueComments.jiraCommentId,
+      })
+      .from(issueComments)
+      .where(eq(issueComments.id, comment.parentId))
+      .limit(1);
+    if (root) {
+      if (
+        replyMode === "push-threaded" &&
+        flavor === "cloud" &&
+        root.jiraCommentId
+      ) {
+        parentId = root.jiraCommentId;
+      } else {
+        text = flatReplyBody(
+          text,
+          comment.authorId,
+          root,
+          await userName(root.authorId)
+        );
+      }
+    }
+  }
+  const body = author
+    ? addAttribution(text, author, (await getBranding()).name)
+    : text;
+  return { richText: await convert(body), ...(parentId && { parentId }) };
+}
+
 /** Post a Menara comment to Jira and remember the remote id it got. */
 export async function pushComment(
   commentId: string,
@@ -405,8 +476,8 @@ export async function pushComment(
     .where(eq(issueComments.id, commentId))
     .limit(1);
   // A comment that already carries a remote id is a mirror of Jira's own — it
-  // must never be posted back.
-  if (!comment || comment.jiraCommentId) {
+  // must never be posted back. A deleted one (a tombstone) is not posted.
+  if (!comment || comment.jiraCommentId || comment.deletedAt) {
     return { pushed: false, reason: "not-linked" };
   }
 
@@ -426,65 +497,165 @@ export async function pushComment(
     return { pushed: false, reason: "push-disabled" };
   }
 
-  const authorName = async (userId: string | null) => {
-    if (!userId) return null;
-    const [row] = await db
-      .select({ name: users.name })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    return row?.name ?? null;
-  };
-  // The connection posts as its token's owner, so name the real author.
-  const author = await authorName(comment.authorId);
-
-  // A reply: threaded under its root's remote id when the mode and the
-  // connection allow and the root is in Jira already, else flat.
-  let text = comment.body;
-  let parentId: string | undefined;
-  if (comment.parentId) {
-    const [root] = await db
-      .select({
-        body: issueComments.body,
-        authorId: issueComments.authorId,
-        jiraCommentId: issueComments.jiraCommentId,
-      })
-      .from(issueComments)
-      .where(eq(issueComments.id, comment.parentId))
-      .limit(1);
-    if (root) {
-      if (
-        replyMode === "push-threaded" &&
-        resolved.connection.flavor === "cloud" &&
-        root.jiraCommentId
-      ) {
-        parentId = root.jiraCommentId;
-      } else {
-        text = flatReplyBody(
-          text,
-          comment.authorId,
-          root,
-          await authorName(root.authorId)
-        );
-      }
-    }
-  }
-
-  const body = author
-    ? addAttribution(text, author, (await getBranding()).name)
-    : text;
-
+  const { richText, parentId } = await jiraCommentBody(
+    comment,
+    resolved,
+    replyMode
+  );
   const client = new JiraClient(resolved.credentials);
-  const richText = markdownToRichText(body, resolved.connection.flavor, {
-    accountByUserId: await loadAccountByUserId(),
-  });
   const created = parentId
     ? await client.addComment(issue.jiraIssueId, richText, { parentId })
     : await client.addComment(issue.jiraIssueId, richText);
-  await db
+  // The comment may have been edited or deleted while the post was in
+  // flight: it had no remote id yet, so that change stayed local. Catch Jira
+  // up now rather than leave a stale or orphaned copy there.
+  const [landed] = await db
     .update(issueComments)
     .set({ jiraCommentId: created.id })
-    .where(eq(issueComments.id, comment.id));
+    .where(
+      and(eq(issueComments.id, comment.id), isNull(issueComments.deletedAt))
+    )
+    .returning({
+      body: issueComments.body,
+      changed: sql<boolean>`${issueComments.body} is distinct from ${comment.body}`,
+    });
+  if (!landed) {
+    await client.deleteComment(issue.jiraIssueId, created.id).catch((error) => {
+      console.error(
+        `Failed to delete the Jira copy of deleted comment ${comment.id}:`,
+        error
+      );
+    });
+  } else if (landed.changed) {
+    const edited = await jiraCommentBody(
+      { ...comment, body: landed.body },
+      resolved,
+      replyMode
+    );
+    await client.updateComment(issue.jiraIssueId, created.id, edited.richText);
+  }
 
   return { pushed: true, fields: [] };
+}
+
+/** How long a person waits on Jira for an edit or a delete of a comment. */
+export const COMMENT_WRITE_TIMEOUT_MS = 10_000;
+
+/**
+ * Jira refused or failed a comment edit or delete that a person is waiting
+ * on: `jiraCommentRefused` when Jira answered no (a 4xx: no permission to
+ * edit others' comments, the comment is gone, the body is invalid),
+ * `jiraUnavailable` when it could not answer (timeout, network, 429, 5xx,
+ * the link or its credentials unusable).
+ */
+export class JiraWriteRefusedError extends Error {
+  constructor(
+    readonly code: "jiraCommentRefused" | "jiraUnavailable",
+    options?: { cause?: unknown }
+  ) {
+    super(`Jira comment write failed: ${code}`, options);
+    this.name = "JiraWriteRefusedError";
+  }
+}
+
+function writeRefusal(error: unknown): JiraWriteRefusedError {
+  if (error instanceof JiraWriteRefusedError) return error;
+  const refused =
+    error instanceof JiraError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429;
+  return new JiraWriteRefusedError(
+    refused ? "jiraCommentRefused" : "jiraUnavailable",
+    { cause: error }
+  );
+}
+
+/**
+ * The remote side of a comment that is in Jira: its row, the remote issue
+ * and a client. Null when the comment is not in Jira (nothing to write). A
+ * link that is gone, off, or not pushing, or credentials that don't decrypt,
+ * make Jira unavailable for this write.
+ */
+async function remoteComment(commentId: string): Promise<{
+  comment: CommentRow & { jiraCommentId: string };
+  jiraIssueId: string;
+  resolved: ResolvedLink;
+  client: JiraClient;
+} | null> {
+  const [comment] = await db
+    .select()
+    .from(issueComments)
+    .where(eq(issueComments.id, commentId))
+    .limit(1);
+  const jiraCommentId = comment?.jiraCommentId;
+  if (!comment || !jiraCommentId) return null;
+  const [issue] = await db
+    .select({ jiraIssueId: issues.jiraIssueId, projectId: issues.projectId })
+    .from(issues)
+    .where(eq(issues.id, comment.issueId))
+    .limit(1);
+  if (!issue?.jiraIssueId) {
+    throw new JiraWriteRefusedError("jiraUnavailable");
+  }
+  const resolved = await resolveLink(issue.projectId).catch((error) => {
+    throw writeRefusal(error);
+  });
+  if (!(resolved?.link.enabled && resolved.link.pushEnabled)) {
+    throw new JiraWriteRefusedError("jiraUnavailable");
+  }
+  return {
+    comment: { ...comment, jiraCommentId },
+    jiraIssueId: issue.jiraIssueId,
+    resolved,
+    client: new JiraClient(resolved.credentials),
+  };
+}
+
+/**
+ * Write a comment edit to Jira before it is stored: `body` is the new
+ * Markdown, sent through the same conversion and attribution as the first
+ * push. A comment not in Jira is a no-op. Throws JiraWriteRefusedError.
+ */
+export async function pushCommentEdit(
+  commentId: string,
+  body: string
+): Promise<void> {
+  try {
+    const remote = await remoteComment(commentId);
+    if (!remote) return;
+    const { richText } = await jiraCommentBody(
+      { ...remote.comment, body },
+      remote.resolved,
+      REPLY_PUSH_MODE
+    );
+    await remote.client.updateComment(
+      remote.jiraIssueId,
+      remote.comment.jiraCommentId,
+      richText,
+      { timeoutMs: COMMENT_WRITE_TIMEOUT_MS }
+    );
+  } catch (error) {
+    throw writeRefusal(error);
+  }
+}
+
+/**
+ * Delete a comment in Jira before it is deleted (or tombstoned) here. Jira
+ * having no such comment any more (404) counts as deleted. A comment not in
+ * Jira is a no-op. Throws JiraWriteRefusedError.
+ */
+export async function pushCommentDelete(commentId: string): Promise<void> {
+  try {
+    const remote = await remoteComment(commentId);
+    if (!remote) return;
+    await remote.client.deleteComment(
+      remote.jiraIssueId,
+      remote.comment.jiraCommentId,
+      { timeoutMs: COMMENT_WRITE_TIMEOUT_MS }
+    );
+  } catch (error) {
+    if (error instanceof JiraError && error.status === 404) return;
+    throw writeRefusal(error);
+  }
 }

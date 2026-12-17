@@ -317,6 +317,23 @@ describe("adapter parity", () => {
     );
   });
 
+  it("offers editing and deleting one's own comment in both adapters, delete approved", () => {
+    expect(routeActionMap["POST /api/issues/update-comment"]).toBe(
+      "issues.updateComment"
+    );
+    expect(routeActionMap["POST /api/issues/delete-comment"]).toBe(
+      "issues.deleteComment"
+    );
+    for (const id of ["issues.updateComment", "issues.deleteComment"]) {
+      expect(mcpActionIds("engineer").has(id), id).toBe(true);
+      expect(assistantActionIds("engineer").has(id), id).toBe(true);
+    }
+    const byId = (id: string) => listActions().find((def) => def.id === id);
+    expect(byId("issues.updateComment")?.risk).toBe("write");
+    // Irreversible: the agent waits for the person's approval.
+    expect(byId("issues.deleteComment")?.risk).toBe("destructive");
+  });
+
   it("names find_actions as the Assistant's one adapter meta-tool", () => {
     expect(adapterToolExclusions.map((e) => e.tool)).toEqual(["find_actions"]);
     expect(adapterToolExclusions[0]?.reason.length).toBeGreaterThan(20);

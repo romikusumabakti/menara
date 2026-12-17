@@ -2336,7 +2336,14 @@
     "jiraAccountUnknown": "لا يوجد في Jira حساب بهذا المعرّف.",
     "jiraAccountCheckFailed": "تعذّر الوصول إلى Jira للتحقق من هذا المعرّف. حاول مرة أخرى.",
     "jiraAccountUpdated": "تم تحديث حساب Jira",
-    "invalidEmoji": "يجب أن يكون التفاعل رمزًا تعبيريًا واحدًا بالضبط."
+    "invalidEmoji": "يجب أن يكون التفاعل رمزًا تعبيريًا واحدًا بالضبط.",
+    "commentNotAuthor": "يمكن لكاتب التعليق فقط تعديله أو حذفه.",
+    "commentPushDisabled": "هذا التعليق متزامن مع Jira، وهذا المشروع لا يرسل التغييرات إلى Jira. عدّله أو احذفه في Jira.",
+    "commentDeleted": "تم حذف هذا التعليق.",
+    "jiraCommentRefused": "رفض Jira التغيير، لذا لم يتغير شيء. عدّل التعليق أو احذفه في Jira.",
+    "jiraUnavailable": "تعذّر الوصول إلى Jira، لذا لم يتغير شيء. حاول مرة أخرى، أو أجرِ التغيير في Jira.",
+    "commentEmpty": "لا يمكن أن يكون التعليق فارغًا.",
+    "commentTooLong": "يجب ألا يتجاوز التعليق 20,000 حرف."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -5383,7 +5390,9 @@
       "delete_jira_connection": "حذف موقع Jira",
       "test_jira_connection": "اختبار بيانات اعتماد Jira",
       "add_comment_reaction": "التفاعل مع تعليق",
-      "remove_comment_reaction": "إزالة تفاعل من تعليق"
+      "remove_comment_reaction": "إزالة تفاعل من تعليق",
+      "update_issue_comment": "تعديل تعليق",
+      "delete_issue_comment": "حذف تعليق"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5916,7 +5925,9 @@
       "list": "عرض المشكلات",
       "bulkUpdate": "تعديل مشكلات دفعة واحدة",
       "addReaction": "التفاعل مع تعليق",
-      "removeReaction": "إزالة تفاعل من تعليق"
+      "removeReaction": "إزالة تفاعل من تعليق",
+      "updateComment": "تعديل تعليق",
+      "deleteComment": "حذف تعليق"
     },
     "savedViews": {
       "list": "عرض طرق العرض المحفوظة",

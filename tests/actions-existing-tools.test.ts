@@ -269,6 +269,8 @@ const NEW_ISSUE_AREA_TOOLS = [
   "get_mock_time",
   "add_comment_reaction",
   "remove_comment_reaction",
+  "update_issue_comment",
+  "delete_issue_comment",
 ];
 const NEW_KNOWLEDGE_TOOLS = [
   "list_knowledge_collections",

@@ -48,9 +48,11 @@ import {
 import {
   addCommentReactionFor,
   bulkDeleteIssuesFor,
+  deleteCommentFor,
   deleteIssueFor,
   removeCommentReactionFor,
   setIssueStatusFor,
+  updateCommentFor,
 } from "@/server/services/issues";
 import {
   getJiraLinkFor,
@@ -759,6 +761,66 @@ const reactionActions = [
   }),
 ];
 
+// Editing and deleting the person's own comment, as on the issue page: the
+// author only (an admin gets no extra right), never a deleted one, and a comment
+// that is in Jira only while the project's link pushes. Jira takes the
+// change first; a refusal changes nothing. Deleting cannot be undone
+// (approval).
+const commentId = z
+  .uuid()
+  .describe("The comment's id, from get_issue (a reply's id works too)");
+
+const commentEditActions = [
+  issueAreaAction({
+    id: "issues.updateComment",
+    mcpName: "update_issue_comment",
+    mcpTitle: "Edit a comment",
+    description:
+      "Replace the text of one of the person's own comments on an issue (Markdown, mentions as [@Name](/people/<id>)). Only the comment's author may; a comment synced with Jira is changed in Jira first, and only while the project's Jira link sends changes back (else refused, coded commentPushDisabled). If Jira refuses (jiraCommentRefused) or cannot be reached (jiraUnavailable), nothing changes. People newly mentioned are notified.",
+    input: z.object({
+      key: issueKey,
+      commentId,
+      body: z
+        .string()
+        .trim()
+        .min(1)
+        .max(20_000)
+        .describe("The comment's new text, in Markdown"),
+    }),
+    permission: ISSUE_WRITE,
+    risk: "write",
+    target: issueTarget,
+    params: (input) => ({ issue: input.key }),
+    run: async (scope, input) => {
+      const issue = await issueOf(scope, input.key);
+      const { editedAt } = await updateCommentFor(
+        scope,
+        input.commentId,
+        input.body,
+        issue.id
+      );
+      return { issue: issue.key, commentId: input.commentId, editedAt };
+    },
+  }),
+  issueAreaAction({
+    id: "issues.deleteComment",
+    mcpName: "delete_issue_comment",
+    mcpTitle: "Delete a comment",
+    description:
+      "Delete one of the person's own comments on an issue, for good. A comment with replies stays as \"Comment deleted\" so its thread is kept; its reactions and attached files go. Only the comment's author may; a comment synced with Jira is deleted in Jira first (same rules and refusals as update_issue_comment). Waits for the person's approval.",
+    input: z.object({ key: issueKey, commentId }),
+    permission: ISSUE_WRITE,
+    risk: "destructive",
+    target: issueTarget,
+    params: (input) => ({ issue: input.key }),
+    run: async (scope, input) => {
+      const issue = await issueOf(scope, input.key);
+      const { mode } = await deleteCommentFor(scope, input.commentId, issue.id);
+      return { issue: issue.key, commentId: input.commentId, mode };
+    },
+  }),
+];
+
 const attachmentId = z
   .uuid()
   .describe("The attachment's id, from list_issue_attachments");
@@ -883,4 +945,5 @@ export const ISSUE_ACTIONS: AnyActionDefinition[] = [
   ...jiraActions,
   ...attachmentActions,
   ...reactionActions,
+  ...commentEditActions,
 ];

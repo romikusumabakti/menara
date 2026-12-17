@@ -317,6 +317,19 @@ export async function removeCommentReaction(
   );
 }
 
+/**
+ * Edit or delete one's own comment. A refusal rejects (ApiError, with its
+ * code: commentNotAuthor, commentPushDisabled, commentDeleted,
+ * jiraCommentRefused, jiraUnavailable, …); nothing changed then.
+ */
+export async function updateComment(body: Body<"update-comment">) {
+  return parseResponse(routes["update-comment"].$post({ json: body }));
+}
+
+export async function deleteComment(body: Body<"delete-comment">) {
+  return parseResponse(routes["delete-comment"].$post({ json: body }));
+}
+
 export async function createIssue(data: Body<"create-issue">["data"]) {
   return orFailure(
     () => parseResponse(routes["create-issue"].$post({ json: { data } })),

@@ -415,6 +415,8 @@ const WRITE_TOOLS = [
   "add_issue_comment",
   "add_comment_reaction",
   "remove_comment_reaction",
+  "update_issue_comment",
+  "delete_issue_comment",
   "bulk_update_issues",
   "record_test_run",
   "create_document",

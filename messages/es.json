@@ -2336,7 +2336,14 @@
     "jiraAccountUnknown": "Jira no tiene ninguna cuenta con este ID.",
     "jiraAccountCheckFailed": "No se pudo contactar con Jira para comprobar este ID. Inténtalo de nuevo.",
     "jiraAccountUpdated": "Cuenta de Jira actualizada",
-    "invalidEmoji": "Una reacción debe ser exactamente un emoji."
+    "invalidEmoji": "Una reacción debe ser exactamente un emoji.",
+    "commentNotAuthor": "Solo el autor del comentario puede editarlo o eliminarlo.",
+    "commentPushDisabled": "Este comentario está sincronizado con Jira y este proyecto no envía cambios a Jira. Edítalo o elimínalo en Jira.",
+    "commentDeleted": "Este comentario se eliminó.",
+    "jiraCommentRefused": "Jira rechazó el cambio, así que no se cambió nada. Edita o elimina el comentario en Jira.",
+    "jiraUnavailable": "No se pudo contactar con Jira, así que no se cambió nada. Inténtalo de nuevo o haz el cambio en Jira.",
+    "commentEmpty": "Un comentario no puede estar vacío.",
+    "commentTooLong": "El comentario debe tener 20.000 caracteres como máximo."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -5383,7 +5390,9 @@
       "delete_jira_connection": "Eliminar un sitio de Jira",
       "test_jira_connection": "Probar credenciales de Jira",
       "add_comment_reaction": "Reaccionar a un comentario",
-      "remove_comment_reaction": "Quitar una reacción de un comentario"
+      "remove_comment_reaction": "Quitar una reacción de un comentario",
+      "update_issue_comment": "Editar un comentario",
+      "delete_issue_comment": "Eliminar un comentario"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5916,7 +5925,9 @@
       "list": "Listar incidencias",
       "bulkUpdate": "Cambiar incidencias en bloque",
       "addReaction": "Reaccionar a un comentario",
-      "removeReaction": "Quitar una reacción de un comentario"
+      "removeReaction": "Quitar una reacción de un comentario",
+      "updateComment": "Editar un comentario",
+      "deleteComment": "Eliminar un comentario"
     },
     "savedViews": {
       "list": "Listar vistas guardadas",

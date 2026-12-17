@@ -519,6 +519,13 @@ export async function syncAttachments(
  * comment that merely starts like the attribution line (or one another
  * instance pushed) stays `jira`. Only when Jira sends no creation time does
  * the attribution line decide (`menara`), else the row keeps its origin.
+ *
+ * Edits and deletes made in Menara: a deleted row (`deleted_at`, a tombstone
+ * kept for its replies) is never updated, pruned or inserted again, whether
+ * Jira still lists the comment or not. A `jira` row's `edited_at` follows
+ * Jira's `updated` when it differs from `created`; a Menara edit of a `jira`
+ * row (stored after Jira took it) keeps its body against a listing that is
+ * not newer than the edit.
  */
 async function syncComments(
   ctx: SyncContext,
@@ -551,6 +558,15 @@ async function syncComments(
       : hasAttribution(markdown)
         ? sql`'menara'`
         : sql`${issueComments.origin}`;
+    // Jira's last edit time, when the comment was edited there.
+    const remoteEditedAt =
+      comment.updated &&
+      comment.created &&
+      Date.parse(comment.updated) !== Date.parse(comment.created)
+        ? new Date(comment.updated)
+        : null;
+    // A Menara edit at or after Jira's last edit wins over the listing.
+    const keepLocalEdit = sql`${issueComments.editedAt} is not null and (excluded.edited_at is null or ${issueComments.editedAt} >= excluded.edited_at)`;
     await db
       .insert(issueComments)
       .values({
@@ -560,6 +576,7 @@ async function syncComments(
         createdAt: comment.created ? new Date(comment.created) : new Date(),
         jiraCommentId: comment.id,
         origin: "jira",
+        editedAt: remoteEditedAt,
       })
       .onConflictDoUpdate({
         target: issueComments.jiraCommentId,
@@ -572,10 +589,13 @@ async function syncComments(
         // existing one is never replaced, or a comment written in Menara
         // would turn into the token owner's after its first round trip.
         set: {
-          body: sql`case when (${origin}) = 'menara' then ${issueComments.body} else excluded.body end`,
+          body: sql`case when (${origin}) = 'menara' or (${keepLocalEdit}) then ${issueComments.body} else excluded.body end`,
           origin,
           authorId: sql`coalesce(${issueComments.authorId}, excluded.author_id)`,
+          editedAt: sql`case when (${origin}) = 'jira' then greatest(${issueComments.editedAt}, excluded.edited_at) else ${issueComments.editedAt} end`,
         },
+        // A tombstone stays as Menara left it.
+        setWhere: isNull(issueComments.deletedAt),
       });
   }
 
@@ -593,6 +613,7 @@ async function syncComments(
         eq(issueComments.issueId, issueId),
         eq(issueComments.origin, "jira"),
         isNotNull(issueComments.jiraCommentId),
+        isNull(issueComments.deletedAt),
         seen.size > 0
           ? notInArray(issueComments.jiraCommentId, [...seen])
           : undefined
@@ -617,9 +638,15 @@ async function linkReplies(
       jiraCommentId: issueComments.jiraCommentId,
       origin: issueComments.origin,
       parentId: issueComments.parentId,
+      deletedAt: issueComments.deletedAt,
     })
     .from(issueComments)
     .where(eq(issueComments.issueId, issueId));
+  // A reply under a tombstone stays there: Jira no longer has the root, so
+  // what it now says about the reply's parent is not news.
+  const tombstones = new Set(
+    rows.filter((row) => row.deletedAt).map((row) => row.id)
+  );
   const byJiraId = new Map(
     rows
       .filter((row) => row.jiraCommentId)
@@ -649,6 +676,8 @@ async function linkReplies(
   for (const row of rows) {
     if (row.origin !== "jira" || !row.jiraCommentId) continue;
     if (!remoteParent.has(row.jiraCommentId)) continue;
+    if (row.deletedAt) continue;
+    if (row.parentId && tombstones.has(row.parentId)) continue;
     const direct = parentOf.get(row.id);
     const root = direct ? rootOf(direct) : null;
     const parentId = root && root !== row.id ? root : null;

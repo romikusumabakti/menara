@@ -2709,7 +2709,7 @@
       "cardMenu": "Issue actions for {key}",
       "moveTo": "Move to",
       "moved": "Moved to {status}",
-      "expand": "Expand {status}",
+      "expand": "Expand {status} ({count})",
       "collapse": "Collapse {status}",
       "loadMore": "Load more",
       "loadingMore": "Loading more…",

@@ -2709,7 +2709,7 @@
       "cardMenu": "Acciones de la incidencia {key}",
       "moveTo": "Mover a",
       "moved": "Movida a {status}",
-      "expand": "Expandir {status}",
+      "expand": "Expandir {status} ({count})",
       "collapse": "Contraer {status}",
       "loadMore": "Cargar más",
       "loadingMore": "Cargando más…",

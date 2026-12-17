@@ -2709,7 +2709,7 @@
       "cardMenu": "Tindakan untuk isu {key}",
       "moveTo": "Pindahkan ke",
       "moved": "Dipindahkan ke {status}",
-      "expand": "Bentangkan {status}",
+      "expand": "Bentangkan {status} ({count})",
       "collapse": "Ciutkan {status}",
       "loadMore": "Muat lagi",
       "loadingMore": "Memuat lagi…",

@@ -2709,7 +2709,7 @@
       "cardMenu": "إجراءات المشكلة {key}",
       "moveTo": "نقل إلى",
       "moved": "تم النقل إلى {status}",
-      "expand": "توسيع {status}",
+      "expand": "توسيع {status} ({count})",
       "collapse": "طي {status}",
       "loadMore": "تحميل المزيد",
       "loadingMore": "جارٍ تحميل المزيد…",

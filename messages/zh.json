@@ -2709,7 +2709,7 @@
       "cardMenu": "问题 {key} 的操作",
       "moveTo": "移动到",
       "moved": "已移动到{status}",
-      "expand": "展开{status}",
+      "expand": "展开{status}（{count}）",
       "collapse": "折叠{status}",
       "loadMore": "加载更多",
       "loadingMore": "正在加载更多…",

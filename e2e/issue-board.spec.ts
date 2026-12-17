@@ -169,7 +169,7 @@ test.describe("long board", () => {
     await expect(strip).toContainText("Resolved");
     await expect(strip).toContainText("1");
     await expect(page.locator('[data-board-collapsed="closed"]')).toBeVisible();
-    await strip.getByRole("button", { name: "Expand Resolved" }).click();
+    await strip.getByRole("button", { name: "Expand Resolved (1)", exact: true }).click();
     await expect(
       column(page, "resolved").locator("[data-board-card]", {
         hasText: `Done item ${LONG_KEY}`,
@@ -312,7 +312,7 @@ test.describe("long board", () => {
     await expect(page.locator('[data-board-collapsed="closed"]')).toContainText(
       "1"
     );
-    await page.getByRole("button", { name: "Expand Closed" }).click();
+    await page.getByRole("button", { name: "Expand Closed (1)", exact: true }).click();
     await expect(
       column(page, "closed").locator("[data-board-card]", { hasText: title })
     ).toBeVisible();

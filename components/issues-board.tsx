@@ -652,7 +652,11 @@ function CollapsedColumn({
         <button
           type="button"
           aria-expanded={false}
-          aria-label={t("board.expand", { status: t(`status.${status}`) })}
+          // The accessible name carries the count the strip shows.
+          aria-label={t("board.expand", {
+            status: t(`status.${status}`),
+            count: total,
+          })}
           onClick={() => onToggle(status)}
           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 xl:flex-col xl:py-2"
         >

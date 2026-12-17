@@ -188,6 +188,10 @@ describe("issue board columns", () => {
     expect(container.querySelector('[data-board-collapsed="open"]')).toBeNull();
     const expand = strip?.querySelector("button");
     expect(expand?.getAttribute("aria-expanded")).toBe("false");
+    // The accessible name carries the count, not only the status.
+    expect(expand?.getAttribute("aria-label")).toBe(
+      `Expand ${en.issues.status.resolved} (12)`
+    );
     await click(expand);
     expect(onToggleCollapsed).toHaveBeenCalledExactlyOnceWith("resolved");
   });

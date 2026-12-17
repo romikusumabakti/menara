@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { APP_TIMEZONE } from "./lib/timezone";
 
 // Port 3000 is often taken by something else on a dev machine, so the suite's
 // server listens on E2E_PORT (default 3000, which is what CI uses).
@@ -17,6 +18,10 @@ export default defineConfig({
   use: {
     baseURL: origin,
     trace: "retain-on-failure",
+    // The browser runs in the app's zone, as on a dev machine in that zone:
+    // a CI runner on UTC would otherwise show the "Your timezone looks like
+    // UTC" hint above every page and shift every layout measurement.
+    timezoneId: APP_TIMEZONE,
   },
   projects: [
     // Creates the first admin and saves its session; everything else reuses

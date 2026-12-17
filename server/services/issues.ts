@@ -644,14 +644,19 @@ export async function addComment(
 /**
  * The root a reply to `parentCommentId` belongs under: threads are one level
  * deep (Jira's model), so a reply to a reply goes under that reply's root. A
- * parent missing or on another issue is a 404.
+ * parent missing or on another issue is a 404; a tombstone takes no new
+ * replies (409 commentDeleted).
  */
 async function replyRootId(
   issueId: string,
   parentCommentId: string
 ): Promise<string> {
   const [parent] = await db
-    .select({ id: issueComments.id, parentId: issueComments.parentId })
+    .select({
+      id: issueComments.id,
+      parentId: issueComments.parentId,
+      deletedAt: issueComments.deletedAt,
+    })
     .from(issueComments)
     .where(
       and(
@@ -664,7 +669,14 @@ async function replyRootId(
     const t = await getServerTranslator("actionErrors");
     throw new CodedHTTPException(404, "commentNotFound", t("commentNotFound"));
   }
+  if (parent.deletedAt) return commentDeleted();
   return parent.parentId ?? parent.id;
+}
+
+/** A refusal to reply or react to a tombstone ("Comment deleted"). */
+async function commentDeleted(): Promise<never> {
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(409, "commentDeleted", t("commentDeleted"));
 }
 
 /** A refusal for a comment that is missing or the scope cannot see. */
@@ -678,13 +690,16 @@ async function commentNotFound(): Promise<never> {
  * (lib/emoji normalizeEmoji: `❤` and `❤️` are one reaction). `emoji` must be
  * one emoji (else a coded 400), and the comment must exist on an issue the scope can read (on `issueId`,
  * when the caller named the issue). A comment the scope cannot see answers
- * exactly like a missing one, so the refusal never tells it exists.
+ * exactly like a missing one, so the refusal never tells it exists. With
+ * `refuseDeleted` (adding a reaction) a tombstone is refused, coded
+ * commentDeleted; taking a reaction back stays a no-op there.
  */
 async function reactableComment(
   scope: AccessScope,
   commentId: string,
   emoji: string,
-  issueId?: string
+  issueId?: string,
+  { refuseDeleted = false }: { refuseDeleted?: boolean } = {}
 ): Promise<string> {
   const stored = normalizeEmoji(emoji);
   if (stored === null) {
@@ -693,7 +708,11 @@ async function reactableComment(
   }
   if (!uuidSchema.safeParse(commentId).success) return commentNotFound();
   const [row] = await db
-    .select({ issueId: issueComments.issueId, projectId: issues.projectId })
+    .select({
+      issueId: issueComments.issueId,
+      projectId: issues.projectId,
+      deletedAt: issueComments.deletedAt,
+    })
     .from(issueComments)
     .innerJoin(issues, eq(issues.id, issueComments.issueId))
     .where(eq(issueComments.id, commentId))
@@ -705,6 +724,7 @@ async function reactableComment(
   ) {
     return commentNotFound();
   }
+  if (refuseDeleted && row.deletedAt) return commentDeleted();
   return stored;
 }
 
@@ -726,7 +746,9 @@ export async function addCommentReactionFor(
   emoji: string,
   issueId?: string
 ): Promise<CommentReactionResult> {
-  const stored = await reactableComment(scope, commentId, emoji, issueId);
+  const stored = await reactableComment(scope, commentId, emoji, issueId, {
+    refuseDeleted: true,
+  });
   await db
     .insert(issueCommentReactions)
     .values({ commentId, userId: scope.userId, emoji: stored })

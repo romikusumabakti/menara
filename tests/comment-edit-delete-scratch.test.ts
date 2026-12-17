@@ -668,6 +668,46 @@ describe.skipIf(!enabled)("comment edit and delete on Postgres", () => {
         reason: "not-linked",
       });
     });
+
+    it("refuses new reactions and replies on a tombstone, coded commentDeleted", async () => {
+      const {
+        addCommentFor,
+        addCommentReactionFor,
+        removeCommentReactionFor,
+        deleteCommentFor,
+      } = await service();
+      const issue = await seedIssue();
+      const root = await seedComment(issue.id);
+      const reply = await seedComment(issue.id, {
+        parentId: root.id,
+        authorId: BO,
+        body: "Confirmed",
+      });
+      await deleteCommentFor(await scope(ADA), root.id);
+      const bo = await scope(BO);
+      expect(await refusal(addCommentReactionFor(bo, root.id, "👍"))).toEqual({
+        status: 409,
+        code: "commentDeleted",
+      });
+      expect(
+        await refusal(addCommentFor(bo, issue.id, "Me too", undefined, root.id))
+      ).toEqual({ status: 409, code: "commentDeleted" });
+      // Taking a reaction back is still a harmless no-op.
+      expect(await removeCommentReactionFor(bo, root.id, "👍")).toEqual({
+        success: true,
+        reactions: [],
+      });
+      // The live replies under it still take reactions.
+      expect(
+        (await addCommentReactionFor(bo, reply.id, "👍")).reactions
+      ).toHaveLength(1);
+      expect(
+        await d
+          .select()
+          .from(schema.issueComments)
+          .where(eq(schema.issueComments.issueId, issue.id))
+      ).toHaveLength(2);
+    });
   });
 
   describe("sync", () => {

@@ -164,7 +164,12 @@ test("register services, add them to a project, target one, then create an envir
   const target = page.getByRole("dialog", { name: "Add deploy target" });
   await pick(page, "target-component", new RegExp(`^${API}`));
   await pick(page, "target-server", SERVER_NAME);
-  await target.locator("#target-source-branch").fill("main");
+  // The branch is picked from the repository's branches (stubbed: no forge
+  // here).
+  await page.route("**/api/ci-connections/*/branches*", (route) =>
+    route.fulfill({ json: { branches: ["main", "development"] } })
+  );
+  await pick(page, "target-source-branch", "main");
   await target.locator("#target-deploy-dir").fill("/opt/kestrel");
   await target.locator("#target-services").fill("api");
   await target.getByRole("button", { name: "Add target" }).click();

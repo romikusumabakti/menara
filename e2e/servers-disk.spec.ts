@@ -53,6 +53,10 @@ test("a critical disk shows in the servers list and on the server page", async (
   }
 
   await page.goto("/en/servers");
+  // The list fills the page and renders only the rows in view: with the
+  // servers earlier specs created, this one can sit past them. Search for it,
+  // as a person would.
+  await page.getByPlaceholder("Search by name").fill(name);
   const row = page.getByRole("row").filter({ hasText: name });
   await expect(row.locator('[data-disk-status="critical"]')).toBeVisible();
   await expect(row.getByText("1 GB free")).toBeVisible();

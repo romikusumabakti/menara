@@ -69,6 +69,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/integrations/jira/save-jira-link": "jira.link",
   "POST /api/integrations/jira/unlink-jira-project": "jira.unlink",
   "POST /api/integrations/jira/sync-jira-project-now": "jira.sync",
+  "POST /api/integrations/jira/import-jira-history": "jira.importHistory",
   "POST /api/integrations/jira/refresh-jira-status-map":
     "jira.refreshStatusMap",
 

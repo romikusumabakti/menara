@@ -739,6 +739,7 @@ describe.skipIf(!enabled)("comment edit and delete on Postgres", () => {
         full: false,
         client: {
           baseUrl: "https://acme.example.com",
+          getChangelog: async () => ({ values: [], isLast: true }),
           getComments: async () => ({
             comments: remoteComments,
             complete: true,

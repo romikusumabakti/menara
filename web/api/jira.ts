@@ -140,6 +140,18 @@ export async function syncJiraProjectNow(
   );
 }
 
+export async function importJiraHistory(
+  projectId: Body<"import-jira-history">["projectId"]
+) {
+  return orFailure(
+    () =>
+      parseResponse(
+        routes["import-jira-history"].$post({ json: { projectId } })
+      ),
+    (message) => ({ success: false, message }) as const
+  );
+}
+
 export type JiraConnectionRow = Awaited<
   ReturnType<typeof getJiraConnections>
 >[number];

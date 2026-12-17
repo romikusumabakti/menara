@@ -113,6 +113,7 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
       full: false,
       client: {
         baseUrl: "https://acme.atlassian.net",
+        getChangelog: async () => ({ values: [], isLast: true }),
         getComments: async () => ({
           comments: remoteComments,
           complete,
@@ -395,6 +396,7 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
             ]
           : [];
       },
+      getChangelog: async () => ({ values: [], isLast: true }),
       getComments: async () => ({ comments: remoteComments, complete: true }),
     };
     remoteComments = [
@@ -470,6 +472,8 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
             maxResults: 50,
             total: 0,
           });
+        if (pathname.endsWith(`/issue/${REMOTE_ISSUE}/changelog`))
+          return Response.json({ values: [], isLast: true });
         return Response.json([]);
       })
     );

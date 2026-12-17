@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "Gagal menghapus tautan Jira",
     "jiraNotLinked": "Proyek ini belum tertaut ke Jira",
     "jiraSyncQueued": "Sinkronisasi diantrikan",
+    "jiraHistoryImportQueued": "Impor riwayat masuk antrean",
     "zoneCreated": "Zone ditambahkan",
     "zoneCreateFailed": "Gagal menambahkan zone",
     "zoneUpdated": "Zone diperbarui",
@@ -3298,6 +3299,7 @@
     "jiraLinkSaved": "{actor} {created, select, true {menautkan {project} ke proyek Jira {key} di {connection}} other {memperbarui tautan Jira {project} ({key} di {connection})}}",
     "jiraLinkUnlinked": "{actor} melepas tautan {project} dari proyek Jira {key}",
     "jiraLinkSyncRequested": "{actor} meminta sinkronisasi Jira {full, select, true {penuh } other {}}untuk {project}",
+    "jiraLinkHistoryImportRequested": "{actor} meminta impor riwayat Jira untuk {project}",
     "cloudflareZoneCreated": "{actor} menambahkan zona Cloudflare {zone}",
     "cloudflareZoneUpdated": "{actor} mengubah zona Cloudflare {zone} ({changes})",
     "cloudflareZoneDeleted": "{actor} menghapus zona Cloudflare {zone}",
@@ -3436,6 +3438,7 @@
     "pushEnabledDescription": "Kirim judul, deskripsi, status, prioritas, assignee, dan komentar baru. Saat konflik, Jira menang.",
     "syncNow": "Sinkron sekarang",
     "fullResync": "Impor ulang penuh",
+    "importHistory": "Impor riwayat",
     "unlink": "Lepas tautan",
     "unlinkTitle": "Lepas tautan Jira",
     "unlinkDescription": "Hentikan sinkronisasi proyek ini. Isu hasil mirror tetap ada — hanya tautannya yang dihapus, jadi menautkan ulang nanti akan mengimpor dengan bersih.",
@@ -5411,7 +5414,8 @@
       "add_comment_reaction": "Beri reaksi pada komentar",
       "remove_comment_reaction": "Hapus reaksi komentar",
       "update_issue_comment": "Ubah komentar",
-      "delete_issue_comment": "Hapus komentar"
+      "delete_issue_comment": "Hapus komentar",
+      "import_jira_history": "Impor riwayat Jira"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5960,6 +5964,7 @@
       "link": "Tautkan proyek ke Jira",
       "unlink": "Lepas tautan proyek dari Jira",
       "sync": "Sinkronkan proyek dengan Jira",
+      "importHistory": "Impor riwayat Jira",
       "get": "Lihat tautan Jira proyek",
       "refreshStatusMap": "Muat ulang pemetaan status Jira"
     },

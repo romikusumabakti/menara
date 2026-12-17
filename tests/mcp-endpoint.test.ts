@@ -566,6 +566,7 @@ const ADMIN_WRITE_TOOLS = [
   "link_jira_project",
   "unlink_jira_project",
   "sync_jira_project",
+  "import_jira_history",
   // knowledge:manage is admin-only.
   "create_knowledge_collection",
   "update_knowledge_collection",

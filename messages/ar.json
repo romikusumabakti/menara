@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "تعذّر حذف ربط Jira",
     "jiraNotLinked": "هذا المشروع غير مرتبط بـ Jira",
     "jiraSyncQueued": "تمت جدولة المزامنة",
+    "jiraHistoryImportQueued": "تمت جدولة استيراد السجل",
     "zoneCreated": "تمت إضافة النطاق",
     "zoneCreateFailed": "تعذّرت إضافة النطاق",
     "zoneUpdated": "تم تحديث النطاق",
@@ -3298,6 +3299,7 @@
     "jiraLinkSaved": "{created, select, true {ربط {actor} المشروع {project} بمشروع Jira ‏{key} على {connection}} other {حدّث {actor} ربط Jira للمشروع {project} ({key} على {connection})}}",
     "jiraLinkUnlinked": "فصل {actor} المشروع {project} عن مشروع Jira ‏{key}",
     "jiraLinkSyncRequested": "طلب {actor} مزامنة Jira {full, select, true {كاملة } other {}}للمشروع {project}",
+    "jiraLinkHistoryImportRequested": "طلب {actor} استيراد سجل Jira للمشروع {project}",
     "cloudflareZoneCreated": "أضاف {actor} نطاق Cloudflare ‏{zone}",
     "cloudflareZoneUpdated": "غيّر {actor} نطاق Cloudflare ‏{zone} ({changes})",
     "cloudflareZoneDeleted": "حذف {actor} نطاق Cloudflare ‏{zone}",
@@ -3436,6 +3438,7 @@
     "pushEnabledDescription": "إرسال العنوان والوصف والحالة والأولوية والمسؤول والتعليقات الجديدة. عند التعارض تفوز Jira.",
     "syncNow": "مزامنة الآن",
     "fullResync": "استيراد كامل",
+    "importHistory": "استيراد السجل",
     "unlink": "فك الربط",
     "unlinkTitle": "فك ربط Jira",
     "unlinkDescription": "إيقاف مزامنة هذا المشروع. تبقى المهام المنسوخة — يُحذف الربط فقط، لذا يمكن إعادة الربط لاحقًا واستيرادها بنظافة.",
@@ -5411,7 +5414,8 @@
       "add_comment_reaction": "التفاعل مع تعليق",
       "remove_comment_reaction": "إزالة تفاعل من تعليق",
       "update_issue_comment": "تعديل تعليق",
-      "delete_issue_comment": "حذف تعليق"
+      "delete_issue_comment": "حذف تعليق",
+      "import_jira_history": "استيراد سجل Jira"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5960,6 +5964,7 @@
       "link": "ربط مشروع بـ Jira",
       "unlink": "إلغاء ربط مشروع بـ Jira",
       "sync": "مزامنة مشروع مع Jira",
+      "importHistory": "استيراد سجل Jira",
       "get": "عرض ربط مشروع بـ Jira",
       "refreshStatusMap": "تحديث خريطة حالات Jira"
     },

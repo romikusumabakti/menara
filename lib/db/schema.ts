@@ -2747,6 +2747,13 @@ export const jiraProjectLinks = pgTable(
     lastSyncAt: timestamp("last_sync_at"),
     lastSyncStatus: jiraSyncStatusEnum("last_sync_status"),
     lastSyncError: text("last_sync_error"),
+    // The changelog backfill (lib/jira/changelog-backfill.ts) walks the
+    // project's mirrored issues by id: the last issue it finished, so a run
+    // that failed resumes after it. null = start from the first issue.
+    changelogBackfillCursor: uuid("changelog_backfill_cursor"),
+    // When the backfill last finished; null = never, which is what starts it
+    // after the next sweep.
+    changelogBackfilledAt: timestamp("changelog_backfilled_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

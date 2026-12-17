@@ -126,6 +126,12 @@ export type JobMap = {
   "jira/push.comment": {
     commentId: string;
   };
+  // Import the changelog of every mirrored issue of a project into
+  // issue_events (lib/jira/changelog-backfill.ts). Resumes from the cursor
+  // stored on the link.
+  "jira/changelog.backfill": {
+    projectId: string;
+  };
   // --- Menara deploy ---
   // Roll a deployment out. Carries only ids; the target, tag and SSH
   // credentials are re-read in the worker.

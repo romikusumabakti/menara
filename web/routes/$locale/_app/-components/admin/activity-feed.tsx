@@ -816,6 +816,11 @@ function message(
         project: String(d.project),
         full: String(d.full),
       });
+    case "jiraLink.historyImportRequested":
+      return t("jiraLinkHistoryImportRequested", {
+        actor,
+        project: String(d.project),
+      });
     case "cloudflareZone.created":
       return t("cloudflareZoneCreated", { actor, zone: String(d.zone) });
     case "cloudflareZone.updated":

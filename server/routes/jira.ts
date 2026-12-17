@@ -18,6 +18,7 @@ import {
   getJiraConnections,
   getJiraLink,
   getJiraWebhookUrl,
+  importJiraHistory,
   refreshJiraStatusMap,
   saveJiraLink,
   syncJiraProjectNow,
@@ -103,6 +104,9 @@ export const jiraRouter = sessionRouter()
       const { projectId, full } = c.req.valid("json");
       return c.json(await syncJiraProjectNow(projectId, full));
     }
+  )
+  .post("/import-jira-history", projectIdBody, async (c) =>
+    c.json(await importJiraHistory(c.req.valid("json").projectId))
   );
 
 // Events worth acting on. Everything else (worklogs, sprints, project config)

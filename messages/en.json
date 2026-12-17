@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "Failed to remove the Jira link",
     "jiraNotLinked": "This project is not linked to Jira",
     "jiraSyncQueued": "Sync queued",
+    "jiraHistoryImportQueued": "History import queued",
     "zoneCreated": "Zone added",
     "zoneCreateFailed": "Could not add the zone",
     "zoneUpdated": "Zone updated",
@@ -3298,6 +3299,7 @@
     "jiraLinkSaved": "{actor} {created, select, true {linked {project} to the Jira project {key} on {connection}} other {updated the Jira link of {project} ({key} on {connection})}}",
     "jiraLinkUnlinked": "{actor} unlinked {project} from the Jira project {key}",
     "jiraLinkSyncRequested": "{actor} requested a {full, select, true {full } other {}}Jira sync of {project}",
+    "jiraLinkHistoryImportRequested": "{actor} requested a Jira history import of {project}",
     "cloudflareZoneCreated": "{actor} added the Cloudflare zone {zone}",
     "cloudflareZoneUpdated": "{actor} changed the Cloudflare zone {zone} ({changes})",
     "cloudflareZoneDeleted": "{actor} deleted the Cloudflare zone {zone}",
@@ -3436,6 +3438,7 @@
     "pushEnabledDescription": "Push title, description, status, priority, assignee, and new comments. Jira wins on conflict.",
     "syncNow": "Sync now",
     "fullResync": "Full re-import",
+    "importHistory": "Import history",
     "unlink": "Unlink",
     "unlinkTitle": "Unlink Jira",
     "unlinkDescription": "Stop syncing this project. Mirrored issues stay — only the link is removed, so relinking later re-imports cleanly.",
@@ -5411,7 +5414,8 @@
       "add_comment_reaction": "React to a comment",
       "remove_comment_reaction": "Remove a comment reaction",
       "update_issue_comment": "Edit a comment",
-      "delete_issue_comment": "Delete a comment"
+      "delete_issue_comment": "Delete a comment",
+      "import_jira_history": "Import Jira history"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5960,6 +5964,7 @@
       "link": "Link a project to Jira",
       "unlink": "Unlink a project from Jira",
       "sync": "Sync a project with Jira",
+      "importHistory": "Import Jira history",
       "get": "Get a project's Jira link",
       "refreshStatusMap": "Refresh the Jira status map"
     },

@@ -658,6 +658,14 @@ const ACTIONS: Record<string, Expected> = {
     input: { project: "ACME", full: true },
     params: { project: "ACME", full: "true" },
   },
+  "jira.importHistory": {
+    tool: "import_jira_history",
+    permission: INTEGRATION_MANAGE,
+    risk: "write",
+    strong: true,
+    input: { project: "ACME" },
+    params: { project: "ACME" },
+  },
   "attachments.list": {
     tool: "list_issue_attachments",
     permission: PROJECT_READ,

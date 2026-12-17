@@ -735,6 +735,7 @@ const JIRA_LINK_TOOLS = [
   "link_jira_project",
   "unlink_jira_project",
   "sync_jira_project",
+  "import_jira_history",
 ];
 
 // Batch 12b's people tools: org rights, strong ones included (a strong

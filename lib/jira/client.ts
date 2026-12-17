@@ -2,17 +2,20 @@ import type { z } from "zod";
 import {
   ISSUE_FIELDS,
   type JiraAttachmentMeta,
+  type JiraChangelogEntry,
   type JiraComment,
   type JiraCreateMetaField,
   type JiraIssue,
   jiraAccountListSchema,
   jiraAccountSchema,
+  jiraChangelogPageSchema,
   jiraCommentPageSchema,
   jiraCommentSchema,
   jiraCreatedIssueSchema,
   jiraCreateMetaFieldsSchema,
   jiraCreateMetaIssueTypesSchema,
   jiraIssueAttachmentsSchema,
+  jiraIssueChangelogSchema,
   jiraIssueSchema,
   jiraMyselfSchema,
   jiraProjectSchema,
@@ -471,6 +474,47 @@ export class JiraClient {
       if (done) return { comments, complete: true, total };
     }
     return { comments, complete: false, total };
+  }
+
+  /**
+   * One page of an issue's changelog, oldest first, starting at `startAt`.
+   *
+   * Cloud pages `GET /issue/{id}/changelog` by offset (100 per page). Data
+   * Center has no such endpoint in every supported version, so it reads the
+   * histories inline with `GET /issue/{id}?expand=changelog`, which returns the
+   * whole history in one answer: page 0 is everything and the last page.
+   */
+  async getChangelog(
+    issueId: string,
+    startAt: number
+  ): Promise<{ values: JiraChangelogEntry[]; isLast: boolean }> {
+    if (this.flavor === "datacenter") {
+      if (startAt > 0) return { values: [], isLast: true };
+      const issue = await this.request(
+        `/issue/${encodeURIComponent(issueId)}`,
+        {
+          // Any one field: the answer is wanted for its changelog only.
+          query: { expand: "changelog", fields: "summary" },
+          schema: jiraIssueChangelogSchema,
+        }
+      );
+      return { values: issue.changelog?.histories ?? [], isLast: true };
+    }
+    const page = await this.request(
+      `/issue/${encodeURIComponent(issueId)}/changelog`,
+      {
+        query: { startAt, maxResults: PAGE_SIZE },
+        schema: jiraChangelogPageSchema,
+      }
+    );
+    const read = startAt + page.values.length;
+    const isLast =
+      page.values.length === 0 ||
+      (page.isLast ??
+        (page.total != null
+          ? read >= page.total
+          : page.values.length < (page.maxResults ?? PAGE_SIZE)));
+    return { values: page.values, isLast };
   }
 
   /** The issue's attachment list (metadata only), from its `attachment` field. */

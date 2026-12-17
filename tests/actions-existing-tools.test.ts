@@ -259,6 +259,7 @@ const NEW_ISSUE_AREA_TOOLS = [
   "link_jira_project",
   "unlink_jira_project",
   "sync_jira_project",
+  "import_jira_history",
   "list_issue_attachments",
   "list_issue_test_runs",
   "read_issue_attachment",

@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "移除 Jira 关联失败",
     "jiraNotLinked": "本项目尚未关联 Jira",
     "jiraSyncQueued": "同步已加入队列",
+    "jiraHistoryImportQueued": "历史导入已排队",
     "zoneCreated": "已添加区域",
     "zoneCreateFailed": "无法添加区域",
     "zoneUpdated": "已更新区域",
@@ -3298,6 +3299,7 @@
     "jiraLinkSaved": "{actor} {created, select, true {将 {project} 关联到 {connection} 上的 Jira 项目 {key}} other {更新了 {project} 的 Jira 关联（{connection} 上的 {key}）}}",
     "jiraLinkUnlinked": "{actor} 取消了 {project} 与 Jira 项目 {key} 的关联",
     "jiraLinkSyncRequested": "{actor} 请求对 {project} 进行{full, select, true {完整的 } other {}}Jira 同步",
+    "jiraLinkHistoryImportRequested": "{actor} 请求导入 {project} 的 Jira 历史",
     "cloudflareZoneCreated": "{actor} 添加了 Cloudflare 区域 {zone}",
     "cloudflareZoneUpdated": "{actor} 修改了 Cloudflare 区域 {zone}（{changes}）",
     "cloudflareZoneDeleted": "{actor} 删除了 Cloudflare 区域 {zone}",
@@ -3436,6 +3438,7 @@
     "pushEnabledDescription": "推送标题、描述、状态、优先级、指派人和新评论。发生冲突时以 Jira 为准。",
     "syncNow": "立即同步",
     "fullResync": "全量重新导入",
+    "importHistory": "导入历史",
     "unlink": "解除关联",
     "unlinkTitle": "解除 Jira 关联",
     "unlinkDescription": "停止同步本项目。已镜像的问题会保留，只移除关联，之后重新关联可以干净地重新导入。",
@@ -5411,7 +5414,8 @@
       "add_comment_reaction": "回应评论",
       "remove_comment_reaction": "移除评论回应",
       "update_issue_comment": "编辑评论",
-      "delete_issue_comment": "删除评论"
+      "delete_issue_comment": "删除评论",
+      "import_jira_history": "导入 Jira 历史"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5960,6 +5964,7 @@
       "link": "将项目关联到 Jira",
       "unlink": "取消项目与 Jira 的关联",
       "sync": "与 Jira 同步项目",
+      "importHistory": "导入 Jira 历史",
       "get": "查看项目的 Jira 关联",
       "refreshStatusMap": "刷新 Jira 状态映射"
     },

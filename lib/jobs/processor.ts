@@ -62,6 +62,11 @@ import { checkAllServersDisk, recordMeasuredDisk } from "@/lib/disk/monitor";
 import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
+import {
+  backfillChangelog,
+  enqueueChangelogBackfill,
+  shouldStartChangelogBackfill,
+} from "@/lib/jira/changelog-backfill";
 import { pushComment, pushIssue } from "@/lib/jira/push";
 import { pullProject, syncIssueById } from "@/lib/jira/sync";
 import { CodedRunFailure } from "@/lib/jobs/coded-run-failure";
@@ -2158,6 +2163,23 @@ async function claimDatabaseRun(
 // Every branch parses `job.data` against the payload contract in
 // lib/jobs/payloads before the handler sees it: BullMQ data is untyped JSON out
 // of Redis, and these handlers build shell pipelines and SQL DDL from it.
+/**
+ * After a sweep: start the changelog backfill when the project never finished
+ * one. Never fails the sweep; the next sweep asks again.
+ */
+async function startChangelogBackfill(projectId: string): Promise<void> {
+  try {
+    if (await shouldStartChangelogBackfill(projectId)) {
+      await enqueueChangelogBackfill(projectId);
+    }
+  } catch (error) {
+    console.error(
+      `Could not start the Jira changelog backfill for ${projectId}:`,
+      error
+    );
+  }
+}
+
 export async function processJob(job: Job): Promise<unknown> {
   const name = normalizeJobName(job.name);
   const raw = migrateLegacyPayload(name, job.data);
@@ -2199,7 +2221,9 @@ export async function processJob(job: Job): Promise<unknown> {
       return handleMockEnvironmentTimeResetLegacy(parseJobPayload(name, raw));
     case "jira/sync.project": {
       const data = parseJobPayload(name, raw);
-      return pullProject(data.projectId, { full: data.full });
+      const outcome = await pullProject(data.projectId, { full: data.full });
+      await startChangelogBackfill(data.projectId);
+      return outcome;
     }
     case "jira/issue.changed": {
       const data = parseJobPayload(name, raw);
@@ -2211,6 +2235,8 @@ export async function processJob(job: Job): Promise<unknown> {
     }
     case "jira/push.comment":
       return pushComment(parseJobPayload(name, raw).commentId);
+    case "jira/changelog.backfill":
+      return backfillChangelog(parseJobPayload(name, raw).projectId);
     case "deploy/run.requested":
       return handleDeploy(parseJobPayload(name, raw));
     case "release/prepare.requested":

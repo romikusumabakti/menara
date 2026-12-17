@@ -37,6 +37,7 @@ import {
   richTextToMarkdown,
 } from "./adf";
 import { hasAttribution, stripAttribution } from "./attribution";
+import { importIssueChangelog } from "./changelog";
 import { JiraClient, type JiraCredentials } from "./client";
 import { buildStatusMap, mapPriority, mapStatus, mapType } from "./mapping";
 import type { JiraIssue } from "./types";
@@ -169,6 +170,8 @@ type SyncContext = {
    * keep the stale-skip.
    */
   full?: boolean;
+  /** The connection's token owner, read once per context (./changelog.ts). */
+  tokenOwner?: Promise<string | null>;
 };
 
 export async function createContext(
@@ -754,6 +757,8 @@ export async function applyRemoteIssue(
   await syncLabels(ctx, issueId, remote.fields.labels ?? []);
   await syncAttachments(issueId, remote.fields.attachment ?? []);
   await syncComments(ctx, issueId, remote, attachmentRefs(remote));
+  // The changes since the newest stored entry, as activity events.
+  await importIssueChangelog(ctx, issueId, remote.id);
 
   // Parents are linked after the sweep: a child often arrives before its epic.
   if (remote.fields.parent) {

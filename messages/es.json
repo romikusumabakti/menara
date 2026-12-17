@@ -2029,6 +2029,7 @@
     "jiraUnlinkFailed": "No se pudo eliminar el vínculo con Jira",
     "jiraNotLinked": "Este proyecto no está vinculado a Jira",
     "jiraSyncQueued": "Sincronización en cola",
+    "jiraHistoryImportQueued": "Importación del historial en cola",
     "zoneCreated": "Zona añadida",
     "zoneCreateFailed": "No se pudo añadir la zona",
     "zoneUpdated": "Zona actualizada",
@@ -3298,6 +3299,7 @@
     "jiraLinkSaved": "{actor} {created, select, true {vinculó {project} al proyecto de Jira {key} en {connection}} other {actualizó el vínculo de Jira de {project} ({key} en {connection})}}",
     "jiraLinkUnlinked": "{actor} desvinculó {project} del proyecto de Jira {key}",
     "jiraLinkSyncRequested": "{actor} solicitó una sincronización {full, select, true {completa } other {}}de Jira de {project}",
+    "jiraLinkHistoryImportRequested": "{actor} solicitó importar el historial de Jira de {project}",
     "cloudflareZoneCreated": "{actor} añadió la zona de Cloudflare {zone}",
     "cloudflareZoneUpdated": "{actor} cambió la zona de Cloudflare {zone} ({changes})",
     "cloudflareZoneDeleted": "{actor} eliminó la zona de Cloudflare {zone}",
@@ -3436,6 +3438,7 @@
     "pushEnabledDescription": "Envía el título, la descripción, el estado, la prioridad, la persona asignada y los comentarios nuevos. En caso de conflicto, gana Jira.",
     "syncNow": "Sincronizar ahora",
     "fullResync": "Reimportación completa",
+    "importHistory": "Importar historial",
     "unlink": "Desvincular",
     "unlinkTitle": "Desvincular Jira",
     "unlinkDescription": "Deja de sincronizar este proyecto. Las incidencias replicadas se conservan: solo se elimina el vínculo, así que volver a vincular más adelante reimporta sin problemas.",
@@ -5411,7 +5414,8 @@
       "add_comment_reaction": "Reaccionar a un comentario",
       "remove_comment_reaction": "Quitar una reacción de un comentario",
       "update_issue_comment": "Editar un comentario",
-      "delete_issue_comment": "Eliminar un comentario"
+      "delete_issue_comment": "Eliminar un comentario",
+      "import_jira_history": "Importar el historial de Jira"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5960,6 +5964,7 @@
       "link": "Vincular un proyecto con Jira",
       "unlink": "Desvincular un proyecto de Jira",
       "sync": "Sincronizar un proyecto con Jira",
+      "importHistory": "Importar el historial de Jira",
       "get": "Consultar el vínculo de Jira de un proyecto",
       "refreshStatusMap": "Actualizar el mapa de estados de Jira"
     },

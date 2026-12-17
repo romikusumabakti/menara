@@ -56,6 +56,7 @@ import {
 } from "@/server/services/issues";
 import {
   getJiraLinkFor,
+  importJiraHistoryFor,
   jiraConnectionByName,
   refreshJiraStatusMapFor,
   saveJiraLinkFor,
@@ -693,6 +694,29 @@ const jiraActions = [
         "Failed to queue the sync"
       );
       return { queued: project.key, full: input.full };
+    },
+  }),
+  issueAreaAction({
+    id: "jira.importHistory",
+    mcpName: "import_jira_history",
+    mcpTitle: "Import Jira history",
+    description:
+      "Queue the import of a linked project's Jira change history (status, assignee, priority and other field changes) into the issues' activity; a stopped import resumes, stored changes are skipped.",
+    input: jiraProject,
+    permission: INTEGRATION_ADMIN,
+    risk: "write",
+    strong: true,
+    idempotent: true,
+    params: (input) => ({ project: input.project }),
+    run: async (scope, input, via) => {
+      await requireJiraAdmin(scope, via);
+      const project = await resolveProject(viewerRef(scope), input.project);
+      succeeded(
+        "import_jira_history",
+        await importJiraHistoryFor(scope, project.id, via),
+        "Failed to queue the history import"
+      );
+      return { queued: project.key };
     },
   }),
 ];

@@ -725,6 +725,10 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
       /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
     syncJiraProjectNowFor:
       /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
+    importJiraHistory:
+      /return importJiraHistoryFor\(await accessScopeFromSession\(\)/,
+    importJiraHistoryFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
   },
 };
 

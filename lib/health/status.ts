@@ -1,0 +1,124 @@
+import type {
+  EnvironmentHealth,
+  HealthCheck,
+  HealthResult,
+  HealthStatus,
+} from "@/lib/health/types";
+
+/** Consecutive sweeps a different status must hold before it is believed. */
+const CONFIRM_AFTER = 2;
+
+/**
+ * The status one sweep suggests. Any failed check means `down`, even next to
+ * an unknown one; only when nothing could be judged is it `unknown`. A
+ * deliberate Panel stop wins over everything.
+ */
+export function deriveStatus(
+  checks: HealthCheck[],
+  stoppedOnPurpose: boolean
+): HealthStatus {
+  if (stoppedOnPurpose) return "stopped";
+  let judged = false;
+  for (const check of checks) {
+    if (check.kind === "url") {
+      if (!check.ok) return "down";
+      judged = true;
+    } else if (check.state === "stopped" || check.state === "not-found") {
+      return "down";
+    } else if (check.state === "running") {
+      judged = true;
+    }
+  }
+  return judged ? "up" : "unknown";
+}
+
+type Notify = "down" | "recovered" | null;
+
+/**
+ * What to tell admins, from the last status they were told about
+ * (`diskTransition` semantics, but with no silent baseline: a first `down`
+ * is news). `unknown` and `stopped` never notify and never replace it.
+ */
+function notification(
+  notified: "up" | "down" | undefined,
+  status: HealthStatus
+): { notifiedStatus: "up" | "down" | undefined; notify: Notify } {
+  if (status === "down") {
+    return {
+      notifiedStatus: "down",
+      notify: notified === "down" ? null : "down",
+    };
+  }
+  if (status === "up") {
+    return {
+      notifiedStatus: "up",
+      notify: notified === "down" ? "recovered" : null,
+    };
+  }
+  return { notifiedStatus: notified, notify: null };
+}
+
+/**
+ * Folds one sweep result into the stored health (the sweep path). A single
+ * probe can blip, so a status that differs from the confirmed one is only
+ * believed after `CONFIRM_AFTER` sweeps in a row. `stopped` comes from a
+ * Panel action, not a probe, so it is confirmed at once.
+ */
+export function nextHealth(
+  stored: EnvironmentHealth | null,
+  result: HealthResult,
+  now: Date
+): { health: EnvironmentHealth; notify: Notify } {
+  const candidate = deriveStatus(
+    result.checks,
+    stored?.stoppedOnPurpose !== undefined
+  );
+  const confirmed = stored?.status ?? "unknown";
+  const previousPending = stored?.pending;
+
+  let status = confirmed;
+  let since = stored?.since ?? result.checkedAt;
+  let pending: EnvironmentHealth["pending"];
+
+  if (candidate !== confirmed) {
+    const count =
+      previousPending?.status === candidate ? previousPending.count + 1 : 1;
+    if (candidate === "stopped" || count >= CONFIRM_AFTER) {
+      status = candidate;
+      since = now.toISOString();
+    } else {
+      pending = { status: candidate, count };
+    }
+  }
+
+  const { notifiedStatus, notify } =
+    status === confirmed
+      ? { notifiedStatus: stored?.notifiedStatus, notify: null }
+      : notification(stored?.notifiedStatus, status);
+
+  const health: EnvironmentHealth = {
+    status,
+    since,
+    checkedAt: result.checkedAt,
+    latest: result,
+    ...(pending && { pending }),
+    ...(notifiedStatus && { notifiedStatus }),
+    ...(stored?.stoppedOnPurpose && {
+      stoppedOnPurpose: stored.stoppedOnPurpose,
+    }),
+  };
+  return { health, notify };
+}
+
+/**
+ * Shows a fresher result without judging it (the dashboard path): only
+ * `latest` and `checkedAt` move, so a page load can never confirm a status
+ * or notify. An environment never swept stays null.
+ */
+export function withLatest(
+  stored: EnvironmentHealth | null,
+  result: HealthResult
+): EnvironmentHealth | null {
+  if (!stored) return null;
+  return { ...stored, latest: result, checkedAt: result.checkedAt };
+}

@@ -168,6 +168,24 @@ describe.skipIf(!enabled)("health monitoring on Postgres", () => {
     await expect(sweepOnce(id, down)).resolves.toBeNull();
   });
 
+  it("leaves the stored health alone when a run started mid-probe", async () => {
+    const id = await addEnv(ownerA);
+    const { updateEnvironmentHealth } = await import("@/lib/health/repository");
+    const { nextHealth } = await import("@/lib/health/status");
+    await client`
+      insert into runs (environment_id, description, status, run_at)
+      values (${id}::uuid, 'deploy', 'started', now())`;
+    const fn = vi.fn((stored) => nextHealth(stored, down, new Date(T0)));
+    const out = await updateEnvironmentHealth(id, fn, {
+      skipWhileRunning: true,
+    });
+    expect(out).toBeNull();
+    expect(fn).not.toHaveBeenCalled();
+    const [row] =
+      await client`select health from environments where id = ${id}::uuid`;
+    expect(row?.health).toBeNull();
+  });
+
   it("lists services and runs in progress for the sweep", async () => {
     const id = await addEnv(ownerA);
     const [server] = await client`

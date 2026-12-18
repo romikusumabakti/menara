@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   environmentServices,
@@ -81,7 +81,8 @@ function failingChecks(health: EnvironmentHealth): HealthCheck[] {
  * are read in the same transaction, so a notice goes to whoever owns the
  * environment now; it is sent once the transaction has committed, and only
  * when there is an owner (the stored `notifiedStatus` advances either way).
- * `update` returning a null health writes nothing. Null when the environment
+ * `update` returning a null health writes nothing, and so does
+ * `skipWhileRunning` when the environment has a run in progress. Null when the environment
  * no longer exists.
  */
 export async function updateEnvironmentHealth(
@@ -89,7 +90,8 @@ export async function updateEnvironmentHealth(
   update: (stored: EnvironmentHealth | null) => {
     health: EnvironmentHealth | null;
     notify: "down" | "recovered" | null;
-  }
+  },
+  options: { skipWhileRunning?: boolean } = {}
 ): Promise<EnvironmentHealth | null> {
   const { health, notice } = await db.transaction(async (tx) => {
     const [row] = await tx
@@ -104,6 +106,18 @@ export async function updateEnvironmentHealth(
       .where(eq(environments.id, environmentId))
       .for("update");
     if (!row) return { health: null, notice: null };
+    if (options.skipWhileRunning) {
+      // A run that started while the probes were in flight may have stopped
+      // services on purpose: its result is not news.
+      const [started] = await tx
+        .select({ id: runs.id })
+        .from(runs)
+        .where(
+          and(eq(runs.environmentId, environmentId), eq(runs.status, "started"))
+        )
+        .limit(1);
+      if (started) return { health: row.health ?? null, notice: null };
+    }
     const { health, notify } = update(row.health ?? null);
     if (!health) return { health: row.health ?? null, notice: null };
     await tx

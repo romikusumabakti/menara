@@ -39,6 +39,7 @@ type SweepDeps = HealthDeps & {
 
 type Session = Awaited<ReturnType<typeof openSsh>>;
 
+// Throws on a timeout or a dropped session: the caller stops using it.
 async function statusOf(
   session: Session,
   service: SweepService
@@ -59,8 +60,6 @@ async function statusOf(
     return result.code === 0
       ? parseServiceState(service.serviceType, result.stdout)
       : "unknown";
-  } catch {
-    return "unknown";
   } finally {
     clearTimeout(timer);
   }
@@ -87,9 +86,16 @@ async function probeServer(
   }
   try {
     const states: ServiceState[] = [];
-    for (const service of services)
-      states.push(await statusOf(session, service));
-    return states;
+    for (const service of services) {
+      try {
+        states.push(await statusOf(session, service));
+      } catch {
+        // A wedged or dropped session: the rest stay unknown, no more
+        // commands (each would wait out its own timeout).
+        break;
+      }
+    }
+    return services.map((_, i) => states[i] ?? "unknown");
   } finally {
     session.dispose();
   }
@@ -172,7 +178,11 @@ export async function checkAllEnvironmentsHealth(
     for (let env = queue.shift(); env; env = queue.shift()) {
       try {
         const result = await probeEnvironment(env, d);
-        await d.update(env.id, (stored) => nextHealth(stored, result, d.now()));
+        await d.update(
+          env.id,
+          (stored) => nextHealth(stored, result, d.now()),
+          { skipWhileRunning: true }
+        );
       } catch (error) {
         console.error(`Health check of environment ${env.id} failed:`, error);
       }

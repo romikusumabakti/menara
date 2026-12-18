@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SweepEnvironment } from "@/lib/health/repository";
 import type { EnvironmentHealth, HealthResult } from "@/lib/health/types";
 
@@ -154,6 +154,13 @@ describe("checkAllEnvironmentsHealth", () => {
     errors.mockRestore();
   });
 
+  it("asks the repository to skip environments whose run started mid-probe", async () => {
+    await checkAllEnvironmentsHealth({ ...base, list: async () => [env("a")] });
+    expect(update).toHaveBeenCalledWith("a", expect.any(Function), {
+      skipWhileRunning: true,
+    });
+  });
+
   it("folds the result into the stored health", async () => {
     let stored: EnvironmentHealth | null = null;
     update.mockImplementation(
@@ -225,5 +232,59 @@ describe("default service probe", () => {
     );
     expect(ssh.openSsh).not.toHaveBeenCalled();
     expect(result.checks[0]).toMatchObject({ state: "unknown" });
+  });
+});
+
+describe("wedged sessions", () => {
+  beforeEach(() => {
+    ssh.openSsh.mockReset();
+    creds.loadServerCredentials.mockReset();
+    creds.loadServerCredentials.mockResolvedValue({ serverId: "s-1" });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("marks the rest of a server unknown after a failed command, sending no more", async () => {
+    const execCommand = vi
+      .fn()
+      .mockResolvedValueOnce({ code: 0, stdout: "running", stderr: "" })
+      .mockRejectedValueOnce(new Error("channel closed"));
+    const dispose = vi.fn();
+    ssh.openSsh.mockResolvedValue({ execCommand, dispose });
+    const result = await probeEnvironment(
+      env("e-1", {
+        url: null,
+        services: [service("db"), service("backend"), service("frontend")],
+      }),
+      { now: () => NOW }
+    );
+    expect(execCommand).toHaveBeenCalledTimes(2);
+    expect(result.checks.map((c) => c.kind === "service" && c.state)).toEqual([
+      "running",
+      "unknown",
+      "unknown",
+    ]);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up on a hanging command after the step timeout and still disposes", async () => {
+    vi.useFakeTimers();
+    const execCommand = vi.fn(() => new Promise(() => {}));
+    const dispose = vi.fn();
+    ssh.openSsh.mockResolvedValue({ execCommand, dispose });
+    const pending = probeEnvironment(
+      env("e-1", {
+        url: null,
+        services: [service("backend"), service("frontend")],
+      }),
+      { now: () => NOW }
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+    const result = await pending;
+    expect(execCommand).toHaveBeenCalledTimes(1);
+    expect(result.checks).toEqual([
+      { kind: "service", role: "backend", state: "unknown" },
+      { kind: "service", role: "frontend", state: "unknown" },
+    ]);
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });

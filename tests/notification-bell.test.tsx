@@ -104,6 +104,32 @@ describe("NotificationBell", () => {
     );
   });
 
+  it("renders an environment that went down with its failing checks", async () => {
+    const popup = await open([
+      n(
+        {
+          environment: "ACME Dev",
+          failing: [
+            { kind: "url", ok: false, code: "dnsFailed" },
+            { kind: "service", role: "db", state: "not-found" },
+          ],
+        } as never,
+        { type: "environment_down", href: "/ACME/dev" }
+      ),
+      n({ environment: "ACME Dev" }, { type: "environment_recovered" }),
+    ]);
+    const items = popup.querySelectorAll("li");
+    expect(items[0]?.querySelector("[data-slot=title]")?.textContent).toBe(
+      "ACME Dev is down"
+    );
+    expect(
+      items[0]?.querySelector("[data-slot=detail]")?.textContent
+    ).toContain("URL: name not found · db: not found");
+    expect(items[1]?.querySelector("[data-slot=title]")?.textContent).toBe(
+      "ACME Dev recovered"
+    );
+  });
+
   it("renders each item as a link", async () => {
     const popup = await open([n({ ...RUN, kind: "deploy" })]);
     const link = popup.querySelector("li a");

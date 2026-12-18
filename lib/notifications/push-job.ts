@@ -32,6 +32,7 @@ const HIGH_URGENCY: ReadonlySet<NotificationType> = new Set([
   "run_failed",
   "jira_push_failed",
   "server_disk_low",
+  "environment_down",
 ]);
 /** Title and body length once a message proved too large to send. */
 const SHORT_TEXT = 120;

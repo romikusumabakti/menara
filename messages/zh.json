@@ -197,6 +197,8 @@
     "issue_status_changed": "{key}-{number} 已变为{status, select, open {打开} in_progress {进行中} resolved {已解决} closed {已关闭} other {{status}}} · {title}",
     "server_disk_low": "{server} 的磁盘{status, select, critical {空间严重不足} other {空间不足}}",
     "server_disk_recovered": "{server} 的磁盘已恢复正常",
+    "environment_down": "{environment} 无法访问",
+    "environment_recovered": "{environment} 已恢复",
     "approval_requested": "{channel, select, assistant {助手请求你的批准} other {{client} 请求你的批准}}",
     "settings": "通知设置",
     "test_title": "测试通知",
@@ -1494,6 +1496,7 @@
         "runs": "任务",
         "jira": "Jira",
         "servers": "服务器",
+        "environments": "环境",
         "approvals": "批准"
       },
       "kinds": {
@@ -1506,6 +1509,8 @@
         "jira_push_failed": "我的更改未能发送到 Jira",
         "server_disk_low": "服务器磁盘空间不足",
         "server_disk_recovered": "服务器磁盘恢复正常",
+        "environment_down": "我的环境无法访问",
+        "environment_recovered": "我的环境已恢复",
         "approval_requested": "有智能体请求我的批准"
       },
       "device": {
@@ -5651,6 +5656,21 @@
     "diskFullPreviousCopy": "删除上一份副本（{size}）以腾出空间。",
     "noBackendService": "此环境没有后端服务，因此运行在更改任何内容之前已停止。请在环境设置中添加其后端。",
     "restoreTargetExists": "{database} 已存在，因此恢复到新数据库的操作没有开始，也没有替换任何内容。请选择一个未被占用的名称，或恢复到 {database}。"
+  },
+  "health": {
+    "check": {
+      "ok": "可访问",
+      "running": "运行中",
+      "dnsFailed": "找不到名称",
+      "refused": "连接被拒绝",
+      "unreachable": "主机不可达",
+      "timeout": "超时",
+      "tls": "TLS 错误",
+      "httpError": "服务器错误 {status}",
+      "stopped": "已停止",
+      "not-found": "未找到",
+      "unknown": "检查失败"
+    }
   },
   "disk": {
     "column": "磁盘",

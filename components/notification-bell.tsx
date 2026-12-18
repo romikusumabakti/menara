@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
+import { failingChecksText } from "@/components/health-check-label";
 import { RelativeTime } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
 } from "@/components/ui/popover";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { Link } from "@/i18n/navigation";
+import type { HealthCheck } from "@/lib/health/types";
 import type { Notification } from "@/web/api/notifications";
 import {
   markAllNotificationsRead,
@@ -68,6 +70,8 @@ type MessageKey =
   | "jira_push_failed"
   | "server_disk_low"
   | "server_disk_recovered"
+  | "environment_down"
+  | "environment_recovered"
   | "approval_requested";
 
 function NotificationIcon({ type }: { type: string }) {
@@ -77,9 +81,12 @@ function NotificationIcon({ type }: { type: string }) {
       return <CircleX className="size-4 text-destructive" />;
     case "run_succeeded":
     case "server_disk_recovered":
+    case "environment_recovered":
       return <CircleCheck className="size-4" />;
     case "server_disk_low":
       return <HardDrive className="size-4 text-destructive" />;
+    case "environment_down":
+      return <CircleX className="size-4 text-destructive" />;
     case "issue_mention":
       return <AtSign className="size-4" />;
     case "issue_commented":
@@ -204,6 +211,7 @@ function NotificationItem({
   onClick: () => void;
 }) {
   const t = useTranslations("notifications");
+  const tAll = useTranslations();
   const n = group.head;
   const data = n.data as Record<string, string | number>;
   // A run written since runs carry their kind gets a short title and the
@@ -214,7 +222,14 @@ function NotificationItem({
   const title = titled
     ? t(`${n.type as "run_failed" | "run_succeeded"}_title`, data)
     : t(n.type as MessageKey, data);
-  const detail = titled ? String(data.description ?? "") : null;
+  const detail = titled
+    ? String(data.description ?? "")
+    : n.type === "environment_down"
+      ? failingChecksText(
+          (n.data as { failing?: HealthCheck[] }).failing ?? [],
+          (key, values) => tAll(key as never, values as never)
+        )
+      : null;
   const body = (
     <>
       <span className="mt-0.5 shrink-0 text-muted-foreground">

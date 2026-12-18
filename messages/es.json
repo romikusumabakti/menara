@@ -197,6 +197,8 @@
     "issue_status_changed": "{key}-{number} pasó a {status, select, open {Abierta} in_progress {En curso} resolved {Resuelta} closed {Cerrada} other {{status}}} · {title}",
     "server_disk_low": "El disco de {server} está {status, select, critical {casi lleno} other {bajo de espacio}}",
     "server_disk_recovered": "El disco de {server} volvió a la normalidad",
+    "environment_down": "{environment} no responde",
+    "environment_recovered": "{environment} se recuperó",
     "approval_requested": "{channel, select, assistant {El Asistente pide tu aprobación} other {{client} pide tu aprobación}}",
     "settings": "Ajustes de notificaciones",
     "test_title": "Notificación de prueba",
@@ -1494,6 +1496,7 @@
         "runs": "Tareas",
         "jira": "Jira",
         "servers": "Servidores",
+        "environments": "Entornos",
         "approvals": "Aprobaciones"
       },
       "kinds": {
@@ -1506,6 +1509,8 @@
         "jira_push_failed": "Mi cambio no se pudo enviar a Jira",
         "server_disk_low": "Un servidor se queda sin espacio en disco",
         "server_disk_recovered": "El disco de un servidor vuelve a la normalidad",
+        "environment_down": "Un entorno mío deja de responder",
+        "environment_recovered": "Un entorno mío se recupera",
         "approval_requested": "Un agente pide mi aprobación"
       },
       "device": {
@@ -5651,6 +5656,21 @@
     "diskFullPreviousCopy": "Elimine la copia anterior ({size}) para liberar espacio.",
     "noBackendService": "Este entorno no tiene servicio backend, así que la ejecución se detuvo antes de cambiar nada. Añada su backend en la configuración del entorno.",
     "restoreTargetExists": "{database} ya existe, así que la restauración en una base de datos nueva no se inició y no se reemplazó nada. Elija un nombre libre o restaure sobre {database}."
+  },
+  "health": {
+    "check": {
+      "ok": "accesible",
+      "running": "en ejecución",
+      "dnsFailed": "nombre no encontrado",
+      "refused": "conexión rechazada",
+      "unreachable": "host inalcanzable",
+      "timeout": "tiempo agotado",
+      "tls": "error TLS",
+      "httpError": "error del servidor {status}",
+      "stopped": "detenido",
+      "not-found": "no encontrado",
+      "unknown": "falló la comprobación"
+    }
   },
   "disk": {
     "column": "Disco",

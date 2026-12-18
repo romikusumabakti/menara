@@ -31,6 +31,7 @@ import type { AssistantPart } from "@/lib/assistant/turn-parts";
 import type { BuildSpec } from "@/lib/ci/build-spec";
 import type { PipelineFileCommits } from "@/lib/ci/types";
 import type { ServerDisk } from "@/lib/disk/types";
+import type { EnvironmentHealth, HealthCheck } from "@/lib/health/types";
 import type { MotifPreference } from "@/lib/motifs";
 import type { ServerPreflight } from "@/lib/provisioning/preflight";
 import type { WorkingHours } from "@/lib/user-display";
@@ -449,6 +450,9 @@ export const environments = pgTable(
     }),
     // Where the deployed app opens in a browser (absolute http/https URL).
     url: text("url"),
+    // Last confirmed health (status, checks, notification state); null until
+    // the environment is first checked or when there is nothing to check.
+    health: jsonb("health").$type<EnvironmentHealth>(),
     // The app this environment deploys. Null until one is assigned (e.g. an
     // environment with no deploy targets yet). restrict: an app in use by an
     // environment can't be deleted.
@@ -2068,6 +2072,8 @@ export const NOTIFICATION_TYPES = [
   "server_disk_low",
   "server_disk_recovered",
   "approval_requested",
+  "environment_down",
+  "environment_recovered",
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -2096,7 +2102,9 @@ export const notifications = pgTable(
       }),
     type: notificationTypeEnum("type").notNull(),
     // Params for the i18n template keyed by `type` (e.g. { key, number, title }).
-    data: jsonb("data").$type<Record<string, string | number>>().notNull(),
+    data: jsonb("data")
+      .$type<Record<string, string | number | HealthCheck[]>>()
+      .notNull(),
     href: text("href"),
     // Null = unread. Set when the user opens/acknowledges it.
     readAt: timestamp("read_at"),

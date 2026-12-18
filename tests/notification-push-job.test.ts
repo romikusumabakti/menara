@@ -174,6 +174,7 @@ describe("handleNotificationPush", () => {
       "run_failed",
       "jira_push_failed",
       "server_disk_low",
+      "environment_down",
     ] as const) {
       state.calls = [];
       if (state.target) state.target.notification.type = type;

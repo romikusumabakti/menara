@@ -14,6 +14,8 @@ describe("pushEnabled", () => {
         "jira_push_failed",
         "server_disk_low",
         "approval_requested",
+        "environment_down",
+        "environment_recovered",
       ].sort()
     );
     for (const kind of [

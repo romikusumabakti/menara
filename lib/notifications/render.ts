@@ -1,6 +1,8 @@
 import { hasLocale } from "use-intl/core";
+import { failingChecksText } from "@/components/health-check-label";
 import { defaultLocale, type Locale, locales } from "@/i18n/locales";
 import type { Notification } from "@/lib/db/schema";
+import type { HealthCheck } from "@/lib/health/types";
 import { getTranslatorFor } from "@/server/i18n";
 
 /**
@@ -25,7 +27,8 @@ export async function renderPush(
     pushLocale(locale),
     "notifications"
   );
-  const data = n.data;
+  // The sentences interpolate scalars only; `failing` is worded separately.
+  const data = n.data as Record<string, string | number>;
   if (
     (n.type === "run_failed" || n.type === "run_succeeded") &&
     data.kind !== undefined
@@ -33,6 +36,16 @@ export async function renderPush(
     return {
       title: t(`${n.type}_title`, data),
       body: String(data.description ?? ""),
+    };
+  }
+  if (n.type === "environment_down") {
+    const { t: tAll } = await getTranslatorFor(pushLocale(locale));
+    return {
+      title: t(n.type, data),
+      body: failingChecksText(
+        (n.data as { failing?: HealthCheck[] }).failing ?? [],
+        tAll
+      ),
     };
   }
   return { title: has(n.type) ? t(n.type, data) : t("title"), body: "" };

@@ -56,6 +56,7 @@ const {
   notifyIssueCommented,
   notifyIssueStatusChanged,
   notifyRunFailed,
+  notifyEnvironmentHealth,
   notifyServerDisk,
   pushOncePerRecipient,
 } = await import("@/lib/notifications");
@@ -226,6 +227,57 @@ describe("fan-out to several recipients", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("notifyEnvironmentHealth", () => {
+  const notice = {
+    environmentId: "e1",
+    environmentName: "ACME · Dev",
+    projectId: PROJECT,
+    projectKey: "ACME",
+    envSlug: "dev",
+    ownerId: "owner-1",
+  };
+  const failing = [
+    { kind: "url" as const, ok: false, code: "timeout" as const },
+  ];
+
+  beforeEach(() => {
+    inserted.length = 0;
+    state.visible = new Set([`owner-1:${PROJECT}`]);
+  });
+
+  it("tells the owner an environment is down, with the failing checks", async () => {
+    await notifyEnvironmentHealth({ ...notice, kind: "down", failing });
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({
+      userId: "owner-1",
+      type: "environment_down",
+      href: "/ACME/dev",
+      data: { environment: "ACME · Dev", failing },
+    });
+  });
+
+  it("tells the owner it recovered", async () => {
+    await notifyEnvironmentHealth({
+      ...notice,
+      kind: "recovered",
+      failing: [],
+    });
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({
+      userId: "owner-1",
+      type: "environment_recovered",
+      href: "/ACME/dev",
+      data: { environment: "ACME · Dev" },
+    });
+  });
+
+  it("sends nothing to an owner who can no longer see the project", async () => {
+    state.visible = new Set();
+    await notifyEnvironmentHealth({ ...notice, kind: "down", failing });
+    expect(inserted).toEqual([]);
   });
 });
 

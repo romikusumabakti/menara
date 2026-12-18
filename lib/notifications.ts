@@ -7,6 +7,7 @@ import {
   notifications,
   type runKindEnum,
 } from "@/lib/db/schema";
+import type { HealthCheck } from "@/lib/health/types";
 import { issueKey, parseIssueKey } from "@/lib/issue-key";
 import { runHref } from "@/lib/nav-path";
 import { publishNotification } from "@/lib/notifications/bus";
@@ -423,6 +424,34 @@ export async function notifyJiraPushFailed(input: {
     },
     href: `/${input.projectKey}/issues/${input.number}`,
     audience: { projectId: input.projectId },
+  });
+}
+
+/** An environment health transition decided under its row lock. */
+export type EnvironmentHealthNotice = {
+  kind: "down" | "recovered";
+  environmentId: string;
+  environmentName: string;
+  projectId: string;
+  projectKey: string;
+  envSlug: string;
+  ownerId: string;
+  failing: HealthCheck[];
+};
+
+/** Tell an environment's owner it went down (with why) or recovered. */
+export async function notifyEnvironmentHealth(
+  notice: EnvironmentHealthNotice
+): Promise<void> {
+  await createNotification({
+    userId: notice.ownerId,
+    type: notice.kind === "down" ? "environment_down" : "environment_recovered",
+    data:
+      notice.kind === "down"
+        ? { environment: notice.environmentName, failing: notice.failing }
+        : { environment: notice.environmentName },
+    href: `/${notice.projectKey}/${notice.envSlug}`,
+    audience: { projectId: notice.projectId },
   });
 }
 

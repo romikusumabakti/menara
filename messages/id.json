@@ -197,6 +197,8 @@
     "issue_status_changed": "{key}-{number} pindah ke {status, select, open {Open} in_progress {In progress} resolved {Resolved} closed {Closed} other {{status}}} · {title}",
     "server_disk_low": "Disk di {server} {status, select, critical {hampir penuh} other {mulai menipis}}",
     "server_disk_recovered": "Disk di {server} sudah normal kembali",
+    "environment_down": "{environment} tidak dapat diakses",
+    "environment_recovered": "{environment} sudah pulih",
     "approval_requested": "{channel, select, assistant {Asisten meminta persetujuan Anda} other {{client} meminta persetujuan Anda}}",
     "settings": "Pengaturan notifikasi",
     "test_title": "Notifikasi uji",
@@ -1494,6 +1496,7 @@
         "runs": "Tugas",
         "jira": "Jira",
         "servers": "Server",
+        "environments": "Environment",
         "approvals": "Persetujuan"
       },
       "kinds": {
@@ -1506,6 +1509,8 @@
         "jira_push_failed": "Perubahan saya tidak dapat dikirim ke Jira",
         "server_disk_low": "Disk server hampir penuh",
         "server_disk_recovered": "Disk server kembali normal",
+        "environment_down": "Environment milik saya tidak dapat diakses",
+        "environment_recovered": "Environment milik saya sudah pulih",
         "approval_requested": "Agen meminta persetujuan saya"
       },
       "device": {
@@ -5651,6 +5656,21 @@
     "diskFullPreviousCopy": "Hapus salinan sebelumnya ({size}) untuk memberi ruang.",
     "noBackendService": "Environment ini tidak memiliki service backend, jadi run berhenti sebelum mengubah apa pun. Tambahkan backend-nya di pengaturan environment.",
     "restoreTargetExists": "{database} sudah ada, jadi pemulihan ke database baru tidak dimulai dan tidak ada yang ditimpa. Pilih nama yang belum dipakai, atau pulihkan ke {database}."
+  },
+  "health": {
+    "check": {
+      "ok": "dapat diakses",
+      "running": "berjalan",
+      "dnsFailed": "nama tidak ditemukan",
+      "refused": "koneksi ditolak",
+      "unreachable": "host tidak terjangkau",
+      "timeout": "waktu habis",
+      "tls": "galat TLS",
+      "httpError": "galat server {status}",
+      "stopped": "berhenti",
+      "not-found": "tidak ditemukan",
+      "unknown": "gagal dicek"
+    }
   },
   "disk": {
     "column": "Disk",

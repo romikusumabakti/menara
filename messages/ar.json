@@ -197,6 +197,8 @@
     "issue_status_changed": "انتقلت {key}-{number} إلى {status, select, open {مفتوحة} in_progress {قيد التنفيذ} resolved {تم الحل} closed {مغلقة} other {{status}}} · {title}",
     "server_disk_low": "القرص على {server} {status, select, critical {شبه ممتلئ} other {يوشك على الامتلاء}}",
     "server_disk_recovered": "عاد القرص على {server} إلى وضعه الطبيعي",
+    "environment_down": "{environment} لا يستجيب",
+    "environment_recovered": "عاد {environment} إلى العمل",
     "approval_requested": "{channel, select, assistant {يطلب المساعد موافقتك} other {يطلب {client} موافقتك}}",
     "settings": "إعدادات الإشعارات",
     "test_title": "إشعار تجريبي",
@@ -1494,6 +1496,7 @@
         "runs": "المهام",
         "jira": "Jira",
         "servers": "الخوادم",
+        "environments": "البيئات",
         "approvals": "الموافقات"
       },
       "kinds": {
@@ -1506,6 +1509,8 @@
         "jira_push_failed": "تعذّر إرسال تغييري إلى Jira",
         "server_disk_low": "انخفاض المساحة على قرص خادم",
         "server_disk_recovered": "عودة قرص خادم إلى وضعه الطبيعي",
+        "environment_down": "توقف بيئة أملكها عن الاستجابة",
+        "environment_recovered": "عودة بيئة أملكها إلى العمل",
         "approval_requested": "وكيل يطلب موافقتي"
       },
       "device": {
@@ -5651,6 +5656,21 @@
     "diskFullPreviousCopy": "احذف النسخة السابقة ({size}) لتوفير مساحة.",
     "noBackendService": "لا تحتوي هذه البيئة على خدمة خلفية، لذا توقف التشغيل قبل تغيير أي شيء. أضف خدمتها الخلفية في إعدادات البيئة.",
     "restoreTargetExists": "{database} موجودة بالفعل، لذا لم تبدأ الاستعادة إلى قاعدة بيانات جديدة ولم يُستبدل شيء. اختر اسمًا غير مستخدم، أو استعد فوق {database}."
+  },
+  "health": {
+    "check": {
+      "ok": "متاح",
+      "running": "قيد التشغيل",
+      "dnsFailed": "الاسم غير موجود",
+      "refused": "تم رفض الاتصال",
+      "unreachable": "تعذر الوصول إلى المضيف",
+      "timeout": "انتهت المهلة",
+      "tls": "خطأ TLS",
+      "httpError": "خطأ في الخادم {status}",
+      "stopped": "متوقف",
+      "not-found": "غير موجود",
+      "unknown": "فشل الفحص"
+    }
   },
   "disk": {
     "column": "القرص",

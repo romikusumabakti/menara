@@ -197,6 +197,8 @@
     "issue_status_changed": "{key}-{number} moved to {status, select, open {Open} in_progress {In progress} resolved {Resolved} closed {Closed} other {{status}}} · {title}",
     "server_disk_low": "Disk on {server} is {status, select, critical {critically low} other {running low}}",
     "server_disk_recovered": "Disk on {server} is back to normal",
+    "environment_down": "{environment} is down",
+    "environment_recovered": "{environment} recovered",
     "approval_requested": "{channel, select, assistant {The Assistant asks for your approval} other {{client} asks for your approval}}",
     "settings": "Notification settings",
     "test_title": "Test notification",
@@ -1494,6 +1496,7 @@
         "runs": "Tasks",
         "jira": "Jira",
         "servers": "Servers",
+        "environments": "Environments",
         "approvals": "Approvals"
       },
       "kinds": {
@@ -1506,6 +1509,8 @@
         "jira_push_failed": "My change could not be sent to Jira",
         "server_disk_low": "A server is running low on disk",
         "server_disk_recovered": "A server's disk is back to normal",
+        "environment_down": "An environment I own goes down",
+        "environment_recovered": "An environment I own recovers",
         "approval_requested": "An agent asks for my approval"
       },
       "device": {
@@ -5651,6 +5656,21 @@
     "diskFullPreviousCopy": "Delete the previous copy ({size}) to make room.",
     "noBackendService": "This environment has no backend service, so the run stopped before changing anything. Add its backend in the environment's settings.",
     "restoreTargetExists": "{database} already exists, so the restore into a new database did not start and nothing was replaced. Choose a name that is not taken, or restore over {database}."
+  },
+  "health": {
+    "check": {
+      "ok": "reachable",
+      "running": "running",
+      "dnsFailed": "name not found",
+      "refused": "connection refused",
+      "unreachable": "host unreachable",
+      "timeout": "timed out",
+      "tls": "TLS error",
+      "httpError": "server error {status}",
+      "stopped": "stopped",
+      "not-found": "not found",
+      "unknown": "check failed"
+    }
   },
   "disk": {
     "column": "Disk",

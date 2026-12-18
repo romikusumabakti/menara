@@ -176,6 +176,7 @@ function makeProject(
     appId: null,
     envFileManaged: false,
     entryPort: null,
+    health: null,
     owner: null,
     services: [makeDbService(), makeBackendService(), makeFrontendService()],
     ...overrides,

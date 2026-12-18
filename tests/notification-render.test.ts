@@ -93,6 +93,8 @@ describe("renderPush", () => {
       "jira_push_failed",
       "server_disk_low",
       "server_disk_recovered",
+      "environment_down",
+      "environment_recovered",
     ] as const;
     for (const locale of ["en", "id", "es", "ar", "zh"]) {
       for (const type of types) {
@@ -114,6 +116,30 @@ describe("renderPush", () => {
         )
       ).title
     ).toBe("Disk on web-1 is critically low");
+    expect(
+      await renderPush(
+        {
+          type: "environment_down",
+          data: {
+            environment: "ACME · Dev",
+            failing: [
+              { kind: "url", ok: false, code: "timeout" },
+              { kind: "service", role: "backend", state: "stopped" },
+            ],
+          },
+        },
+        "en"
+      )
+    ).toEqual({
+      title: "ACME · Dev is down",
+      body: "URL: timed out · backend: stopped",
+    });
+    expect(
+      await renderPush(
+        { type: "environment_recovered", data: { environment: "ACME · Dev" } },
+        "id"
+      )
+    ).toEqual({ title: "ACME · Dev sudah pulih", body: "" });
     expect(
       await renderPush(
         { type: "run_succeeded", data: { ...data, kind: "deploy" } },

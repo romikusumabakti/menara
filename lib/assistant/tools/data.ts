@@ -2,10 +2,12 @@ import { stripVTControlCharacters } from "node:util";
 import { type FlexibleSchema, jsonSchema } from "ai";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { problemChecks } from "@/components/health-check-label";
 import { type OrgScope, requireOrgPermissionIn } from "@/lib/access-scope";
 import { db } from "@/lib/db";
 import { type EnvironmentListItem, labels } from "@/lib/db/schema";
 import { resolveEnvironmentBySlug } from "@/lib/environment-slug";
+import type { EnvironmentHealth } from "@/lib/health/types";
 import { listPeopleFor } from "@/lib/people/queries";
 import type { OrgPermissions } from "@/lib/permissions";
 import { APP_TIMEZONE, zonedDayStart, zonedToday } from "@/lib/timezone";
@@ -185,6 +187,8 @@ export type EnvironmentStatus = {
   lastBackup?: { at: string | null; status: string };
   lastRestore?: { at: string | null; status: string };
   lastMockTime?: { at: string | null; status: string };
+  /** The background health check's stored result; null when not monitored. */
+  storedHealth?: Record<string, unknown> | null;
 };
 
 /**
@@ -292,10 +296,14 @@ const environmentArg = str(
   'Environment as "PROJECTKEY/slug" (from list_environments, e.g. "ACME/uat") or its id.'
 );
 
+/** What the stored health means, shared by the two tools that return it. */
+const HEALTH_NOTE =
+  "health is refreshed every 5 minutes by a background check of the environment URL and its services, not live: status is up (everything answers), down (the URL or a service failed), unknown (nothing could be checked yet) or stopped (stopped on purpose from Menara; see stoppedOnPurpose), with since (when the status last changed), checkedAt, and failing (the failed checks as codes: a url code such as timeout, or a service role and state).";
+
 /** Tools every viewer gets, in order. */
 const ALWAYS = {
   list_environments: {
-    description: `List the Menara environments the user can see (at most ${MAX_ENVIRONMENTS}): reference ("PROJECTKEY/slug"), name, kind, URL, owner. With a project, each environment also has its last deploy (status, time, tag) and whether deploys are locked (by whom, until when, and why if a reason was given); without one these are left out, so pass a project or use get_environment_status. Database data only; use get_environment_status for live service state and running versions.`,
+    description: `List the Menara environments the user can see (at most ${MAX_ENVIRONMENTS}): reference ("PROJECTKEY/slug"), name, kind, URL, owner. With a project, each environment also has its last deploy (status, time, tag) and whether deploys are locked (by whom, until when, and why if a reason was given); without one these are left out, so pass a project or use get_environment_status. Each environment also has its stored health (null when it is not monitored): ${HEALTH_NOTE} Database data only; use get_environment_status for live service state and running versions.`,
     inputSchema: z.strictObject({
       project: nullable(
         z.string(),
@@ -304,7 +312,7 @@ const ALWAYS = {
     }),
   },
   get_environment_status: {
-    description: `Live state of one environment, as its dashboard shows it: each service running/stopped/not-found/unknown (live check), the version each component runs, an active deploy lock, and the last backup, restore and mock-time runs. At most ${STATUS_PROBES_PER_TURN} environments are checked live per answer; beyond that "checked" is false (reason "limit"). "unknown" means the check failed; an empty services list means no services are registered for the environment in Menara, so nothing could be checked live.`,
+    description: `Live state of one environment, as its dashboard shows it: each service running/stopped/not-found/unknown (live check), the version each component runs, an active deploy lock, and the last backup, restore and mock-time runs. At most ${STATUS_PROBES_PER_TURN} environments are checked live per answer; beyond that "checked" is false (reason "limit"). "unknown" means the check failed; storedHealth is the background check's last result (null when not monitored): ${HEALTH_NOTE} An empty services list means no services are registered for the environment in Menara, so nothing could be checked live.`,
     inputSchema: z.strictObject({ environment: environmentArg }),
   },
   get_service_logs: {
@@ -580,6 +588,35 @@ const envMeta = (env: EnvironmentListItem): ToolMeta => ({
   environment: envRef(env),
 });
 
+/**
+ * The stored health of an environment, codes only (no pending or notification
+ * internals, no user ids); null when it is not monitored. `failing` holds the
+ * checks of the latest sweep that were not fine.
+ */
+function healthView(health: EnvironmentHealth | null | undefined) {
+  if (!health) return null;
+  return compact({
+    status: health.status,
+    since: health.since,
+    checkedAt: health.checkedAt,
+    failing: problemChecks(health.latest.checks).map((check) =>
+      check.kind === "url"
+        ? compact({
+            kind: check.kind,
+            code: check.code,
+            httpStatus: check.httpStatus,
+          })
+        : { kind: check.kind, role: check.role, state: check.state }
+    ),
+    stoppedOnPurpose: health.stoppedOnPurpose
+      ? {
+          role: health.stoppedOnPurpose.role,
+          at: health.stoppedOnPurpose.at,
+        }
+      : null,
+  });
+}
+
 // --- tools ------------------------------------------------------------------
 
 async function listEnvironmentsTool(
@@ -619,16 +656,18 @@ async function listEnvironmentsTool(
   return ok(
     compact({
       projects,
-      environments: shown.map((e, i) =>
-        compact({
+      environments: shown.map((e, i) => ({
+        ...compact({
           ref: envRef(e),
           name: e.name,
           kind: e.kind,
           url: e.url,
           owner: ownerRef(e.ownerId, owners),
           ...deployState[i],
-        })
-      ),
+        }),
+        // Kept as null (not dropped): "not monitored" is an answer.
+        health: healthView(e.health),
+      })),
       more: sorted.length > shown.length ? sorted.length - shown.length : null,
     }),
     meta
@@ -732,6 +771,9 @@ async function environmentStatusTool(ctx: DataContext, given: string) {
     const shown = {
       ...compact(data),
       ...(services ? { services } : {}),
+      // The background check's last result, next to the live probe; null when
+      // the environment is not monitored.
+      storedHealth: healthView(env.health),
     };
     return ok(shown, { ...meta, checked: data.checked });
   } catch (error) {

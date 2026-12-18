@@ -10,6 +10,7 @@ import {
 } from "@/lib/assistant/tools/data";
 import type { AssistantViewer, ProjectEntry } from "@/lib/assistant/viewer";
 import type { EnvironmentListItem } from "@/lib/db/schema";
+import type { EnvironmentHealth } from "@/lib/health/types";
 
 const ACME_ID = "01900000-0000-7000-8000-000000000001";
 const BETA_ID = "01900000-0000-7000-8000-000000000002";
@@ -43,6 +44,22 @@ const PROJECTS: ProjectEntry[] = [
 
 const envId = (n: number) =>
   `01900000-0000-7000-8000-${String(1000 + n).padStart(12, "0")}`;
+
+const downHealth: EnvironmentHealth = {
+  status: "down",
+  since: "2026-12-18T01:00:00.000Z",
+  checkedAt: "2026-12-18T02:00:00.000Z",
+  latest: {
+    checkedAt: "2026-12-18T02:00:00.000Z",
+    checks: [
+      { kind: "url", ok: false, code: "timeout" },
+      { kind: "service", role: "backend", state: "running" },
+      { kind: "service", role: "db", state: "stopped" },
+    ],
+  },
+  pending: { status: "up", count: 1 },
+  notifiedStatus: "down",
+};
 
 function env(
   n: number,
@@ -138,6 +155,55 @@ function contextFor(
 }
 
 describe("list_environments", () => {
+  it("returns stored health with the failing checks as codes, and null when unmonitored", async () => {
+    const cores = fakeCores([
+      env(1, { health: downHealth }),
+      env(2, {
+        health: {
+          ...downHealth,
+          status: "stopped",
+          stoppedOnPurpose: {
+            role: "backend",
+            byUserId: "u9",
+            at: "2026-12-18T01:30:00.000Z",
+          },
+        },
+      }),
+      env(3),
+    ]);
+    const result = await executeTool(
+      "list_environments",
+      { project: null },
+      contextFor(engineer, cores)
+    );
+    const envs = (
+      result as { data: { environments: Record<string, unknown>[] } }
+    ).data.environments;
+    expect(envs[0]).toMatchObject({
+      ref: "ACME/env-1",
+      health: {
+        status: "down",
+        since: "2026-12-18T01:00:00.000Z",
+        checkedAt: "2026-12-18T02:00:00.000Z",
+        failing: [
+          { kind: "url", code: "timeout" },
+          { kind: "service", role: "db", state: "stopped" },
+        ],
+      },
+    });
+    expect(envs[1]).toMatchObject({
+      health: {
+        status: "stopped",
+        stoppedOnPurpose: { role: "backend", at: "2026-12-18T01:30:00.000Z" },
+      },
+    });
+    expect(envs[2]).toMatchObject({ ref: "ACME/env-3", health: null });
+    const text = JSON.stringify(envs);
+    expect(text).not.toContain("pending");
+    expect(text).not.toContain("notifiedStatus");
+    expect(text).not.toContain("u9");
+  });
+
   it("lists what the environments core returns for the viewer's scope, compactly", async () => {
     const cores = fakeCores([
       env(2, {
@@ -169,7 +235,7 @@ describe("list_environments", () => {
           { key: "BETA", name: "Beta", url: "https://app.example.com/BETA" },
         ],
         environments: [
-          { ref: "ACME/dev", name: "Dev" },
+          { ref: "ACME/dev", name: "Dev", health: null },
           {
             ref: "ACME/uat",
             name: "UAT",
@@ -179,8 +245,9 @@ describe("list_environments", () => {
               name: "Budi",
               profileUrl: "https://app.example.com/people/owner-1",
             },
+            health: null,
           },
-          { ref: "BETA/qa", name: "QA", kind: "dev" },
+          { ref: "BETA/qa", name: "QA", kind: "dev", health: null },
         ],
       },
       meta: {},
@@ -403,6 +470,38 @@ describe("list_environments", () => {
 });
 
 describe("get_environment_status", () => {
+  it("returns the stored health next to the live probe", async () => {
+    const cores = fakeCores([env(1, { health: downHealth }), env(2)]);
+    const ctx = contextFor(engineer, cores);
+    const monitored = await executeTool(
+      "get_environment_status",
+      { environment: "ACME/env-1" },
+      ctx
+    );
+    expect(monitored).toMatchObject({
+      ok: true,
+      data: {
+        services: [{ role: "backend", state: "running" }],
+        storedHealth: {
+          status: "down",
+          failing: [
+            { kind: "url", code: "timeout" },
+            { kind: "service", role: "db", state: "stopped" },
+          ],
+        },
+      },
+    });
+    const unmonitored = await executeTool(
+      "get_environment_status",
+      { environment: "ACME/env-2" },
+      ctx
+    );
+    expect(unmonitored).toMatchObject({
+      ok: true,
+      data: { storedHealth: null },
+    });
+  });
+
   it("probes at most 10 distinct environments per turn and memoises them", async () => {
     const envs = Array.from({ length: 15 }, (_, i) => env(i));
     const cores = fakeCores(envs);

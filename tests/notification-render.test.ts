@@ -132,7 +132,7 @@ describe("renderPush", () => {
       )
     ).toEqual({
       title: "ACME · Dev is down",
-      body: "URL: timed out · backend: stopped",
+      body: "URL: timed out · Backend: stopped",
     });
     expect(
       await renderPush(

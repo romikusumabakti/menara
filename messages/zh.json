@@ -233,9 +233,8 @@
     "newProject": "新建项目",
     "ownedBy": "负责人：<owner>{name}</owner>",
     "openIssues": "{count, plural, other {# 个未解决}}",
-    "statusSucceeded": "上次运行成功 · {relative}",
-    "statusFailed": "上次运行失败 · {relative}",
-    "statusRunning": "正在运行"
+    "statusRunning": "正在运行",
+    "deployFailed": "部署失败"
   },
   "dashboard": {
     "title": "仪表板",
@@ -5669,8 +5668,25 @@
       "httpError": "服务器错误 {status}",
       "stopped": "已停止",
       "not-found": "未找到",
-      "unknown": "检查失败"
-    }
+      "unknown": "检查失败",
+      "subject": {
+        "url": "URL",
+        "db": "数据库",
+        "backend": "后端",
+        "frontend": "前端",
+        "worker": "Worker",
+        "cache": "缓存",
+        "gateway": "网关"
+      }
+    },
+    "status": {
+      "up": "正常",
+      "down": "宕机",
+      "unknown": "状态未知",
+      "stoppedBy": "由 {name} 停止",
+      "stoppedOnPurpose": "已被有意停止"
+    },
+    "checked": "检查于 {relative}"
   },
   "disk": {
     "column": "磁盘",

@@ -108,6 +108,31 @@ describe("EnvironmentRow activity", () => {
     expect(hints.some((h) => /^Last run Dec 1, 2026/.test(h))).toBe(true);
   });
 
+  it("words a failed last run as a destructive 'Deploy failed' text", () => {
+    const c = render({
+      runAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+      status: "failed",
+    });
+    const link = [...c.querySelectorAll("a")].find((a) =>
+      a.querySelector("time")
+    );
+    expect(link?.textContent).toBe("Deploy failed · 2 days ago");
+    expect(link?.className).toContain("text-destructive");
+    expect(link?.className).not.toContain("text-muted-foreground");
+  });
+
+  it("keeps the neutral relative time after a success", () => {
+    const c = render({
+      runAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+      status: "success",
+    });
+    const link = [...c.querySelectorAll("a")].find((a) =>
+      a.querySelector("time")
+    );
+    expect(link?.textContent).toBe("2 days ago");
+    expect(link?.className).toContain("text-muted-foreground");
+  });
+
   it("shows the no-runs text when there is no activity", () => {
     const c = render(null);
     const link = [...c.querySelectorAll("a")].find(

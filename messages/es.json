@@ -233,9 +233,8 @@
     "newProject": "Nuevo proyecto",
     "ownedBy": "Propietario: <owner>{name}</owner>",
     "openIssues": "{count, plural, one {# incidencia abierta} other {# incidencias abiertas}}",
-    "statusSucceeded": "La última ejecución se completó · {relative}",
-    "statusFailed": "La última ejecución falló · {relative}",
-    "statusRunning": "En ejecución ahora"
+    "statusRunning": "En ejecución ahora",
+    "deployFailed": "Despliegue fallido"
   },
   "dashboard": {
     "title": "Panel",
@@ -5669,8 +5668,25 @@
       "httpError": "error del servidor {status}",
       "stopped": "detenido",
       "not-found": "no encontrado",
-      "unknown": "falló la comprobación"
-    }
+      "unknown": "falló la comprobación",
+      "subject": {
+        "url": "URL",
+        "db": "Base de datos",
+        "backend": "Backend",
+        "frontend": "Frontend",
+        "worker": "Worker",
+        "cache": "Caché",
+        "gateway": "Pasarela"
+      }
+    },
+    "status": {
+      "up": "Activo",
+      "down": "Caído",
+      "unknown": "Estado desconocido",
+      "stoppedBy": "Detenido por {name}",
+      "stoppedOnPurpose": "Detenido a propósito"
+    },
+    "checked": "comprobado {relative}"
   },
   "disk": {
     "column": "Disco",

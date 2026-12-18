@@ -167,3 +167,28 @@ export function clearStopped(
   const { stoppedOnPurpose: _marker, pending: _pending, ...rest } = stored;
   return { health: { ...rest, status: "unknown" }, notify: null };
 }
+
+/**
+ * A dashboard probe's service states folded into the stored `latest`: the URL
+ * check and the services the dashboard does not probe (worker, cache,
+ * gateway) stay as the sweep saw them; the probed roles take the fresh state.
+ */
+export function withServiceChecks(
+  latest: HealthResult,
+  fresh: Extract<HealthCheck, { kind: "service" }>[],
+  checkedAt: string
+): HealthResult {
+  const freshByRole = new Map(fresh.map((check) => [check.role, check]));
+  const kept = latest.checks.map((check) =>
+    check.kind === "service" ? (freshByRole.get(check.role) ?? check) : check
+  );
+  const stored = new Set(
+    latest.checks.flatMap((check) =>
+      check.kind === "service" ? [check.role] : []
+    )
+  );
+  return {
+    checkedAt,
+    checks: [...kept, ...fresh.filter((check) => !stored.has(check.role))],
+  };
+}

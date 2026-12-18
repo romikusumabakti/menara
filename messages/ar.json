@@ -233,9 +233,8 @@
     "newProject": "مشروع جديد",
     "ownedBy": "المالك: <owner>{name}</owner>",
     "openIssues": "{count, plural, other {# مشكلة مفتوحة}}",
-    "statusSucceeded": "آخر تشغيل نجح · {relative}",
-    "statusFailed": "آخر تشغيل فشل · {relative}",
-    "statusRunning": "قيد التشغيل الآن"
+    "statusRunning": "قيد التشغيل الآن",
+    "deployFailed": "فشل النشر"
   },
   "dashboard": {
     "title": "لوحة التحكم",
@@ -5669,8 +5668,25 @@
       "httpError": "خطأ في الخادم {status}",
       "stopped": "متوقف",
       "not-found": "غير موجود",
-      "unknown": "فشل الفحص"
-    }
+      "unknown": "فشل الفحص",
+      "subject": {
+        "url": "URL",
+        "db": "قاعدة البيانات",
+        "backend": "الواجهة الخلفية",
+        "frontend": "الواجهة الأمامية",
+        "worker": "العامل",
+        "cache": "ذاكرة التخزين المؤقت",
+        "gateway": "البوابة"
+      }
+    },
+    "status": {
+      "up": "يعمل",
+      "down": "متوقف عن العمل",
+      "unknown": "الحالة غير معروفة",
+      "stoppedBy": "أوقفه {name}",
+      "stoppedOnPurpose": "أُوقف عمدًا"
+    },
+    "checked": "تم الفحص {relative}"
   },
   "disk": {
     "column": "القرص",

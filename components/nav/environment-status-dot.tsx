@@ -1,6 +1,10 @@
 import { CircleCheck, CircleX } from "lucide-react";
 import type * as React from "react";
 import { useTranslations } from "use-intl";
+import {
+  failingChecksText,
+  problemChecks,
+} from "@/components/health-check-label";
 import { useRelativeTimeText } from "@/components/relative-time";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -9,45 +13,78 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Link } from "@/i18n/navigation";
+import type { EnvironmentHealth } from "@/lib/health/types";
 import type { EnvironmentActivity } from "@/web/api/runs";
 
 /**
- * An environment's last-run status (running, failed, succeeded, never run)
- * as an icon with a tooltip. The tooltip trigger sits above a stretched row
- * or card link (z-10) so it stays hoverable; with `href` (the row's target)
- * it is itself a link there, so a click on it still opens the row. It stays
- * out of the tab order: the row's own link is the one keyboard stop.
+ * An environment's health as an icon with a tooltip: green check = up, red
+ * cross = down, neutral dot = unknown, stopped on purpose or not monitored.
+ * A run in progress shows the spinner whatever the health. The tooltip
+ * trigger sits above a stretched row or card link (z-10) so it stays
+ * hoverable; with `href` (the row's target) it is itself a link there, so a
+ * click on it still opens the row. It stays out of the tab order: the row's
+ * own link is the one keyboard stop.
+ *
+ * `stoppedBy` is the display name of whoever stopped it on purpose, when the
+ * caller can resolve it.
  */
 export function EnvironmentStatusDot({
+  health,
   activity,
   href,
+  stoppedBy,
 }: {
+  health: EnvironmentHealth | null;
   activity: EnvironmentActivity | null;
   href?: string;
+  stoppedBy?: string;
 }) {
-  const t = useTranslations("home");
+  const t = useTranslations();
   const relativeText = useRelativeTimeText();
-  const status = activity?.status ?? null;
 
   let icon: React.ReactNode;
   let label: string | null = null;
-  if (activity && status === "started") {
+  if (activity?.status === "started") {
     icon = <Spinner className="size-3.5 text-primary shrink-0" aria-hidden />;
-    label = t("statusRunning");
-  } else if (activity && status === "failed") {
-    icon = <CircleX className="size-3.5 text-destructive shrink-0" />;
-    label = t("statusFailed", { relative: relativeText(activity.runAt) });
-  } else if (activity && status === "success") {
+    label = t("home.statusRunning");
+  } else if (health?.status === "up") {
     icon = <CircleCheck className="size-3.5 text-success shrink-0" />;
-    label = t("statusSucceeded", { relative: relativeText(activity.runAt) });
+    label = healthLabel(health);
+  } else if (health?.status === "down") {
+    icon = <CircleX className="size-3.5 text-destructive shrink-0" />;
+    label = healthLabel(health);
   } else {
     icon = (
       <span className="size-3.5 shrink-0 flex items-center justify-center">
         <span className="size-1.5 rounded-full bg-muted-foreground/40" />
       </span>
     );
+    if (health) label = healthLabel(health);
   }
-  // No run yet: nothing to explain, so no tooltip.
+
+  function healthLabel(h: EnvironmentHealth): string {
+    if (h.status === "stopped" && h.stoppedOnPurpose) {
+      const { at } = h.stoppedOnPurpose;
+      return [
+        stoppedBy
+          ? t("health.status.stoppedBy", { name: stoppedBy })
+          : t("health.status.stoppedOnPurpose"),
+        relativeText(at),
+      ].join(" · ");
+    }
+    const problems = failingChecksText(
+      problemChecks(h.latest.checks),
+      (key, values) => t(key as never, values as never)
+    );
+    return [
+      t(`health.status.${h.status === "stopped" ? "unknown" : h.status}`),
+      problems,
+      t("health.checked", { relative: relativeText(h.checkedAt) }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  // Not monitored: nothing to explain, so no tooltip.
   if (!label) return icon;
 
   return (

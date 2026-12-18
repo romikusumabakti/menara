@@ -124,7 +124,7 @@ describe("NotificationBell", () => {
     );
     expect(
       items[0]?.querySelector("[data-slot=detail]")?.textContent
-    ).toContain("URL: name not found · db: not found");
+    ).toContain("URL: name not found · Database: not found");
     expect(items[1]?.querySelector("[data-slot=title]")?.textContent).toBe(
       "ACME Dev recovered"
     );

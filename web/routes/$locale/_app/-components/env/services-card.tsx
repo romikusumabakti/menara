@@ -117,9 +117,21 @@ export function ServicesCard({
         .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]),
     [environment.services]
   );
+  // The sweep's last result paints the states at once; the live probe
+  // replaces it (and refreshes the stored one on the server).
+  const stored = React.useMemo(
+    () =>
+      (environment.health?.latest.checks ?? []).flatMap((check) =>
+        check.kind === "service"
+          ? [{ role: check.role, state: check.state, raw: "" }]
+          : []
+      ) as ServiceStatusResult[],
+    [environment.health]
+  );
   const probe = useQuery({
     ...getAllServiceStatusesQuery(environment.id),
     enabled: services.length > 0,
+    placeholderData: stored.length > 0 ? stored : undefined,
   });
   const running = useQuery(getEnvironmentRunningQuery(environment.id));
   // One action at a time across the whole card.

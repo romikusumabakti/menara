@@ -98,7 +98,8 @@ const frontend = {
   server: { id: S2, name: "s2" },
 };
 
-const envWith = (services: unknown[]) => ({ id: "e1", services }) as never;
+const envWith = (services: unknown[], health: unknown = null) =>
+  ({ id: "e1", services, health }) as never;
 
 function target(over: Record<string, unknown> = {}) {
   return {
@@ -131,7 +132,9 @@ let queryClient: QueryClient;
 async function mount({
   services = [db, backend],
   role = "engineer",
+  health = null,
 }: {
+  health?: unknown;
   services?: unknown[];
   role?: "viewer" | "qa" | "engineer";
 } = {}) {
@@ -153,7 +156,7 @@ async function mount({
           <DialogProvider>
             <ProjectRoleProvider role={role}>
               <ServicesCard
-                environment={envWith(services)}
+                environment={envWith(services, health)}
                 envPath="/HMEM/dev"
               />
             </ProjectRoleProvider>
@@ -465,6 +468,30 @@ describe("ServicesCard rows and deploy info", () => {
       expect(row.textContent).toContain(messages.services.states.checking);
       expect(button(row, "Restart").disabled).toBe(true);
     }
+  });
+
+  it("shows the stored service states until the live probe answers", async () => {
+    getAllServiceStatuses.mockReturnValue(new Promise(() => {}));
+    await mount({
+      health: {
+        status: "down",
+        since: "2026-11-10T09:00:00.000Z",
+        checkedAt: "2026-11-10T10:00:00.000Z",
+        latest: {
+          checkedAt: "2026-11-10T10:00:00.000Z",
+          checks: [
+            { kind: "url", ok: true },
+            { kind: "service", role: "db", state: "stopped" },
+            { kind: "service", role: "backend", state: "running" },
+          ],
+        },
+      },
+    });
+    await settle();
+    const [dbRow, apiRow] = rows();
+    expect(dbRow.textContent).toContain(messages.services.states.stopped);
+    expect(apiRow.textContent).toContain(messages.services.states.running);
+    expect(dbRow.textContent).not.toContain(messages.services.states.checking);
   });
 
   it("the probe runs once per mount, not on every render", async () => {

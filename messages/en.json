@@ -233,9 +233,8 @@
     "newProject": "New project",
     "ownedBy": "Owner: <owner>{name}</owner>",
     "openIssues": "{count, plural, one {# open issue} other {# open issues}}",
-    "statusSucceeded": "Last run succeeded · {relative}",
-    "statusFailed": "Last run failed · {relative}",
-    "statusRunning": "Running now"
+    "statusRunning": "Running now",
+    "deployFailed": "Deploy failed"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -5669,8 +5668,25 @@
       "httpError": "server error {status}",
       "stopped": "stopped",
       "not-found": "not found",
-      "unknown": "check failed"
-    }
+      "unknown": "check failed",
+      "subject": {
+        "url": "URL",
+        "db": "Database",
+        "backend": "Backend",
+        "frontend": "Frontend",
+        "worker": "Worker",
+        "cache": "Cache",
+        "gateway": "Gateway"
+      }
+    },
+    "status": {
+      "up": "Up",
+      "down": "Down",
+      "unknown": "Status unknown",
+      "stoppedBy": "Stopped by {name}",
+      "stoppedOnPurpose": "Stopped on purpose"
+    },
+    "checked": "checked {relative}"
   },
   "disk": {
     "column": "Disk",

@@ -5,6 +5,7 @@ import {
   markStopped,
   nextHealth,
   withLatest,
+  withServiceChecks,
 } from "@/lib/health/status";
 import type {
   EnvironmentHealth,
@@ -279,5 +280,32 @@ describe("intentional stops", () => {
     }
     expect(health.status).toBe("down");
     expect(notices).toEqual(["down"]);
+  });
+});
+
+describe("withServiceChecks", () => {
+  const fresh: Extract<HealthCheck, { kind: "service" }>[] = [
+    { kind: "service", role: "db", state: "stopped" },
+    { kind: "service", role: "backend", state: "running" },
+  ];
+  const latest: HealthResult = {
+    checkedAt: at(0),
+    checks: [
+      urlDown,
+      { kind: "service", role: "db", state: "running" },
+      { kind: "service", role: "worker", state: "running" },
+    ],
+  };
+
+  it("keeps the stored URL check and other roles, replacing the probed services", () => {
+    expect(withServiceChecks(latest, fresh, at(5))).toEqual({
+      checkedAt: at(5),
+      checks: [
+        urlDown,
+        { kind: "service", role: "db", state: "stopped" },
+        { kind: "service", role: "worker", state: "running" },
+        { kind: "service", role: "backend", state: "running" },
+      ],
+    });
   });
 });

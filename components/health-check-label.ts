@@ -27,8 +27,15 @@ export function healthCheckLabel(check: HealthCheck): HealthCheckLabel {
   return { key: `health.check.${check.code}` };
 }
 
+/** The checks that are not fine: a failed URL, a service that is not running. */
+export function problemChecks(checks: readonly HealthCheck[]): HealthCheck[] {
+  return checks.filter((check) =>
+    check.kind === "url" ? !check.ok : check.state !== "running"
+  );
+}
+
 /**
- * The failing checks as one line ("URL: timed out · db: stopped"), for the
+ * The failing checks as one line ("URL: timed out · Database: stopped"), for the
  * bell and the push body. `t` resolves a full catalog key.
  */
 export function failingChecksText(
@@ -38,7 +45,9 @@ export function failingChecksText(
   return failing
     .map((check) => {
       const { key, values } = healthCheckLabel(check);
-      const subject = check.kind === "url" ? "URL" : check.role;
+      const subject = t(
+        `health.check.subject.${check.kind === "url" ? "url" : check.role}`
+      );
       return `${subject}: ${t(key, values)}`;
     })
     .join(" · ");

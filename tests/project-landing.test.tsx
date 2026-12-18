@@ -51,7 +51,7 @@ describe("project landing", () => {
       /<EnvironmentRowList[\s\S]*?lastActivity=\{lastActivity\}/
     );
     expect(ROW).toMatch(
-      /<EnvironmentStatusDot\s+activity=\{activity \?\? null\}/
+      /<EnvironmentStatusDot[^>]*?activity=\{activity \?\? null\}/
     );
     expect(ROW).toMatch(/activity=\{lastActivity\[env\.id\] \?\? null\}/);
   });
@@ -63,19 +63,24 @@ describe("project landing", () => {
 });
 
 describe("EnvironmentStatusDot", () => {
-  it("labels a failed environment", async () => {
+  it("labels a down environment", async () => {
+    const checkedAt = new Date().toISOString();
     const el = await render(
       <EnvironmentStatusDot
-        activity={
-          {
-            status: "failed",
-            runAt: new Date().toISOString(),
-          } as Parameters<typeof EnvironmentStatusDot>[0]["activity"]
-        }
+        activity={null}
+        health={{
+          status: "down",
+          since: checkedAt,
+          checkedAt,
+          latest: {
+            checkedAt,
+            checks: [{ kind: "url", ok: false, code: "refused" }],
+          },
+        }}
       />
     );
     const dot = el.querySelector('[role="img"]');
-    expect(dot?.getAttribute("aria-label")).toMatch(/fail/i);
+    expect(dot?.getAttribute("aria-label")).toMatch(/^Down/);
     expect(dot?.className).toContain("z-10");
   });
 });

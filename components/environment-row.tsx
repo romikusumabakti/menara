@@ -73,6 +73,11 @@ export function EnvironmentRow({
     (f) => f.environmentId === env.id
   );
 
+  // Whoever stopped it on purpose, by name when it is the owner the row has.
+  const stoppedById = env.health?.stoppedOnPurpose?.byUserId;
+  const stoppedBy =
+    stoppedById && env.owner?.id === stoppedById ? env.owner.name : undefined;
+
   // The name link stretches over the whole row (after:inset-0), so the row is
   // one click target; the host link, the status dot and the activity text sit above it
   // (z-10) and keep their own hover/click (the dot links to the same place); decorative
@@ -87,7 +92,9 @@ export function EnvironmentRow({
       className={`group relative flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors ${ENV_ROW_GRID}`}
     >
       <EnvironmentStatusDot
+        health={env.health ?? null}
         activity={activity ?? null}
+        stoppedBy={stoppedBy}
         href={`/${projectKey}/${env.slug}`}
       />
       <span className="flex flex-col min-w-0 flex-1 gap-0.5 xl:contents">
@@ -156,8 +163,14 @@ export function EnvironmentRow({
           <Link
             href={`/${projectKey}/${env.slug}`}
             tabIndex={-1}
-            className="relative z-10 text-xs text-muted-foreground shrink-0 hidden sm:inline xl:min-w-0 xl:shrink xl:truncate"
+            className={cn(
+              "relative z-10 text-xs shrink-0 hidden sm:inline xl:min-w-0 xl:shrink xl:truncate",
+              activity?.status === "failed"
+                ? "text-destructive"
+                : "text-muted-foreground"
+            )}
           >
+            {activity?.status === "failed" && `${t("deployFailed")} · `}
             {activity ? <RelativeTime date={activity.runAt} /> : t("noRuns")}
           </Link>
         </TooltipHint>

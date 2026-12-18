@@ -233,9 +233,8 @@
     "newProject": "Proyek baru",
     "ownedBy": "Pemilik: <owner>{name}</owner>",
     "openIssues": "{count, plural, other {# isu terbuka}}",
-    "statusSucceeded": "Eksekusi terakhir berhasil · {relative}",
-    "statusFailed": "Eksekusi terakhir gagal · {relative}",
-    "statusRunning": "Sedang berjalan"
+    "statusRunning": "Sedang berjalan",
+    "deployFailed": "Deploy gagal"
   },
   "dashboard": {
     "title": "Dasbor",
@@ -5669,8 +5668,25 @@
       "httpError": "galat server {status}",
       "stopped": "berhenti",
       "not-found": "tidak ditemukan",
-      "unknown": "gagal dicek"
-    }
+      "unknown": "gagal dicek",
+      "subject": {
+        "url": "URL",
+        "db": "Database",
+        "backend": "Backend",
+        "frontend": "Frontend",
+        "worker": "Worker",
+        "cache": "Cache",
+        "gateway": "Gateway"
+      }
+    },
+    "status": {
+      "up": "Aktif",
+      "down": "Mati",
+      "unknown": "Status tidak diketahui",
+      "stoppedBy": "Dihentikan oleh {name}",
+      "stoppedOnPurpose": "Sengaja dihentikan"
+    },
+    "checked": "dicek {relative}"
   },
   "disk": {
     "column": "Disk",

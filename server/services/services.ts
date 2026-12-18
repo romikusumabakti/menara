@@ -11,6 +11,9 @@ import { requireSession } from "@/lib/auth-session";
 import { orgGrantRole } from "@/lib/authz";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { loadEnvironmentWithServers } from "@/lib/environments";
+import { updateEnvironmentHealth } from "@/lib/health/repository";
+import { withLatest, withServiceChecks } from "@/lib/health/status";
+import type { HealthCheck } from "@/lib/health/types";
 import { enqueue } from "@/lib/queue";
 import {
   buildLogsCommand,
@@ -96,9 +99,39 @@ export async function getAllServiceStatusesFor(
   const roles = (["db", "backend", "frontend"] as const).filter((role) =>
     hasService(environment, role)
   );
-  return Promise.all(
+  const results = await Promise.all(
     roles.map((role) => probeServiceStatus(environment, role))
   );
+  await recordLatestChecks(environmentId, results);
+  return results;
+}
+
+// Shows the fresh probe on the stored health (display only: a page load never
+// confirms a status or notifies, that is the sweep's job). Best effort: the
+// status response must not depend on it.
+async function recordLatestChecks(
+  environmentId: string,
+  results: ServiceStatusResult[]
+): Promise<void> {
+  if (results.length === 0) return;
+  try {
+    const checkedAt = new Date().toISOString();
+    const fresh = results.map(
+      (r): Extract<HealthCheck, { kind: "service" }> => ({
+        kind: "service",
+        role: r.role,
+        state: r.state,
+      })
+    );
+    await updateEnvironmentHealth(environmentId, (stored) => ({
+      health: stored
+        ? withLatest(stored, withServiceChecks(stored.latest, fresh, checkedAt))
+        : null,
+      notify: null,
+    }));
+  } catch (error) {
+    console.error("Failed to record the service probe on health:", error);
+  }
 }
 
 export type ServiceLogsResult =

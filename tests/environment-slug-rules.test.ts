@@ -189,6 +189,7 @@ describe("only known sites read the environment slug", () => {
     "lib/db/schema.ts": "the column and the template placeholder's doc",
     "lib/environment-slug.ts": "the resolver and aliases",
     "lib/env-url.ts": "/KEY/slug resolution for the API",
+    "lib/health/repository.ts": "the environment link of a health notification",
     "lib/home/queries.ts": "Home's environment links",
     "lib/mcp/tool-kit.ts":
       "an agent's KEY + slug lookup, and the valid slugs it lists",

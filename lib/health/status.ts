@@ -9,27 +9,27 @@ import type {
 const CONFIRM_AFTER = 2;
 
 /**
- * The status one sweep suggests. Any failed check means `down`, even next to
- * an unknown one; only when nothing could be judged is it `unknown`. A
- * deliberate Menara stop wins over everything.
+ * The status one sweep suggests, by precedence stopped > down > unknown > up:
+ * a deliberate Menara stop wins; any failed check means `down`, even next to
+ * one that could not run; otherwise a check that could not run (or no check
+ * at all) means `unknown`; only when every check passed is it `up`.
  */
 export function deriveStatus(
   checks: HealthCheck[],
   stoppedOnPurpose: boolean
 ): HealthStatus {
   if (stoppedOnPurpose) return "stopped";
-  let judged = false;
+  let allPassed = checks.length > 0;
   for (const check of checks) {
     if (check.kind === "url") {
       if (!check.ok) return "down";
-      judged = true;
     } else if (check.state === "stopped" || check.state === "not-found") {
       return "down";
-    } else if (check.state === "running") {
-      judged = true;
+    } else if (check.state !== "running") {
+      allPassed = false;
     }
   }
-  return judged ? "up" : "unknown";
+  return allPassed ? "up" : "unknown";
 }
 
 type Notify = "down" | "recovered" | null;

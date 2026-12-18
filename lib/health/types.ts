@@ -11,7 +11,8 @@ export type HealthCheck =
 
 /**
  * `stopped` means someone stopped it from the Menara on purpose; `unknown`
- * means nothing could be checked (or nothing is confirmed yet).
+ * means nothing is down but at least one check could not run (or nothing is
+ * confirmed yet); `up` means every check passed.
  */
 export type HealthStatus = "up" | "down" | "unknown" | "stopped";
 

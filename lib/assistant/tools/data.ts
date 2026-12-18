@@ -298,7 +298,7 @@ const environmentArg = str(
 
 /** What the stored health means, shared by the two tools that return it. */
 const HEALTH_NOTE =
-  "health is refreshed every 5 minutes by a background check of the environment URL and its services, not live: status is up (everything answers), down (the URL or a service failed), unknown (nothing could be checked yet) or stopped (stopped on purpose from Menara; see stoppedOnPurpose), with since (when the status last changed), checkedAt, and failing (the failed checks as codes: a url code such as timeout, or a service role and state).";
+  "health is refreshed every 5 minutes by a background check of the environment URL and its services, not live: status is up (every check passed), down (the URL or a service failed), unknown (nothing is down but at least one check could not run, or the status is not confirmed yet) or stopped (stopped on purpose from Menara; see stoppedOnPurpose), with since (when the status last changed), checkedAt, and failing (the checks that did not pass, as codes: a url code such as timeout, or a service role and state; omitted when every check passed).";
 
 /** Tools every viewer gets, in order. */
 const ALWAYS = {

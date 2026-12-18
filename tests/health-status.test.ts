@@ -70,7 +70,7 @@ describe("deriveStatus", () => {
     [
       "a good url next to an unknown service",
       [urlUp, service("unknown")],
-      "up",
+      "unknown",
     ],
     ["everything ok", [urlUp, service("running")], "up"],
   ])("%s", (_name, checks, expected) => {

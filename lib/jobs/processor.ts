@@ -62,6 +62,8 @@ import { checkAllServersDisk, recordMeasuredDisk } from "@/lib/disk/monitor";
 import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { checkAllEnvironmentsHealth } from "@/lib/health/monitor";
+import { updateEnvironmentHealth } from "@/lib/health/repository";
+import { clearStopped, markStopped } from "@/lib/health/status";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
 import {
   backfillChangelog,
@@ -1568,11 +1570,37 @@ async function handleControlService(
 
     await appendRunOutput(runId, `✓ ${action} ${cfg.serviceName} complete`);
     await completeRun(runId);
+    await recordServiceControl(environmentId, role, action, runId);
 
     return { success: true };
   } catch (err) {
     await failRunFrom(runId, err, credentials);
     throw err;
+  }
+}
+
+// A stop from Menara is an intentional one, so the health monitor must not
+// alarm the owner; a start or restart of that role ends it. Best effort: the
+// action already succeeded, and a health write must never fail it.
+async function recordServiceControl(
+  environmentId: string,
+  role: string,
+  action: "start" | "stop" | "restart",
+  runId: string
+): Promise<void> {
+  try {
+    if (action === "stop") {
+      const actor = await getRunActor(runId);
+      await updateEnvironmentHealth(environmentId, (stored) =>
+        markStopped(stored, role, actor?.userId ?? null, new Date())
+      );
+    } else {
+      await updateEnvironmentHealth(environmentId, (stored) =>
+        clearStopped(stored, role)
+      );
+    }
+  } catch (error) {
+    console.error(`Could not record the ${action} for health:`, error);
   }
 }
 

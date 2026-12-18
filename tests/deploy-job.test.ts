@@ -62,6 +62,10 @@ const progress = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/run-progress", () => progress);
 
+// The success path clears a stop marker; the health writes have their own suites.
+const health = vi.hoisted(() => ({ updateEnvironmentHealth: vi.fn() }));
+vi.mock("@/lib/health/repository", () => health);
+
 const environments = vi.hoisted(() => ({ loadServerCredentials: vi.fn() }));
 vi.mock("@/lib/environments", () => environments);
 
@@ -377,6 +381,37 @@ describe("handleDeploy", () => {
       RUN_ID,
       "Deploy script exited with code 1: HEALTH TIMEOUT"
     );
+  });
+
+  it("a successful deploy clears the environment's stop marker", async () => {
+    await expect(handleDeploy(payload)).resolves.toEqual({ status: "success" });
+
+    expect(health.updateEnvironmentHealth).toHaveBeenCalledTimes(1);
+    expect(health.updateEnvironmentHealth).toHaveBeenCalledWith(
+      ENV_ID,
+      expect.any(Function)
+    );
+  });
+
+  it("a failed health write does not fail a successful deploy", async () => {
+    const errors = silenceErrors();
+    health.updateEnvironmentHealth.mockRejectedValue(new Error("db blip"));
+
+    await expect(handleDeploy(payload)).resolves.toEqual({ status: "success" });
+
+    expect(progress.failRun).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalled();
+  });
+
+  it("a failed deploy leaves the stop marker alone", async () => {
+    silenceErrors();
+    ssh.executeRemoteCommand.mockRejectedValue(
+      new RemoteCommandError(1, "", "boom")
+    );
+
+    await expect(handleDeploy(payload)).resolves.toEqual({ status: "failed" });
+
+    expect(health.updateEnvironmentHealth).not.toHaveBeenCalled();
   });
 
   it("a completeRun error after a successful deploy does not fail the run", async () => {

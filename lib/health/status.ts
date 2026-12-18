@@ -122,3 +122,48 @@ export function withLatest(
   if (!stored) return null;
   return { ...stored, latest: result, checkedAt: result.checkedAt };
 }
+
+/**
+ * Records that a service was stopped on purpose from Menara. The status is
+ * `stopped` at once (no probe confirms it) and nobody is told; the last status
+ * admins heard about is kept for when the marker clears.
+ */
+export function markStopped(
+  stored: EnvironmentHealth | null,
+  role: string,
+  byUserId: string | null,
+  now: Date
+): { health: EnvironmentHealth; notify: null } {
+  const at = now.toISOString();
+  const { pending: _pending, ...rest } = stored ?? {
+    latest: { checkedAt: at, checks: [] },
+    checkedAt: at,
+  };
+  return {
+    health: {
+      ...rest,
+      status: "stopped",
+      since: at,
+      stoppedOnPurpose: { role, byUserId, at },
+    },
+    notify: null,
+  };
+}
+
+/**
+ * Clears the stop marker: a `start`/`restart` of the stopped `role`, or any
+ * deploy (no `role`). The confirmed status goes back to `unknown`, so the next
+ * sweeps confirm the real one and notify as usual. Anything else (no marker,
+ * another role) is left as stored.
+ */
+export function clearStopped(
+  stored: EnvironmentHealth | null,
+  role?: string
+): { health: EnvironmentHealth | null; notify: null } {
+  const marker = stored?.stoppedOnPurpose;
+  if (!(stored && marker) || (role !== undefined && marker.role !== role)) {
+    return { health: stored, notify: null };
+  }
+  const { stoppedOnPurpose: _marker, pending: _pending, ...rest } = stored;
+  return { health: { ...rest, status: "unknown" }, notify: null };
+}

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { deriveStatus, nextHealth, withLatest } from "@/lib/health/status";
+import {
+  clearStopped,
+  deriveStatus,
+  markStopped,
+  nextHealth,
+  withLatest,
+} from "@/lib/health/status";
 import type {
   EnvironmentHealth,
   HealthCheck,
@@ -179,5 +185,99 @@ describe("withLatest", () => {
       latest: result,
       checkedAt: at(9),
     });
+  });
+});
+
+describe("intentional stops", () => {
+  const NOW = new Date(at(30));
+  const latest: HealthResult = { checkedAt: at(0), checks: CHECKS.up };
+  const stored = (
+    extra: Partial<EnvironmentHealth> = {}
+  ): EnvironmentHealth => ({
+    status: "up",
+    since: at(0),
+    checkedAt: at(0),
+    latest,
+    notifiedStatus: "up",
+    ...extra,
+  });
+
+  it("marks a stop at once, never tells, and keeps what admins heard", () => {
+    const { health, notify } = markStopped(
+      stored({ pending: { status: "down", count: 1 } }),
+      "backend",
+      "user-1",
+      NOW
+    );
+    expect(notify).toBeNull();
+    expect(health).toMatchObject({
+      status: "stopped",
+      since: NOW.toISOString(),
+      notifiedStatus: "up",
+      stoppedOnPurpose: {
+        role: "backend",
+        byUserId: "user-1",
+        at: NOW.toISOString(),
+      },
+    });
+    expect(health.pending).toBeUndefined();
+  });
+
+  it("marks a stop on an environment never swept", () => {
+    const { health } = markStopped(null, "backend", null, NOW);
+    expect(health).toEqual({
+      status: "stopped",
+      since: NOW.toISOString(),
+      checkedAt: NOW.toISOString(),
+      latest: { checkedAt: NOW.toISOString(), checks: [] },
+      stoppedOnPurpose: {
+        role: "backend",
+        byUserId: null,
+        at: NOW.toISOString(),
+      },
+    });
+  });
+
+  it("keeps the marker when another role is started", () => {
+    const marked = markStopped(stored(), "backend", null, NOW).health;
+    expect(clearStopped(marked, "frontend").health).toBe(marked);
+  });
+
+  it("clears the marker for the same role, or for a deploy (no role)", () => {
+    const marked = markStopped(stored(), "backend", null, NOW).health;
+    for (const role of ["backend", undefined]) {
+      const { health, notify } = clearStopped(marked, role);
+      expect(notify).toBeNull();
+      expect(health).toMatchObject({ status: "unknown", notifiedStatus: "up" });
+      expect(health?.stoppedOnPurpose).toBeUndefined();
+      expect(health?.pending).toBeUndefined();
+    }
+  });
+
+  it("leaves a null or unmarked health as it is", () => {
+    expect(clearStopped(null, "backend")).toEqual({
+      health: null,
+      notify: null,
+    });
+    const plain = stored();
+    expect(clearStopped(plain).health).toBe(plain);
+  });
+
+  it("tells a down confirmed after the marker cleared, as usual", () => {
+    let health = clearStopped(
+      markStopped(stored(), "backend", null, NOW).health
+    ).health as EnvironmentHealth;
+    const notices: string[] = [];
+    for (let i = 31; i <= 32; i++) {
+      const next = nextHealth(
+        health,
+        { checkedAt: at(i), checks: CHECKS.down },
+        new Date(at(i))
+      );
+      health = next.health;
+      if (next.notify) notices.push(next.notify);
+    }
+    expect(health.status).toBe("down");
+    expect(notices).toEqual(["down"]);
   });
 });

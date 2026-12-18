@@ -79,6 +79,10 @@ const progress = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/run-progress", () => progress);
 
+// The success path clears a stop marker; the health writes have their own suites.
+const health = vi.hoisted(() => ({ updateEnvironmentHealth: vi.fn() }));
+vi.mock("@/lib/health/repository", () => health);
+
 const environments = vi.hoisted(() => ({ loadServerCredentials: vi.fn() }));
 vi.mock("@/lib/environments", () => environments);
 

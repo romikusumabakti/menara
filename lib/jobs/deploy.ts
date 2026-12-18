@@ -30,6 +30,8 @@ import { recordMeasuredDisk } from "@/lib/disk/monitor";
 import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
 import { pruneDanglingImages } from "@/lib/disk/prune";
 import { loadServerCredentials } from "@/lib/environments";
+import { updateEnvironmentHealth } from "@/lib/health/repository";
+import { clearStopped } from "@/lib/health/status";
 import {
   diskFullFrom,
   failRunFrom,
@@ -229,6 +231,16 @@ async function recordClaimedDeployment(
   // The deployment succeeded; a run-row hiccup must not turn that into a
   // failed run.
   await bestEffort("complete the run", () => completeRun(runId));
+  // A deploy brings the services back up: the health monitor judges them again.
+  await bestEffort("clear the stopped marker", async () => {
+    const deployment = await getDeployment(deploymentId);
+    const target = deployment && (await getTarget(deployment.targetId));
+    if (target) {
+      await updateEnvironmentHealth(target.environmentId, (stored) =>
+        clearStopped(stored)
+      );
+    }
+  });
   return { status: "success" };
 }
 

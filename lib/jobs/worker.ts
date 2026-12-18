@@ -18,6 +18,7 @@ import {
   scheduleDeployLockSweep,
   scheduleDiskCheck,
   scheduleEnvironmentArchivePrune,
+  scheduleHealthCheck,
   scheduleInstanceUpdateCheck,
   scheduleJiraSweep,
   scheduleProxmoxSync,
@@ -120,6 +121,12 @@ export function startWorker(): Worker | null {
   // in Redis.
   scheduleDiskCheck().catch((error) => {
     console.error("Failed to schedule the disk check:", error);
+  });
+
+  // Every environment's URL and services are probed every 5 minutes; its
+  // scheduler lives in Redis.
+  scheduleHealthCheck().catch((error) => {
+    console.error("Failed to schedule the health check:", error);
   });
 
   // Every Proxmox connection's guests are read every minute; its scheduler

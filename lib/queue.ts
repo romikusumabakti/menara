@@ -165,6 +165,9 @@ export type JobMap = {
   // Every 15 minutes: measure every server's disks (repeatable; see
   // scheduleDiskCheck).
   "disk.check": Record<string, never>;
+  // Every 5 minutes: probe every environment's URL and services (repeatable;
+  // see scheduleHealthCheck).
+  "health.check": Record<string, never>;
   // Every minute: read every Proxmox connection's guests (repeatable; see
   // scheduleProxmoxSync).
   "proxmox.sync": Record<string, never>;
@@ -500,6 +503,38 @@ export async function scheduleDiskCheck(
     { every: everyMs },
     {
       name: "disk.check",
+      data: {},
+      opts: {
+        attempts: 1,
+        removeOnComplete: { count: 20 },
+        removeOnFail: { count: 50 },
+      },
+    }
+  );
+}
+
+// How often every environment's URL and services are probed (lib/health/monitor).
+export const HEALTH_CHECK_INTERVAL_MS = 5 * 60_000;
+const HEALTH_CHECK_SCHEDULER_ID = "health-check";
+// Held while a sweep runs, so a sweep that outlasts the interval is never
+// joined by the next one. The TTL only frees the lock of a worker that died
+// mid-sweep.
+export const HEALTH_CHECK_LOCK_KEY = "menara:health-check:lock";
+export const HEALTH_CHECK_LOCK_TTL_MS = 30 * 60_000;
+
+/**
+ * Register the recurring health check. Keyed like the disk check, so calling
+ * it on every worker boot replaces the schedule instead of stacking a second
+ * one.
+ */
+export async function scheduleHealthCheck(
+  everyMs: number = HEALTH_CHECK_INTERVAL_MS
+): Promise<void> {
+  await getQueue().upsertJobScheduler(
+    HEALTH_CHECK_SCHEDULER_ID,
+    { every: everyMs },
+    {
+      name: "health.check",
       data: {},
       opts: {
         attempts: 1,

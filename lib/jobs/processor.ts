@@ -61,6 +61,7 @@ import {
 import { checkAllServersDisk, recordMeasuredDisk } from "@/lib/disk/monitor";
 import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
 import { loadEnvironmentWithServers } from "@/lib/environments";
+import { checkAllEnvironmentsHealth } from "@/lib/health/monitor";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
 import {
   backfillChangelog,
@@ -128,6 +129,8 @@ import { syncAll as syncProxmox } from "@/lib/proxmox/sync";
 import {
   DISK_CHECK_LOCK_KEY,
   DISK_CHECK_LOCK_TTL_MS,
+  HEALTH_CHECK_LOCK_KEY,
+  HEALTH_CHECK_LOCK_TTL_MS,
   type JobMap,
   type JobName,
   PROXMOX_SYNC_LOCK_KEY,
@@ -233,6 +236,18 @@ async function runDiskCheck(): Promise<void> {
   );
   if (!ran)
     console.info("Disk check skipped: the previous one is still running");
+}
+
+// The 5-minute environment health sweep, skipped while an earlier one still
+// runs.
+export async function runHealthCheck(): Promise<void> {
+  const ran = await runExclusive(
+    HEALTH_CHECK_LOCK_KEY,
+    HEALTH_CHECK_LOCK_TTL_MS,
+    checkAllEnvironmentsHealth
+  );
+  if (!ran)
+    console.info("Health check skipped: the previous one is still running");
 }
 
 // The one-minute Proxmox inventory sync, skipped while another one (or a
@@ -2263,6 +2278,9 @@ export async function processJob(job: Job): Promise<unknown> {
     case "disk.check":
       parseJobPayload(name, raw);
       return runDiskCheck();
+    case "health.check":
+      parseJobPayload(name, raw);
+      return runHealthCheck();
     case "proxmox.sync":
       parseJobPayload(name, raw);
       return runProxmoxSync();

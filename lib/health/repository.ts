@@ -1,0 +1,135 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/lib/db";
+import {
+  environmentServices,
+  environments,
+  projects,
+  runs,
+} from "@/lib/db/schema";
+import type { EnvironmentHealth, HealthCheck } from "@/lib/health/types";
+import {
+  type EnvironmentHealthNotice,
+  notifyEnvironmentHealth,
+} from "@/lib/notifications";
+import type { ServiceType } from "@/lib/services";
+
+/** One registered service of an environment, as the sweep probes it. */
+export type SweepService = {
+  role: string;
+  serverId: string;
+  serviceType: ServiceType;
+  serviceName: string;
+};
+
+/** An environment as the sweep sees it. */
+export type SweepEnvironment = {
+  id: string;
+  url: string | null;
+  services: SweepService[];
+  /** A run is in progress: deploys and restores stop services on purpose. */
+  hasStartedRun: boolean;
+};
+
+export async function listSweepEnvironments(): Promise<SweepEnvironment[]> {
+  const [envRows, serviceRows, runRows] = await Promise.all([
+    db
+      .select({ id: environments.id, url: environments.url })
+      .from(environments)
+      .orderBy(environments.id),
+    db
+      .select({
+        environmentId: environmentServices.environmentId,
+        role: environmentServices.role,
+        serverId: environmentServices.serverId,
+        serviceType: environmentServices.serviceType,
+        serviceName: environmentServices.serviceName,
+      })
+      .from(environmentServices)
+      .orderBy(environmentServices.role),
+    db
+      .selectDistinct({ environmentId: runs.environmentId })
+      .from(runs)
+      .where(eq(runs.status, "started")),
+  ]);
+  const running = new Set(runRows.map((r) => r.environmentId));
+  const servicesOf = new Map<string, SweepService[]>();
+  for (const { environmentId, ...service } of serviceRows) {
+    const list = servicesOf.get(environmentId) ?? [];
+    list.push(service);
+    servicesOf.set(environmentId, list);
+  }
+  return envRows.map((e) => ({
+    id: e.id,
+    url: e.url,
+    services: servicesOf.get(e.id) ?? [],
+    hasStartedRun: running.has(e.id),
+  }));
+}
+
+/** The checks behind a status of `down`: a failed URL, a stopped service. */
+function failingChecks(health: EnvironmentHealth): HealthCheck[] {
+  return health.latest.checks.filter((check) =>
+    check.kind === "url"
+      ? !check.ok
+      : check.state === "stopped" || check.state === "not-found"
+  );
+}
+
+/**
+ * Read-modify-write of `environments.health` under a row lock, so the sweep
+ * and a dashboard write never overwrite each other. The owner and project
+ * are read in the same transaction, so a notice goes to whoever owns the
+ * environment now; it is sent once the transaction has committed, and only
+ * when there is an owner (the stored `notifiedStatus` advances either way).
+ * `update` returning a null health writes nothing. Null when the environment
+ * no longer exists.
+ */
+export async function updateEnvironmentHealth(
+  environmentId: string,
+  update: (stored: EnvironmentHealth | null) => {
+    health: EnvironmentHealth | null;
+    notify: "down" | "recovered" | null;
+  }
+): Promise<EnvironmentHealth | null> {
+  const { health, notice } = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        health: environments.health,
+        name: environments.name,
+        slug: environments.slug,
+        ownerId: environments.ownerId,
+        projectId: environments.projectId,
+      })
+      .from(environments)
+      .where(eq(environments.id, environmentId))
+      .for("update");
+    if (!row) return { health: null, notice: null };
+    const { health, notify } = update(row.health ?? null);
+    if (!health) return { health: row.health ?? null, notice: null };
+    await tx
+      .update(environments)
+      .set({ health })
+      .where(eq(environments.id, environmentId));
+    if (!(notify && row.ownerId)) return { health, notice: null };
+    const [project] = await tx
+      .select({ key: projects.key })
+      .from(projects)
+      .where(eq(projects.id, row.projectId));
+    if (!project) return { health, notice: null };
+    const notice: EnvironmentHealthNotice = {
+      kind: notify,
+      environmentId,
+      environmentName: row.name,
+      projectId: row.projectId,
+      projectKey: project.key,
+      envSlug: row.slug,
+      ownerId: row.ownerId,
+      failing: failingChecks(health),
+    };
+    return { health, notice };
+  });
+  // Never fails the write that caused it (createNotification logs and
+  // swallows its own errors).
+  if (notice) await notifyEnvironmentHealth(notice);
+  return health;
+}

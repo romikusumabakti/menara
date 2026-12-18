@@ -16,6 +16,7 @@ const {
   scheduleCommentDraftPrune,
   scheduleCommentPushSweep,
   scheduleDiskCheck,
+  scheduleHealthCheck,
   scheduleEnvironmentArchivePrune,
   scheduleInstanceBackup,
   scheduleInstanceUpdateCheck,
@@ -144,6 +145,20 @@ it("registers the disk check every 15 minutes, under one id", async () => {
       "disk-check",
       { every: 15 * 60_000 },
       expect.objectContaining({ name: "disk.check", data: {} }),
+    ]);
+  }
+});
+
+it("registers the health check every 5 minutes, under one id", async () => {
+  upsert.mockClear();
+  await scheduleHealthCheck();
+  await scheduleHealthCheck();
+  expect(upsert).toHaveBeenCalledTimes(2);
+  for (const call of upsert.mock.calls as unknown[][]) {
+    expect(call).toEqual([
+      "health-check",
+      { every: 5 * 60_000 },
+      expect.objectContaining({ name: "health.check", data: {} }),
     ]);
   }
 });

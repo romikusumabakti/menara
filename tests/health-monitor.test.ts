@@ -1,0 +1,229 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SweepEnvironment } from "@/lib/health/repository";
+import type { EnvironmentHealth, HealthResult } from "@/lib/health/types";
+
+// The health sweep: environments with a run in progress are left alone, one
+// environment's failure never stops the others, at most 8 are probed at once,
+// and a held lock skips the whole sweep.
+
+const ssh = vi.hoisted(() => ({ openSsh: vi.fn() }));
+vi.mock("@/lib/ssh", () => ssh);
+const creds = vi.hoisted(() => ({ loadServerCredentials: vi.fn() }));
+vi.mock("@/lib/environments", () => creds);
+vi.mock("@/lib/db", () => ({ db: {} }));
+const repo = vi.hoisted(() => ({
+  listSweepEnvironments: vi.fn(),
+  updateEnvironmentHealth: vi.fn(),
+}));
+vi.mock("@/lib/health/repository", () => repo);
+
+const { checkAllEnvironmentsHealth, probeEnvironment } = await import(
+  "@/lib/health/monitor"
+);
+
+const NOW = new Date("2026-12-18T10:00:00.000Z");
+const env = (
+  id: string,
+  over: Partial<SweepEnvironment> = {}
+): SweepEnvironment => ({
+  id,
+  url: "https://acme.example.com",
+  services: [],
+  hasStartedRun: false,
+  ...over,
+});
+const service = (role: string, serverId = "s-1") => ({
+  role,
+  serverId,
+  serviceType: "docker" as const,
+  serviceName: `acme-${role}`,
+});
+const okUrl = async () => ({ kind: "url" as const, ok: true });
+
+describe("probeEnvironment", () => {
+  it("makes one check per service of any role, plus the URL", async () => {
+    const probeServices = vi.fn(async (services: unknown[]) =>
+      services.map(() => "running" as const)
+    );
+    const result = await probeEnvironment(
+      env("e-1", {
+        services: [service("backend"), service("worker"), service("cache")],
+      }),
+      { probeUrl: okUrl, probeServices, now: () => NOW }
+    );
+    expect(result).toEqual({
+      checkedAt: NOW.toISOString(),
+      checks: [
+        { kind: "url", ok: true },
+        { kind: "service", role: "backend", state: "running" },
+        { kind: "service", role: "worker", state: "running" },
+        { kind: "service", role: "cache", state: "running" },
+      ],
+    });
+  });
+
+  it("skips the URL check when the URL is not http(s)", async () => {
+    const probe = vi.fn(okUrl);
+    const result = await probeEnvironment(
+      env("e-1", { url: "ftp://acme.example.com", services: [service("db")] }),
+      {
+        probeUrl: probe,
+        probeServices: async () => ["stopped"],
+        now: () => NOW,
+      }
+    );
+    expect(probe).not.toHaveBeenCalled();
+    expect(result.checks).toEqual([
+      { kind: "service", role: "db", state: "stopped" },
+    ]);
+  });
+});
+
+describe("checkAllEnvironmentsHealth", () => {
+  const update = vi.fn();
+  const base = {
+    probeUrl: okUrl,
+    probeServices: async () => [] as never[],
+    update,
+    now: () => NOW,
+  };
+  beforeEach(() => {
+    update.mockReset();
+    update.mockResolvedValue(null);
+  });
+
+  it("leaves environments with a run in progress alone", async () => {
+    const probe = vi.fn(okUrl);
+    await checkAllEnvironmentsHealth({
+      ...base,
+      probeUrl: probe,
+      list: async () => [env("busy", { hasStartedRun: true }), env("idle")],
+    });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls.map((c) => c[0])).toEqual(["idle"]);
+  });
+
+  it("skips environments with nothing to probe", async () => {
+    await checkAllEnvironmentsHealth({
+      ...base,
+      list: async () => [
+        env("none", { url: null }),
+        env("bad", { url: "not a url" }),
+        env("svc", { url: null, services: [service("db")] }),
+      ],
+      probeServices: async () => ["running"],
+    });
+    expect(update.mock.calls.map((c) => c[0])).toEqual(["svc"]);
+  });
+
+  it("probes at most 8 environments at once", async () => {
+    let active = 0;
+    let peak = 0;
+    const probe = async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+      return { kind: "url" as const, ok: true };
+    };
+    await checkAllEnvironmentsHealth({
+      ...base,
+      probeUrl: probe,
+      list: async () => Array.from({ length: 30 }, (_, i) => env(`e-${i}`)),
+    });
+    expect(peak).toBe(8);
+    expect(update).toHaveBeenCalledTimes(30);
+  });
+
+  it("keeps going when one environment's probe throws", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await checkAllEnvironmentsHealth({
+      ...base,
+      probeUrl: async (url) => {
+        if (url.hostname === "boom.example.com") throw new Error("boom");
+        return { kind: "url", ok: true };
+      },
+      list: async () => [
+        env("a"),
+        env("b", { url: "https://boom.example.com" }),
+        env("c"),
+      ],
+    });
+    expect(update.mock.calls.map((c) => c[0]).sort()).toEqual(["a", "c"]);
+    expect(errors).toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it("folds the result into the stored health", async () => {
+    let stored: EnvironmentHealth | null = null;
+    update.mockImplementation(
+      async (_id: string, fn: (s: EnvironmentHealth | null) => unknown) => {
+        const { health } = fn(stored) as { health: EnvironmentHealth };
+        stored = health;
+        return health;
+      }
+    );
+    await checkAllEnvironmentsHealth({ ...base, list: async () => [env("a")] });
+    const result: HealthResult = {
+      checkedAt: NOW.toISOString(),
+      checks: [{ kind: "url", ok: true }],
+    };
+    expect(stored).toMatchObject({ status: "unknown", latest: result });
+  });
+});
+
+describe("default service probe", () => {
+  beforeEach(() => {
+    ssh.openSsh.mockReset();
+    creds.loadServerCredentials.mockReset();
+  });
+
+  it("uses one SSH session per server and parses each state", async () => {
+    creds.loadServerCredentials.mockResolvedValue({ serverId: "s-1" });
+    const execCommand = vi.fn(async (command: string) => ({
+      code: 0,
+      signal: null,
+      stderr: "",
+      stdout: command.includes("acme-backend") ? "running" : "exited",
+    }));
+    const dispose = vi.fn();
+    ssh.openSsh.mockResolvedValue({ execCommand, dispose });
+    const result = await probeEnvironment(
+      env("e-1", {
+        url: null,
+        services: [service("backend"), service("worker")],
+      }),
+      { now: () => NOW }
+    );
+    expect(ssh.openSsh).toHaveBeenCalledTimes(1);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(result.checks).toEqual([
+      { kind: "service", role: "backend", state: "running" },
+      { kind: "service", role: "worker", state: "stopped" },
+    ]);
+  });
+
+  it("marks services unknown when the server cannot be reached", async () => {
+    creds.loadServerCredentials.mockResolvedValue({ serverId: "s-1" });
+    ssh.openSsh.mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.9"));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await probeEnvironment(
+      env("e-1", { url: null, services: [service("backend")] }),
+      { now: () => NOW }
+    );
+    expect(result.checks).toEqual([
+      { kind: "service", role: "backend", state: "unknown" },
+    ]);
+    errors.mockRestore();
+  });
+
+  it("marks services unknown when the server no longer exists", async () => {
+    creds.loadServerCredentials.mockResolvedValue(null);
+    const result = await probeEnvironment(
+      env("e-1", { url: null, services: [service("backend")] }),
+      { now: () => NOW }
+    );
+    expect(ssh.openSsh).not.toHaveBeenCalled();
+    expect(result.checks[0]).toMatchObject({ state: "unknown" });
+  });
+});

@@ -519,8 +519,9 @@ const HEALTH_CHECK_SCHEDULER_ID = "health-check";
 // Held while a sweep runs, so a sweep that outlasts the interval is never
 // joined by the next one. The TTL only frees the lock of a worker that died
 // mid-sweep; a sweep is bounded by its probes (10 s URL, 5 s connect, 15 s per
-// service command, a wedged session abandoned after its first timeout), so
-// half an hour covers well over a thousand environments at 8 at once.
+// service command, a wedged session abandoned after its first timeout: about
+// 20-50 s per environment at worst), so half an hour at 8 at once covers
+// several hundred environments even with every host unresponsive.
 export const HEALTH_CHECK_LOCK_KEY = "menara:health-check:lock";
 export const HEALTH_CHECK_LOCK_TTL_MS = 30 * 60_000;
 

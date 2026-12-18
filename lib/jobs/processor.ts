@@ -1568,9 +1568,11 @@ async function handleControlService(
       }
     );
 
+    // Before the run completes: until then the sweep skips this environment,
+    // so it never sees a deliberate stop without its marker.
+    await recordServiceControl(environmentId, role, action, runId);
     await appendRunOutput(runId, `✓ ${action} ${cfg.serviceName} complete`);
     await completeRun(runId);
-    await recordServiceControl(environmentId, role, action, runId);
 
     return { success: true };
   } catch (err) {
@@ -1581,7 +1583,8 @@ async function handleControlService(
 
 // A stop from Menara is an intentional one, so the health monitor must not
 // alarm the owner; a start or restart of that role ends it. Best effort: the
-// action already succeeded, and a health write must never fail it.
+// action already succeeded, and a health write must never fail the run (it
+// swallows its own errors, so the run still completes).
 async function recordServiceControl(
   environmentId: string,
   role: string,

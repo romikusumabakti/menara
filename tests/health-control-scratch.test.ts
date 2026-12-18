@@ -26,6 +26,21 @@ vi.mock("@/lib/ssh", async (importOriginal) => ({
   ...ssh,
 }));
 
+// Runs just before a run is completed, to see what a sweep could see then.
+const progress = vi.hoisted(() => ({
+  beforeComplete: null as null | (() => Promise<void>),
+}));
+vi.mock("@/lib/run-progress", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/run-progress")>();
+  return {
+    ...actual,
+    completeRun: async (...args: Parameters<typeof actual.completeRun>) => {
+      await progress.beforeComplete?.();
+      return actual.completeRun(...args);
+    },
+  };
+});
+
 function psql(db: string, args: string[]) {
   return execFileSync(
     "podman",
@@ -183,6 +198,29 @@ describe.skipIf(!enabled)("intentional stops on Postgres", () => {
     await control(id, "backend", "start");
     expect(await health(id)).toMatchObject({ status: "unknown" });
     expect((await health(id))?.stoppedOnPurpose).toBeUndefined();
+  });
+
+  it("writes the marker and clears it before the run completes", async () => {
+    const id = await addEnv();
+    ssh.executeRemoteCommand.mockResolvedValue("");
+    const seen: (EnvironmentHealth | null)[] = [];
+    progress.beforeComplete = async () => {
+      seen.push(await health(id));
+    };
+    try {
+      await control(id, "backend", "stop");
+      await control(id, "backend", "start");
+    } finally {
+      progress.beforeComplete = null;
+    }
+    // Once the run is complete a sweep is no longer skipped: by then the
+    // marker must already say it was on purpose (and be gone after a start).
+    expect(seen[0]).toMatchObject({
+      status: "stopped",
+      stoppedOnPurpose: [{ role: "backend" }],
+    });
+    expect(seen[1]).toMatchObject({ status: "unknown" });
+    expect(seen[1]?.stoppedOnPurpose).toBeUndefined();
   });
 
   it("a failed stop writes nothing", async () => {

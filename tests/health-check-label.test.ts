@@ -101,7 +101,7 @@ describe("health messages in every locale", () => {
     "health.status.stoppedBy",
     "health.status.stoppedOnPurpose",
     "health.checked",
-    "home.deployFailed",
+    "home.runFailed",
   ];
   const args = (text: string) =>
     [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

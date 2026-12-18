@@ -170,7 +170,8 @@ export function EnvironmentRow({
                 : "text-muted-foreground"
             )}
           >
-            {activity?.status === "failed" && `${t("deployFailed")} · `}
+            {activity?.status === "failed" &&
+              `${t("runFailed", { kind: activity.kind ?? "other" })} · `}
             {activity ? <RelativeTime date={activity.runAt} /> : t("noRuns")}
           </Link>
         </TooltipHint>

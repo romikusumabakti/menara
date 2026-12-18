@@ -234,7 +234,7 @@
     "ownedBy": "Pemilik: <owner>{name}</owner>",
     "openIssues": "{count, plural, other {# isu terbuka}}",
     "statusRunning": "Sedang berjalan",
-    "deployFailed": "Deploy gagal"
+    "runFailed": "{kind, select, deploy {Deploy gagal} backup {Backup gagal} restore {Restore gagal} mock_time {Mock time gagal} test {Test run gagal} provision {Provisioning gagal} teardown {Teardown gagal} release {Release gagal} other {Eksekusi terakhir gagal}}"
   },
   "dashboard": {
     "title": "Dasbor",

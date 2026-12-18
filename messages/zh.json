@@ -234,7 +234,7 @@
     "ownedBy": "负责人：<owner>{name}</owner>",
     "openIssues": "{count, plural, other {# 个未解决}}",
     "statusRunning": "正在运行",
-    "deployFailed": "部署失败"
+    "runFailed": "{kind, select, deploy {部署失败} backup {备份失败} restore {恢复失败} mock_time {模拟时间失败} test {测试运行失败} provision {环境准备失败} teardown {拆除失败} release {发布失败} other {上次运行失败}}"
   },
   "dashboard": {
     "title": "仪表板",

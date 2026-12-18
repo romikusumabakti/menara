@@ -234,7 +234,7 @@
     "ownedBy": "Owner: <owner>{name}</owner>",
     "openIssues": "{count, plural, one {# open issue} other {# open issues}}",
     "statusRunning": "Running now",
-    "deployFailed": "Deploy failed"
+    "runFailed": "{kind, select, deploy {Deploy failed} backup {Backup failed} restore {Restore failed} mock_time {Mock time failed} test {Test run failed} provision {Provisioning failed} teardown {Teardown failed} release {Release failed} other {Last run failed}}"
   },
   "dashboard": {
     "title": "Dashboard",

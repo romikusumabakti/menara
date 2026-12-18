@@ -76,6 +76,7 @@ export type ActiveRun = Pick<
 // not a UX problem.
 export type EnvironmentActivity = {
   status: Run["status"];
+  kind: Run["kind"];
   runAt: Date;
 };
 
@@ -94,6 +95,7 @@ export async function getEnvironmentsLastActivity(): Promise<
       .selectDistinctOn([runs.environmentId], {
         environmentId: runs.environmentId,
         status: runs.status,
+        kind: runs.kind,
         runAt: runs.runAt,
       })
       .from(runs)
@@ -108,7 +110,11 @@ export async function getEnvironmentsLastActivity(): Promise<
       .orderBy(runs.environmentId, desc(runs.runAt));
     const map: Record<string, EnvironmentActivity> = {};
     for (const row of rows) {
-      map[row.environmentId] = { status: row.status, runAt: row.runAt };
+      map[row.environmentId] = {
+        status: row.status,
+        kind: row.kind,
+        runAt: row.runAt,
+      };
     }
     return map;
   } catch (error) {

@@ -234,7 +234,7 @@
     "ownedBy": "Propietario: <owner>{name}</owner>",
     "openIssues": "{count, plural, one {# incidencia abierta} other {# incidencias abiertas}}",
     "statusRunning": "En ejecución ahora",
-    "deployFailed": "Despliegue fallido"
+    "runFailed": "{kind, select, deploy {Despliegue fallido} backup {Copia de seguridad fallida} restore {Restauración fallida} mock_time {Hora simulada fallida} test {Prueba fallida} provision {Aprovisionamiento fallido} teardown {Desmontaje fallido} release {Release fallida} other {La última ejecución falló}}"
   },
   "dashboard": {
     "title": "Panel",

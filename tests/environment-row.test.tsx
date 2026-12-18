@@ -112,6 +112,7 @@ describe("EnvironmentRow activity", () => {
     const c = render({
       runAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
       status: "failed",
+      kind: "deploy",
     });
     const link = [...c.querySelectorAll("a")].find((a) =>
       a.querySelector("time")
@@ -119,6 +120,22 @@ describe("EnvironmentRow activity", () => {
     expect(link?.textContent).toBe("Deploy failed · 2 days ago");
     expect(link?.className).toContain("text-destructive");
     expect(link?.className).not.toContain("text-muted-foreground");
+  });
+
+  it("names the kind of a failed backup, and stays neutral without a kind", () => {
+    const failed = (kind: string | null) =>
+      render({
+        runAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+        status: "failed",
+        kind,
+      });
+    const text = (c: HTMLElement) =>
+      [...c.querySelectorAll("a")].find((a) => a.querySelector("time"))
+        ?.textContent;
+    expect(text(failed("backup"))).toBe("Backup failed · 2 days ago");
+    act(() => root?.unmount());
+    container?.remove();
+    expect(text(failed(null))).toBe("Last run failed · 2 days ago");
   });
 
   it("keeps the neutral relative time after a success", () => {

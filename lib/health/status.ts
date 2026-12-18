@@ -11,7 +11,7 @@ const CONFIRM_AFTER = 2;
 /**
  * The status one sweep suggests. Any failed check means `down`, even next to
  * an unknown one; only when nothing could be judged is it `unknown`. A
- * deliberate Panel stop wins over everything.
+ * deliberate Menara stop wins over everything.
  */
 export function deriveStatus(
   checks: HealthCheck[],
@@ -62,7 +62,7 @@ function notification(
  * Folds one sweep result into the stored health (the sweep path). A single
  * probe can blip, so a status that differs from the confirmed one is only
  * believed after `CONFIRM_AFTER` sweeps in a row. `stopped` comes from a
- * Panel action, not a probe, so it is confirmed at once.
+ * Menara action, not a probe, so it is confirmed at once.
  */
 export function nextHealth(
   stored: EnvironmentHealth | null,

@@ -25,7 +25,7 @@ const at = (i: number) => new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString();
 
 type Step = "up" | "down" | "unknown" | "stopped";
 
-/** Feeds steps in order like `run` in disk-notify.test.ts; `stopped` sets the Panel stop marker. */
+/** Feeds steps in order like `run` in disk-notify.test.ts; `stopped` sets the Menara stop marker. */
 function sweep(steps: Step[]) {
   let health: EnvironmentHealth | null = null;
   const out: string[] = [];
@@ -70,7 +70,7 @@ describe("deriveStatus", () => {
     expect(deriveStatus(checks, false)).toBe(expected);
   });
 
-  it("is stopped whenever the Panel stopped it on purpose", () => {
+  it("is stopped whenever the Menara stopped it on purpose", () => {
     for (const checks of [[urlUp], [urlDown], [service("unknown")], []]) {
       expect(deriveStatus(checks, true)).toBe("stopped");
     }

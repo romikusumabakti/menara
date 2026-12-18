@@ -10,7 +10,7 @@ export type HealthCheck =
   | { kind: "service"; role: string; state: ServiceState };
 
 /**
- * `stopped` means someone stopped it from the Panel on purpose; `unknown`
+ * `stopped` means someone stopped it from the Menara on purpose; `unknown`
  * means nothing could be checked (or nothing is confirmed yet).
  */
 export type HealthStatus = "up" | "down" | "unknown" | "stopped";
@@ -29,6 +29,6 @@ export type EnvironmentHealth = {
   pending?: { status: HealthStatus; count: number };
   /** The last status admins were told about; never `unknown` or `stopped`. */
   notifiedStatus?: "up" | "down";
-  /** Set by a Panel stop, cleared by a Panel start. */
+  /** Set by a Menara stop, cleared by a Menara start. */
   stoppedOnPurpose?: { role: string; byUserId: string | null; at: string };
 };

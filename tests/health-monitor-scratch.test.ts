@@ -198,6 +198,40 @@ describe.skipIf(!enabled)("health monitoring on Postgres", () => {
     await expect(clearEnvironmentHealth(id)).resolves.toBe(false);
   });
 
+  it("skips only for a run started within the last 2 hours: a stuck run does not stop monitoring", async () => {
+    const { updateEnvironmentHealth, listSweepEnvironments } = await import(
+      "@/lib/health/repository"
+    );
+    const { nextHealth } = await import("@/lib/health/status");
+    const { HEALTH_RUN_SKIP_MAX_AGE_MS } = await import(
+      "@/lib/health/repository"
+    );
+    expect(HEALTH_RUN_SKIP_MAX_AGE_MS).toBe(2 * 60 * 60_000);
+    const fresh = await addEnv(ownerA);
+    const stuck = await addEnv(ownerA);
+    // Just inside and just outside the bound (run_at is naive UTC).
+    await client`
+      insert into runs (environment_id, description, status, run_at)
+      values (${fresh}::uuid, 'deploy', 'started',
+              (now() at time zone 'UTC') - interval '1 hour 59 minutes')`;
+    await client`
+      insert into runs (environment_id, description, status, run_at)
+      values (${stuck}::uuid, 'deploy', 'started',
+              (now() at time zone 'UTC') - interval '2 hours 1 minute')`;
+    const listed = await listSweepEnvironments();
+    expect(listed.find((e) => e.id === fresh)?.hasStartedRun).toBe(true);
+    expect(listed.find((e) => e.id === stuck)?.hasStartedRun).toBe(false);
+
+    const fn = (stored: EnvironmentHealth | null) =>
+      nextHealth(stored, down, new Date(T0));
+    await expect(
+      updateEnvironmentHealth(fresh, fn, { skipWhileRunning: true })
+    ).resolves.toBeNull();
+    await expect(
+      updateEnvironmentHealth(stuck, fn, { skipWhileRunning: true })
+    ).resolves.toMatchObject({ pending: { status: "down", count: 1 } });
+  });
+
   it("lists services and runs in progress for the sweep", async () => {
     const id = await addEnv(ownerA);
     const [server] = await client`

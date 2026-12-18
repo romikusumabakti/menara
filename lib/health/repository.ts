@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   environmentServices,
@@ -21,12 +21,29 @@ export type SweepService = {
   serviceName: string;
 };
 
+/**
+ * A `started` run newer than this pauses the environment's sweep; an older one
+ * is taken as stuck (its worker died), so it never stops monitoring for good.
+ */
+export const HEALTH_RUN_SKIP_MAX_AGE_MS = 2 * 60 * 60_000;
+
+/** A run in progress that should pause the sweep (see the bound above). */
+function recentStartedRun() {
+  return and(
+    eq(runs.status, "started"),
+    gt(runs.runAt, new Date(Date.now() - HEALTH_RUN_SKIP_MAX_AGE_MS))
+  );
+}
+
 /** An environment as the sweep sees it. */
 export type SweepEnvironment = {
   id: string;
   url: string | null;
   services: SweepService[];
-  /** A run is in progress: deploys and restores stop services on purpose. */
+  /**
+   * A run started within `HEALTH_RUN_SKIP_MAX_AGE_MS` is in progress: deploys
+   * and restores stop services on purpose.
+   */
   hasStartedRun: boolean;
 };
 
@@ -49,7 +66,7 @@ export async function listSweepEnvironments(): Promise<SweepEnvironment[]> {
     db
       .selectDistinct({ environmentId: runs.environmentId })
       .from(runs)
-      .where(eq(runs.status, "started")),
+      .where(recentStartedRun()),
   ]);
   const running = new Set(runRows.map((r) => r.environmentId));
   const servicesOf = new Map<string, SweepService[]>();
@@ -100,9 +117,9 @@ function failingChecks(health: EnvironmentHealth): HealthCheck[] {
  * environment now; it is sent once the transaction has committed, and only
  * when there is an owner (the stored `notifiedStatus` advances either way).
  * `update` returning a null health writes nothing (`clearEnvironmentHealth`
- * is the way to clear it), and so does
- * `skipWhileRunning` when the environment has a run in progress. Null when the environment
- * no longer exists.
+ * is the way to clear it), and so does `skipWhileRunning` when the
+ * environment has a recent run in progress. Null when the environment no
+ * longer exists.
  */
 export async function updateEnvironmentHealth(
   environmentId: string,
@@ -131,9 +148,7 @@ export async function updateEnvironmentHealth(
       const [started] = await tx
         .select({ id: runs.id })
         .from(runs)
-        .where(
-          and(eq(runs.environmentId, environmentId), eq(runs.status, "started"))
-        )
+        .where(and(eq(runs.environmentId, environmentId), recentStartedRun()))
         .limit(1);
       if (started) return { health: row.health ?? null, notice: null };
     }

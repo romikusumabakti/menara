@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   environmentServices,
@@ -66,6 +66,24 @@ export async function listSweepEnvironments(): Promise<SweepEnvironment[]> {
   }));
 }
 
+/**
+ * Clears the stored health of an environment that is no longer monitored (no
+ * usable URL, no services), so an old result does not linger as its status.
+ * True when there was something to clear.
+ */
+export async function clearEnvironmentHealth(
+  environmentId: string
+): Promise<boolean> {
+  const cleared = await db
+    .update(environments)
+    .set({ health: null })
+    .where(
+      and(eq(environments.id, environmentId), isNotNull(environments.health))
+    )
+    .returning({ id: environments.id });
+  return cleared.length > 0;
+}
+
 /** The checks behind a status of `down`: a failed URL, a stopped service. */
 function failingChecks(health: EnvironmentHealth): HealthCheck[] {
   return health.latest.checks.filter((check) =>
@@ -81,7 +99,8 @@ function failingChecks(health: EnvironmentHealth): HealthCheck[] {
  * are read in the same transaction, so a notice goes to whoever owns the
  * environment now; it is sent once the transaction has committed, and only
  * when there is an owner (the stored `notifiedStatus` advances either way).
- * `update` returning a null health writes nothing, and so does
+ * `update` returning a null health writes nothing (`clearEnvironmentHealth`
+ * is the way to clear it), and so does
  * `skipWhileRunning` when the environment has a run in progress. Null when the environment
  * no longer exists.
  */

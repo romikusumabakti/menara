@@ -186,6 +186,18 @@ describe.skipIf(!enabled)("health monitoring on Postgres", () => {
     expect(row?.health).toBeNull();
   });
 
+  it("clears the stored health of an environment no longer monitored", async () => {
+    const id = await addEnv(ownerA);
+    await sweepOnce(id, down);
+    const { clearEnvironmentHealth } = await import("@/lib/health/repository");
+    await expect(clearEnvironmentHealth(id)).resolves.toBe(true);
+    const [row] =
+      await client`select health from environments where id = ${id}::uuid`;
+    expect(row?.health).toBeNull();
+    // Already null: nothing to write.
+    await expect(clearEnvironmentHealth(id)).resolves.toBe(false);
+  });
+
   it("lists services and runs in progress for the sweep", async () => {
     const id = await addEnv(ownerA);
     const [server] = await client`

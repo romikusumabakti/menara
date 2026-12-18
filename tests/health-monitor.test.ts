@@ -14,6 +14,7 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 const repo = vi.hoisted(() => ({
   listSweepEnvironments: vi.fn(),
   updateEnvironmentHealth: vi.fn(),
+  clearEnvironmentHealth: vi.fn(),
 }));
 vi.mock("@/lib/health/repository", () => repo);
 
@@ -94,15 +95,19 @@ describe("probeEnvironment", () => {
 
 describe("checkAllEnvironmentsHealth", () => {
   const update = vi.fn();
+  const clear = vi.fn();
   const base = {
     probeUrl: okUrl,
     probeServices: async () => [] as never[],
     update,
+    clear,
     now: () => NOW,
   };
   beforeEach(() => {
     update.mockReset();
     update.mockResolvedValue(null);
+    clear.mockReset();
+    clear.mockResolvedValue(undefined);
   });
 
   it("leaves environments with a run in progress alone", async () => {
@@ -116,9 +121,11 @@ describe("checkAllEnvironmentsHealth", () => {
     expect(update.mock.calls.map((c) => c[0])).toEqual(["idle"]);
   });
 
-  it("skips environments with nothing to probe", async () => {
+  it("probes nothing for environments with nothing to probe, and clears their health", async () => {
+    const probe = vi.fn(okUrl);
     await checkAllEnvironmentsHealth({
       ...base,
+      probeUrl: probe,
       list: async () => [
         env("none", { url: null }),
         env("bad", { url: "not a url" }),
@@ -126,7 +133,21 @@ describe("checkAllEnvironmentsHealth", () => {
       ],
       probeServices: async () => ["running"],
     });
+    expect(probe).not.toHaveBeenCalled();
     expect(update.mock.calls.map((c) => c[0])).toEqual(["svc"]);
+    expect(clear.mock.calls.map((c) => c[0]).sort()).toEqual(["bad", "none"]);
+  });
+
+  it("keeps going when clearing one environment's health throws", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    clear.mockRejectedValueOnce(new Error("db blip"));
+    await checkAllEnvironmentsHealth({
+      ...base,
+      list: async () => [env("none", { url: null }), env("a")],
+    });
+    expect(update.mock.calls.map((c) => c[0])).toEqual(["a"]);
+    expect(errors).toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   it("probes at most 8 environments at once", async () => {

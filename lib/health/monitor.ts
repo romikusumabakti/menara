@@ -1,6 +1,7 @@
 import { loadServerCredentials } from "@/lib/environments";
 import { normalizeProbeUrl, probeUrl } from "@/lib/health/probe";
 import {
+  clearEnvironmentHealth,
   listSweepEnvironments,
   type SweepEnvironment,
   type SweepService,
@@ -35,6 +36,7 @@ export type HealthDeps = {
 type SweepDeps = HealthDeps & {
   list: () => Promise<SweepEnvironment[]>;
   update: typeof updateEnvironmentHealth;
+  clear: typeof clearEnvironmentHealth;
 };
 
 type Session = Awaited<ReturnType<typeof openSsh>>;
@@ -162,7 +164,9 @@ export async function probeEnvironment(
 
 /**
  * The 5-minute sweep: every environment with something to probe and no run
- * in progress; one failure never stops the others.
+ * in progress; one failure never stops the others. An environment with
+ * nothing to probe has its stored health cleared, so it reads as not
+ * monitored instead of keeping an old result.
  */
 export async function checkAllEnvironmentsHealth(
   deps: Partial<SweepDeps> = {}
@@ -171,13 +175,20 @@ export async function checkAllEnvironmentsHealth(
     ...defaults,
     list: listSweepEnvironments,
     update: updateEnvironmentHealth,
+    clear: clearEnvironmentHealth,
     ...deps,
   };
-  const queue = (await d.list()).filter(
-    (env) =>
-      !env.hasStartedRun &&
-      (normalizeProbeUrl(env.url) !== null || env.services.length > 0)
-  );
+  const all = await d.list();
+  const monitored = (env: SweepEnvironment) =>
+    normalizeProbeUrl(env.url) !== null || env.services.length > 0;
+  for (const env of all.filter((e) => !monitored(e))) {
+    try {
+      await d.clear(env.id);
+    } catch (error) {
+      console.error(`Health clear of environment ${env.id} failed:`, error);
+    }
+  }
+  const queue = all.filter((env) => monitored(env) && !env.hasStartedRun);
   const worker = async () => {
     for (let env = queue.shift(); env; env = queue.shift()) {
       try {

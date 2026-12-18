@@ -132,12 +132,16 @@ const defaults: HealthDeps = {
   now: () => new Date(),
 };
 
-/** Probes one environment's URL and services. */
+/**
+ * Probes one environment's URL and services. The result is dated when the
+ * probes began: a stop marker set after that may postdate what they saw.
+ */
 export async function probeEnvironment(
   env: SweepEnvironment,
   deps: Partial<HealthDeps> = {}
 ): Promise<HealthResult> {
   const d = { ...defaults, ...deps };
+  const checkedAt = d.now().toISOString();
   const url = normalizeProbeUrl(env.url);
   const [urlCheck, states] = await Promise.all([
     url ? d.probeUrl(url) : null,
@@ -153,7 +157,7 @@ export async function probeEnvironment(
       })
     ),
   ];
-  return { checkedAt: d.now().toISOString(), checks };
+  return { checkedAt, checks };
 }
 
 /**

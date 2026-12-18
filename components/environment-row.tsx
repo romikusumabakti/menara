@@ -14,6 +14,7 @@ import { useFavoriteEnvironments } from "@/hooks/use-environment-favorites";
 import { Link } from "@/i18n/navigation";
 import type { EnvironmentSummaryWithOwner } from "@/lib/db/schema";
 import { DATE_TIME } from "@/lib/format-date";
+import { latestStop } from "@/lib/health/status";
 import { compareEnvironments } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
 import type { EnvironmentActivity } from "@/web/api/runs";
@@ -73,8 +74,9 @@ export function EnvironmentRow({
     (f) => f.environmentId === env.id
   );
 
-  // Whoever stopped it on purpose, by name when it is the owner the row has.
-  const stoppedById = env.health?.stoppedOnPurpose?.byUserId;
+  // Whoever stopped it on purpose most recently, by name when it is the owner
+  // the row has.
+  const stoppedById = latestStop(env.health)?.byUserId;
   const stoppedBy =
     stoppedById && env.owner?.id === stoppedById ? env.owner.name : undefined;
 

@@ -62,6 +62,19 @@ describe("probeEnvironment", () => {
     });
   });
 
+  it("dates the result when the probes began", async () => {
+    let clock = NOW.getTime();
+    const result = await probeEnvironment(env("e-1"), {
+      probeUrl: async () => {
+        clock += 30_000;
+        return { kind: "url", ok: true };
+      },
+      probeServices: async () => [],
+      now: () => new Date(clock),
+    });
+    expect(result.checkedAt).toBe(NOW.toISOString());
+  });
+
   it("skips the URL check when the URL is not http(s)", async () => {
     const probe = vi.fn(okUrl);
     const result = await probeEnvironment(

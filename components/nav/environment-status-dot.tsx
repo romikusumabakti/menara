@@ -13,6 +13,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Link } from "@/i18n/navigation";
+import { latestStop } from "@/lib/health/status";
 import type { EnvironmentHealth } from "@/lib/health/types";
 import type { EnvironmentActivity } from "@/web/api/runs";
 
@@ -25,8 +26,8 @@ import type { EnvironmentActivity } from "@/web/api/runs";
  * click on it still opens the row. It stays out of the tab order: the row's
  * own link is the one keyboard stop.
  *
- * `stoppedBy` is the display name of whoever stopped it on purpose, when the
- * caller can resolve it.
+ * `stoppedBy` is the display name of whoever made the most recent stop on
+ * purpose (`latestStop`), when the caller can resolve it.
  */
 export function EnvironmentStatusDot({
   health,
@@ -63,13 +64,13 @@ export function EnvironmentStatusDot({
   }
 
   function healthLabel(h: EnvironmentHealth): string {
-    if (h.status === "stopped" && h.stoppedOnPurpose) {
-      const { at } = h.stoppedOnPurpose;
+    const stop = h.status === "stopped" ? latestStop(h) : null;
+    if (stop) {
       return [
         stoppedBy
           ? t("health.status.stoppedBy", { name: stoppedBy })
           : t("health.status.stoppedOnPurpose"),
-        relativeText(at),
+        relativeText(stop.at),
       ].join(" · ");
     }
     const problems = failingChecksText(

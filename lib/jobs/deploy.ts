@@ -237,7 +237,7 @@ async function recordClaimedDeployment(
     const target = deployment && (await getTarget(deployment.targetId));
     if (target) {
       await updateEnvironmentHealth(target.environmentId, (stored) =>
-        clearStopped(stored)
+        clearStopped(stored, new Date())
       );
     }
   });

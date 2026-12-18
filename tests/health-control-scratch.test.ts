@@ -151,7 +151,7 @@ describe.skipIf(!enabled)("intentional stops on Postgres", () => {
     await control(id, "backend", "stop");
     expect(await health(id)).toMatchObject({
       status: "stopped",
-      stoppedOnPurpose: { role: "backend", byUserId: userId },
+      stoppedOnPurpose: [{ role: "backend", byUserId: userId }],
     });
   });
 
@@ -167,6 +167,21 @@ describe.skipIf(!enabled)("intentional stops on Postgres", () => {
 
     await control(id, "backend", "stop");
     await control(id, "backend", "restart");
+    expect((await health(id))?.stoppedOnPurpose).toBeUndefined();
+  });
+
+  it("stays stopped while another role it stopped is still down", async () => {
+    const id = await addEnv();
+    ssh.executeRemoteCommand.mockResolvedValue("");
+    await control(id, "backend", "stop");
+    await control(id, "frontend", "stop");
+    await control(id, "frontend", "start");
+    expect(await health(id)).toMatchObject({
+      status: "stopped",
+      stoppedOnPurpose: [{ role: "backend" }],
+    });
+    await control(id, "backend", "start");
+    expect(await health(id)).toMatchObject({ status: "unknown" });
     expect((await health(id))?.stoppedOnPurpose).toBeUndefined();
   });
 

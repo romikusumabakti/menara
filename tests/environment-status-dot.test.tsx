@@ -121,7 +121,7 @@ it("unknown, stopped and not monitored show the neutral dot", async () => {
   for (const h of [
     health("unknown", []),
     health("stopped", [], {
-      stoppedOnPurpose: { role: "backend", byUserId: "u1", at: "" },
+      stoppedOnPurpose: [{ role: "backend", byUserId: "u1", at: "" }],
     }),
     null,
   ]) {
@@ -145,13 +145,13 @@ it("unknown names the checks that failed to run", async () => {
   dispose();
 });
 
-it("stopped names who stopped it and when", async () => {
+it("stopped names who stopped it most recently and when", async () => {
   const stopped = health("stopped", [], {
-    stoppedOnPurpose: {
-      role: "backend",
-      byUserId: "u1",
-      at: minutesAgo(120).toISOString(),
-    },
+    stoppedOnPurpose: [
+      { role: "frontend", byUserId: "u2", at: minutesAgo(300).toISOString() },
+      { role: "backend", byUserId: "u1", at: minutesAgo(120).toISOString() },
+      { role: "worker", byUserId: "u3", at: minutesAgo(240).toISOString() },
+    ],
   });
   const named = await render({ health: stopped, stoppedBy: "Ana" });
   expect(label(named.container)).toBe("Stopped by Ana · 2 hours ago");

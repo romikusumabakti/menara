@@ -62,7 +62,8 @@ let container: HTMLDivElement | null = null;
 
 function render(
   activity: unknown,
-  favorites: ReturnType<typeof favorite>[] = []
+  favorites: ReturnType<typeof favorite>[] = [],
+  over: Record<string, unknown> = {}
 ) {
   container = document.createElement("div");
   document.body.append(container);
@@ -72,7 +73,7 @@ function render(
       <IntlProvider locale="en" timeZone="UTC" messages={messages}>
         <WithFavorites favorites={favorites}>
           <EnvironmentRow
-            env={env as never}
+            env={{ ...env, ...over } as never}
             projectKey="ACME"
             activity={activity as never}
           />
@@ -175,5 +176,40 @@ describe("EnvironmentRow activity", () => {
       `button[aria-label="${messages.environments.addFavorite}"]`
     );
     expect(star?.getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
+describe("EnvironmentRow status dot", () => {
+  const at = (iso: string) => ({
+    status: "stopped",
+    since: iso,
+    checkedAt: iso,
+    latest: { checkedAt: iso, checks: [] },
+  });
+
+  it("names the owner when the owner made the most recent stop", () => {
+    const owner = { id: "u1", name: "Ana" };
+    const health = (latestBy: string) => ({
+      ...at("2026-12-18T01:00:00.000Z"),
+      stoppedOnPurpose: [
+        { role: "backend", byUserId: "u1", at: "2026-12-18T01:00:00.000Z" },
+        {
+          role: "frontend",
+          byUserId: latestBy,
+          at: "2026-12-18T02:00:00.000Z",
+        },
+      ],
+    });
+    const byOwner = render(null, [], { owner, health: health("u1") });
+    expect(
+      byOwner.querySelector("[aria-label^='Stopped by Ana']")
+    ).not.toBeNull();
+    act(() => root?.unmount());
+    container?.remove();
+    const byOther = render(null, [], { owner, health: health("u2") });
+    expect(byOther.querySelector("[aria-label^='Stopped by']")).toBeNull();
+    expect(
+      byOther.querySelector("[aria-label^='Stopped on purpose']")
+    ).not.toBeNull();
   });
 });

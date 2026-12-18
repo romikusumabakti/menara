@@ -1596,7 +1596,7 @@ async function recordServiceControl(
       );
     } else {
       await updateEnvironmentHealth(environmentId, (stored) =>
-        clearStopped(stored, role)
+        clearStopped(stored, new Date(), role)
       );
     }
   } catch (error) {

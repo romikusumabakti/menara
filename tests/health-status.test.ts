@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   clearStopped,
   deriveStatus,
+  latestStop,
   markStopped,
   nextHealth,
+  stopMarkers,
   withLatest,
   withServiceChecks,
 } from "@/lib/health/status";
@@ -45,7 +47,7 @@ function sweep(steps: Step[]) {
       step === "stopped" && health
         ? {
             ...health,
-            stoppedOnPurpose: { role: "app", byUserId: null, at: at(i) },
+            stoppedOnPurpose: [{ role: "app", byUserId: null, at: at(i) }],
           }
         : health;
     const next = nextHealth(stored, result, new Date(at(i)));
@@ -138,7 +140,7 @@ describe("nextHealth", () => {
     expect(health.status).toBe("stopped");
     expect(health.pending).toBeUndefined();
     expect(health.notifiedStatus).toBe("down");
-    expect(health.stoppedOnPurpose).toMatchObject({ role: "app" });
+    expect(health.stoppedOnPurpose).toMatchObject([{ role: "app" }]);
   });
 
   it("tells recovered when it comes back up after a stop that followed down", () => {
@@ -191,6 +193,7 @@ describe("withLatest", () => {
 
 describe("intentional stops", () => {
   const NOW = new Date(at(30));
+  const LATER = new Date(at(40));
   const latest: HealthResult = { checkedAt: at(0), checks: CHECKS.up };
   const stored = (
     extra: Partial<EnvironmentHealth> = {}
@@ -201,6 +204,11 @@ describe("intentional stops", () => {
     latest,
     notifiedStatus: "up",
     ...extra,
+  });
+  const marker = (role: string, when = NOW) => ({
+    role,
+    byUserId: null,
+    at: when.toISOString(),
   });
 
   it("marks a stop at once, never tells, and keeps what admins heard", () => {
@@ -215,11 +223,9 @@ describe("intentional stops", () => {
       status: "stopped",
       since: NOW.toISOString(),
       notifiedStatus: "up",
-      stoppedOnPurpose: {
-        role: "backend",
-        byUserId: "user-1",
-        at: NOW.toISOString(),
-      },
+      stoppedOnPurpose: [
+        { role: "backend", byUserId: "user-1", at: NOW.toISOString() },
+      ],
     });
     expect(health.pending).toBeUndefined();
   });
@@ -231,42 +237,121 @@ describe("intentional stops", () => {
       since: NOW.toISOString(),
       checkedAt: NOW.toISOString(),
       latest: { checkedAt: NOW.toISOString(), checks: [] },
-      stoppedOnPurpose: {
-        role: "backend",
-        byUserId: null,
-        at: NOW.toISOString(),
-      },
+      stoppedOnPurpose: [marker("backend")],
     });
+  });
+
+  it("keeps one marker per role: another role adds, the same role replaces", () => {
+    const backend = markStopped(stored(), "backend", null, NOW).health;
+    const both = markStopped(backend, "frontend", "user-2", LATER).health;
+    expect(both.stoppedOnPurpose).toEqual([
+      marker("backend"),
+      { role: "frontend", byUserId: "user-2", at: LATER.toISOString() },
+    ]);
+    // Already stopped: the status did not change, so neither does since.
+    expect(both.since).toBe(NOW.toISOString());
+    const again = markStopped(both, "backend", "user-3", LATER).health;
+    expect(again.stoppedOnPurpose).toEqual([
+      { role: "frontend", byUserId: "user-2", at: LATER.toISOString() },
+      { role: "backend", byUserId: "user-3", at: LATER.toISOString() },
+    ]);
   });
 
   it("keeps the marker when another role is started", () => {
     const marked = markStopped(stored(), "backend", null, NOW).health;
-    expect(clearStopped(marked, "frontend").health).toBe(marked);
+    expect(clearStopped(marked, LATER, "frontend").health).toBe(marked);
   });
 
-  it("clears the marker for the same role, or for a deploy (no role)", () => {
-    const marked = markStopped(stored(), "backend", null, NOW).health;
-    for (const role of ["backend", undefined]) {
-      const { health, notify } = clearStopped(marked, role);
+  it("stays stopped while another role is still stopped on purpose", () => {
+    let health = markStopped(stored(), "backend", null, NOW).health;
+    health = markStopped(health, "frontend", null, NOW).health;
+    const { health: after, notify } = clearStopped(health, LATER, "frontend");
+    expect(notify).toBeNull();
+    expect(after).toMatchObject({
+      status: "stopped",
+      since: NOW.toISOString(),
+      stoppedOnPurpose: [marker("backend")],
+    });
+    // A sweep that sees the frontend down still does not judge it.
+    const next = nextHealth(
+      after,
+      { checkedAt: at(41), checks: CHECKS.down },
+      new Date(at(41))
+    );
+    expect(next.health.status).toBe("stopped");
+    expect(next.notify).toBeNull();
+  });
+
+  it("clears the last marker for its role, or every marker on a deploy (no role)", () => {
+    const one = markStopped(stored(), "backend", null, NOW).health;
+    const two = markStopped(one, "frontend", null, NOW).health;
+    for (const [marked, role] of [
+      [one, "backend"],
+      [two, undefined],
+    ] as const) {
+      const { health, notify } = clearStopped(marked, LATER, role);
       expect(notify).toBeNull();
-      expect(health).toMatchObject({ status: "unknown", notifiedStatus: "up" });
+      expect(health).toMatchObject({
+        status: "unknown",
+        since: LATER.toISOString(),
+        notifiedStatus: "up",
+      });
       expect(health?.stoppedOnPurpose).toBeUndefined();
       expect(health?.pending).toBeUndefined();
     }
   });
 
   it("leaves a null or unmarked health as it is", () => {
-    expect(clearStopped(null, "backend")).toEqual({
+    expect(clearStopped(null, LATER, "backend")).toEqual({
       health: null,
       notify: null,
     });
     const plain = stored();
-    expect(clearStopped(plain).health).toBe(plain);
+    expect(clearStopped(plain, LATER).health).toBe(plain);
+  });
+
+  it("reads a marker stored as a single object as a one-element list", () => {
+    const legacy = stored({
+      status: "stopped",
+      stoppedOnPurpose: marker("backend") as never,
+    });
+    expect(stopMarkers(legacy)).toEqual([marker("backend")]);
+    expect(stopMarkers(stored())).toEqual([]);
+    expect(stopMarkers(null)).toEqual([]);
+    expect(
+      markStopped(legacy, "frontend", null, LATER).health.stoppedOnPurpose
+    ).toEqual([marker("backend"), marker("frontend", LATER)]);
+    expect(clearStopped(legacy, LATER, "backend").health).toMatchObject({
+      status: "unknown",
+    });
+    const swept = nextHealth(
+      legacy,
+      { checkedAt: at(41), checks: CHECKS.down },
+      new Date(at(41))
+    ).health;
+    expect(swept.status).toBe("stopped");
+    expect(swept.stoppedOnPurpose).toEqual([marker("backend")]);
+  });
+
+  it("names the most recent stop", () => {
+    const health = markStopped(
+      markStopped(stored(), "backend", "user-1", LATER).health,
+      "frontend",
+      "user-2",
+      NOW
+    ).health;
+    expect(latestStop(health)).toEqual({
+      role: "backend",
+      byUserId: "user-1",
+      at: LATER.toISOString(),
+    });
+    expect(latestStop(stored())).toBeNull();
   });
 
   it("tells a down confirmed after the marker cleared, as usual", () => {
     let health = clearStopped(
-      markStopped(stored(), "backend", null, NOW).health
+      markStopped(stored(), "backend", null, NOW).health,
+      NOW
     ).health as EnvironmentHealth;
     const notices: string[] = [];
     for (let i = 31; i <= 32; i++) {
@@ -280,6 +365,77 @@ describe("intentional stops", () => {
     }
     expect(health.status).toBe("down");
     expect(notices).toEqual(["down"]);
+  });
+});
+
+describe("a stopped role seen running", () => {
+  const NOW = new Date(at(30));
+  const running = (role: string) =>
+    ({ kind: "service", role, state: "running" }) satisfies HealthCheck;
+  const stoppedSvc = (role: string) =>
+    ({ kind: "service", role, state: "stopped" }) satisfies HealthCheck;
+  const base: EnvironmentHealth = {
+    status: "down",
+    since: at(0),
+    checkedAt: at(0),
+    latest: { checkedAt: at(0), checks: [urlDown] },
+    notifiedStatus: "down",
+  };
+
+  it("drops that role's marker, then the real status is confirmed and told", () => {
+    let health = markStopped(base, "backend", null, NOW).health;
+    const notices: string[] = [];
+    for (let i = 31; i <= 32; i++) {
+      const next = nextHealth(
+        health,
+        { checkedAt: at(i), checks: [urlUp, running("backend")] },
+        new Date(at(i))
+      );
+      health = next.health;
+      if (next.notify) notices.push(next.notify);
+      if (i === 31) {
+        expect(health.stoppedOnPurpose).toBeUndefined();
+        expect(health).toMatchObject({
+          status: "unknown",
+          since: at(31),
+          pending: { status: "up", count: 1 },
+        });
+      }
+    }
+    expect(health.status).toBe("up");
+    expect(notices).toEqual(["recovered"]);
+  });
+
+  it("keeps the markers of roles still stopped", () => {
+    let health = markStopped(base, "backend", null, NOW).health;
+    health = markStopped(health, "frontend", null, NOW).health;
+    const next = nextHealth(
+      health,
+      {
+        checkedAt: at(31),
+        checks: [urlDown, running("backend"), stoppedSvc("frontend")],
+      },
+      new Date(at(31))
+    );
+    expect(next.health).toMatchObject({
+      status: "stopped",
+      since: NOW.toISOString(),
+      stoppedOnPurpose: [{ role: "frontend" }],
+    });
+    expect(next.notify).toBeNull();
+  });
+
+  it("keeps a marker set after the probe began (it may have seen the role before the stop)", () => {
+    const health = markStopped(base, "backend", null, NOW).health;
+    const next = nextHealth(
+      health,
+      { checkedAt: at(29), checks: [urlUp, running("backend")] },
+      new Date(at(31))
+    );
+    expect(next.health.status).toBe("stopped");
+    expect(next.health.stoppedOnPurpose).toEqual([
+      { role: "backend", byUserId: null, at: NOW.toISOString() },
+    ]);
   });
 });
 

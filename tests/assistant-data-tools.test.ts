@@ -162,11 +162,18 @@ describe("list_environments", () => {
         health: {
           ...downHealth,
           status: "stopped",
-          stoppedOnPurpose: {
-            role: "backend",
-            byUserId: "u9",
-            at: "2026-12-18T01:30:00.000Z",
-          },
+          stoppedOnPurpose: [
+            {
+              role: "backend",
+              byUserId: "u9",
+              at: "2026-12-18T01:30:00.000Z",
+            },
+            {
+              role: "worker",
+              byUserId: "u9",
+              at: "2026-12-18T01:40:00.000Z",
+            },
+          ],
         },
       }),
       env(3),
@@ -194,7 +201,10 @@ describe("list_environments", () => {
     expect(envs[1]).toMatchObject({
       health: {
         status: "stopped",
-        stoppedOnPurpose: { role: "backend", at: "2026-12-18T01:30:00.000Z" },
+        stoppedOnPurpose: [
+          { role: "backend", at: "2026-12-18T01:30:00.000Z" },
+          { role: "worker", at: "2026-12-18T01:40:00.000Z" },
+        ],
       },
     });
     expect(envs[2]).toMatchObject({ ref: "ACME/env-3", health: null });

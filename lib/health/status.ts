@@ -3,6 +3,7 @@ import type {
   HealthCheck,
   HealthResult,
   HealthStatus,
+  StopMarker,
 } from "@/lib/health/types";
 
 /** Consecutive sweeps a different status must hold before it is believed. */
@@ -34,6 +35,25 @@ export function deriveStatus(
 
 type Notify = "down" | "recovered" | null;
 
+/** The roles stopped on purpose; a single stored object counts as one. */
+export function stopMarkers(
+  health: EnvironmentHealth | null | undefined
+): StopMarker[] {
+  const markers = health?.stoppedOnPurpose;
+  if (!markers) return [];
+  return Array.isArray(markers) ? markers : [markers];
+}
+
+/** The most recent stop on purpose, or null when nothing is stopped. */
+export function latestStop(
+  health: EnvironmentHealth | null | undefined
+): StopMarker | null {
+  return stopMarkers(health).reduce<StopMarker | null>(
+    (latest, marker) => (latest && latest.at >= marker.at ? latest : marker),
+    null
+  );
+}
+
 /**
  * What to tell admins, from the last status they were told about
  * (`diskTransition` semantics, but with no silent baseline: a first `down`
@@ -62,22 +82,24 @@ function notification(
  * Folds one sweep result into the stored health (the sweep path). A single
  * probe can blip, so a status that differs from the confirmed one is only
  * believed after `CONFIRM_AFTER` sweeps in a row. `stopped` comes from a
- * Menara action, not a probe, so it is confirmed at once.
+ * Menara action, not a probe, so it is confirmed at once. A role stopped on
+ * purpose that the sweep finds running again (started outside the Menara)
+ * loses its marker; markers set after the probe began are kept, since the
+ * probe may have seen the role before the stop.
  */
 export function nextHealth(
   stored: EnvironmentHealth | null,
   result: HealthResult,
   now: Date
 ): { health: EnvironmentHealth; notify: Notify } {
-  const candidate = deriveStatus(
-    result.checks,
-    stored?.stoppedOnPurpose !== undefined
-  );
-  const confirmed = stored?.status ?? "unknown";
-  const previousPending = stored?.pending;
+  const base = withoutRunningMarkers(stored, result, now);
+  const markers = stopMarkers(base);
+  const candidate = deriveStatus(result.checks, markers.length > 0);
+  const confirmed = base?.status ?? "unknown";
+  const previousPending = base?.pending;
 
   let status = confirmed;
-  let since = stored?.since ?? result.checkedAt;
+  let since = base?.since ?? result.checkedAt;
   let pending: EnvironmentHealth["pending"];
 
   if (candidate !== confirmed) {
@@ -93,8 +115,8 @@ export function nextHealth(
 
   const { notifiedStatus, notify } =
     status === confirmed
-      ? { notifiedStatus: stored?.notifiedStatus, notify: null }
-      : notification(stored?.notifiedStatus, status);
+      ? { notifiedStatus: base?.notifiedStatus, notify: null }
+      : notification(base?.notifiedStatus, status);
 
   const health: EnvironmentHealth = {
     status,
@@ -103,11 +125,29 @@ export function nextHealth(
     latest: result,
     ...(pending && { pending }),
     ...(notifiedStatus && { notifiedStatus }),
-    ...(stored?.stoppedOnPurpose && {
-      stoppedOnPurpose: stored.stoppedOnPurpose,
-    }),
+    ...(markers.length > 0 && { stoppedOnPurpose: markers }),
   };
   return { health, notify };
+}
+
+/** `stored` without the markers of roles the sweep found running. */
+function withoutRunningMarkers(
+  stored: EnvironmentHealth | null,
+  result: HealthResult,
+  now: Date
+): EnvironmentHealth | null {
+  const markers = stopMarkers(stored);
+  const running = new Set(
+    result.checks.flatMap((check) =>
+      check.kind === "service" && check.state === "running" ? [check.role] : []
+    )
+  );
+  const kept = markers.filter(
+    (marker) => !(running.has(marker.role) && marker.at < result.checkedAt)
+  );
+  if (!stored || kept.length === markers.length) return stored;
+  if (kept.length === 0) return clearStopped(stored, now).health;
+  return { ...stored, stoppedOnPurpose: kept };
 }
 
 /**
@@ -124,9 +164,10 @@ export function withLatest(
 }
 
 /**
- * Records that a service was stopped on purpose from Menara. The status is
+ * Records that a service was stopped on purpose from Menara, one marker per
+ * role (a repeated stop of a role replaces its marker). The status is
  * `stopped` at once (no probe confirms it) and nobody is told; the last status
- * admins heard about is kept for when the marker clears.
+ * admins heard about is kept for when the markers clear.
  */
 export function markStopped(
   stored: EnvironmentHealth | null,
@@ -143,29 +184,42 @@ export function markStopped(
     health: {
       ...rest,
       status: "stopped",
-      since: at,
-      stoppedOnPurpose: { role, byUserId, at },
+      since: stored?.status === "stopped" ? stored.since : at,
+      stoppedOnPurpose: [
+        ...stopMarkers(stored).filter((marker) => marker.role !== role),
+        { role, byUserId, at },
+      ],
     },
     notify: null,
   };
 }
 
 /**
- * Clears the stop marker: a `start`/`restart` of the stopped `role`, or any
- * deploy (no `role`). The confirmed status goes back to `unknown`, so the next
- * sweeps confirm the real one and notify as usual. Anything else (no marker,
- * another role) is left as stored.
+ * Clears stop markers: a `start`/`restart` clears its `role`'s, a deploy (no
+ * `role`) clears them all. While another role is still stopped on purpose the
+ * environment stays `stopped`; once none is left the confirmed status goes
+ * back to `unknown` (since `now`), so the next sweeps confirm the real one and
+ * notify as usual. Anything else (no marker for that role) is left as stored.
  */
 export function clearStopped(
   stored: EnvironmentHealth | null,
+  now: Date,
   role?: string
 ): { health: EnvironmentHealth | null; notify: null } {
-  const marker = stored?.stoppedOnPurpose;
-  if (!(stored && marker) || (role !== undefined && marker.role !== role)) {
+  const markers = stopMarkers(stored);
+  const kept =
+    role === undefined ? [] : markers.filter((marker) => marker.role !== role);
+  if (!stored || kept.length === markers.length) {
     return { health: stored, notify: null };
   }
-  const { stoppedOnPurpose: _marker, pending: _pending, ...rest } = stored;
-  return { health: { ...rest, status: "unknown" }, notify: null };
+  if (kept.length > 0) {
+    return { health: { ...stored, stoppedOnPurpose: kept }, notify: null };
+  }
+  const { stoppedOnPurpose: _markers, pending: _pending, ...rest } = stored;
+  return {
+    health: { ...rest, status: "unknown", since: now.toISOString() },
+    notify: null,
+  };
 }
 
 /**

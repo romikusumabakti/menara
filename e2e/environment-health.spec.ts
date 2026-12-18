@@ -32,7 +32,9 @@ const HEALTH = {
     { kind: "service", role: "backend", state: "unknown" },
   ]),
   Stopped: base("stopped", [], {
-    stoppedOnPurpose: { role: "backend", byUserId: null, at: minutesAgo(120) },
+    stoppedOnPurpose: [
+      { role: "backend", byUserId: null, at: minutesAgo(120) },
+    ],
   }),
 } as const;
 

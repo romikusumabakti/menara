@@ -30,6 +30,14 @@ export type EnvironmentHealth = {
   pending?: { status: HealthStatus; count: number };
   /** The last status admins were told about; never `unknown` or `stopped`. */
   notifiedStatus?: "up" | "down";
-  /** Set by a Menara stop, cleared by a Menara start. */
-  stoppedOnPurpose?: { role: string; byUserId: string | null; at: string };
+  /**
+   * One entry per role stopped from the Menara, cleared by a Menara start of
+   * that role or a deploy; the environment is `stopped` while any is left.
+   * Read it through `stopMarkers`: values stored before the list (one object)
+   * still count as one entry.
+   */
+  stoppedOnPurpose?: StopMarker[] | StopMarker;
 };
+
+/** A service role stopped on purpose from the Menara: by whom, and when. */
+export type StopMarker = { role: string; byUserId: string | null; at: string };

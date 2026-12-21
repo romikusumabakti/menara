@@ -123,8 +123,12 @@ export function IssueCreateDialog({
       <DialogContent
         className={cn(
           "flex max-h-[calc(100dvh-4rem)] flex-col gap-0 p-0 sm:max-w-2xl",
-          expanded &&
-            "h-[calc(100dvh-4rem)] sm:max-w-[min(72rem,calc(100vw-4rem))]"
+          // Collapsed, the dialog hangs from the top so the title does not
+          // jump as the description grows; `translate` (not `transform`) is
+          // what the zoom animation leaves alone.
+          expanded
+            ? "h-[calc(100dvh-4rem)] sm:max-w-[min(72rem,calc(100vw-4rem))]"
+            : "top-[12dvh] translate-y-0"
         )}
       >
         {/* Mounted only while open: each open starts a fresh form. */}
@@ -316,6 +320,7 @@ function IssueCreateForm({
           value={description}
           onChange={setDescription}
           linkableDocs={linkableDocs}
+          placeholder={t("descriptionPlaceholder")}
           fill={expanded}
           contentClassName={expanded ? "min-h-[6rem] flex-1" : "min-h-[6rem]"}
         />

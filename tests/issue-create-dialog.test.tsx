@@ -235,6 +235,29 @@ describe("New issue dialog", () => {
     expect(dialog().textContent).toContain("Create more");
   });
 
+  it("shows an Add description placeholder in an empty description", async () => {
+    await mount();
+    expect(
+      editorDom()
+        .querySelector("[data-placeholder]")
+        ?.getAttribute("data-placeholder")
+    ).toBe("Add description…");
+  });
+
+  it("is anchored to the top while collapsed, centered once expanded", async () => {
+    await mount();
+    expect(dialog().className).toContain("top-[12dvh]");
+    expect(dialog().className).toContain("translate-y-0");
+    expect(dialog().className).not.toContain("-translate-y-1/2");
+    const toggle = dialog().querySelector<HTMLElement>(
+      'button[aria-label="Expand"]'
+    );
+    if (!toggle) throw new Error("no expand toggle");
+    await click(toggle);
+    expect(dialog().className).not.toContain("top-[12dvh]");
+    expect(dialog().className).toContain("-translate-y-1/2");
+  });
+
   it("hides the Labels and Parent chips when there is nothing to pick", async () => {
     await mount({ projectId: PROJECT_C, projectKey: "OPS" });
     expect(chip("Labels")).toBeNull();

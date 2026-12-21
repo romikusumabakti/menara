@@ -59,6 +59,9 @@ vi.mock("@/components/ui/sidebar", () => {
     SidebarMenu: ({ children }: { children?: React.ReactNode }) => (
       <ul>{children}</ul>
     ),
+    SidebarMenuBadge: ({ children }: { children?: React.ReactNode }) => (
+      <span>{children}</span>
+    ),
     SidebarMenuItem: ({ children }: { children?: React.ReactNode }) => (
       <li>{children}</li>
     ),
@@ -113,6 +116,7 @@ async function renderSidebar(
     projectRoles?: Record<string, string>;
     assistantEnabled?: boolean;
     favorites?: ReturnType<typeof favorite>[];
+    issueCounts?: { total: number; byProject: Record<string, number> };
   } = {}
 ) {
   nav.pathname = pathname;
@@ -128,8 +132,9 @@ async function renderSidebar(
             projects={(scope.projects ?? []) as never}
             orgRole={orgRole}
             projectRoles={(scope.projectRoles ?? {}) as never}
-            issueCounts={{ total: 0 } as never}
-            openCounts={{}}
+            issueCounts={
+              (scope.issueCounts ?? { total: 0, byProject: {} }) as never
+            }
             user={
               {
                 id: "u",
@@ -301,6 +306,16 @@ describe("project group", () => {
     [...container.querySelectorAll("a")].find(
       (a) => a.getAttribute("href") === href
     );
+
+  it("project Issues badge counts the caller's open issues in that project", async () => {
+    await renderSidebar("engineer", "/HMEM/issues", {
+      ...scope(true),
+      issueCounts: { total: 9, byProject: { p1: 3 } },
+    });
+    const row = linkByHref("/HMEM/issues")?.closest("li");
+    expect(row?.textContent).toContain("3");
+    expect(row?.innerHTML).toContain("3 open issues assigned to you");
+  });
 
   it("shows on a project page with every project item", async () => {
     await renderSidebar("engineer", "/HMEM/issues", scope(true));

@@ -651,7 +651,7 @@ describe("without issue: write", () => {
     ).toBeGreaterThanOrEqual(6);
     expect(spoken(sidebar())).toContain("Status: Open");
     // Writes the server would refuse are not offered either.
-    expect(button("Attach")).toBeUndefined();
+    expect(button("Attach file")).toBeUndefined();
     expect(button("Comment")).toBeUndefined();
   });
 });
@@ -1022,6 +1022,44 @@ describe("reply composer", () => {
     await mount({ issue: withRoot(), viewerId: OTHER });
     const editor = await openReply();
     expect(editor.getText().trim()).toBe("");
+  });
+});
+
+describe("empty states", () => {
+  it("an empty description shows Add description…", async () => {
+    await mount({ issue: issueFixture({ description: "" }) });
+    expect(
+      editorDom()
+        .querySelector("[data-placeholder]")
+        ?.getAttribute("data-placeholder")
+    ).toBe("Add description…");
+  });
+
+  it("no attachments: no Attachments heading; an editor sees an Attach file button", async () => {
+    await mount();
+    expect(text()).not.toContain("Attachments");
+    expect(button("Attach file")).toBeDefined();
+  });
+
+  it("no attachments: a reader sees nothing", async () => {
+    await mount({ canEdit: false });
+    expect(text()).not.toContain("Attachments");
+    expect(button("Attach file")).toBeUndefined();
+  });
+
+  it("no test runs and no environment: no Test runs section", async () => {
+    await mount();
+    expect(text()).not.toContain("Test runs");
+  });
+
+  it("no test runs with an environment and edit rights: the record form without a count", async () => {
+    await mount({ issue: issueFixture({ environmentId: ENV }) });
+    expect(text()).toContain("Test runs");
+    expect(button("Pass")).toBeDefined();
+    const heading = [...document.querySelectorAll("span")].find((s) =>
+      s.textContent?.startsWith("Test runs")
+    );
+    expect(heading?.textContent).toBe("Test runs");
   });
 });
 

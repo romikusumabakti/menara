@@ -30,10 +30,7 @@ import {
   favoriteEnvironmentsQuery,
   listEnvironmentsQuery,
 } from "@/web/api/environments";
-import {
-  getAssignedIssueCountsQuery,
-  getOpenIssueCountsQuery,
-} from "@/web/api/issues";
+import { getAssignedIssueCountsQuery } from "@/web/api/issues";
 import {
   getUnreadNotificationCountQuery,
   listNotificationsQuery,
@@ -68,7 +65,6 @@ export const Route = createFileRoute("/$locale/_app")({
       loaderQuery(queryClient, listNotificationsQuery()),
       loaderQuery(queryClient, getUnreadNotificationCountQuery()),
       loaderQuery(queryClient, getAssignedIssueCountsQuery()),
-      loaderQuery(queryClient, getOpenIssueCountsQuery()),
       loaderQuery(queryClient, getMyProjectAccessQuery()),
     ]);
   },
@@ -107,7 +103,6 @@ function SignedInShell({
   const notifications = useSuspenseQuery(listNotificationsQuery()).data;
   const unreadCount = useSuspenseQuery(getUnreadNotificationCountQuery()).data;
   const issueCounts = useSuspenseQuery(getAssignedIssueCountsQuery()).data;
-  const openCounts = useSuspenseQuery(getOpenIssueCountsQuery()).data;
   const projectRoles = useSuspenseQuery(getMyProjectAccessQuery()).data.roles;
   // Not awaited by the loader: the Assistant entry appears once this is in.
   const assistantEnabled = useQuery(getAllowanceQuery()).data?.enabled ?? false;
@@ -158,7 +153,6 @@ function SignedInShell({
                   orgRole={orgRole}
                   projectRoles={projectRoles}
                   issueCounts={issueCounts}
-                  openCounts={openCounts}
                   side={rtl ? "right" : "left"}
                   assistantEnabled={assistantEnabled}
                   user={{

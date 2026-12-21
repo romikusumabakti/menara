@@ -825,6 +825,7 @@ function IssueDetailView({
                   onChange={onDescriptionChange}
                   onBlur={(markdown) => saveText("description", markdown)}
                   linkableDocs={linkableDocs}
+                  placeholder={t("descriptionPlaceholder")}
                   contentClassName="min-h-[8rem]"
                 />
               </CollapsibleDescription>
@@ -885,221 +886,237 @@ function IssueDetailView({
           </div>
         ) : null}
 
-        {/* Attachments */}
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+        {/* Attachments: no heading or count while empty; an editor only gets a
+            quiet attach row. */}
+        {attachments.length > 0 || canEdit ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              {attachments.length > 0 ? (
+                <span className="text-sm font-medium">
+                  {t("attachments")}
+                  <span className="ms-1.5 text-muted-foreground">
+                    {attachments.length}
+                  </span>
+                </span>
+              ) : null}
+              {canEdit ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant={attachments.length > 0 ? "outline" : "ghost"}
+                    className={attachments.length > 0 ? undefined : "-ms-2"}
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Paperclip className="size-4" />
+                    {uploading ? t("attachmentUploading") : t("attachmentAdd")}
+                  </Button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={onUpload}
+                  />
+                </>
+              ) : null}
+            </div>
+            {attachments.length > 0 ? (
+              <ul className="flex flex-col gap-1">
+                {attachments.map((a) => (
+                  <li
+                    key={a.id}
+                    className="flex items-center gap-2 rounded-md border p-2"
+                  >
+                    <Paperclip className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="flex-1 truncate text-sm">
+                      {a.filename}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {formatBytes(a.sizeBytes)}
+                    </span>
+                    {a.source === "jira" ? (
+                      <Badge variant="secondary">
+                        {t("attachmentFromJira")}
+                      </Badge>
+                    ) : null}
+                    {a.commentId ? (
+                      <a
+                        href={links.permalink(a.commentId)}
+                        data-slot="attachment-comment-link"
+                        className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          if (a.commentId) setRevealId(a.commentId);
+                        }}
+                      >
+                        {t("attachmentInComment")}
+                      </a>
+                    ) : null}
+                    {isPreviewable(a) ? (
+                      <TooltipHint label={t("attachmentPreview")}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7"
+                          aria-label={t("attachmentPreview")}
+                          onClick={() => openPreview(a)}
+                        >
+                          <Eye className="size-4" />
+                        </Button>
+                      </TooltipHint>
+                    ) : null}
+                    {isOverJiraCap(a) ? (
+                      jiraUrl ? (
+                        <a
+                          href={jiraUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                        >
+                          <ExternalLink className="size-3.5" />
+                          {t("attachmentOpenInJira")}
+                        </a>
+                      ) : null
+                    ) : a.source === "jira" ? (
+                      <TooltipHint label={t("attachmentDownload")}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7"
+                          aria-label={t("attachmentDownload")}
+                          onClick={() => onDownloadJira(a)}
+                        >
+                          <Download className="size-4" />
+                        </Button>
+                      </TooltipHint>
+                    ) : (
+                      <a
+                        href={a.href}
+                        className="text-muted-foreground hover:text-foreground"
+                        aria-label={t("attachmentDownload")}
+                      >
+                        <Download className="size-4" />
+                      </a>
+                    )}
+                    {canEdit && a.source === "menara" && !a.commentId ? (
+                      <TooltipHint label={t("attachmentDelete")}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7"
+                          aria-label={t("attachmentDelete")}
+                          onClick={() => onDeleteAttachment(a.id)}
+                        >
+                          <Trash className="size-4 text-destructive" />
+                        </Button>
+                      </TooltipHint>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <Dialog
+              open={preview !== null}
+              onOpenChange={(open) => {
+                if (!open) setPreview(null);
+              }}
+            >
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle className="truncate">
+                    {preview?.filename}
+                  </DialogTitle>
+                </DialogHeader>
+                {preview && previewFailed ? (
+                  <p role="alert" className="text-sm text-muted-foreground">
+                    {t(
+                      preview.source === "jira"
+                        ? "attachmentJiraUnavailable"
+                        : "attachmentLoadFailed"
+                    )}
+                  </p>
+                ) : preview ? (
+                  <img
+                    src={inlineHref(preview.href)}
+                    alt={preview.filename}
+                    className="max-h-[70vh] w-full object-contain"
+                    onError={() => setPreviewFailed(true)}
+                  />
+                ) : null}
+              </DialogContent>
+            </Dialog>
+          </div>
+        ) : null}
+
+        {/* Test runs: hidden until there is something to show or record. */}
+        {testRuns.length > 0 || (canEdit && issue.environmentId) ? (
+          <div className="flex flex-col gap-2">
             <span className="text-sm font-medium">
-              {t("attachments")}
-              <span className="ms-1.5 text-muted-foreground">
-                {attachments.length}
-              </span>
+              {t("testRuns")}
+              {testRuns.length > 0 ? (
+                <span className="ms-1.5 text-muted-foreground">
+                  {testRuns.length}
+                </span>
+              ) : null}
             </span>
-            {canEdit ? (
-              <>
+            {!canEdit ? null : issue.environmentId ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+                <Input
+                  value={testNote}
+                  onChange={(e) => setTestNote(e.target.value)}
+                  placeholder={t("testNotePlaceholder")}
+                  className="min-w-52 flex-1"
+                />
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
+                  disabled={recording}
+                  className="gap-1.5"
+                  onClick={() => onRecordTest(true)}
                 >
-                  <Paperclip className="size-4" />
-                  {uploading ? t("attachmentUploading") : t("attachmentAdd")}
+                  <CircleCheck className="size-4 text-success" />
+                  {t("testPass")}
                 </Button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="hidden"
-                  onChange={onUpload}
-                />
-              </>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={recording}
+                  className="gap-1.5"
+                  onClick={() => onRecordTest(false)}
+                >
+                  <CircleX className="size-4 text-destructive" />
+                  {t("testFail")}
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t("testNeedsEnv")}
+              </p>
+            )}
+            {testRuns.length > 0 ? (
+              <ul className="flex flex-col gap-1">
+                {testRuns.map((r) => (
+                  <li
+                    key={r.id}
+                    className="flex items-center gap-2 rounded-md border p-2"
+                  >
+                    {r.status === "success" ? (
+                      <CircleCheck className="size-4 shrink-0 text-success" />
+                    ) : (
+                      <CircleX className="size-4 shrink-0 text-destructive" />
+                    )}
+                    <span className="flex-1 truncate text-sm">
+                      {r.description}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      <RelativeTime date={r.runAt} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
             ) : null}
           </div>
-          {attachments.length > 0 ? (
-            <ul className="flex flex-col gap-1">
-              {attachments.map((a) => (
-                <li
-                  key={a.id}
-                  className="flex items-center gap-2 rounded-md border p-2"
-                >
-                  <Paperclip className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="flex-1 truncate text-sm">{a.filename}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {formatBytes(a.sizeBytes)}
-                  </span>
-                  {a.source === "jira" ? (
-                    <Badge variant="secondary">{t("attachmentFromJira")}</Badge>
-                  ) : null}
-                  {a.commentId ? (
-                    <a
-                      href={links.permalink(a.commentId)}
-                      data-slot="attachment-comment-link"
-                      className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                      onClick={(event) => {
-                        event.preventDefault();
-                        if (a.commentId) setRevealId(a.commentId);
-                      }}
-                    >
-                      {t("attachmentInComment")}
-                    </a>
-                  ) : null}
-                  {isPreviewable(a) ? (
-                    <TooltipHint label={t("attachmentPreview")}>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
-                        aria-label={t("attachmentPreview")}
-                        onClick={() => openPreview(a)}
-                      >
-                        <Eye className="size-4" />
-                      </Button>
-                    </TooltipHint>
-                  ) : null}
-                  {isOverJiraCap(a) ? (
-                    jiraUrl ? (
-                      <a
-                        href={jiraUrl}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                      >
-                        <ExternalLink className="size-3.5" />
-                        {t("attachmentOpenInJira")}
-                      </a>
-                    ) : null
-                  ) : a.source === "jira" ? (
-                    <TooltipHint label={t("attachmentDownload")}>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
-                        aria-label={t("attachmentDownload")}
-                        onClick={() => onDownloadJira(a)}
-                      >
-                        <Download className="size-4" />
-                      </Button>
-                    </TooltipHint>
-                  ) : (
-                    <a
-                      href={a.href}
-                      className="text-muted-foreground hover:text-foreground"
-                      aria-label={t("attachmentDownload")}
-                    >
-                      <Download className="size-4" />
-                    </a>
-                  )}
-                  {canEdit && a.source === "menara" && !a.commentId ? (
-                    <TooltipHint label={t("attachmentDelete")}>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
-                        aria-label={t("attachmentDelete")}
-                        onClick={() => onDeleteAttachment(a.id)}
-                      >
-                        <Trash className="size-4 text-destructive" />
-                      </Button>
-                    </TooltipHint>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <Dialog
-            open={preview !== null}
-            onOpenChange={(open) => {
-              if (!open) setPreview(null);
-            }}
-          >
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle className="truncate">
-                  {preview?.filename}
-                </DialogTitle>
-              </DialogHeader>
-              {preview && previewFailed ? (
-                <p role="alert" className="text-sm text-muted-foreground">
-                  {t(
-                    preview.source === "jira"
-                      ? "attachmentJiraUnavailable"
-                      : "attachmentLoadFailed"
-                  )}
-                </p>
-              ) : preview ? (
-                <img
-                  src={inlineHref(preview.href)}
-                  alt={preview.filename}
-                  className="max-h-[70vh] w-full object-contain"
-                  onError={() => setPreviewFailed(true)}
-                />
-              ) : null}
-            </DialogContent>
-          </Dialog>
-        </div>
-
-        {/* Test runs */}
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">
-            {t("testRuns")}
-            <span className="ms-1.5 text-muted-foreground">
-              {testRuns.length}
-            </span>
-          </span>
-          {!canEdit ? null : issue.environmentId ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
-              <Input
-                value={testNote}
-                onChange={(e) => setTestNote(e.target.value)}
-                placeholder={t("testNotePlaceholder")}
-                className="min-w-52 flex-1"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={recording}
-                className="gap-1.5"
-                onClick={() => onRecordTest(true)}
-              >
-                <CircleCheck className="size-4 text-success" />
-                {t("testPass")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={recording}
-                className="gap-1.5"
-                onClick={() => onRecordTest(false)}
-              >
-                <CircleX className="size-4 text-destructive" />
-                {t("testFail")}
-              </Button>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t("testNeedsEnv")}</p>
-          )}
-          {testRuns.length > 0 ? (
-            <ul className="flex flex-col gap-1">
-              {testRuns.map((r) => (
-                <li
-                  key={r.id}
-                  className="flex items-center gap-2 rounded-md border p-2"
-                >
-                  {r.status === "success" ? (
-                    <CircleCheck className="size-4 shrink-0 text-success" />
-                  ) : (
-                    <CircleX className="size-4 shrink-0 text-destructive" />
-                  )}
-                  <span className="flex-1 truncate text-sm">
-                    {r.description}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    <RelativeTime date={r.runAt} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
+        ) : null}
 
         {/* Comments */}
         <div

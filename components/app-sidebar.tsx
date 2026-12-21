@@ -234,7 +234,6 @@ export function AppSidebar({
   orgRole,
   projectRoles,
   issueCounts,
-  openCounts,
   user,
   side = "left",
   assistantEnabled = false,
@@ -244,7 +243,6 @@ export function AppSidebar({
   orgRole: OrgRole;
   projectRoles: Record<string, ProjectRole>;
   issueCounts: AssignedIssueCounts;
-  openCounts: Record<string, number>;
   user: UserSummary;
   side?: "left" | "right";
   /**
@@ -301,10 +299,10 @@ export function AppSidebar({
     ? (projectRoles[activeEnv.projectId] ?? null)
     : null;
 
-  // The project's Issues badge counts every open issue in that project, not
-  // just the caller's.
+  // Same meaning as the global Issues badge: the caller's open issues, here
+  // within the active project.
   const projectIssueCount = activeProject
-    ? (openCounts[activeProject.id] ?? 0)
+    ? (issueCounts.byProject[activeProject.id] ?? 0)
     : 0;
   // Live from the shared run stream: the RotateCcwClock badge is "something is
   // happening right now", not a stored count.
@@ -545,7 +543,7 @@ export function AppSidebar({
                       item.key === "issues"
                         ? {
                             count: projectIssueCount,
-                            label: tNav("badgeProjectOpen", {
+                            label: tNav("badgeAssignedOpen", {
                               count: projectIssueCount,
                             }),
                           }

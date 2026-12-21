@@ -163,6 +163,25 @@ describe("EnvironmentRow activity", () => {
     ).toContain(messages.home.noRuns);
   });
 
+  // The star sits after the activity text (whose width varies per row), right
+  // before the chevron, so it lines up across rows at every width.
+  it("puts the star after the activity text, right before the chevron", () => {
+    const c = render({
+      runAt: "2026-12-01T10:00:00.000Z",
+      status: "success",
+    });
+    const star = c.querySelector(
+      `button[aria-label="${messages.environments.addFavorite}"]`
+    );
+    const time = c.querySelector("a time");
+    const chevron = c.querySelector("svg.lucide-chevron-right");
+    if (!star || !time || !chevron) throw new Error("no star, time or chevron");
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(time, star)).toBe(true);
+    expect(follows(star, chevron)).toBe(true);
+  });
+
   it("shows the star pressed for a starred environment and unpressed otherwise", () => {
     const starred = render(null, [favorite("e1")]);
     const pressed = starred.querySelector(

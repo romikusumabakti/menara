@@ -196,8 +196,12 @@ describe("ProjectsOverview columns", () => {
     expect(never).toBeDefined();
     expect(never?.className).toContain("xl:min-w-0");
     expect(never?.className).toContain("xl:shrink");
-    // the chevron stays beside it
-    expect(never?.nextElementSibling?.tagName.toLowerCase()).toBe("svg");
+    // the favorite star, then the chevron, stay beside it
+    const star = never?.nextElementSibling;
+    expect(star?.getAttribute("aria-label")).toBe(
+      messages.environments.addFavorite
+    );
+    expect(star?.nextElementSibling?.tagName.toLowerCase()).toBe("svg");
   });
 });
 

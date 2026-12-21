@@ -149,8 +149,9 @@ export function EnvironmentRow({
           )}
         </span>
       </span>
+      {/* The star follows the activity text, whose width varies per row, so it
+          lines up across rows (next to the chevron) at every width. */}
       <span className="contents xl:flex xl:items-center xl:justify-end xl:gap-3">
-        <EnvironmentFavoriteButton environmentId={env.id} favorite={favorite} />
         <TooltipHint
           label={
             activity
@@ -177,6 +178,7 @@ export function EnvironmentRow({
             {activity ? <RelativeTime date={activity.runAt} /> : t("noRuns")}
           </Link>
         </TooltipHint>
+        <EnvironmentFavoriteButton environmentId={env.id} favorite={favorite} />
         <ChevronRight className="pointer-events-none size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
       </span>
     </div>

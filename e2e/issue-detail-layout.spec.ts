@@ -59,7 +59,8 @@ test("sticky properties, compact header, collapsed description, quick comment", 
 
   // The title is in view: no compact header yet. The layout starts at the
   // scroller's content edge (no extra gap above the title), and the sidebar
-  // sits at the top of it beside the title.
+  // already sits where it sticks: just under the compact bar's place (the
+  // bar is 48px tall at the scroller's top).
   await expect(bar).toBeHidden();
   const mainTop = (await main.boundingBox())?.y;
   const layoutTop = (
@@ -80,9 +81,7 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   // #main-content's py-6 puts its content 24px under its top.
   expect(Math.abs(layoutTop - (mainTop + 24))).toBeLessThanOrEqual(1);
   expect(Math.abs(titleTop - layoutTop)).toBeLessThanOrEqual(1);
-  // The aside's -m-1 p-1 (focus rings clear of its scroll clip) puts its box
-  // 4px above its content, which lines up with the main column's top (title).
-  expect(Math.abs(asideTop + 4 - layoutTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(asideTop - (mainTop + 48))).toBeLessThanOrEqual(1);
 
   // Long description: collapsed at 480px with Show more.
   const toggle = page
@@ -108,11 +107,28 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   const asideBox = await aside.boundingBox();
   if (!mainBox || !barBox || !asideBox) throw new Error("no layout boxes");
   expect(Math.abs(barBox.y - mainBox.y)).toBeLessThanOrEqual(1);
-  // The bar ends at the main column; the sidebar is not under it and sticks
-  // at the scroller's content edge (24px, less its 4px -m-1).
-  expect(barBox.x + barBox.width).toBeLessThanOrEqual(asideBox.x);
-  expect(Math.abs(asideBox.y - (mainBox.y + 24 - 4))).toBeLessThanOrEqual(1);
+  // The bar spans the scroller (one seam under the app header, across both
+  // columns); the sidebar sticks right under it.
+  const scrollerWidth = () => main.evaluate((el) => el.clientWidth);
+  expect(Math.abs(barBox.x - mainBox.x)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(barBox.x + barBox.width - (mainBox.x + (await scrollerWidth())))
+  ).toBeLessThanOrEqual(1);
+  expect(Math.abs(asideBox.y - (barBox.y + barBox.height))).toBeLessThanOrEqual(
+    1
+  );
   expect(asideBox.y + asideBox.height).toBeLessThanOrEqual(800);
+
+  // Wider than the layout's max-w-6xl: the bar still reaches the scroller's
+  // end, not the layout's.
+  await page.setViewportSize({ width: 1920, height: 800 });
+  const wideMain = await main.boundingBox();
+  const wideBar = await bar.boundingBox();
+  if (!wideMain || !wideBar) throw new Error("no layout boxes");
+  expect(
+    Math.abs(wideBar.x + wideBar.width - (wideMain.x + (await scrollerWidth())))
+  ).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   // Back up to the description: Comment scrolls to and focuses the composer.
   await bar.getByRole("button", { name: "Description", exact: true }).click();

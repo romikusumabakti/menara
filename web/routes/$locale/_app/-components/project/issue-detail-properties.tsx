@@ -120,16 +120,15 @@ function PropertyList({
 }
 
 /**
- * From `lg`: the properties sidebar, with the read-only dates. It is level
- * with the title at rest and sticks at the top of #main-content's content
- * area when the page scrolls: measured in Chromium and Firefox, sticky
- * offsets count from the scroller's content edge (inside its py-6), and
- * apply to the border box, so `-top-1` cancels the `-m-1` below and the box
- * stays where it rests. The issue's compact header covers only the main
- * column, so the sidebar need not clear it. It scrolls on its own when taller
- * than what is left of the viewport: 100svh less the 4.75rem it sticks at
- * (app header 3.5rem + the scroller's 1.5rem top padding - the 0.25rem
- * `-m-1`) and a 1.5rem bottom margin, hence 6.25rem.
+ * From `lg`: the properties sidebar, with the read-only dates. It sticks
+ * right under the issue's compact header (3rem at the scroller's top, across
+ * both columns): measured in Chromium and Firefox, sticky offsets count from
+ * the scroller's content edge (inside its py-6) and apply to the border box,
+ * so `top-6` puts the box at 3rem. It rests there too, a little below the
+ * title (level with the line under it), since a sticky box cannot rest above
+ * where it sticks. It scrolls on its own when taller than what is left of the
+ * viewport: 100svh less the 6.5rem it sticks at (app header 3.5rem + the
+ * compact header 3rem) and a 1.5rem bottom margin, hence 8rem.
  * `-m-1 p-1` keeps the rows' focus rings clear of its scroll clip.
  */
 export function IssuePropertiesSidebar(props: PropertiesProps) {
@@ -137,7 +136,7 @@ export function IssuePropertiesSidebar(props: PropertiesProps) {
   return (
     <aside
       aria-label={t("properties")}
-      className="sticky -top-1 -m-1 hidden max-h-[calc(100svh-6.25rem)] min-w-0 flex-col gap-0.5 self-start overflow-y-auto p-1 lg:col-start-2 lg:row-start-1 lg:flex"
+      className="sticky top-6 -m-1 hidden max-h-[calc(100svh-8rem)] min-w-0 flex-col gap-0.5 self-start overflow-y-auto p-1 lg:col-start-2 lg:row-start-1 lg:flex"
     >
       <PropertyList variant="row" {...props} />
       <div

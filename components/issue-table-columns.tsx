@@ -271,13 +271,15 @@ export function issueTableColumns({
       cell: ({ row }) => (
         <PrioritySelect
           variant="cell"
+          iconOnly
           value={row.original.priority}
           onChange={(p) => onPriorityChange(row.original.id, p)}
         />
       ),
-      // Fits "Medium" / "Urgent" with the dot and the hover chevron.
+      // Icon only (named by aria-label and title): fits the icon and the hover
+      // chevron.
       meta: {
-        headClassName: "w-30",
+        headClassName: "w-20",
         cellClassName: "px-1",
         label: t("columnPriority"),
       },
@@ -291,6 +293,7 @@ export function issueTableColumns({
       cell: ({ row }) => (
         <AssigneeSelect
           variant="cell"
+          firstNameOnly
           users={usersFor(row.original)}
           value={row.original.assignee?.id ?? null}
           onChange={(a) => onAssigneeChange(row.original.id, a)}

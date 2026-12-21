@@ -286,12 +286,15 @@ export function PrioritySelect({
   className,
   variant = "default",
   trigger,
+  iconOnly = false,
 }: {
   value: Priority;
   onChange: (v: Priority) => void;
   className?: string;
   variant?: SelectVariant;
   trigger?: PickerTrigger;
+  /** Show only the icon in the trigger; the label stays its name and title. */
+  iconOnly?: boolean;
 }) {
   const t = useTranslations("issues");
   return (
@@ -302,9 +305,16 @@ export function PrioritySelect({
         <SelectTrigger
           className={triggerClass(variant, className)}
           aria-label={t(`priority.${value}`)}
+          title={iconOnly ? t(`priority.${value}`) : undefined}
         >
           {/* SelectValue already renders the selected item's dot + label. */}
-          <SelectValue />
+          {iconOnly ? (
+            <SelectValue>
+              <PriorityIcon priority={value} decorative />
+            </SelectValue>
+          ) : (
+            <SelectValue />
+          )}
         </SelectTrigger>
       )}
       <SelectContent alignItemWithTrigger={!trigger}>
@@ -335,6 +345,7 @@ export function AssigneeSelect({
   className,
   variant = "default",
   trigger,
+  firstNameOnly,
 }: {
   users: AssignableUser[];
   value: string | null;
@@ -342,6 +353,8 @@ export function AssigneeSelect({
   className?: string;
   variant?: SelectVariant;
   trigger?: PickerTrigger;
+  /** Trigger shows the avatar and first name only (full name as title). */
+  firstNameOnly?: boolean;
 }) {
   const t = useTranslations("issues");
   return (
@@ -354,6 +367,7 @@ export function AssigneeSelect({
       variant={variant}
       className={className}
       trigger={trigger}
+      firstNameOnly={firstNameOnly}
     />
   );
 }

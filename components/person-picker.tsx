@@ -57,6 +57,7 @@ export function PersonPicker({
   disabled,
   className,
   trigger,
+  firstNameOnly = false,
 }: (
   | { value: string | null; actionLabel?: undefined }
   | { actionLabel: string; value?: undefined }
@@ -73,6 +74,11 @@ export function PersonPicker({
   className?: string;
   /** A caller-drawn trigger (issue property chips); replaces the button. */
   trigger?: PickerTrigger;
+  /**
+   * The trigger shows the avatar and first name only, no status emoji, with
+   * the full name as its title (narrow table cells).
+   */
+  firstNameOnly?: boolean;
 }) {
   const t = useTranslations("personPicker");
   const tp = useTranslations("people");
@@ -99,6 +105,14 @@ export function PersonPicker({
     const person = byId.get(value);
     // A value outside the list (e.g. a user since removed from the project).
     if (!person) return <span className="truncate">—</span>;
+    if (firstNameOnly) {
+      return (
+        <span className="flex min-w-0 items-center gap-1.5">
+          <UserAvatar user={avatarUser(person)} size="xs" />
+          <span className="truncate">{person.name.split(/\s+/)[0]}</span>
+        </span>
+      );
+    }
     return (
       <span className="flex min-w-0 items-center gap-1.5">
         <UserAvatar user={avatarUser(person)} size="xs" />
@@ -151,6 +165,11 @@ export function PersonPicker({
               aria-label={ariaLabel}
               aria-invalid={ariaInvalid}
               disabled={disabled}
+              title={
+                firstNameOnly && value != null
+                  ? byId.get(value)?.name
+                  : undefined
+              }
             />
           }
         >

@@ -182,4 +182,48 @@ describe("issue selects compact variant", () => {
     const columns = uses("components/issue-table-columns.tsx");
     expect(columns.some((u) => u.includes("max-w-32"))).toBe(false);
   });
+
+  it("priority cell shows only the icon, named by its label", () => {
+    const html = wrap(
+      <PrioritySelect value="medium" onChange={noop} variant="cell" iconOnly />
+    );
+    const tag = html.match(/<[^>]*data-slot="select-trigger"[^>]*>/)?.[0] ?? "";
+    expect(tag).toContain('aria-label="Medium"');
+    expect(tag).toContain('title="Medium"');
+    const inner = html.match(
+      /data-slot="select-trigger"[\s\S]*?<\/button>/
+    )?.[0];
+    expect(inner).toContain('data-slot="priority-icon"');
+    // Visible text only: drop the trigger's own attributes, then every tag.
+    expect(inner?.replace(/^[^>]*>/, "").replace(/<[^>]*>/g, "")).not.toContain(
+      "Medium"
+    );
+  });
+
+  it("assignee cell shows avatar and first name with the full name as title", () => {
+    const html = wrap(
+      <AssigneeSelect
+        users={[
+          {
+            id: "u1",
+            name: "Ada Lovelace",
+            image: null,
+            status: { emoji: "🌱", text: "Growing" },
+          },
+        ]}
+        value="u1"
+        onChange={noop}
+        variant="cell"
+        firstNameOnly
+      />
+    );
+    const trigger =
+      html.match(/data-slot="combobox-trigger"[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(trigger).toContain('title="Ada Lovelace"');
+    const text = trigger.replace(/^[^>]*>/, "").replace(/<[^>]*>/g, "");
+    expect(text).toContain("Ada");
+    expect(text).not.toContain("Lovelace");
+    expect(text).not.toContain("🌱");
+    expect(trigger).toContain(">AL<");
+  });
 });

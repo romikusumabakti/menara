@@ -208,14 +208,25 @@ A release that raises the Postgres major moves the data by dump and restore:
 Downtime is the backup plus the load. If anything fails, the updater rolls
 back to the old major with its data untouched (`postgresUpgradeFailed`). The
 old `<major>/docker` directory stays after a successful upgrade; remove it by
-hand once you no longer need to roll back, for example
-`docker run --rm -v <instance>_postgres:/v alpine rm -rf /v/18`.
+hand once you no longer need to roll back. Find the volume with
+`docker volume ls` (it is `MENARA_VOLUME_POSTGRES` in `.env` on an adopted
+install, else `<instance>_postgres`), list the majors in it, then remove the
+old one:
+
+```sh
+docker run --rm -v <volume>:/v alpine ls /v
+docker run --rm -v <volume>:/v alpine rm -rf /v/<old major>
+```
+
+Remove the old major, never the one the instance runs now (the tag of
+`POSTGRES_IMAGE` in `.env`): that is the live database.
 
 While an upgrade runs, `.updater/postgres-upgrade.pending` marks it. If the
 host stops mid-upgrade, the updater's next run rolls it back and the status
 shows the update as rolled back (interrupted). That includes a restore that
 raised the major: restoring a backup from a newer release can raise the
-Postgres major, and the new major is committed only once its data is loaded.
+Postgres major. That restore runs the same disk check (`insufficientDisk`), and
+the new major is committed only once its data is loaded.
 
 `app`, `migrate` and `terminal` set `init: true` so `TERM` stops one-off
 containers. Docker has an init built in; Podman needs `catatonit` installed.

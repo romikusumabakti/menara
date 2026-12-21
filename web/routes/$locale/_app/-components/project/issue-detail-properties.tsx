@@ -120,12 +120,15 @@ function PropertyList({
 }
 
 /**
- * From `lg`: the properties sidebar, with the read-only dates. It sticks 4rem
- * under #main-content's top, 1rem below the issue's compact header (h-12):
- * sticky offsets count from the scroller's padding edge (py-6), hence
- * top-10. It scrolls on its own when taller than what is left of the
- * viewport: 100svh less the app header (3.5rem), those 4rem and a 1.5rem
- * bottom margin.
+ * From `lg`: the properties sidebar, with the read-only dates. It is level
+ * with the title at rest and sticks at the top of #main-content's content
+ * area when the page scrolls: measured in Chromium and Firefox, sticky
+ * offsets count from the scroller's content edge (inside its py-6), and
+ * apply to the border box, so `-top-1` cancels the `-m-1` below and the box
+ * stays where it rests. The issue's compact header covers only the main
+ * column, so the sidebar need not clear it. It scrolls on its own when taller
+ * than what is left of the viewport: 100svh less the app header (3.5rem) and
+ * a 1.5rem bottom margin.
  * `-m-1 p-1` keeps the rows' focus rings clear of its scroll clip.
  */
 export function IssuePropertiesSidebar(props: PropertiesProps) {
@@ -133,7 +136,7 @@ export function IssuePropertiesSidebar(props: PropertiesProps) {
   return (
     <aside
       aria-label={t("properties")}
-      className="sticky top-10 -m-1 hidden max-h-[calc(100svh-9rem)] min-w-0 flex-col gap-0.5 self-start overflow-y-auto p-1 lg:flex"
+      className="sticky -top-1 -m-1 hidden lg:col-start-2 lg:row-start-1 max-h-[calc(100svh-5rem)] min-w-0 flex-col gap-0.5 self-start overflow-y-auto p-1 lg:flex"
     >
       <PropertyList variant="row" {...props} />
       <div

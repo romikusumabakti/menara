@@ -9,12 +9,16 @@ import { Button } from "@/components/ui/button";
  * the description and the comments, and Comment when the user may write.
  *
  * The sticky holder is zero-height and the bar is absolutely placed in it, so
- * showing the bar moves no content — the title it watches never shifts back
- * into view because of it (no show/hide loop). It is a flex item of
- * #main-content (gap-6): `-mt-6` takes back the gap it would add, and the
- * bar's negative margins reach across the scroller's side padding. Sticky
- * offsets count from the scroller's padding edge (its py-6), so `-top-6`
- * puts the bar flush with the scroller's top.
+ * showing the bar moves no content: the title it watches never shifts back
+ * into view because of it (no show/hide loop). It is the first grid item of
+ * the issue layout, sharing the main column's cell (`col-start-1 row-start-1`)
+ * with the main column, so it adds no row and no gap. The bar covers only
+ * that column from `lg` (the properties sidebar beside it sticks at the
+ * scroller's top instead), and below `lg` the one column is the full width.
+ * Its negative margins reach across the scroller's side padding on the left
+ * (and on the right below `lg`). Sticky offsets count from the scroller's
+ * content edge (inside its py-6), so `-top-6` puts the bar flush with the
+ * scroller's top.
  */
 export function IssueCompactHeader({
   watchRef,
@@ -63,12 +67,12 @@ export function IssueCompactHeader({
   return (
     <div
       data-slot="issue-compact-header"
-      className="sticky -top-6 z-20 -mt-6 h-0"
+      className="sticky -top-6 z-20 col-start-1 row-start-1 h-0 self-start"
     >
       <div
         data-slot="issue-compact-bar"
         hidden={!shown}
-        className="absolute inset-x-0 top-0 -mx-4 flex h-12 items-center gap-2 border-b bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+        className="absolute inset-x-0 top-0 -mx-4 flex h-12 items-center gap-2 border-b bg-background px-4 sm:-mx-6 sm:px-6 lg:-mr-0 lg:-ml-8 lg:pl-8 lg:pr-4"
       >
         <span className="shrink-0 font-mono text-sm text-muted-foreground">
           {issueKey}

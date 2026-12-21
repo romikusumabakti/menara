@@ -57,17 +57,29 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   const composer = page.locator('[data-slot="comment-composer"] .ProseMirror');
   await expect(composer).toBeVisible();
 
-  // The title is in view: no compact header yet, and the sidebar sits at the
-  // top of the layout beside the title (its sticky offset does not push it
-  // down while the page is at the top).
+  // The title is in view: no compact header yet. The layout starts at the
+  // scroller's content edge (no extra gap above the title), and the sidebar
+  // sits at the top of it beside the title.
   await expect(bar).toBeHidden();
+  const mainTop = (await main.boundingBox())?.y;
   const layoutTop = (
+    await page.locator('[data-slot="issue-layout"]').boundingBox()
+  )?.y;
+  const titleTop = (
     await page.locator('[data-slot="issue-main"]').boundingBox()
   )?.y;
   const asideTop = (await aside.boundingBox())?.y;
-  if (layoutTop === undefined || asideTop === undefined) {
+  if (
+    mainTop === undefined ||
+    layoutTop === undefined ||
+    titleTop === undefined ||
+    asideTop === undefined
+  ) {
     throw new Error("no layout boxes");
   }
+  // #main-content's py-6 puts its content 24px under its top.
+  expect(Math.abs(layoutTop - (mainTop + 24))).toBeLessThanOrEqual(1);
+  expect(Math.abs(titleTop - layoutTop)).toBeLessThanOrEqual(1);
   // The aside's -m-1 p-1 (focus rings clear of its scroll clip) puts its box
   // 4px above its content, which lines up with the main column's top (title).
   expect(Math.abs(asideTop + 4 - layoutTop)).toBeLessThanOrEqual(1);
@@ -96,8 +108,10 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   const asideBox = await aside.boundingBox();
   if (!mainBox || !barBox || !asideBox) throw new Error("no layout boxes");
   expect(Math.abs(barBox.y - mainBox.y)).toBeLessThanOrEqual(1);
-  expect(asideBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height);
-  expect(Math.abs(asideBox.y - (mainBox.y + 64))).toBeLessThanOrEqual(1);
+  // The bar ends at the main column; the sidebar is not under it and sticks
+  // at the scroller's padding edge (24px, less its 4px -m-1).
+  expect(barBox.x + barBox.width).toBeLessThanOrEqual(asideBox.x);
+  expect(Math.abs(asideBox.y - (mainBox.y + 24 - 4))).toBeLessThanOrEqual(1);
   expect(asideBox.y + asideBox.height).toBeLessThanOrEqual(800);
 
   // Back up to the description: Comment scrolls to and focuses the composer.

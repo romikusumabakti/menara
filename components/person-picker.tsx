@@ -93,6 +93,10 @@ export function PersonPicker({
   // Both inline looks: ghost button, wide popup.
   const compact = variant !== "default";
 
+  // Full name (and the deactivated marker) for the first-name-only trigger.
+  const titleFor = (p: Person) =>
+    `${p.name}${p.banned ? ` (${tp("deactivated")})` : ""}`;
+
   function triggerContent() {
     if (actionLabel !== undefined) return actionLabel;
     if (value === null || value === undefined) {
@@ -109,7 +113,10 @@ export function PersonPicker({
       return (
         <span className="flex min-w-0 items-center gap-1.5">
           <UserAvatar user={avatarUser(person)} size="xs" />
-          <span className="truncate">{person.name.split(/\s+/)[0]}</span>
+          <span className="truncate">
+            {person.name.trim().split(/\s+/)[0] || person.name.trim() || "—"}
+            {person.banned ? ` (${tp("deactivated")})` : ""}
+          </span>
         </span>
       );
     }
@@ -166,8 +173,8 @@ export function PersonPicker({
               aria-invalid={ariaInvalid}
               disabled={disabled}
               title={
-                firstNameOnly && value != null
-                  ? byId.get(value)?.name
+                firstNameOnly && value != null && byId.has(value)
+                  ? titleFor(byId.get(value) as Person)
                   : undefined
               }
             />

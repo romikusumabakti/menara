@@ -226,4 +226,40 @@ describe("issue selects compact variant", () => {
     expect(text).not.toContain("🌱");
     expect(trigger).toContain(">AL<");
   });
+
+  describe("first-name-only assignee cell", () => {
+    const cellText = (name: string, banned = false) => {
+      const html = wrap(
+        <AssigneeSelect
+          users={[{ id: "u1", name, image: null, banned } as never]}
+          value="u1"
+          onChange={noop}
+          variant="cell"
+          firstNameOnly
+        />
+      );
+      const trigger =
+        html.match(/data-slot="combobox-trigger"[\s\S]*?<\/button>/)?.[0] ?? "";
+      return {
+        trigger,
+        text: trigger.replace(/^[^>]*>/, "").replace(/<[^>]*>/g, ""),
+      };
+    };
+
+    it("trims leading whitespace", () => {
+      expect(cellText("  Ada Lovelace").text).toContain("Ada");
+    });
+    it("never renders empty for an empty or blank name", () => {
+      expect(cellText("").text).toContain("—");
+      expect(cellText("   ").text).toContain("—");
+    });
+    it("renders a single-token name whole", () => {
+      expect(cellText("ada.lovelace").text).toContain("ada.lovelace");
+    });
+    it("keeps the deactivated marker in the text and the title", () => {
+      const { trigger, text } = cellText("Ada Lovelace", true);
+      expect(text).toContain("Ada (");
+      expect(trigger).toMatch(/title="Ada Lovelace \(/);
+    });
+  });
 });

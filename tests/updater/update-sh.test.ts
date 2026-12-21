@@ -148,11 +148,36 @@ function image(name: string, version: string) {
   return `${name}:${version}@sha256:${digest}`;
 }
 
-function imageLines(version: string) {
+type StatefulService = "postgres" | "valkey" | "garage";
+/** Per release version: the stateful tags it pins instead of the defaults. */
+type StatefulTags = Record<string, Partial<Record<StatefulService, string>>>;
+
+// Stateful images carry their own tag, independent of the Menara version, so
+// two releases pin the same image (same digest) unless one overrides it.
+const STATEFUL_TAGS: Record<StatefulService, string> = {
+  postgres: "18",
+  valkey: "8.1.4-alpine",
+  garage: "v2.4.1",
+};
+
+const isStateful = (key: string): key is StatefulService =>
+  key in STATEFUL_TAGS;
+
+/** The pin of release <version> for a release.json images key. */
+function pinOf(key: string, version: string, stateful: StatefulTags = {}) {
+  const entry = Object.values(IMAGE_KEYS).find(([k]) => k === key);
+  if (!entry) throw new Error(`unknown image key ${key}`);
+  const tag = isStateful(key)
+    ? (stateful[version]?.[key] ?? STATEFUL_TAGS[key])
+    : version;
+  return image(entry[1], tag);
+}
+
+function imageLines(version: string, stateful: StatefulTags = {}) {
   return [
     `MENARA_VERSION=${version}`,
     ...Object.entries(IMAGE_KEYS).map(
-      ([key, [, name]]) => `${key}=${image(name, version)}`
+      ([envKey, [key]]) => `${envKey}=${pinOf(key, version, stateful)}`
     ),
   ];
 }
@@ -165,9 +190,16 @@ const composeOf = (version: string) => `# compose v${version}\nservices: {}\n`;
 const updaterOf = (version: string) =>
   `#!/bin/sh\n# update.sh of v${version}\nexit 0\n`;
 
-function releaseJson(version: string, minFrom: string) {
+function releaseJson(
+  version: string,
+  minFrom: string,
+  stateful: StatefulTags = {}
+) {
   const images = Object.fromEntries(
-    Object.values(IMAGE_KEYS).map(([key, name]) => [key, image(name, version)])
+    Object.values(IMAGE_KEYS).map(([key]) => [
+      key,
+      pinOf(key, version, stateful),
+    ])
   );
   return JSON.stringify({
     version,
@@ -181,12 +213,12 @@ function releaseJson(version: string, minFrom: string) {
   });
 }
 
-function envFile(version: string) {
+function envFile(version: string, stateful: StatefulTags = {}) {
   return [
     "# menara instance",
     "COMPOSE_PROJECT_NAME=menara",
     "MENARA_DIR=/opt/menara",
-    ...imageLines(version),
+    ...imageLines(version, stateful),
     "MENARA_HTTP_PORT=8080",
     "BETTER_AUTH_URL=https://app.example.test",
     `SECRETS_KEY=${SECRET}`,
@@ -204,9 +236,14 @@ afterEach(() => {
 type Setup = {
   current?: string;
   releases?: Record<string, string>;
+  stateful?: StatefulTags;
 };
 
-function setup({ current = "1.2.0", releases = {} }: Setup = {}) {
+function setup({
+  current = "1.2.0",
+  releases = {},
+  stateful = {},
+}: Setup = {}) {
   const root = mkdtempSync(join(tmpdir(), "update-sh-"));
   roots.push(root);
   const bin = join(root, "bin");
@@ -234,12 +271,15 @@ function setup({ current = "1.2.0", releases = {} }: Setup = {}) {
     "1.1.0": "1.0.0",
   };
   for (const [v, minFrom] of Object.entries({ ...defaults, ...releases })) {
-    writeFileSync(join(rel, `${v}.json`), `${releaseJson(v, minFrom)}\n`);
+    writeFileSync(
+      join(rel, `${v}.json`),
+      `${releaseJson(v, minFrom, stateful)}\n`
+    );
     mkdirSync(join(rel, v));
     writeFileSync(join(rel, v, "compose.yaml"), composeOf(v));
     writeFileSync(join(rel, v, "update.sh"), updaterOf(v));
   }
-  const env = envFile(current);
+  const env = envFile(current, stateful);
   writeFileSync(join(dir, ".env"), env, { mode: 0o600 });
   writeFileSync(join(dir, "compose.yaml"), composeOf(current));
   writeFileSync(join(state, "deployed"), current);

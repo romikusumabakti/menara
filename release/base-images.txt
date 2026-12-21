@@ -9,11 +9,12 @@
 # update back to an older image, so these holds stay until every instance
 # updates through the first release with the stateful-image guard in update.sh,
 # as follows:
-# - valkey stays on 8 until the release after that: Valkey 9 writes RDB format 80, which 8 cannot
-#   load.
-# - garage stays below v2.5.0 until the release after that: v2.5.0 says a node must not be
-#   downgraded once upgraded.
-# - postgres stays on 18 until the release after those: 19 needs the dump and restore upgrade.
+# - valkey stays on 8 until the release after that one: Valkey 9 writes RDB
+#   format 80, which 8 cannot load.
+# - garage stays below v2.5.0 until the release after that one: v2.5.0 says a
+#   node must not be downgraded once upgraded.
+# - postgres stays on 18 until the release after those: 19 needs the dump and
+#   restore upgrade.
 postgres=docker.io/library/postgres:18
 valkey=docker.io/valkey/valkey:8-alpine
 garage=docker.io/dxflrs/garage:v2.4.1

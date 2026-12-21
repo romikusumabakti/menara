@@ -213,9 +213,13 @@ describe("static serving outside production", () => {
 describe("index.html", () => {
   const html = readFileSync("index.html", "utf8");
 
-  it("links the web app manifest and the apple-touch-icon", () => {
+  // With credentials: a manifest is fetched without cookies unless the link
+  // asks for them, and a sign-in proxy in front of Menara (Cloudflare Access)
+  // answers a cookieless request with a redirect, so the browser had no
+  // manifest and fell back to a plain shortcut (host name, cached favicon).
+  it("links the web app manifest (with credentials) and the apple-touch-icon", () => {
     expect(html).toContain(
-      '<link rel="manifest" href="/manifest.webmanifest" />'
+      '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />'
     );
     expect(html).toContain(
       '<link rel="apple-touch-icon" href="/brand/pwa/apple-touch-icon.png" />'
@@ -232,7 +236,7 @@ describe("index.html", () => {
       version: "kx1",
     });
     expect(branded).toContain(
-      '<link rel="manifest" href="/manifest.webmanifest" />'
+      '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />'
     );
     expect(branded).toContain(
       '<link rel="apple-touch-icon" href="/brand/pwa/apple-touch-icon.png?v=kx1-teal" />'

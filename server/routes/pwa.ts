@@ -4,8 +4,11 @@ import { publicRouter } from "@/server/router";
 
 /**
  * The web app manifest, which makes the app installable (and, on iOS, able
- * to receive Web Push once added to the Home Screen). Public: browsers fetch
- * it without credentials, and it holds only what the signed-out pages show.
+ * to receive Web Push once added to the Home Screen). Public: it holds only
+ * what the signed-out pages show. index.html links it with
+ * crossorigin="use-credentials" all the same: a manifest is fetched without
+ * cookies otherwise, and a sign-in proxy in front of Menara (Cloudflare
+ * Access) would answer that request with a redirect to its login.
  * Built per request from the branding (cached by getBranding), revalidated
  * on every load so a rename or a new accent reaches installed apps.
  */

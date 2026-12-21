@@ -16,9 +16,10 @@ import { Button } from "@/components/ui/button";
  * hides the app header's scroll shadow under one seam of its own (the header
  * is z-20 too; the bar paints over its shadow by coming later in the DOM);
  * the properties sidebar sticks under it. Its contents keep to the layout's
- * max-w-6xl, so on wide screens the buttons end where the issue does. `-mb-6` takes back the scroller's
- * gap-6 the holder would add before the layout. The bar's negative margins
- * reach across the scroller's side padding. Sticky offsets count from the
+ * max-w-6xl, so on wide screens the buttons end where the issue does.
+ * `-mb-6` takes back the scroller's gap-6 the holder would add before the
+ * layout. The bar's negative margins reach across the scroller's side
+ * padding. Sticky offsets count from the
  * scroller's content edge (inside its py-6), so `-top-6` puts the bar flush
  * with the scroller's top.
  */

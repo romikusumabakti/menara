@@ -127,8 +127,8 @@ function PropertyList({
  * so `top-6` puts the box at 3rem. With nothing above the layout it rests
  * there too, a little below the title (level with the line under it), since
  * a sticky box cannot rest above where it sticks; under a banner it rests
- * level with the title. It scrolls on its own when taller than what is left of the
- * viewport: 100svh less the 6.5rem it sticks at (app header 3.5rem + the
+ * level with the title. It scrolls on its own when taller than what is left
+ * of the viewport: 100svh less the 6.5rem it sticks at (app header 3.5rem + the
  * compact header 3rem) and a 1.5rem bottom margin, hence 8rem.
  * `-m-1 p-1` keeps the rows' focus rings clear of its scroll clip.
  */

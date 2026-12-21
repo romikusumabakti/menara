@@ -21,8 +21,11 @@
 # an update to a newer major starts an empty cluster beside the old one on the
 # same volume and loads a dump into it; the old cluster stays as it was, which
 # is what a rollback goes back to. .updater/postgres-upgrade.pending marks such
-# an update from before the new Postgres first starts until its high-water is
-# raised (or a rollback succeeded).
+# an update (or a restore whose release moves to a newer major) from before
+# the new Postgres first starts until its high-water is raised (or a rollback
+# succeeded). A run killed in between (SIGKILL, power loss) has no EXIT trap,
+# so the next run (the boot run at the latest) rolls back to the old major
+# before anything else.
 #
 # Trust boundary: <dir>/updates is writable by the app (gid 1001), so the
 # request is untrusted. It is read once, accepted only as the exact canonical
@@ -195,7 +198,8 @@ refuse() { finish refused "$1"; }
 # - after the previous lines were recorded: put them back (rolled_back);
 # - before: nothing changed, failed (app and terminal started again when a
 #   Postgres upgrade had stopped them).
-# Then a request written during the run is picked up by a fresh run.
+# Then a request written during the run is picked up by a fresh run (not
+# after a failed recovery of an interrupted Postgres upgrade).
 # shellcheck disable=SC2317,SC2329 # invoked by the EXIT trap (SC2317 before 0.11)
 on_exit() {
   status=$?
@@ -222,8 +226,11 @@ on_exit() {
     fi
   fi
   if [ -n "$work" ]; then rm -rf "$work"; fi
+  # A recovery that failed would only fail again (the marker stays), so the
+  # request waits for an operator.
   if [ "$running" = 1 ] && [ -z "$caught" ] &&
-    { [ -e "$request" ] || [ -L "$request" ]; }; then
+    { [ -e "$request" ] || [ -L "$request" ]; } &&
+    { [ "$recovering" = 0 ] || { [ ! -e "$marker" ] && [ ! -L "$marker" ]; }; }; then
     # Ignored signals would be inherited and could not be trapped again.
     trap - TERM INT HUP EXIT
     exec 9<&-
@@ -794,6 +801,52 @@ write_marker() {
   fi
 }
 
+# The marker exactly as write_marker leaves it (from= a release version).
+valid_marker() {
+  owned f "$marker" && [ "$(wc -c <"$marker")" -le 64 ] &&
+    [ "$(wc -l <"$marker")" -eq 1 ] && matches "$(cat "$marker")" "from=$VERSION_RE"
+}
+
+# previous.env and compose.yaml.prev as record_previous leaves them: our own
+# files, one line per pinned key, the version and digest pins valid.
+valid_previous() {
+  owned f "$previous" && owned f "$compose_prev" || return 1
+  expected=1
+  for pair in $IMAGE_KEYS; do expected=$((expected + 1)); done
+  [ "$(wc -l <"$previous")" -eq "$expected" ] &&
+    [ "$(grep -c '^MENARA_VERSION=' "$previous")" -eq 1 ] &&
+    matches "$(env_value MENARA_VERSION "$previous")" "$VERSION_RE" || return 1
+  for pair in $IMAGE_KEYS; do
+    [ "$(grep -c "^${pair%%:*}=" "$previous")" -eq 1 ] &&
+      matches "$(env_value "${pair%%:*}" "$previous")" "$IMAGE_RE" || return 1
+  done
+}
+
+# A run with the marker left by one that never finished (SIGKILL, power
+# loss): the new Postgres may have started on a half-loaded cluster, and
+# `restart: always` keeps it (and the app on it) running. Back to the
+# previous images and the old major's cluster, before anything else. Without
+# a way back, the marker stays for an operator.
+recover_upgrade() {
+  if valid_marker; then
+    log "postgres: an upgrade from $(sed -n 's/^from=//p' "$marker") did not finish; returning to the previous images"
+  else
+    log "postgres: the upgrade marker is not valid; an upgrade may not have finished"
+  fi
+  if ! valid_previous; then
+    log "postgres: no valid previous images to return to; the server needs an operator"
+    finish failed rollbackFailed
+  fi
+  if ! valid_stateful "$stateful"; then
+    log "postgres: $stateful is not a valid high-water file; the server needs an operator"
+    finish failed rollbackFailed
+  fi
+  check_instance
+  pinned=1
+  if restore_previous; then finish rolled_back interrupted; fi
+  finish failed rollbackFailed
+}
+
 clear_marker() {
   if [ -e "$marker" ] || [ -L "$marker" ]; then
     rm -f "$marker" || log "postgres: $marker could not be removed"
@@ -873,6 +926,10 @@ restore() {
     need_release "$from" "$pin_current" releaseNotFound
     if older "$version" "$release_min_restore"; then refuse belowMinFrom; fi
   fi
+  # The backup's release pins a newer Postgres major: the restore loads into
+  # its empty cluster, and the old one stays for a rollback.
+  pg_raise=0
+  if postgres_major_up "$pin_backup"; then pg_raise=1; fi
 
   # Taken by the running images, before anything changes.
   backup restore
@@ -882,6 +939,10 @@ restore() {
     finish failed backupFailed
   fi
   record_previous
+  if [ "$pg_raise" = 1 ]; then
+    log "postgres: the backup's release moves from major $pg_old to $pg_new"
+    write_marker || rollback postgresUpgrade
+  fi
   set_step pull
   filter_pins "$pin_backup"
   apply_env_lines "$pin_backup"
@@ -890,6 +951,10 @@ restore() {
   raise_pulled
   set_step restore
   run_logged docker compose stop app terminal || rollback stop
+  if [ "$pg_raise" = 1 ]; then
+    run_logged docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" postgres ||
+      rollback postgresUpgrade
+  fi
   restore_invoked=1
   rc=0
   run_logged docker compose run --rm --no-deps app menara restore "$object_key" || rc=$?
@@ -902,6 +967,15 @@ restore() {
   compose_up || restore_failed up
   set_step health
   healthy "$version" || restore_failed health
+  if [ "$pg_raise" = 1 ]; then
+    # As in upgrade_postgres: without the raised high-water a later rollback
+    # could start the old major on its stale cluster, so this rolls back to
+    # the images (and the untouched cluster) from before the restore.
+    raise_stateful POSTGRES_IMAGE "$(env_value POSTGRES_IMAGE)" ||
+      { restore_invoked=0; rollback postgresUpgrade; }
+    clear_marker
+    log "postgres: the old cluster /var/lib/postgresql/$pg_old/docker is kept; remove it by hand once you no longer need it"
+  fi
   restored=1
 
   if [ -n "$continue_to" ]; then
@@ -913,6 +987,30 @@ restore() {
   refresh_updater "${continue_to:-$version}"
   step="done"
   finish succeeded
+}
+
+# The instance: running version, pinned lines and the health endpoint
+# (sets http_port and host); refused as invalidInstall otherwise.
+check_instance() {
+  if [ ! -f "$env_file" ] || [ -L "$env_file" ]; then log "instance: $env_file is missing"; refuse invalidInstall; fi
+  [ -f "$dir/compose.yaml" ] || { log "instance: $dir/compose.yaml is missing"; refuse invalidInstall; }
+  [ -n "$from" ] || { log "instance: MENARA_VERSION in .env is not a release version"; refuse invalidInstall; }
+  for pair in $IMAGE_KEYS; do
+    matches "$(env_value "${pair%%:*}")" "$IMAGE_RE" ||
+      { log "instance: ${pair%%:*} in .env is not pinned by digest"; refuse invalidInstall; }
+  done
+  for key in $STATEFUL_KEYS; do
+    tag_version "$(env_value "$key")" >/dev/null ||
+      { log "instance: $key in .env has no version tag"; refuse invalidInstall; }
+  done
+  http_port=$(env_value MENARA_HTTP_PORT)
+  http_port=${http_port:-8080}
+  host=$(env_value BETTER_AUTH_URL)
+  host=${host#*://}
+  host=${host%%/*}
+  host=${host%%:*}
+  matches "$http_port" '[0-9]{1,5}' || { log "instance: MENARA_HTTP_PORT is not a port"; refuse invalidInstall; }
+  matches "$host" '[A-Za-z0-9.-]{1,253}' || { log "instance: no hostname in BETTER_AUTH_URL"; refuse invalidInstall; }
 }
 
 # Sets action, version (and object_key); returns 1 for anything else.
@@ -955,6 +1053,7 @@ restore_invoked=0
 restored=0
 pg_upgrade=0
 stopped=0
+recovering=0
 caught=
 work=
 request=$updates/request.json
@@ -999,7 +1098,12 @@ if owned f "$status_file" && grep -q '"state":"running","code":null,' "$status_f
   fi
 fi
 
-if [ ! -e "$request" ] && [ ! -L "$request" ]; then exit 0; fi
+# A Postgres upgrade that never finished comes first, request or not.
+if [ -e "$marker" ] || [ -L "$marker" ]; then
+  recovering=1
+elif [ ! -e "$request" ] && [ ! -L "$request" ]; then
+  exit 0
+fi
 
 logs=$updates/logs
 if ! owned d "$logs"; then
@@ -1030,12 +1134,22 @@ log_file=$logs/$run_id.log
 chmod 0640 "$log_file"
 own "$log_file"
 
-# Consumed, so it cannot be replayed; kept next to the log.
-mv -f "$request" "$logs/$run_id.request.json"
 if [ -f "$env_file" ]; then
   from=$(env_value MENARA_VERSION)
   matches "$from" "$VERSION_RE" || from=
 fi
+if [ "$recovering" = 1 ]; then
+  # The interrupted update, to the version .env pins now. A waiting request
+  # stays for the run after this one.
+  action=update
+  version=$from
+  running=1
+  log "run $run_id started"
+  write_status running
+  recover_upgrade
+fi
+# Consumed, so it cannot be replayed; kept next to the log.
+mv -f "$request" "$logs/$run_id.request.json"
 running=1
 log "run $run_id started"
 write_status running
@@ -1047,26 +1161,7 @@ if ! read_request "$logs/$run_id.request.json"; then
 fi
 log "request: $action to $version${object_key:+ from $object_key}"
 
-# The instance: running version, pinned lines and the health endpoint.
-if [ ! -f "$env_file" ] || [ -L "$env_file" ]; then log "instance: $env_file is missing"; refuse invalidInstall; fi
-[ -f "$dir/compose.yaml" ] || { log "instance: $dir/compose.yaml is missing"; refuse invalidInstall; }
-[ -n "$from" ] || { log "instance: MENARA_VERSION in .env is not a release version"; refuse invalidInstall; }
-for pair in $IMAGE_KEYS; do
-  matches "$(env_value "${pair%%:*}")" "$IMAGE_RE" ||
-    { log "instance: ${pair%%:*} in .env is not pinned by digest"; refuse invalidInstall; }
-done
-for key in $STATEFUL_KEYS; do
-  tag_version "$(env_value "$key")" >/dev/null ||
-    { log "instance: $key in .env has no version tag"; refuse invalidInstall; }
-done
-http_port=$(env_value MENARA_HTTP_PORT)
-http_port=${http_port:-8080}
-host=$(env_value BETTER_AUTH_URL)
-host=${host#*://}
-host=${host%%/*}
-host=${host%%:*}
-matches "$http_port" '[0-9]{1,5}' || { log "instance: MENARA_HTTP_PORT is not a port"; refuse invalidInstall; }
-matches "$host" '[A-Za-z0-9.-]{1,253}' || { log "instance: no hostname in BETTER_AUTH_URL"; refuse invalidInstall; }
+check_instance
 
 seed_stateful
 

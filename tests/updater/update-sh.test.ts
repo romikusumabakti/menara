@@ -73,6 +73,11 @@ if [ "$step" = "\${STUB_NOISY:-}" ]; then
   printf '\\033[1;31mred alert\\033[0m \\033]0;title\\007done\\n'
   printf 'x%0200d\\n' 0 | sed 's/0/é/g'
 fi
+# A power loss or SIGKILL while a step is running: no EXIT trap.
+if [ "$step" = "\${STUB_SIGKILL:-}" ]; then
+  kill -KILL "$PPID"
+  exit 137
+fi
 # What systemd does on stop or timeout: TERM while a step is running.
 if [ "$step" = "\${STUB_KILL:-}" ] || [ "$step@$v" = "\${STUB_KILL:-}" ]; then
   kill -TERM "$PPID"
@@ -1591,6 +1596,240 @@ describe("update.sh and a Postgres major upgrade", () => {
     expect(highWater(t).split("\n")).toContain(pgLine("1.3.0", patch));
     expect(t.status().postgresUpgrade).toBeUndefined();
   });
+
+  /** A run killed (SIGKILL, power loss) while the new cluster loads. */
+  const killMidLoad = (t: ReturnType<typeof setup>) => {
+    t.request(updateTo("1.3.0"));
+    t.run({ STUB_SIGKILL: "pgload", TMPDIR: t.root });
+    // The lock is free once nothing of the killed run holds it.
+    spawnSync("flock", [join(t.updater, ".lock"), "true"]);
+    expect(t.status().state).toBe("running");
+    expect(readFileSync(marker(t), "utf8")).toBe("from=1.2.0\n");
+    expect(t.readEnv().split("\n")).toContain(pgLine("1.3.0", major));
+    return t.calls().length;
+  };
+  const RECOVERY = [
+    "docker compose up -d --wait --wait-timeout 180 [1.2.0]",
+    "curl http://127.0.0.1:8080/api/health Host: app.example.test",
+  ];
+
+  it("boot run rolls back an interrupted postgres upgrade", () => {
+    const t = setup({ stateful: major });
+    const before = killMidLoad(t);
+    const result = t.run();
+    expect(result.status, result.stderr).toBe(1);
+    expect(t.status()).toMatchObject({
+      action: "update",
+      version: "1.3.0",
+      from: "1.3.0",
+      step: "rollback",
+      state: "rolled_back",
+      code: "interrupted",
+    });
+    expect(t.readEnv()).toBe(t.env);
+    expect(t.readEnv().split("\n")).toContain(pgLine("1.2.0"));
+    expect(highWater(t).split("\n")).toContain(pgLine("1.2.0"));
+    expect(existsSync(marker(t))).toBe(false);
+    // Health checked against the old version.
+    expect(t.calls().slice(before)).toEqual(RECOVERY);
+    expect(t.logs().join("\n")).toContain(
+      "postgres: an upgrade from 1.2.0 did not finish; returning to the previous images"
+    );
+    expectNoSecrets(t);
+  });
+
+  it("boot run then processes a waiting request", () => {
+    const t = setup({ stateful: major });
+    const before = killMidLoad(t);
+    t.request(updateTo("1.3.0"));
+    const result = t.run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(t.status()).toMatchObject({
+      action: "update",
+      version: "1.3.0",
+      from: "1.2.0",
+      state: "succeeded",
+    });
+    const calls = t.calls().slice(before);
+    expect(calls.slice(0, 2)).toEqual(RECOVERY);
+    expect(calls).toContain(
+      "docker compose run --rm --no-deps app menara restore --database-only local:menara/2026-11-09T100000.000Z-abcdef-1.2.0/ [1.3.0]"
+    );
+    expect(highWater(t).split("\n")).toContain(pgLine("1.3.0", major));
+    expect(existsSync(marker(t))).toBe(false);
+    expect(existsSync(join(t.updates, "request.json"))).toBe(false);
+  });
+
+  it("a boot run whose rollback fails keeps the marker and the request", () => {
+    const t = setup({ stateful: major });
+    const before = killMidLoad(t);
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_HEALTH_FAIL_VERSION: "1.2.0" }).status).toBe(1);
+    expect(t.status()).toMatchObject({
+      step: "rollback",
+      state: "failed",
+      code: "rollbackFailed",
+    });
+    expect(readFileSync(marker(t), "utf8")).toBe("from=1.2.0\n");
+    // Not consumed, and no second attempt in a loop.
+    expect(existsSync(join(t.updates, "request.json"))).toBe(true);
+    expect(t.dockerCalls().slice(-1)).toEqual([RECOVERY[0]]);
+    expect(
+      t
+        .calls()
+        .slice(before)
+        .filter((c) => c.startsWith("docker "))
+    ).toEqual([RECOVERY[0]]);
+  });
+
+  it("a boot run rolls back on an invalid marker when the previous images are valid", () => {
+    const t = setup({ stateful: major });
+    const before = killMidLoad(t);
+    writeFileSync(marker(t), "from=1.2.0; rm -rf /\n");
+    expect(t.run().status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "rolled_back",
+      code: "interrupted",
+    });
+    expect(t.readEnv()).toBe(t.env);
+    expect(existsSync(marker(t))).toBe(false);
+    expect(t.calls().slice(before)).toEqual(RECOVERY);
+    const log = t.logs().join("\n");
+    expect(log).toContain("postgres: the upgrade marker is not valid");
+    expect(log).not.toContain("rm -rf");
+  });
+
+  it.each([
+    ["previous.env is missing", "previous.env"],
+    ["compose.yaml.prev is missing", "compose.yaml.prev"],
+  ])("a boot run without a way back needs an operator (%s)", (_name, file) => {
+    const t = setup({ stateful: major });
+    const before = killMidLoad(t);
+    rmSync(join(t.updater, file));
+    const env = t.readEnv();
+    expect(t.run().status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "failed",
+      code: "rollbackFailed",
+    });
+    expect(t.readEnv()).toBe(env);
+    expect(readFileSync(marker(t), "utf8")).toBe("from=1.2.0\n");
+    expect(t.calls().slice(before)).toEqual([]);
+  });
+
+  it("TERM during a boot recovery keeps the marker", () => {
+    const t = setup({ stateful: major });
+    killMidLoad(t);
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_KILL: "up" }).status).not.toBe(0);
+    expect(t.status()).toMatchObject({
+      step: "rollback",
+      state: "failed",
+      code: "rollbackFailed",
+    });
+    expect(readFileSync(marker(t), "utf8")).toBe("from=1.2.0\n");
+    expect(existsSync(join(t.updates, "request.json"))).toBe(true);
+  });
+
+  it("a boot run without a marker leaves everything alone", () => {
+    const t = setup({ stateful: major });
+    // A marker-like file in updates/ (the app's reach) means nothing.
+    writeFileSync(join(t.updates, "postgres-upgrade.pending"), "from=1.2.0\n");
+    expect(t.run().status).toBe(0);
+    expect(existsSync(t.statusPath)).toBe(false);
+    expect(t.calls()).toEqual([]);
+  });
+
+  it("TERM mid-load rolls back and clears the marker", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_KILL: "pgload" }).status).not.toBe(0);
+    expect(t.status()).toMatchObject({
+      state: "rolled_back",
+      code: "interrupted",
+    });
+    expect(t.readEnv()).toBe(t.env);
+    expect(existsSync(marker(t))).toBe(false);
+  });
+
+  it("restore of a pre-upgrade backup keeps the committed postgres major", () => {
+    const t = setup({ current: "1.3.0", stateful: major });
+    t.request(restoreOf("1.2.0"));
+    const result = t.run({ STUB_SNAPSHOT: "restore" });
+    expect(result.status, result.stderr).toBe(0);
+    const during = readFileSync(join(t.state, "snapshot.env"), "utf8");
+    expect(during.split("\n")).toContain("MENARA_VERSION=1.2.0");
+    expect(during.split("\n")).toContain(pgLine("1.3.0", major));
+    expect(existsSync(join(t.state, "snapshot.marker"))).toBe(false);
+    expect(t.readEnv()).toBe(t.env);
+    expect(highWater(t).split("\n")).toContain(pgLine("1.3.0", major));
+    const calls = t.dockerCalls();
+    expect(calls).toContain(
+      "docker compose run --rm --no-deps app menara restore local:menara/2026-11-08T023000.000Z-a1b2c3-1.2.0/ [1.2.0]"
+    );
+    expect(calls.some((c) => c.includes(" postgres"))).toBe(false);
+    expect(calls.some((c) => c.includes("--database-only"))).toBe(false);
+  });
+
+  it("a restore that raises the postgres major commits it on success", () => {
+    const t = setup({ stateful: major });
+    t.request(restoreOf("1.3.0"));
+    const result = t.run({ STUB_SNAPSHOT: "restore" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(t.dockerCalls()).toEqual([
+      "docker compose run --rm --no-deps app menara backup run --trigger restore [1.2.0]",
+      "docker compose pull [1.3.0]",
+      "docker compose stop app terminal [1.3.0]",
+      // The restore loads into the new major's cluster.
+      "docker compose up -d --wait --wait-timeout 180 postgres [1.3.0]",
+      "docker compose run --rm --no-deps app menara restore local:menara/2026-11-08T023000.000Z-a1b2c3-1.3.0/ [1.3.0]",
+      "docker compose up -d --wait --wait-timeout 180 [1.3.0]",
+    ]);
+    expect(readFileSync(join(t.state, "snapshot.marker"), "utf8")).toBe(
+      "from=1.2.0\n"
+    );
+    expect(t.status()).toMatchObject({ state: "succeeded", restored: true });
+    expect(t.readEnv().split("\n")).toContain(pgLine("1.3.0", major));
+    expect(highWater(t).split("\n")).toContain(pgLine("1.3.0", major));
+    expect(existsSync(marker(t))).toBe(false);
+  });
+
+  it("a restore that raises the postgres major keeps the marker when it fails", () => {
+    const t = setup({ stateful: major });
+    t.request(restoreOf("1.3.0"));
+    expect(t.run({ STUB_FAIL: "restore" }).status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "failed",
+      code: "restoreFailed",
+    });
+    expect(highWater(t).split("\n")).toContain(pgLine("1.2.0"));
+    expect(readFileSync(marker(t), "utf8")).toBe("from=1.2.0\n");
+  });
+
+  it.each([
+    [
+      "is refused",
+      { STUB_RESTORE_REFUSE: "restoreKeyMismatch" },
+      "restoreKeyMismatch",
+    ],
+    [
+      "cannot start the new postgres",
+      { STUB_FAIL: "pgup" },
+      "postgresUpgradeFailed",
+    ],
+    ["is interrupted before it loads", { STUB_KILL: "pgup" }, "interrupted"],
+  ])(
+    "a restore that raises the postgres major and %s rolls back",
+    (_name, env, code) => {
+      const t = setup({ stateful: major });
+      t.request(restoreOf("1.3.0"));
+      expect(t.run(env).status).not.toBe(0);
+      expect(t.status()).toMatchObject({ state: "rolled_back", code });
+      expect(t.readEnv()).toBe(t.env);
+      expect(highWater(t).split("\n")).toContain(pgLine("1.2.0"));
+      expect(existsSync(marker(t))).toBe(false);
+    }
+  );
 });
 
 describe("update.sh and a run that never finished", () => {

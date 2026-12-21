@@ -140,11 +140,26 @@ function deps(over: Partial<RestoreDeps> = {}): RestoreDeps & {
 
 describe("menara restore arguments", () => {
   it("takes exactly one object key", () => {
-    expect(parseRestoreArgs(["local:menara/x/"])).toBe("local:menara/x/");
+    expect(parseRestoreArgs(["local:menara/x/"])).toEqual({
+      key: "local:menara/x/",
+      databaseOnly: false,
+    });
     expect(parseRestoreArgs([])).toBeNull();
     expect(parseRestoreArgs(["a", "b"])).toBeNull();
     expect(parseRestoreArgs(["--clean"])).toBeNull();
     expect(parseRestoreArgs(["local:../etc/"])).toBeNull();
+  });
+
+  it("takes --database-only before the key", () => {
+    expect(parseRestoreArgs(["--database-only", "local:a/b/"])).toEqual({
+      key: "local:a/b/",
+      databaseOnly: true,
+    });
+    expect(parseRestoreArgs(["--database-only"])).toBeNull();
+    expect(
+      parseRestoreArgs(["--database-only", "--database-only", "local:a/b/"])
+    ).toBeNull();
+    expect(parseRestoreArgs(["--database-only", "local:../etc/"])).toBeNull();
   });
 
   it("maps results to the update.sh exit-code contract", () => {
@@ -247,6 +262,76 @@ describe("runRestore refusals (nothing written)", () => {
     expect(await runRestore(key, d)).toMatchObject({
       status: "refused",
       errorCode: "restoreGarageUnavailable",
+    });
+  });
+});
+
+describe("runRestore --database-only", () => {
+  it("restores an older backup's database and leaves Garage alone", async () => {
+    const key = await localBackup();
+    const d = deps({ version: "1.3.0", garage: null, databaseOnly: true });
+    expect(await runRestore(key, d)).toEqual({
+      status: "restored",
+      errorCode: null,
+      version: "1.2.0",
+    });
+    expect(d.database.calls).toEqual([
+      "prepare true",
+      "swap",
+      "dropPrevious",
+      "close",
+    ]);
+  });
+
+  it("never touches a Garage it is given", async () => {
+    const key = await localBackup();
+    const garage = memoryStore({ "stale/orphan.txt": Buffer.from("old") });
+    const d = deps({ version: "1.3.0", garage, databaseOnly: true });
+    expect((await runRestore(key, d)).status).toBe("restored");
+    expect([...garage.objects.keys()]).toEqual(["stale/orphan.txt"]);
+  });
+
+  it("restores a backup of the running version too", async () => {
+    const key = await localBackup();
+    const d = deps({ garage: null, databaseOnly: true });
+    expect((await runRestore(key, d)).status).toBe("restored");
+  });
+
+  it("refuses a backup newer than the running version", async () => {
+    const key = await localBackup({ version: "1.4.0" });
+    const d = deps({ version: "1.3.0", garage: null, databaseOnly: true });
+    expect(await runRestore(key, d)).toMatchObject({
+      status: "refused",
+      errorCode: "restoreVersionMismatch",
+    });
+    expect(d.database.prepare).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unparseable running version without touching anything", async () => {
+    const key = await localBackup();
+    const d = deps({ version: "0.0.0-dev", garage: null, databaseOnly: true });
+    expect(await runRestore(key, d)).toMatchObject({
+      status: "refused",
+      errorCode: "restoreVersionMismatch",
+    });
+    expect(d.database.prepare).not.toHaveBeenCalled();
+  });
+
+  it("still checks the dump and the stored files' totals", async () => {
+    const key = await localBackup({ garage: { objects: 5, bytes: 1 } });
+    const d = deps({ version: "1.3.0", garage: null, databaseOnly: true });
+    expect(await runRestore(key, d)).toMatchObject({
+      status: "refused",
+      errorCode: "restoreChecksumMismatch",
+    });
+  });
+
+  it("without the flag, an older backup is still refused", async () => {
+    const key = await localBackup();
+    const d = deps({ version: "1.3.0" });
+    expect(await runRestore(key, d)).toMatchObject({
+      status: "refused",
+      errorCode: "restoreVersionMismatch",
     });
   });
 });

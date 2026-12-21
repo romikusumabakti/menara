@@ -20,7 +20,7 @@
 //  4. Swap it in: both renames in one transaction, so the live database is
 //     either the old one or the restored one. The old one is then dropped
 //     (the pre-restore safety backup is the way back).
-//  5. Mirror the stored files into Garage: upload every backed-up object,
+//  5. (Skipped with databaseOnly.) Mirror the stored files into Garage: upload every backed-up object,
 //     then delete the ones the backup does not have. Release files are not in
 //     backups (archive.ts RELEASES_PREFIX), so they are left as they are.
 // A failure up to and including 4 is a refusal (nothing live changed); a
@@ -31,6 +31,7 @@ import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import postgres from "postgres";
 import { BACKUP_OBJECT_KEY_RE } from "@/lib/updates/request";
+import { compareVersions } from "@/lib/version";
 import {
   filesUnder,
   LOCAL_BACKUP_ROOT,
@@ -145,6 +146,12 @@ export interface RestoreDatabase {
 export interface RestoreDeps {
   /** MENARA_VERSION of this process; the manifest must match it. */
   version: string;
+  /**
+   * Restore only the database (the host updater's Postgres major upgrade, run
+   * under the newer version): the backup may be of an older version, Garage is
+   * not needed and is never touched.
+   */
+  databaseOnly?: boolean;
   secretsKey: string | undefined;
   openSource(objectKey: string): Promise<BackupSource>;
   /** The app's Garage bucket; null when Garage is not provisioned. */
@@ -322,6 +329,20 @@ async function step<T>(
   }
 }
 
+/** The manifest's version is the running one (or, database-only, not newer). */
+function versionAccepted(
+  manifestVersion: string,
+  deps: Pick<RestoreDeps, "version" | "databaseOnly">
+): boolean {
+  if (!deps.databaseOnly) return manifestVersion === deps.version;
+  try {
+    return compareVersions(manifestVersion, deps.version) <= 0;
+  } catch {
+    // Unparseable (a dev build): nothing to compare, so nothing is restored.
+    return false;
+  }
+}
+
 export async function runRestore(
   objectKey: string,
   deps: RestoreDeps
@@ -349,7 +370,7 @@ export async function runRestore(
       throw new RestoreError("restoreChecksumMismatch", describe(error));
     }
     version = manifest.version;
-    if (manifest.version !== deps.version) {
+    if (!versionAccepted(manifest.version, deps)) {
       throw new RestoreError(
         "restoreVersionMismatch",
         `backup ${manifest.version}, running ${deps.version}`
@@ -361,7 +382,7 @@ export async function runRestore(
     ) {
       throw new RestoreError("restoreKeyMismatch");
     }
-    if (manifest.garage.objects > 0 && !deps.garage) {
+    if (!deps.databaseOnly && manifest.garage.objects > 0 && !deps.garage) {
       throw new RestoreError("restoreGarageUnavailable");
     }
     const dir = await reading(() => source.stage(staging));
@@ -386,7 +407,7 @@ export async function runRestore(
       .dropPrevious()
       .catch((e) => log(`restoreDropPreviousFailed: ${describe(e)}`));
 
-    if (deps.garage) {
+    if (deps.garage && !deps.databaseOnly) {
       const garage = deps.garage;
       await step("restoreGarageFailed", () =>
         mirrorIntoGarage(garage, join(dir, GARAGE_DIR))

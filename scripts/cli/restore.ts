@@ -8,7 +8,7 @@ import {
   RESTORE_REFUSED_EXIT,
 } from "@/lib/updates/request";
 
-export const RESTORE_USAGE = `Usage: menara restore <objectKey>
+export const RESTORE_USAGE = `Usage: menara restore [--database-only] <objectKey>
   (in the image: bun dist/cli.js restore <objectKey>)
 
 Restores an instance backup: an S3 key prefix on the backup destination
@@ -18,15 +18,21 @@ database yet) an S3 key is read from MENARA_RESTORE_S3_ENDPOINT, _REGION,
 _BUCKET, _ACCESS_KEY_ID, _SECRET_ACCESS_KEY and _FORCE_PATH_STYLE when set
 (install.sh --restore s3://...). Stop the app and terminal first. The backup's
 version must be the running one and SECRETS_KEY must be the one it was taken
-with. Prints one JSON line {status,errorCode,version}.
+with. --database-only restores just the database (the host updater's Postgres
+major upgrade): the backup may be of an older version, and the stored files
+are left alone. Prints one JSON line {status,errorCode,version}.
 Exit 0: restored. Exit ${RESTORE_REFUSED_EXIT}: refused, nothing was changed. Exit 1: failed
 after the database was replaced.`;
 
-/** The object key from the arguments, or null for anything else. */
-export function parseRestoreArgs(args: string[]): string | null {
-  if (args.length !== 1) return null;
-  const [key] = args;
-  return key !== undefined && BACKUP_OBJECT_KEY_RE.test(key) ? key : null;
+/** The object key (and mode) from the arguments, or null for anything else. */
+export function parseRestoreArgs(
+  args: string[]
+): { key: string; databaseOnly: boolean } | null {
+  const databaseOnly = args[0] === "--database-only";
+  const rest = databaseOnly ? args.slice(1) : args;
+  const [key] = rest;
+  if (rest.length !== 1 || key === undefined) return null;
+  return BACKUP_OBJECT_KEY_RE.test(key) ? { key, databaseOnly } : null;
 }
 
 export function restoreExitCode(status: RestoreResult["status"]): number {
@@ -39,8 +45,8 @@ export async function runRestoreCommand(args: string[]): Promise<number> {
     console.log(RESTORE_USAGE);
     return 0;
   }
-  const key = parseRestoreArgs(args);
-  if (!key) {
+  const parsed = parseRestoreArgs(args);
+  if (!parsed) {
     console.error(RESTORE_USAGE);
     // Nothing was touched: a refusal, so the updater puts the previous
     // images back.
@@ -74,8 +80,9 @@ export async function runRestoreCommand(args: string[]): Promise<number> {
     );
     return RESTORE_REFUSED_EXIT;
   }
-  const result = await restore.runRestore(key, {
+  const result = await restore.runRestore(parsed.key, {
     version: MENARA_VERSION,
+    databaseOnly: parsed.databaseOnly,
     secretsKey: process.env.SECRETS_KEY,
     async openSource(objectKey) {
       try {
@@ -88,7 +95,7 @@ export async function runRestoreCommand(args: string[]): Promise<number> {
           .catch(() => {});
       }
     },
-    garage: destination.garageSource(),
+    garage: parsed.databaseOnly ? null : destination.garageSource(),
     database: restore.pgRestoreDatabase(url),
     stagingRoot: archive.LOCAL_BACKUP_ROOT,
     log: (line) => console.error(line),

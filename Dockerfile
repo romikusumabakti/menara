@@ -32,7 +32,8 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 # `menara backup run` needs pg_dump (and restore pg_restore) of the server's
-# major, 18, which Debian does not ship: client only, from the PGDG apt repo.
+# major, 18 or 19, which Debian does not ship: client only, from the PGDG apt
+# repo. Client 19 dumps both 18 and 19 servers, and restores older dumps.
 # The repo key is pinned by checksum.
 ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 \
     https://www.postgresql.org/media/keys/ACCC4CF8.asc \
@@ -42,7 +43,7 @@ RUN chmod 644 /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
         > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client-18 \
+    && apt-get install -y --no-install-recommends postgresql-client-19 \
     && rm -rf /var/lib/apt/lists/*
 
 # Debian's useradd/groupadd — oven/bun:slim has no busybox addgroup/adduser.

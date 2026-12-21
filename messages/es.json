@@ -4832,7 +4832,7 @@
       "releaseUnavailable": "No se pudo descargar la versión. No se cambió nada.",
       "backupFailed": "Falló la copia de seguridad previa, así que no se cambió nada.",
       "pullFailed": "No se pudieron descargar las nuevas imágenes. La versión anterior se ejecuta de nuevo.",
-      "stopFailed": "No se pudo detener {{APP_NAME}} para la restauración. La versión anterior se ejecuta de nuevo.",
+      "stopFailed": "No se pudo detener {{APP_NAME}}. La versión anterior se ejecuta de nuevo.",
       "migrateFailed": "Falló la migración de la base de datos. La versión anterior se ejecuta de nuevo.",
       "upFailed": "La nueva versión no arrancó. La versión anterior se ejecuta de nuevo.",
       "healthFailed": "La nueva versión no quedó sana. La versión anterior se ejecuta de nuevo.",

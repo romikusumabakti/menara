@@ -4832,7 +4832,7 @@
       "releaseUnavailable": "无法下载该版本。未做任何更改。",
       "backupFailed": "更改前的备份失败，因此未做任何更改。",
       "pullFailed": "无法下载新镜像。已重新运行之前的版本。",
-      "stopFailed": "无法为恢复停止 {{APP_NAME}}。已重新运行之前的版本。",
+      "stopFailed": "无法停止 {{APP_NAME}}。已重新运行之前的版本。",
       "migrateFailed": "数据库迁移失败。已重新运行之前的版本。",
       "upFailed": "新版本未能启动。已重新运行之前的版本。",
       "healthFailed": "新版本未通过健康检查。已重新运行之前的版本。",

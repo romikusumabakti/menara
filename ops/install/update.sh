@@ -58,9 +58,10 @@ IMAGE_KEYS='MENARA_IMAGE:app POSTGRES_IMAGE:postgres VALKEY_IMAGE:valkey GARAGE_
 # The images whose data must never be opened by an older one.
 STATEFUL_KEYS='POSTGRES_IMAGE VALKEY_IMAGE GARAGE_IMAGE'
 # Run by `sh` in a one-off postgres container: "<used KiB> <free KiB>" of the
-# Postgres volume.
+# Postgres volume. du exits 1 when a file of the running cluster vanishes
+# mid-walk, so only its output counts (the sizes are checked here).
 # shellcheck disable=SC2016 # expanded by the container's sh
-PG_SPACE='u=$(du -sk /var/lib/postgresql) && f=$(df -Pk /var/lib/postgresql | tail -n 1) && set -- $f && echo "${u%%[!0-9]*} $4"'
+PG_SPACE='u=$(du -sk /var/lib/postgresql 2>/dev/null; true); f=$(df -Pk /var/lib/postgresql | tail -n 1) && set -- $f && echo "${u%%[!0-9]*} $4"'
 # A Postgres major upgrade needs free room for 1.5 times the volume plus 1 GiB.
 PG_SPACE_MARGIN_KIB=1048576
 # The release assets pinned with the images, by sha256 in release.json.
@@ -522,7 +523,8 @@ raise_stateful() { # <key> <pin>
   high=$(env_value "$1" "$stateful")
   new_v=$(tag_version "$2") || return 1
   high_v=$(tag_version "$high") || return 1
-  c=$(tag_cmp "$new_v" "$high_v") && [ -n "$c" ] || return 1
+  c=$(tag_cmp "$new_v" "$high_v") || return 1
+  case $c in -1 | 0 | 1) ;; *) return 1 ;; esac
   if [ "$c" -lt 0 ] || [ "$2" = "$high" ]; then return 0; fi
   tmp=$(mktemp "$updater/.stateful.XXXXXX") || return 1
   if ! awk -F= -v k="$1" -v l="$1=$2" '$1 == k { print l; next } { print }' \
@@ -545,7 +547,8 @@ raise_pulled() {
   pg_pin=$(env_value POSTGRES_IMAGE)
   pg_new=$(pg_major "$pg_pin") || return 1
   pg_high=$(pg_major "$(env_value POSTGRES_IMAGE "$stateful")") || return 1
-  c=$(tag_cmp "$pg_new" "$pg_high") && [ -n "$c" ] || return 1
+  c=$(tag_cmp "$pg_new" "$pg_high") || return 1
+  case $c in -1 | 0 | 1) ;; *) return 1 ;; esac
   if [ "$c" -eq 0 ]; then
     raise_stateful POSTGRES_IMAGE "$pg_pin" || return 1
   fi
@@ -564,7 +567,8 @@ filter_pins() { # <pin file>
     want_v=$(tag_version "$want") || want_v=
     c=-1
     if [ -n "$want_v" ]; then
-      c=$(tag_cmp "$want_v" "$high_v") && [ -n "$c" ] || return 1
+      c=$(tag_cmp "$want_v" "$high_v") || return 1
+      case $c in -1 | 0 | 1) ;; *) return 1 ;; esac
     fi
     if [ "$c" -lt 0 ]; then
       log "$(service_of "$key"): keeping $(pin_tag "$high"); the target pins $(pin_tag "$want" || echo none)"
@@ -751,10 +755,14 @@ remember_safety_backup() {
 postgres_major_up() { # <pin file>
   pg_old=$(pg_major "$(env_value POSTGRES_IMAGE)") || return 1
   pg_new=$(pg_major "$(env_value POSTGRES_IMAGE "$1")") || return 1
-  if ! c=$(tag_cmp "$pg_new" "$pg_old") || [ -z "$c" ]; then
-    log "postgres: the majors $pg_old and $pg_new could not be compared"
-    finish failed updaterError
-  fi
+  c=$(tag_cmp "$pg_new" "$pg_old") || c=
+  case $c in
+    -1 | 0 | 1) ;;
+    *)
+      log "postgres: the majors $pg_old and $pg_new could not be compared"
+      finish failed updaterError
+      ;;
+  esac
   [ "$c" -gt 0 ]
 }
 

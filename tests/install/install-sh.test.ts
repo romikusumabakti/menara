@@ -2232,6 +2232,18 @@ describe("lint", () => {
     }
   );
 
+  it("runs the app image's services under an init that forwards signals", () => {
+    // bun as PID 1 ignores SIGTERM: without an init, TERM to the updater's
+    // `docker compose run` (systemd stop or timeout) would not stop a one-off
+    // load or migrate, and the run would hang until SIGKILL with no rollback.
+    const compose = parseYaml(readFileSync(COMPOSE, "utf8")) as {
+      services: Record<string, { init?: boolean }>;
+    };
+    for (const service of ["app", "migrate", "terminal"]) {
+      expect(compose.services[service]?.init, service).toBe(true);
+    }
+  });
+
   it("release.yml uploads every install asset", () => {
     const workflow = readFileSync(WORKFLOW, "utf8");
     for (const asset of [

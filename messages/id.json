@@ -4832,7 +4832,7 @@
       "releaseUnavailable": "Rilis tidak dapat diunduh. Tidak ada yang diubah.",
       "backupFailed": "Pencadangan sebelum perubahan gagal, jadi tidak ada yang diubah.",
       "pullFailed": "Image baru tidak dapat diunduh. Versi sebelumnya berjalan lagi.",
-      "stopFailed": "{{APP_NAME}} tidak dapat dihentikan untuk pemulihan. Versi sebelumnya berjalan lagi.",
+      "stopFailed": "{{APP_NAME}} tidak dapat dihentikan. Versi sebelumnya berjalan lagi.",
       "migrateFailed": "Migrasi basis data gagal. Versi sebelumnya berjalan lagi.",
       "upFailed": "Versi baru tidak berjalan. Versi sebelumnya berjalan lagi.",
       "healthFailed": "Versi baru tidak sehat. Versi sebelumnya berjalan lagi.",

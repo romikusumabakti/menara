@@ -4832,7 +4832,7 @@
       "releaseUnavailable": "The release could not be downloaded. Nothing was changed.",
       "backupFailed": "The backup before the change failed, so nothing was changed.",
       "pullFailed": "The new images could not be downloaded. The previous version runs again.",
-      "stopFailed": "{{APP_NAME}} could not be stopped for the restore. The previous version runs again.",
+      "stopFailed": "{{APP_NAME}} could not be stopped. The previous version runs again.",
       "migrateFailed": "The database migration failed. The previous version runs again.",
       "upFailed": "The new version did not start. The previous version runs again.",
       "healthFailed": "The new version did not become healthy. The previous version runs again.",

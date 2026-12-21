@@ -97,6 +97,11 @@ services:
   # starts. The updater also runs it alone: `docker compose run --rm migrate`.
   migrate:
     image: *app-image
+    # An init as PID 1 (bun alone ignores SIGTERM): TERM to the updater's
+    # `docker compose run` (systemd stop or timeout) then stops a one-off
+    # migrate or database load, so the updater can roll back instead of
+    # hanging until SIGKILL. `compose stop` is quicker too.
+    init: true
     restart: "no"
     command: ["menara", "migrate"]
     environment:
@@ -107,6 +112,8 @@ services:
 
   app:
     image: *app-image
+    # See migrate: the updater runs one-off `app` containers too.
+    init: true
     restart: always
     expose:
       - "3000"
@@ -176,6 +183,8 @@ services:
   # app restart cannot kill a live shell.
   terminal:
     image: *app-image
+    # See migrate.
+    init: true
     restart: always
     command: ["bun", "dist/terminal-server.js"]
     expose:

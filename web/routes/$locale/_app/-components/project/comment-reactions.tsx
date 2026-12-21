@@ -204,8 +204,14 @@ export function CommentReactions({
         <PopoverContent align="start" className="w-fit gap-0 p-0">
           <React.Suspense
             fallback={
-              <div className="flex h-80 w-72 items-center justify-center">
-                <Spinner />
+              // The picker's own size, so the popover does not shrink when it
+              // lands: its 8 columns of size-8 emoji plus the rows' px-1
+              // (16.5rem) and, in a scroller like its list, the scrollbar's
+              // gutter (none with overlay scrollbars).
+              <div className="h-80 overflow-y-auto [scrollbar-gutter:stable]">
+                <div className="flex h-full w-66 items-center justify-center">
+                  <Spinner />
+                </div>
               </div>
             }
           >

@@ -111,3 +111,40 @@ test("reacts to a reply from the keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(pill).toHaveCount(0);
 });
+
+// The picker is lazy-loaded: until its chunk arrives the popover shows a
+// spinner placeholder, which must be the picker's own size (8 emoji columns
+// plus the scrollbar gutter, whatever this browser's scrollbars take) so the
+// popover does not shrink when the picker replaces it.
+test("the picker's loading placeholder is the picker's size", async ({
+  page,
+}) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/assets\/reaction-picker-[^/]*\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/en/${KEY}/issues/1`);
+  const root = page
+    .locator('[data-slot="comment"]')
+    .filter({ hasText: "Reaction root" });
+  await root.getByRole("button", { name: "Add reaction" }).first().click();
+  const popover = page.locator('[data-slot="popover-content"]');
+  await expect(popover.locator('[data-slot="spinner"]').first()).toBeVisible();
+  // Past the open animation (it scales the popup).
+  await expect
+    .poll(async () => (await popover.boundingBox())?.height)
+    .toBeGreaterThan(300);
+  const loading = await popover.boundingBox();
+  release();
+  await expect(
+    page.locator('[data-slot="emoji-picker"]').getByRole("gridcell").first()
+  ).toBeVisible();
+  const loaded = await popover.boundingBox();
+  if (!loading || !loaded) throw new Error("no popover box");
+  expect(Math.abs(loaded.width - loading.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(loaded.height - loading.height)).toBeLessThanOrEqual(1);
+});

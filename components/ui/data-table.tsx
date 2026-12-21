@@ -1462,16 +1462,26 @@ declare module "@tanstack/react-table" {
  * reflects the live sort state — ascending, descending, or unsorted — so the
  * direction is visible, not just announced via `aria-sort`. Use in a column's
  * `header` render: `header: ({ column }) => <DataTableColumnHeader column={column} title={t("colName")} />`.
+ * `icon` replaces the printed title for a narrow icon-only column; the title
+ * stays as its accessible name and tooltip.
  */
 export function DataTableColumnHeader<TData extends RowData, TValue>({
   column,
   title,
+  icon,
 }: {
   column: DataTableColumn<TData, TValue>;
   title: string;
+  icon?: React.ReactNode;
 }) {
   if (!column.getCanSort()) {
-    return <span>{title}</span>;
+    return icon ? (
+      <span role="img" aria-label={title} title={title}>
+        {icon}
+      </span>
+    ) : (
+      <span>{title}</span>
+    );
   }
   const sorted = column.getIsSorted();
   const Icon =
@@ -1484,9 +1494,11 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
       // inside its column instead of spilling; +0.75rem undoes -ms-3.
       className="-ms-3 h-8 max-w-[calc(100%+0.75rem)] data-[sorted=true]:text-foreground"
       data-sorted={sorted !== false}
+      aria-label={icon ? title : undefined}
+      title={icon ? title : undefined}
       onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
     >
-      <span className="truncate">{title}</span>
+      {icon ?? <span className="truncate">{title}</span>}
       <Icon className={cn("size-3.5", sorted === false && "opacity-50")} />
     </Button>
   );

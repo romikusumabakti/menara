@@ -54,6 +54,18 @@ describe("issue tables use a fixed layout", () => {
     expect(global).not.toMatch(/secondaryFrom/);
   });
 
+  // The priority cells are icon-only, so its header is the icon too (named
+  // and titled "Priority"); a printed title would truncate to "Pr…" in w-20.
+  it("renders the priority header as an icon with an accessible name", () => {
+    const columns = readFileSync(COLUMNS, "utf8");
+    expect(columns).toMatch(
+      /<DataTableColumnHeader\s+column=\{column\}\s+title=\{t\("columnPriority"\)\}\s+icon=\{<PriorityIcon priority="high" decorative \/>\}/
+    );
+    const table = readFileSync("components/ui/data-table.tsx", "utf8");
+    expect(table).toMatch(/aria-label=\{icon \? title : undefined\}/);
+    expect(table).toMatch(/title=\{icon \? title : undefined\}/);
+  });
+
   // The project list has no Project column, so Environment and Created join
   // from xl, as its table always did; Updated starts hidden.
   it("shows the project table's environment and created from xl", () => {

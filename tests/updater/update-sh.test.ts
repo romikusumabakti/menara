@@ -53,6 +53,7 @@ case "$*" in
   "compose stop app terminal") step=stop ;;
   "compose up -d --wait --wait-timeout 180 postgres") step=pgup ;;
   "compose run --rm --no-deps --entrypoint sh postgres -c "*) step=disk ;;
+  "compose run --rm --no-deps app menara backup fetch "*) step=fetch ;;
   "compose run --rm --no-deps app menara restore --database-only "*) step=pgload ;;
   "compose run --rm --no-deps app menara restore "*) step=restore ;;
   *) echo "unexpected docker call" >&2; exit 99 ;;
@@ -89,6 +90,9 @@ if [ "$step" = "\${STUB_FAIL:-}" ] && [ ! -e "$STUB_STATE/failed-$step" ]; then
   if [ "$step" = backup ]; then
     echo '{"id":null,"status":"alreadyRunning","location":"local","objectKey":null,"errorCode":"backupAlreadyRunning"}'
   fi
+  if [ "$step" = fetch ]; then
+    echo '{"status":"failed","localObjectKey":null,"errorCode":"restoreChecksumMismatch"}'
+  fi
   echo "$step went wrong" >&2
   exit 1
 fi
@@ -105,6 +109,14 @@ case $step in
     echo '{"id":"0195f0c2-0000-7abc-8def-0123456789ab","status":"succeeded","location":"s3","objectKey":"menara-backups/menara/2026-11-09T100000.000Z-abcdef-'"$v"'/","localObjectKey":'"$local_key"',"errorCode":null}' ;;
   up) printf '%s' "$v" > "$STUB_STATE/deployed" ;;
   disk) printf '%s\\n' "\${STUB_DISK:-1000 100000000}" ;;
+  fetch)
+    # The fetched copy keeps the S3 backup's folder name.
+    name=\${*##* }; name=\${name%/}; name=\${name##*/}
+    if [ -n "\${STUB_FETCH_OUT:-}" ]; then
+      printf '%s\\n' "$STUB_FETCH_OUT"
+    else
+      echo '{"status":"fetched","localObjectKey":"menara/'"$name"'/","errorCode":null}'
+    fi ;;
 esac
 exit 0
 `;
@@ -1869,16 +1881,180 @@ describe("update.sh and a Postgres major upgrade", () => {
     expect(existsSync(join(t.updater, "previous.env"))).toBe(false);
   });
 
-  it("a restore that raises the postgres major keeps the marker when it fails", () => {
+  // Before the commit, the old major's cluster still holds the exact
+  // pre-restore database, so a failed or interrupted load goes back to it.
+  it.each([
+    ["fails", { STUB_FAIL: "restore" }],
+    ["is interrupted while it loads", { STUB_KILL: "restore" }],
+  ])(
+    "a restore that raises the postgres major and %s returns to the old cluster",
+    (_name, env) => {
+      const t = setup({ stateful: major });
+      t.request(restoreOf("1.3.0"));
+      expect(t.run(env).status).not.toBe(0);
+      expect(t.status()).toMatchObject({
+        state: "failed",
+        code: "restoreFailed",
+        // Undoes what the restore already mirrored into Garage.
+        safetyBackup: {
+          location: "local",
+          objectKey: "menara/2026-11-09T100000.000Z-abcdef-1.2.0/",
+        },
+      });
+      expect(t.readEnv()).toBe(t.env);
+      expect(highWater(t).split("\n")).toContain(pgLine("1.2.0"));
+      expect(existsSync(marker(t))).toBe(false);
+      expect(t.dockerCalls().at(-1)).toBe(
+        "docker compose up -d --wait --wait-timeout 180 [1.2.0]"
+      );
+      // The next (boot) run has nothing to recover.
+      const before = t.calls().length;
+      expect(t.run().status).toBe(0);
+      expect(t.calls().slice(before)).toEqual([]);
+    }
+  );
+
+  it("a restore that raises the postgres major keeps the marker when it cannot return", () => {
     const t = setup({ stateful: major });
     t.request(restoreOf("1.3.0"));
-    expect(t.run({ STUB_FAIL: "restore" }).status).toBe(1);
+    expect(
+      t.run({ STUB_FAIL: "restore", STUB_HEALTH_FAIL_VERSION: "1.2.0" }).status
+    ).toBe(1);
     expect(t.status()).toMatchObject({
       state: "failed",
-      code: "restoreFailed",
+      code: "rollbackFailed",
     });
     expect(highWater(t).split("\n")).toContain(pgLine("1.2.0"));
     expect(readFileSync(marker(t), "utf8")).toBe("from=1.2.0\n");
+  });
+
+  it("a restore that raises the postgres major and cannot commit it returns to the old cluster", () => {
+    const t = setup({ stateful: major });
+    // The second high-water write (the first seeds stateful.env) fails.
+    const realMktemp = spawnSync("sh", ["-c", "command -v mktemp"], {
+      encoding: "utf8",
+    }).stdout.trim();
+    writeFileSync(
+      join(t.bin, "mktemp"),
+      `#!/bin/sh
+case "$*" in
+  *.stateful.*)
+    n=$(cat "$STUB_STATE/stateful-mktemp" 2>/dev/null || echo 0); n=$((n + 1))
+    echo "$n" > "$STUB_STATE/stateful-mktemp"
+    if [ "$n" = 2 ]; then exit 1; fi ;;
+esac
+exec ${realMktemp} "$@"
+`,
+      { mode: 0o755 }
+    );
+    t.request(restoreOf("1.3.0"));
+    expect(t.run().status).toBe(1);
+    // The restore ran (Garage may be mirrored): not postgresUpgradeFailed.
+    expect(t.status()).toMatchObject({
+      state: "failed",
+      code: "restoreFailed",
+      safetyBackup: { location: "local" },
+    });
+    expect(t.readEnv()).toBe(t.env);
+    expect(highWater(t).split("\n")).toContain(pgLine("1.2.0"));
+    expect(existsSync(marker(t))).toBe(false);
+  });
+
+  const S3_KEY = "menara-backups/menara/2026-11-08T023000.000Z-a1b2c3-1.3.0/";
+  const restoreS3 = (version: string): UpdateRequest => ({
+    action: "restore",
+    objectKey: S3_KEY,
+    version,
+    ...by,
+    ...at,
+  });
+
+  it("a restore that raises the postgres major fetches an S3 backup first", () => {
+    const t = setup({ stateful: major });
+    t.request(restoreS3("1.3.0"));
+    const result = t.run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(t.dockerCalls().map(step)).toEqual([
+      "disk",
+      "docker compose run --rm --no-deps app menara backup run --trigger restore [1.2.0]",
+      // Stopped so no app backup prunes the copy before the restore reads it.
+      "docker compose stop app terminal [1.2.0]",
+      // The running images still read the destination from the old cluster.
+      `docker compose run --rm --no-deps app menara backup fetch ${S3_KEY} [1.2.0]`,
+      "docker compose pull [1.3.0]",
+      "docker compose stop app terminal [1.3.0]",
+      "docker compose up -d --wait --wait-timeout 180 postgres [1.3.0]",
+      "docker compose run --rm --no-deps app menara restore local:menara/2026-11-08T023000.000Z-a1b2c3-1.3.0/ [1.3.0]",
+      "docker compose up -d --wait --wait-timeout 180 [1.3.0]",
+    ]);
+    expect(t.status()).toMatchObject({ state: "succeeded", restored: true });
+    expect(t.readEnv().split("\n")).toContain(pgLine("1.3.0", major));
+  });
+
+  it("a restore that keeps the postgres major reads an S3 backup directly", () => {
+    const t = setup();
+    t.request(restoreS3("1.2.0"));
+    expect(t.run().status).toBe(0);
+    const calls = t.dockerCalls();
+    expect(calls.some((c) => c.includes("backup fetch"))).toBe(false);
+    expect(calls).toContain(
+      `docker compose run --rm --no-deps app menara restore ${S3_KEY} [1.2.0]`
+    );
+  });
+
+  it.each([
+    ["the fetch fails", { STUB_FAIL: "fetch" }, "restoreChecksumMismatch"],
+    [
+      "the fetch names a key outside the backups dir",
+      {
+        STUB_FETCH_OUT:
+          '{"status":"fetched","localObjectKey":"menara/../../etc/","errorCode":null}',
+      },
+      "restoreNotFound",
+    ],
+    [
+      "the fetch names a local: key",
+      {
+        STUB_FETCH_OUT:
+          '{"status":"fetched","localObjectKey":"local:menara/x/","errorCode":null}',
+      },
+      "restoreNotFound",
+    ],
+    [
+      "the fetch prints no result",
+      { STUB_FETCH_OUT: "done" },
+      "restoreNotFound",
+    ],
+  ])(
+    "a restore that raises the postgres major is refused when %s",
+    (_name, env, code) => {
+      const t = setup({ stateful: major });
+      t.request(restoreS3("1.3.0"));
+      expect(t.run(env).status).toBe(1);
+      expect(t.status()).toMatchObject({ state: "refused", code });
+      const calls = t.dockerCalls();
+      expect(calls.some((c) => c.includes("restore local:"))).toBe(false);
+      expect(calls.some((c) => c.includes("compose pull"))).toBe(false);
+      // Menara runs again, nothing pinned.
+      expect(calls.at(-1)).toBe(
+        "docker compose up -d --wait --wait-timeout 180 [1.2.0]"
+      );
+      expect(t.readEnv()).toBe(t.env);
+      expect(existsSync(marker(t))).toBe(false);
+      expect(existsSync(join(t.updater, "previous.env"))).toBe(false);
+    }
+  );
+
+  it("TERM during the fetch brings Menara back without pinning", () => {
+    const t = setup({ stateful: major });
+    t.request(restoreS3("1.3.0"));
+    expect(t.run({ STUB_KILL: "fetch" }).status).not.toBe(0);
+    expect(t.status()).toMatchObject({ state: "failed", code: "interrupted" });
+    expect(t.dockerCalls().at(-1)).toBe(
+      "docker compose up -d --wait --wait-timeout 180 [1.2.0]"
+    );
+    expect(t.readEnv()).toBe(t.env);
+    expect(existsSync(marker(t))).toBe(false);
   });
 
   it.each([

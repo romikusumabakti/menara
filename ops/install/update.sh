@@ -25,7 +25,9 @@
 # the new Postgres first starts until its high-water is raised (or a rollback
 # succeeded). A run killed in between (SIGKILL, power loss) has no EXIT trap,
 # so the next run (the boot run at the latest) rolls back to the old major
-# before anything else.
+# before anything else. Such a restore of an S3 backup first copies it to the
+# local backups dir with the running images (`menara backup fetch`): the new
+# major's empty cluster has no backup destination to read it from.
 #
 # Trust boundary: <dir>/updates is writable by the app (gid 1001), so the
 # request is untrusted. It is read once, accepted only as the exact canonical
@@ -194,7 +196,9 @@ refuse() { finish refused "$1"; }
 
 # An unexpected exit or a signal (TERM from systemd's stop or timeout, INT,
 # HUP) in the middle of a run still recovers, with signals ignored meanwhile:
-# - after `menara restore` ran: start the restore version again, restoreFailed;
+# - after `menara restore` ran: start the restore version again, restoreFailed
+#   (a restore that raises the Postgres major and is not committed yet goes
+#   back to the old cluster first);
 # - after the previous lines were recorded: put them back (rolled_back);
 # - before: nothing changed, failed (app and terminal started again when a
 #   Postgres upgrade had stopped them).
@@ -209,7 +213,13 @@ on_exit() {
     code=updaterError
     if [ -n "$caught" ]; then code=interrupted; fi
     log "unexpected exit in step $step (status $status${caught:+, SIG$caught})"
-    if [ "$restore_invoked" = 1 ]; then
+    if [ "$restore_invoked" = 1 ] && pg_raise_uncommitted; then
+      if restore_previous; then
+        record_final failed restoreFailed
+      else
+        record_final failed rollbackFailed
+      fi
+    elif [ "$restore_invoked" = 1 ]; then
       compose_up
       record_final failed restoreFailed
     elif [ "$pinned" = 1 ] && [ "$step" != rollback ]; then
@@ -670,11 +680,27 @@ restore_refused() {
 # fails with restoreFailed (the safety backup in the status undoes it). A
 # restore that moved Postgres to a newer major committed it (high-water
 # raised, marker gone) as soon as `menara restore` succeeded, so writes on the
-# new major are never dropped by a later rollback to the old cluster.
+# new major are never dropped by a later rollback to the old cluster. Until
+# then the old major's cluster still holds the exact pre-restore database, so
+# the previous images go back on it (the marker goes with them); the run is
+# still restoreFailed, since the restore may have mirrored Garage already.
 restore_failed() { # <failed step>
+  if pg_raise_uncommitted; then
+    log "$1 failed after the restore started; returning to the previous images and the old Postgres cluster"
+    if restore_previous; then finish failed restoreFailed; fi
+    finish failed rollbackFailed
+  fi
   log "$1 failed after the restore started; starting version $version again"
   compose_up || log "Menara did not come back up"
   finish failed restoreFailed
+}
+
+# 0 while a restore that raises the Postgres major is not committed: the
+# high-water still names another major than the new one.
+pg_raise_uncommitted() {
+  [ "$pg_raise" = 1 ] || return 1
+  hw=$(pg_major "$(env_value POSTGRES_IMAGE "$stateful")") || return 1
+  [ "$hw" != "$pg_new" ]
 }
 
 # Installs the update.sh of <version> (downloaded and checked with its
@@ -732,6 +758,14 @@ backup() { # <trigger> [--keep-local]
   fi
 }
 
+# A key in the local backups dir (`<instance>/<name>/`, restorable as
+# local:<key>) from the app's output: no `..`, at most 511 characters, no
+# `local:` of its own.
+valid_local_key() { # <key>
+  case $1 in *..* | local:*) return 1 ;; esac
+  [ "${#1}" -le 511 ] && matches "$1" "$OBJECT_KEY_RE"
+}
+
 # The local copy (localObjectKey) named by the backup CLI's result line in
 # $work/out, checked like any other untrusted JSON: sets backup_id (empty
 # when unusable) and backup_key; 1 when the line is unusable or has no local
@@ -741,10 +775,7 @@ local_backup() {
   one_line_json "$work/backup.json" 4096 || return 1
   id=$(json_str id "$work/backup.json") || id=
   key=$(json_str localObjectKey "$work/backup.json") || return 1
-  case $key in *..*) return 1 ;; esac
-  [ "${#key}" -le 511 ] || return 1
-  matches "$key" "$OBJECT_KEY_RE" || return 1
-  case $key in local:*) return 1 ;; esac
+  valid_local_key "$key" || return 1
   matches "$id" '[A-Za-z0-9_-]{1,64}' || id=
   backup_id=$id
   backup_key=$key
@@ -759,6 +790,34 @@ remember_safety_backup() {
   safety_location=local
   safety_key=$backup_key
   log "safety backup: local:$backup_key"
+}
+
+# A restore that raises the Postgres major, of an S3 backup: the running
+# images copy it into the local backups dir (the destination is read from the
+# current database), checked like any other untrusted result line, and the
+# restore reads that copy (sets restore_key). App and terminal stop first, so
+# no backup of theirs prunes the copy before the restore reads it. Refused
+# with nothing pinned (and Menara started again) when it fails.
+fetch_backup() {
+  stopped=1
+  run_logged docker compose stop app terminal || abort failed stopFailed
+  if ! run_logged docker compose run --rm --no-deps app menara backup fetch "$object_key"; then
+    code=$(sed -n 's/.*"errorCode":"\([A-Za-z0-9_]*\)".*/\1/p' "$work/out" | tail -n 1)
+    case $code in
+      restoreChecksumMismatch | restoreNotFound) ;;
+      *) code=restoreNotFound ;;
+    esac
+    log "fetch: the backup could not be copied here ($code)"
+    abort refused "$code"
+  fi
+  grep -E '^\{"status":"fetched",' "$work/out" | tail -n 1 >"$work/fetch.json"
+  if ! one_line_json "$work/fetch.json" 4096 ||
+    ! key=$(json_str localObjectKey "$work/fetch.json") || ! valid_local_key "$key"; then
+    log "fetch: no usable result line"
+    abort refused restoreNotFound
+  fi
+  restore_key=local:$key
+  log "fetch: restoring from $restore_key"
 }
 
 # 0 when the target pins a newer Postgres major than .env (pg_old, pg_new).
@@ -920,7 +979,8 @@ update() {
 # Restores under the backup's version, then updates to the running one when
 # that is newer. No downgrade check: the database is replaced. A safety
 # backup comes first; a failure once `menara restore` ran is restoreFailed
-# (not rolled back: the data has changed).
+# (not rolled back: the data has changed, except on the old Postgres cluster
+# of a restore that raises the major and is not committed yet).
 restore() {
   pin_backup=$work/pin-backup.env
   if older "$from" "$version"; then
@@ -955,7 +1015,12 @@ restore() {
     log "safety backup: no usable result line"
     finish failed backupFailed
   fi
+  restore_key=$object_key
+  if [ "$pg_raise" = 1 ]; then
+    case $object_key in local:*) ;; *) fetch_backup ;; esac
+  fi
   record_previous
+  stopped=0
   if [ "$pg_raise" = 1 ]; then
     log "postgres: the backup's release moves from major $pg_old to $pg_new"
     write_marker || rollback postgresUpgrade
@@ -974,7 +1039,7 @@ restore() {
   fi
   restore_invoked=1
   rc=0
-  run_logged docker compose run --rm --no-deps app menara restore "$object_key" || rc=$?
+  run_logged docker compose run --rm --no-deps app menara restore "$restore_key" || rc=$?
   if [ "$rc" -eq 3 ]; then
     restore_refused
   elif [ "$rc" -ne 0 ]; then
@@ -983,12 +1048,10 @@ restore() {
   if [ "$pg_raise" = 1 ]; then
     # The data is in the new major's cluster now: committed, so a later
     # failure is restoreFailed on the new major, never a silent return to
-    # the old cluster. As in upgrade_postgres, a commit that fails rolls back
-    # to the images (and the untouched cluster) from before the restore.
-    restore_invoked=0
+    # the old cluster. A commit that fails goes back to the images (and the
+    # untouched cluster) from before the restore (restore_failed).
     raise_stateful POSTGRES_IMAGE "$(env_value POSTGRES_IMAGE)" ||
-      rollback postgresUpgrade
-    restore_invoked=1
+      restore_failed restore
     clear_marker || restore_failed restore
     log "postgres: the old cluster /var/lib/postgresql/$pg_old/docker is kept; remove it by hand once you no longer need it"
   fi
@@ -1072,6 +1135,7 @@ pinned=0
 restore_invoked=0
 restored=0
 pg_upgrade=0
+pg_raise=0
 stopped=0
 recovering=0
 caught=

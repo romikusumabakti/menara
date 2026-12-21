@@ -144,8 +144,9 @@ export const UPDATE_STATUS_CODES = [
   // failed with these when it stopped before anything changed
   "interrupted",
   "updaterError",
-  // failed: the restore ran but Menara is not healthy on its version;
-  // `safetyBackup` undoes it
+  // failed: the restore ran but Menara is not healthy on its version (or a
+  // restore that raised the Postgres major failed before it was committed,
+  // and the old cluster runs again); `safetyBackup` undoes it
   "restoreFailed",
   // failed: needs an operator
   "rollbackFailed",

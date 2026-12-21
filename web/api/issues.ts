@@ -64,6 +64,39 @@ export const getAssignedIssueCountsQuery = (
     queryFn: () => getAssignedIssueCounts(...args),
   });
 
+/** projectId → the Jira status map the issue list's status cell picks from. */
+export async function listJiraStatusMaps() {
+  return parseResponse(routes["list-jira-status-maps"].$get());
+}
+
+export const getJiraStatusMapsQuery = () =>
+  queryOptions({
+    queryKey: ["issues", "listJiraStatusMaps"],
+    queryFn: listJiraStatusMaps,
+    // Link settings change rarely; a mutation's refetch still refreshes it.
+    staleTime: 5 * 60_000,
+  });
+
+export type JiraStatusMaps = Awaited<ReturnType<typeof listJiraStatusMaps>>;
+
+/**
+ * The row changes a Jira status pick makes, for the list's optimistic patch:
+ * the Jira status, and the Menara status it maps to.
+ */
+export function jiraStatusChanges(
+  map: JiraStatusMaps[string] | undefined,
+  jiraStatusId: string
+): Partial<GlobalIssue> {
+  const entry = map?.find((e) => e.id === jiraStatusId);
+  if (!entry) return { jiraStatusId };
+  return {
+    jiraStatusId,
+    jiraStatusName: entry.name,
+    status: entry.status,
+    jiraStatusIsDefault: entry.isDefault,
+  };
+}
+
 /** The project keys (Menara and mirrored Jira) whose issue keys link in text. */
 export async function listIssueKeyPrefixes() {
   return parseResponse(routes["list-issue-key-prefixes"].$get());

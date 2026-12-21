@@ -1,5 +1,6 @@
 import {
   type QueryKey,
+  useQuery,
   useQueryClient,
   useSuspenseInfiniteQuery,
 } from "@tanstack/react-query";
@@ -65,8 +66,10 @@ import {
   bulkSetStatus,
   editInfiniteIssues,
   type GlobalIssue,
+  getJiraStatusMapsQuery,
   type IssueListEdit,
   type IssueQuery,
+  jiraStatusChanges,
   listAllIssuesInfiniteQuery,
   setIssueStatus,
   toBoardQuery,
@@ -324,6 +327,29 @@ function GlobalIssuesClient({
     [mutate, t]
   );
 
+  // Synced rows of a project whose link pushes pick a Jira status, as on
+  // the issue page.
+  const jiraStatusMaps = useQuery(getJiraStatusMapsQuery()).data;
+  const projectOf = React.useMemo(
+    () => new Map(rows.map((r) => [r.id, r.projectId])),
+    [rows]
+  );
+  const onJiraStatusChange = React.useCallback(
+    (id: string, jiraStatusId: string) => {
+      const map = jiraStatusMaps?.[projectOf.get(id) ?? ""];
+      mutate(
+        {
+          type: "patch",
+          ids: [id],
+          changes: jiraStatusChanges(map, jiraStatusId),
+        },
+        (o) => updateIssue(id, { jiraStatusId }, o),
+        t("statusUpdated")
+      );
+    },
+    [jiraStatusMaps, mutate, projectOf, t]
+  );
+
   const onPriorityChange = React.useCallback(
     (id: string, priority: Priority) =>
       mutate({ type: "patch", ids: [id], changes: { priority } }, (o) =>
@@ -404,8 +430,18 @@ function GlobalIssuesClient({
         onStatusChange,
         onPriorityChange,
         onAssigneeChange,
+        jiraStatusMaps,
+        onJiraStatusChange,
       }),
-    [onAssigneeChange, onPriorityChange, onStatusChange, t, users]
+    [
+      jiraStatusMaps,
+      onAssigneeChange,
+      onJiraStatusChange,
+      onPriorityChange,
+      onStatusChange,
+      t,
+      users,
+    ]
   );
 
   // The filters go into the table's own toolbar row, so the filters and the

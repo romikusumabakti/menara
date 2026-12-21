@@ -1,4 +1,5 @@
 import {
+  useQuery,
   useQueryClient,
   useSuspenseInfiniteQuery,
 } from "@tanstack/react-query";
@@ -50,7 +51,9 @@ import {
   bulkSetStatus,
   editInfiniteIssues,
   type GlobalIssue,
+  getJiraStatusMapsQuery,
   type IssueListEdit,
+  jiraStatusChanges,
   listAllIssuesInfiniteQuery,
   projectBoardQuery,
   projectIssueQuery,
@@ -384,6 +387,10 @@ function ProjectIssuesTable({
     [usersById]
   );
 
+  // Synced rows pick a Jira status when the project's link pushes, as on the
+  // issue page.
+  const jiraStatusMaps = useQuery(getJiraStatusMapsQuery()).data;
+
   const columns = React.useMemo(
     () =>
       issueTableColumns({
@@ -408,8 +415,22 @@ function ProjectIssuesTable({
             { type: "patch", ids: [id], changes: assigneeChanges(assigneeId) },
             (o) => updateIssue(id, { assigneeId }, o)
           ),
+        jiraStatusMaps,
+        onJiraStatusChange: (id, jiraStatusId) =>
+          edit(
+            {
+              type: "patch",
+              ids: [id],
+              changes: jiraStatusChanges(
+                jiraStatusMaps?.[projectId],
+                jiraStatusId
+              ),
+            },
+            (o) => updateIssue(id, { jiraStatusId }, o),
+            t("statusUpdated")
+          ),
       }),
-    [assigneeChanges, edit, t, users]
+    [assigneeChanges, edit, jiraStatusMaps, projectId, t, users]
   );
 
   async function onBulkDelete(ids: string[], clearSelection: () => void) {

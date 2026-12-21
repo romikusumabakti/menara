@@ -28,6 +28,7 @@ import {
   listAllIssues,
   listIssueKeyPrefixes,
   listIssues,
+  listJiraStatusMaps,
   removeCommentReaction,
   resolveIssueKey,
   retryCommentPush,
@@ -95,6 +96,9 @@ export const issuesRouter = sessionRouter()
   )
   .get("/get-assigned-issue-counts", async (c) =>
     c.json(await getAssignedIssueCounts())
+  )
+  .get("/list-jira-status-maps", async (c) =>
+    c.json(await listJiraStatusMaps())
   )
   .get("/list-issue-key-prefixes", async (c) =>
     c.json(await listIssueKeyPrefixes())

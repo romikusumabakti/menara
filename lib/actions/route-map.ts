@@ -40,6 +40,9 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "GET /api/issues/count-issues-by-status": "issues.list",
   "GET /api/issues/get-open-issue-counts": "issues.list",
   "GET /api/issues/get-assigned-issue-counts": "issues.list",
+  // The list's status cell: each visible project's Jira status map (link
+  // config; list_issues returns each row's Jira status name).
+  "GET /api/issues/list-jira-status-maps": "issues.list",
   "GET /api/home/my-open-issues": "issues.list",
   "GET /api/issues/get-issue-detail": "issue.get",
   "GET /api/issues/get-issue-card": "issue.get",

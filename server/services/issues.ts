@@ -360,6 +360,40 @@ export async function getAssignedIssueCounts(): Promise<AssignedIssueCounts> {
   }
 }
 
+/**
+ * projectId → its Jira link's status map, for the issue list's status cell:
+ * only the projects the caller sees (the same filter as the counts above),
+ * and only links the issue page would offer Jira statuses for (enabled,
+ * pushing, with a non-empty map). A pull-only link's map would let the list
+ * send a Jira status the server then refuses to move Jira to.
+ */
+export async function listJiraStatusMaps(): Promise<
+  Record<string, JiraStatusMapEntry[]>
+> {
+  await requireSession();
+  const rows = await db
+    .select({
+      projectId: jiraProjectLinks.projectId,
+      statusMap: jiraProjectLinks.statusMap,
+    })
+    .from(jiraProjectLinks)
+    .where(
+      and(
+        eq(jiraProjectLinks.enabled, true),
+        eq(jiraProjectLinks.pushEnabled, true),
+        await projectScope(jiraProjectLinks.projectId)
+      )
+    );
+  // An empty or absent map is dropped here: few links, one row each.
+  const maps: Record<string, JiraStatusMapEntry[]> = {};
+  for (const r of rows) {
+    if (Array.isArray(r.statusMap) && r.statusMap.length) {
+      maps[r.projectId] = r.statusMap;
+    }
+  }
+  return maps;
+}
+
 // A subtask/child or the parent, in the minimal shape the detail page links to.
 export type IssueRef = {
   id: string;

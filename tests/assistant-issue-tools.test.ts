@@ -206,6 +206,25 @@ describe("list_issues", () => {
     });
   });
 
+  it("shows the Jira status name of a mirrored issue, as the issue list does", async () => {
+    const cores = fakeCores();
+    cores.listIssues.mockResolvedValue({
+      rows: [
+        issueRow({ jiraKey: "BETA-7", jiraStatusName: "UAT" }),
+        issueRow({ id: "row-2", number: 13, jiraStatusName: null }),
+      ],
+      total: 2,
+    });
+    const result = await listIssuesTool(contextFor(cores), NO_FILTERS);
+    if (!result.ok) throw new Error("expected ok");
+    expect(result.data.issues[0]).toMatchObject({
+      jiraKey: "BETA-7",
+      status: "open",
+      jiraStatus: "UAT",
+    });
+    expect(result.data.issues[1]).not.toHaveProperty("jiraStatus");
+  });
+
   it.each([
     [
       "status",

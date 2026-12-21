@@ -1,21 +1,28 @@
+import { ChevronDownIcon } from "lucide-react";
 import type { useTranslations } from "use-intl";
+import { CELL_TRIGGER } from "@/components/compact-trigger";
 import {
   type AssignableUser,
   AssigneeSelect,
+  JiraStatusSelect,
   type Priority,
   PrioritySelect,
+  STATUS_DOT,
   type Status,
   StatusSelect,
   TypeIcon,
 } from "@/components/issues-board";
 import { LabelChips } from "@/components/label-ui";
 import { RelativeTime } from "@/components/relative-time";
+import { Button } from "@/components/ui/button";
 import {
   type DataTableColumnDef,
   DataTableColumnHeader,
 } from "@/components/ui/data-table";
 import { Link } from "@/i18n/navigation";
+import type { JiraStatusMapEntry } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
+import { cn } from "@/lib/utils";
 import type { GlobalIssue } from "@/web/api/issues";
 
 /** The key a person sees: the Jira key of a mirrored issue, else our own. */
@@ -29,6 +36,83 @@ export const shownKey = (issue: GlobalIssue) =>
 /** Issue detail lives under the project key, not under the list. */
 export const issueHref = (issue: GlobalIssue) =>
   `/${issue.project.key}/issues/${issue.number}`;
+
+/** The Menara status dot and a Jira status name, as the cell shows them. */
+function JiraStatusContent({ issue }: { issue: GlobalIssue }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span
+        className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[issue.status])}
+      />
+      <span className="truncate">{issue.jiraStatusName}</span>
+    </span>
+  );
+}
+
+/**
+ * The status cell. A synced issue whose project link has a status map shows
+ * its Jira status, as the issue page does, and picks among the link's Jira
+ * statuses by id. One whose Jira status the map does not list (added in Jira
+ * since the map was last refreshed) shows it read-only, since the picker
+ * cannot mark it as the current value; the issue page still edits it. Every
+ * other row picks a Menara status.
+ */
+function StatusCell({
+  issue,
+  statusMap,
+  onStatusChange,
+  onJiraStatusChange,
+}: {
+  issue: GlobalIssue;
+  statusMap: JiraStatusMapEntry[] | undefined;
+  onStatusChange: (id: string, status: Status) => void;
+  onJiraStatusChange?: (id: string, jiraStatusId: string) => void;
+}) {
+  if (!statusMap?.length || !issue.jiraStatusName || !onJiraStatusChange) {
+    return (
+      <StatusSelect
+        variant="cell"
+        value={issue.status}
+        onChange={(s) => onStatusChange(issue.id, s)}
+      />
+    );
+  }
+  if (!statusMap.some((e) => e.id === issue.jiraStatusId)) {
+    return (
+      <span
+        data-slot="jira-status"
+        title={issue.jiraStatusName}
+        className="flex h-7 min-w-0 items-center px-2 text-sm"
+      >
+        <JiraStatusContent issue={issue} />
+      </span>
+    );
+  }
+  return (
+    <JiraStatusSelect
+      value={issue.jiraStatusId}
+      statusMap={statusMap}
+      onChange={(jiraStatusId) => onJiraStatusChange(issue.id, jiraStatusId)}
+      trigger={{
+        render: (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={cn(CELL_TRIGGER, "text-sm")}
+            title={issue.jiraStatusName}
+          />
+        ),
+        content: (
+          <>
+            <JiraStatusContent issue={issue} />
+            <ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground" />
+          </>
+        ),
+      }}
+    />
+  );
+}
 
 /**
  * The secondary columns (project, environment, dates) share one width; the
@@ -51,6 +135,8 @@ export function issueTableColumns({
   onStatusChange,
   onPriorityChange,
   onAssigneeChange,
+  jiraStatusMaps,
+  onJiraStatusChange,
 }: {
   t: ReturnType<typeof useTranslations<"issues">>;
   showProject?: boolean;
@@ -62,6 +148,10 @@ export function issueTableColumns({
   onStatusChange: (id: string, status: Status) => void;
   onPriorityChange: (id: string, priority: Priority) => void;
   onAssigneeChange: (id: string, assigneeId: string | null) => void;
+  /** projectId → its Jira link's status map (only links that push). */
+  jiraStatusMaps?: Record<string, JiraStatusMapEntry[]>;
+  /** A Jira status picked for a synced row, by its Jira status id. */
+  onJiraStatusChange?: (id: string, jiraStatusId: string) => void;
 }): DataTableColumnDef<GlobalIssue>[] {
   const secondary = { ...SECONDARY_WIDTH, showFrom: secondaryFrom };
   const environment: DataTableColumnDef<GlobalIssue> = {
@@ -159,10 +249,11 @@ export function issueTableColumns({
         <DataTableColumnHeader column={column} title={t("columnStatus")} />
       ),
       cell: ({ row }) => (
-        <StatusSelect
-          variant="cell"
-          value={row.original.status}
-          onChange={(s) => onStatusChange(row.original.id, s)}
+        <StatusCell
+          issue={row.original}
+          statusMap={jiraStatusMaps?.[row.original.projectId]}
+          onStatusChange={onStatusChange}
+          onJiraStatusChange={onJiraStatusChange}
         />
       ),
       meta: {

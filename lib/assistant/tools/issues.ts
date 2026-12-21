@@ -55,6 +55,9 @@ export type IssueRow = {
   jiraKey?: string;
   title: string | null;
   status: string;
+  /** A mirrored issue's Jira status name ("UAT"); `status` is its Menara
+   *  category. */
+  jiraStatus?: string;
   type: string;
   priority: string;
   assignee?: PersonRef;
@@ -232,6 +235,7 @@ export async function listIssuesTool(
       jiraKey: i.jiraKey,
       title: title.text,
       status: i.status,
+      jiraStatus: i.jiraStatusName,
       type: i.type,
       priority: i.priority,
       assignee: i.assignee ? personRef(i.assignee) : null,

@@ -119,16 +119,18 @@ export function IssueCreateDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Capped to the viewport with the title and description scrolling
-          inside, so the chips and Create stay on screen. */}
+          inside, so the chips and Create stay on screen. Collapsed, the cap
+          is measured from the dialog's own top (12dvh) and leaves 2rem
+          below; expanded, it is centered with a 2rem margin each side. */}
       <DialogContent
         className={cn(
-          "flex max-h-[calc(100dvh-4rem)] flex-col gap-0 p-0 sm:max-w-2xl",
+          "flex flex-col gap-0 p-0 sm:max-w-2xl",
           // Collapsed, the dialog hangs from the top so the title does not
           // jump as the description grows; `translate` (not `transform`) is
           // what the zoom animation leaves alone.
           expanded
-            ? "h-[calc(100dvh-4rem)] sm:max-w-[min(72rem,calc(100vw-4rem))]"
-            : "top-[12dvh] translate-y-0"
+            ? "h-[calc(100dvh-4rem)] max-h-[calc(100dvh-4rem)] sm:max-w-[min(72rem,calc(100vw-4rem))]"
+            : "top-[12dvh] max-h-[calc(88dvh-2rem)] translate-y-0"
         )}
       >
         {/* Mounted only while open: each open starts a fresh form. */}

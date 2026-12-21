@@ -374,3 +374,27 @@ for (const viewport of [
     expect(gaps.bodyOverflow).toBeLessThanOrEqual(1);
   });
 }
+
+test("New issue: a long description scrolls inside, Create stays on screen", async ({
+  page,
+}) => {
+  const key = `L${Date.now().toString(36).slice(-6).toUpperCase()}`;
+  await createProject(page, key);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto(`/en/${key}/issues`);
+  await page.getByRole("button", { name: "New issue" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New issue" });
+  await dialog.getByLabel("Title").fill("Long description");
+  await dialog.locator(".ProseMirror").click();
+  for (let i = 1; i <= 40; i++) {
+    await page.keyboard.type(`Line ${i}`);
+    await page.keyboard.press("Enter");
+  }
+
+  // The collapsed dialog hangs from 12dvh and caps its height from there.
+  const box = await dialog.boundingBox();
+  if (!box) throw new Error("dialog has no box");
+  expect(box.y + box.height).toBeLessThanOrEqual(600);
+  const create = dialog.getByRole("button", { name: "Create issue" });
+  await expect(create).toBeInViewport({ ratio: 1 });
+});

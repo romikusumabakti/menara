@@ -249,6 +249,10 @@ describe("New issue dialog", () => {
     expect(dialog().className).toContain("top-[12dvh]");
     expect(dialog().className).toContain("translate-y-0");
     expect(dialog().className).not.toContain("-translate-y-1/2");
+    // Hangs from 12dvh, so the cap is measured from there (88dvh) and keeps
+    // 2rem below; the old 100dvh-4rem cap ran off the bottom.
+    expect(dialog().className).toContain("max-h-[calc(88dvh-2rem)]");
+    expect(dialog().className).not.toContain("max-h-[calc(100dvh-4rem)]");
     const toggle = dialog().querySelector<HTMLElement>(
       'button[aria-label="Expand"]'
     );
@@ -256,6 +260,8 @@ describe("New issue dialog", () => {
     await click(toggle);
     expect(dialog().className).not.toContain("top-[12dvh]");
     expect(dialog().className).toContain("-translate-y-1/2");
+    expect(dialog().className).toContain("max-h-[calc(100dvh-4rem)]");
+    expect(dialog().className).not.toContain("max-h-[calc(88dvh-2rem)]");
   });
 
   it("hides the Labels and Parent chips when there is nothing to pick", async () => {

@@ -81,7 +81,11 @@ afterEach(() => {
 
 type Handlers = {
   onStatusChange?: (id: string, status: string) => void;
-  onJiraStatusChange?: (id: string, jiraStatusId: string) => void;
+  onJiraStatusChange?: (
+    id: string,
+    jiraStatusId: string,
+    projectId: string
+  ) => void;
 };
 
 function StatusCell({
@@ -163,7 +167,7 @@ describe("issue list status cell", () => {
     ).find((o) => o.textContent?.includes("In review"));
     if (!option) throw new Error("no In review option");
     await click(option);
-    expect(onJiraStatusChange).toHaveBeenCalledWith("i1", "11");
+    expect(onJiraStatusChange).toHaveBeenCalledWith("i1", "11", ROW.projectId);
     expect(onStatusChange).not.toHaveBeenCalled();
   });
 

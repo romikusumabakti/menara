@@ -330,13 +330,9 @@ function GlobalIssuesClient({
   // Synced rows of a project whose link pushes pick a Jira status, as on
   // the issue page.
   const jiraStatusMaps = useQuery(getJiraStatusMapsQuery()).data;
-  const projectOf = React.useMemo(
-    () => new Map(rows.map((r) => [r.id, r.projectId])),
-    [rows]
-  );
   const onJiraStatusChange = React.useCallback(
-    (id: string, jiraStatusId: string) => {
-      const map = jiraStatusMaps?.[projectOf.get(id) ?? ""];
+    (id: string, jiraStatusId: string, projectId: string) => {
+      const map = jiraStatusMaps?.[projectId];
       mutate(
         {
           type: "patch",
@@ -347,7 +343,7 @@ function GlobalIssuesClient({
         t("statusUpdated")
       );
     },
-    [jiraStatusMaps, mutate, projectOf, t]
+    [jiraStatusMaps, mutate, t]
   );
 
   const onPriorityChange = React.useCallback(

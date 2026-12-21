@@ -13,6 +13,7 @@ import {
   TypeIcon,
 } from "@/components/issues-board";
 import { LabelChips } from "@/components/label-ui";
+import { PriorityIcon } from "@/components/priority-icon";
 import { RelativeTime } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
 import {
@@ -66,7 +67,11 @@ function StatusCell({
   issue: GlobalIssue;
   statusMap: JiraStatusMapEntry[] | undefined;
   onStatusChange: (id: string, status: Status) => void;
-  onJiraStatusChange?: (id: string, jiraStatusId: string) => void;
+  onJiraStatusChange?: (
+    id: string,
+    jiraStatusId: string,
+    projectId: string
+  ) => void;
 }) {
   if (!statusMap?.length || !issue.jiraStatusName || !onJiraStatusChange) {
     return (
@@ -92,7 +97,9 @@ function StatusCell({
     <JiraStatusSelect
       value={issue.jiraStatusId}
       statusMap={statusMap}
-      onChange={(jiraStatusId) => onJiraStatusChange(issue.id, jiraStatusId)}
+      onChange={(jiraStatusId) =>
+        onJiraStatusChange(issue.id, jiraStatusId, issue.projectId)
+      }
       trigger={{
         render: (
           <Button
@@ -151,7 +158,11 @@ export function issueTableColumns({
   /** projectId → its Jira link's status map (only links that push). */
   jiraStatusMaps?: Record<string, JiraStatusMapEntry[]>;
   /** A Jira status picked for a synced row, by its Jira status id. */
-  onJiraStatusChange?: (id: string, jiraStatusId: string) => void;
+  onJiraStatusChange?: (
+    id: string,
+    jiraStatusId: string,
+    projectId: string
+  ) => void;
 }): DataTableColumnDef<GlobalIssue>[] {
   const secondary = { ...SECONDARY_WIDTH, showFrom: secondaryFrom };
   const environment: DataTableColumnDef<GlobalIssue> = {
@@ -266,7 +277,11 @@ export function issueTableColumns({
       id: "priority",
       accessorKey: "priority",
       header: ({ column }) => (
-        <DataTableColumnHeader column={column} title={t("columnPriority")} />
+        <DataTableColumnHeader
+          column={column}
+          title={t("columnPriority")}
+          icon={<PriorityIcon priority="high" decorative />}
+        />
       ),
       cell: ({ row }) => (
         <PrioritySelect

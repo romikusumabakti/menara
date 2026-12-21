@@ -2,8 +2,9 @@
 # Started by menara-updater@%i.path, and once at boot (enabled through
 # multi-user.target): that run records a run cut off by the reboot as
 # interrupted, rolls back a Postgres upgrade it cut off, and applies a
-# request written before it, then exits at once when there is none. The script takes its own lock and consumes the request,
-# so neither start repeats a run.
+# request written before it, then exits at once when there is none. The
+# script takes its own lock and consumes the request, so neither start
+# repeats a run.
 #
 # The script is this instance's own copy (install.sh puts it there; each
 # successful run installs the one of the release it updated to).

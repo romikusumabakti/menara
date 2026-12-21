@@ -1717,6 +1717,43 @@ describe("update.sh and a Postgres major upgrade", () => {
     expect(t.calls().slice(before)).toEqual([]);
   });
 
+  it("a boot run whose marker cannot be removed ends rollbackFailed", () => {
+    const t = setup({ stateful: major });
+    killMidLoad(t);
+    rmSync(marker(t));
+    mkdirSync(join(marker(t), "x"), { recursive: true });
+    t.request(updateTo("1.3.0"));
+    expect(t.run().status).toBe(1);
+    expect(t.status()).toMatchObject({
+      step: "rollback",
+      state: "failed",
+      code: "rollbackFailed",
+    });
+    expect(existsSync(marker(t))).toBe(true);
+    // No retry loop: the request waits for an operator.
+    expect(existsSync(join(t.updates, "request.json"))).toBe(true);
+    expect(t.logs().join("\n")).toContain("could not be removed");
+  });
+
+  it("a boot run refuses a previous.env with an extra line", () => {
+    const t = setup({ stateful: major });
+    const before = killMidLoad(t);
+    const previous = join(t.updater, "previous.env");
+    writeFileSync(
+      previous,
+      `${readFileSync(previous, "utf8")}POSTGRES_PASSWORD=x\n`
+    );
+    const env = t.readEnv();
+    expect(t.run().status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "failed",
+      code: "rollbackFailed",
+    });
+    expect(t.readEnv()).toBe(env);
+    expect(t.calls().slice(before)).toEqual([]);
+    expect(existsSync(marker(t))).toBe(true);
+  });
+
   it("TERM during a boot recovery keeps the marker", () => {
     const t = setup({ stateful: major });
     killMidLoad(t);
@@ -1776,7 +1813,8 @@ describe("update.sh and a Postgres major upgrade", () => {
     t.request(restoreOf("1.3.0"));
     const result = t.run({ STUB_SNAPSHOT: "restore" });
     expect(result.status, result.stderr).toBe(0);
-    expect(t.dockerCalls()).toEqual([
+    expect(t.dockerCalls().map(step)).toEqual([
+      "disk",
       "docker compose run --rm --no-deps app menara backup run --trigger restore [1.2.0]",
       "docker compose pull [1.3.0]",
       "docker compose stop app terminal [1.3.0]",
@@ -1792,6 +1830,43 @@ describe("update.sh and a Postgres major upgrade", () => {
     expect(t.readEnv().split("\n")).toContain(pgLine("1.3.0", major));
     expect(highWater(t).split("\n")).toContain(pgLine("1.3.0", major));
     expect(existsSync(marker(t))).toBe(false);
+  });
+
+  it("a restore that raises the postgres major commits it once the data is loaded", () => {
+    const t = setup({ stateful: major });
+    t.request(restoreOf("1.3.0"));
+    expect(t.run({ STUB_HEALTH_FAIL_VERSION: "1.3.0" }).status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "failed",
+      code: "restoreFailed",
+    });
+    expect(t.readEnv().split("\n")).toContain(pgLine("1.3.0", major));
+    expect(highWater(t).split("\n")).toContain(pgLine("1.3.0", major));
+    expect(existsSync(marker(t))).toBe(false);
+    // The next (boot) run leaves the new major alone.
+    const status = readFileSync(t.statusPath, "utf8");
+    const before = t.calls().length;
+    expect(t.run().status).toBe(0);
+    expect(t.calls().slice(before)).toEqual([]);
+    expect(readFileSync(t.statusPath, "utf8")).toBe(status);
+    expect(t.readEnv().split("\n")).toContain(pgLine("1.3.0", major));
+  });
+
+  it("a restore that raises the postgres major needs disk room for it", () => {
+    const t = setup({ stateful: major });
+    t.request(restoreOf("1.3.0"));
+    expect(t.run({ STUB_DISK: "1000000 1000" }).status).toBe(1);
+    expect(t.status()).toMatchObject({
+      action: "restore",
+      step: "backup",
+      state: "refused",
+      code: "insufficientDisk",
+    });
+    // Nothing was stopped, backed up or pinned.
+    expect(t.dockerCalls().map(step)).toEqual(["disk"]);
+    expect(t.readEnv()).toBe(t.env);
+    expect(existsSync(marker(t))).toBe(false);
+    expect(existsSync(join(t.updater, "previous.env"))).toBe(false);
   });
 
   it("a restore that raises the postgres major keeps the marker when it fails", () => {

@@ -667,7 +667,10 @@ restore_refused() {
 
 # After `menara restore` ran, the data is no longer the previous version's,
 # so nothing is rolled back: the restore version is started again and the run
-# fails with restoreFailed (the safety backup in the status undoes it).
+# fails with restoreFailed (the safety backup in the status undoes it). A
+# restore that moved Postgres to a newer major committed it (high-water
+# raised, marker gone) as soon as `menara restore` succeeded, so writes on the
+# new major are never dropped by a later rollback to the old cluster.
 restore_failed() { # <failed step>
   log "$1 failed after the restore started; starting version $version again"
   compose_up || log "Menara did not come back up"
@@ -847,9 +850,14 @@ recover_upgrade() {
   finish failed rollbackFailed
 }
 
+# 1 when the marker is still there afterwards.
 clear_marker() {
   if [ -e "$marker" ] || [ -L "$marker" ]; then
-    rm -f "$marker" || log "postgres: $marker could not be removed"
+    rm -f "$marker" 2>/dev/null || true
+  fi
+  if [ -e "$marker" ] || [ -L "$marker" ]; then
+    log "postgres: $marker could not be removed"
+    return 1
   fi
 }
 
@@ -886,7 +894,9 @@ upgrade_postgres() { # <version> <pin file>
   # A failure to raise the high-water would let a later rollback start the
   # old major on stale data, so it rolls back now instead.
   raise_stateful POSTGRES_IMAGE "$(env_value POSTGRES_IMAGE)" || rollback postgresUpgrade
-  clear_marker
+  # Committed: a marker that cannot go is an operator case (a rollback would
+  # fail on it too), not a reason to leave the new major.
+  clear_marker || finish failed updaterError
   log "postgres: the old cluster /var/lib/postgresql/$pg_old/docker is kept; remove it by hand once you no longer need it"
 }
 
@@ -929,7 +939,14 @@ restore() {
   # The backup's release pins a newer Postgres major: the restore loads into
   # its empty cluster, and the old one stays for a rollback.
   pg_raise=0
-  if postgres_major_up "$pin_backup"; then pg_raise=1; fi
+  if postgres_major_up "$pin_backup"; then
+    pg_raise=1
+    set_step backup
+    if ! postgres_disk_room; then
+      log "postgres: not enough free disk for a second cluster"
+      abort refused insufficientDisk
+    fi
+  fi
 
   # Taken by the running images, before anything changes.
   backup restore
@@ -963,19 +980,22 @@ restore() {
   elif [ "$rc" -ne 0 ]; then
     restore_failed restore
   fi
+  if [ "$pg_raise" = 1 ]; then
+    # The data is in the new major's cluster now: committed, so a later
+    # failure is restoreFailed on the new major, never a silent return to
+    # the old cluster. As in upgrade_postgres, a commit that fails rolls back
+    # to the images (and the untouched cluster) from before the restore.
+    restore_invoked=0
+    raise_stateful POSTGRES_IMAGE "$(env_value POSTGRES_IMAGE)" ||
+      rollback postgresUpgrade
+    restore_invoked=1
+    clear_marker || restore_failed restore
+    log "postgres: the old cluster /var/lib/postgresql/$pg_old/docker is kept; remove it by hand once you no longer need it"
+  fi
   set_step up
   compose_up || restore_failed up
   set_step health
   healthy "$version" || restore_failed health
-  if [ "$pg_raise" = 1 ]; then
-    # As in upgrade_postgres: without the raised high-water a later rollback
-    # could start the old major on its stale cluster, so this rolls back to
-    # the images (and the untouched cluster) from before the restore.
-    raise_stateful POSTGRES_IMAGE "$(env_value POSTGRES_IMAGE)" ||
-      { restore_invoked=0; rollback postgresUpgrade; }
-    clear_marker
-    log "postgres: the old cluster /var/lib/postgresql/$pg_old/docker is kept; remove it by hand once you no longer need it"
-  fi
   restored=1
 
   if [ -n "$continue_to" ]; then

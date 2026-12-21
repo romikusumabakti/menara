@@ -569,7 +569,8 @@ type Outcome = {
  */
 export async function runInstanceBackup(
   trigger: BackupTrigger,
-  overrides: Partial<BackupDeps> = {}
+  overrides: Partial<BackupDeps> = {},
+  opts: { keepLocal?: boolean } = {}
 ): Promise<BackupResult> {
   const deps: BackupDeps = { ...defaultDeps(), ...overrides };
   let release: (() => Promise<void>) | null;
@@ -583,7 +584,7 @@ export async function runInstanceBackup(
   }
   if (!release) return ALREADY_RUNNING;
   try {
-    return await runLocked(trigger, deps);
+    return await runLocked(trigger, deps, opts);
   } finally {
     await release().catch((e) =>
       deps.log(`backupUnlockFailed: ${describe(e)}`)
@@ -605,7 +606,8 @@ async function declaredLocation(deps: BackupDeps): Promise<"s3" | "local"> {
 
 async function runLocked(
   trigger: BackupTrigger,
-  deps: BackupDeps
+  deps: BackupDeps,
+  opts: { keepLocal?: boolean }
 ): Promise<BackupResult> {
   const { recorder, log } = deps;
   const startedAt = deps.now();
@@ -642,10 +644,10 @@ async function runLocked(
 
   const outcome = await backUp(
     deps,
-    trigger,
     startedAt,
     destination,
-    destinationError
+    destinationError,
+    trigger === "restore" || opts.keepLocal === true
   ).catch(
     (error): Outcome => ({
       status: "failed",
@@ -707,10 +709,10 @@ async function runLocked(
 /** Stages, uploads and applies retention; never records the row itself. */
 async function backUp(
   deps: BackupDeps,
-  trigger: BackupTrigger,
   startedAt: Date,
   destination: BackupDestination | null,
-  destinationError: BackupError | null
+  destinationError: BackupError | null,
+  safety: boolean
 ): Promise<Outcome> {
   const { log } = deps;
   const name = backupName(startedAt, deps.runSuffix(), deps.version);
@@ -771,7 +773,6 @@ async function backUp(
     };
   }
 
-  const safety = trigger === "restore";
   const markSafety = async () => {
     if (!safety) return;
     await writeFile(join(dir, SAFETY_MARKER), "").catch((e) =>

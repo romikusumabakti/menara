@@ -444,6 +444,33 @@ describe("runInstanceBackup", () => {
     expect(remote.uploads).not.toContain(`${PREFIX}.safety`);
   });
 
+  it("keepLocal on an update-trigger S3 backup keeps a marked local copy", async () => {
+    const remote = memoryStore();
+    const result = await runInstanceBackup(
+      "update",
+      deps({ destination: destination(remote.store) }),
+      { keepLocal: true }
+    );
+    const localKey = "test/2026-11-09T193005.000Z-abc123-1.2.3/";
+    expect(result).toMatchObject({
+      status: "succeeded",
+      location: "s3",
+      localObjectKey: localKey,
+    });
+    expect(await filesUnder(join(root, localKey.slice(0, -1)))).toContain(
+      ".safety"
+    );
+  });
+
+  it("an update-trigger S3 backup without keepLocal drops the local copy", async () => {
+    const remote = memoryStore();
+    const result = await runInstanceBackup(
+      "update",
+      deps({ destination: destination(remote.store) })
+    );
+    expect(result.localObjectKey).toBeNull();
+  });
+
   it("keeps the newest safety backup outside the local count of 3", async () => {
     const complete = async (name: string, safety = false) => {
       await mkdir(join(root, "test", name), { recursive: true });
@@ -737,12 +764,36 @@ describe("runInstanceBackup", () => {
 });
 
 describe("menara backup run arguments", () => {
-  it("defaults to a manual trigger and accepts --trigger", async () => {
+  it("defaults to a manual trigger and accepts --trigger and --keep-local", async () => {
     const { parseBackupArgs } = await import("@/scripts/cli/backup");
-    expect(parseBackupArgs(["run"])).toBe("manual");
-    expect(parseBackupArgs(["run", "--trigger", "update"])).toBe("update");
-    expect(parseBackupArgs(["run", "--trigger", "restore"])).toBe("restore");
+    const manual = { trigger: "manual", keepLocal: false };
+    expect(parseBackupArgs(["run"])).toEqual(manual);
+    expect(parseBackupArgs(["run", "--trigger", "update"])).toEqual({
+      trigger: "update",
+      keepLocal: false,
+    });
+    expect(parseBackupArgs(["run", "--trigger", "restore"])).toEqual({
+      trigger: "restore",
+      keepLocal: false,
+    });
+    const keep = { trigger: "update", keepLocal: true };
+    expect(
+      parseBackupArgs(["run", "--trigger", "update", "--keep-local"])
+    ).toEqual(keep);
+    expect(
+      parseBackupArgs(["run", "--keep-local", "--trigger", "update"])
+    ).toEqual(keep);
+    expect(parseBackupArgs(["run", "--keep-local"])).toEqual({
+      trigger: "manual",
+      keepLocal: true,
+    });
+    expect(parseBackupArgs(["run", "--keep-local", "--keep-local"])).toBeNull();
+    expect(
+      parseBackupArgs(["run", "--trigger", "update", "--trigger", "manual"])
+    ).toBeNull();
+    expect(parseBackupArgs(["run", "--trigger"])).toBeNull();
     expect(parseBackupArgs(["run", "--trigger", "nightly"])).toBeNull();
+    expect(parseBackupArgs(["run", "--bogus"])).toBeNull();
     expect(parseBackupArgs(["list"])).toBeNull();
     expect(parseBackupArgs([])).toBeNull();
   });

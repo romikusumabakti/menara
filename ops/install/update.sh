@@ -382,9 +382,9 @@ fetch_asset() { # <version> <asset> <sha256> <file>
   fi
 }
 
-# 0: valid, pin file written, release_min_from and release_min_restore set and the assets in
-# $work/v<version>/; 1: download failed; 2: not published (HTTP 404);
-# 3: invalid release.json or asset.
+# 0: valid, pin file written, release_min_from and release_min_restore set
+# and the assets in $work/v<version>/; 1: download failed;
+# 2: not published (HTTP 404); 3: invalid release.json or asset.
 load_release() { # <version> <pin file>
   file=$work/release-$1.json
   log "release v$1: downloading release.json"

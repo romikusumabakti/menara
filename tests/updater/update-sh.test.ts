@@ -650,8 +650,14 @@ describe("update.sh", () => {
       minRestore: { "2.0.0": "1.0.0" },
     });
     t.request(restoreOf("1.2.0"));
-    t.run();
-    expect(t.status().code).not.toBe("belowMinFrom");
+    const result = t.run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(t.status()).toMatchObject({
+      state: "succeeded",
+      restored: true,
+      version: "1.2.0",
+    });
+    expect(t.readEnv()).toContain("MENARA_VERSION=2.0.0");
     expect(t.dockerCalls()).toContain(
       "docker compose run --rm --no-deps app menara restore local:menara/2026-11-08T023000.000Z-a1b2c3-1.2.0/ [1.2.0]"
     );

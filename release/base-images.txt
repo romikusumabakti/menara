@@ -3,12 +3,16 @@
 # with the tag afterwards. Raise a tag here (never `latest`) to ship a newer
 # image line.
 #
-# Raise a major only together with an updater guard against downgrades: a
-# failed update rolls back to the previous image on the same data volume.
-# - valkey stays on 8: Valkey 9 writes RDB format 80, which 8 cannot load.
-# - garage stays below v2.5.0: v2.5.0 says a node must not be downgraded once
-#   upgraded.
-# - postgres stays on 18: 19 needs pg_upgrade or dump and restore.
+# The updater never runs an older stateful image on its volume (the
+# high-water in .updater/stateful.env), and it moves a Postgres major by dump
+# and restore. An update.sh from before that guard can still roll a failed
+# update back to an older image, so these holds stay until every instance
+# updates through the guarded release (N), as follows:
+# - valkey stays on 8 until N+1: Valkey 9 writes RDB format 80, which 8 cannot
+#   load.
+# - garage stays below v2.5.0 until N+1: v2.5.0 says a node must not be
+#   downgraded once upgraded.
+# - postgres stays on 18 until N+2: 19 needs the dump and restore upgrade.
 postgres=docker.io/library/postgres:18
 valkey=docker.io/valkey/valkey:8-alpine
 garage=docker.io/dxflrs/garage:v2.4.1

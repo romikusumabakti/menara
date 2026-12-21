@@ -184,6 +184,46 @@ Admin › Instance handles updates, backups and branding from then on. The
 updater migrates the database first and rolls the images back if the new
 version fails to start.
 
+### Stateful images and Postgres upgrades
+
+Postgres, Valkey and Garage keep data on their volumes, and a newer version
+may write files an older one can't read. So the updater never runs an older
+stateful image on its volume. It records the highest `POSTGRES_IMAGE`,
+`VALKEY_IMAGE` and `GARAGE_IMAGE` ever run in `.updater/stateful.env`, and a
+rollback or a restore changes only the app (and `compose.yaml`), never those
+three images. A release declares `minFrom` in `release.json`: an update from an
+older version is refused. `minRestore` gates restores the same way; `minFrom`
+gates updates only.
+
+A release that raises the Postgres major moves the data by dump and restore:
+
+1. The updater stops the app and terminal, then checks that the disk has room
+   for a second cluster. If not, it refuses with `insufficientDisk` and starts
+   the app again.
+2. It takes a pre-update backup that stays on the host.
+3. The new Postgres starts on its own empty `<major>/docker` directory in the
+   volume, and a database-only load fills it.
+4. It then runs `migrate`, brings the stack up and waits for health.
+
+Downtime is the backup plus the load. If anything fails, the updater rolls
+back to the old major with its data untouched (`postgresUpgradeFailed`). The
+old `<major>/docker` directory stays after a successful upgrade; remove it by
+hand once you no longer need to roll back, for example
+`docker run --rm -v <instance>_postgres:/v alpine rm -rf /v/18`.
+
+While an upgrade runs, `.updater/postgres-upgrade.pending` marks it. If the
+host stops mid-upgrade, the updater's next run rolls it back and the status
+shows the update as rolled back (interrupted). That includes a restore that
+raised the major: restoring a backup from a newer release can raise the
+Postgres major, and the new major is committed only once its data is loaded.
+
+`app`, `migrate` and `terminal` set `init: true` so `TERM` stops one-off
+containers. Docker has an init built in; Podman needs `catatonit` installed.
+
+`--adopt` and `--migrate-from` refuse a volume written by another Postgres
+major (root-level and `data/` layouts included). `--migrate-from` also refuses
+a Valkey or Garage newer than the release pins.
+
 ## The `menara` CLI
 
 The image puts the CLI on `PATH` as `menara`. On a server run it with

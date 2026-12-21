@@ -1191,14 +1191,15 @@ describe("install.sh --migrate-from --dry-run", () => {
     expect(failed.stdout).not.toContain("==> Install dir");
   });
 
-  for (const [key, service, older, newer] of [
+  const stateful: [string, "valkey" | "garage", string, string][] = [
     ["VALKEY_IMAGE", "valkey", "8.1.4-alpine", "9.2.2-alpine"],
     ["GARAGE_IMAGE", "garage", "v2.4.0", "v2.6.1"],
-  ]) {
+  ];
+  for (const [key, service, older, newer] of stateful) {
     it(`refuses an old ${key} newer than the release's`, () => {
       const env = oldEnv().replace(
         new RegExp(`^${key}=.*$`, "m"),
-        `${key}=${image(IMAGE_NAMES[service as keyof typeof IMAGE_NAMES], newer)}`
+        `${key}=${image(IMAGE_NAMES[service], newer)}`
       );
       const m = migrateSetup(env);
       writeFileSync(

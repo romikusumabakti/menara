@@ -14,6 +14,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { CopyButton } from "@/components/copy-button";
+import { IssueTitleField } from "@/components/issue-title-field";
 import {
   type AssignableUser,
   type IssueType,
@@ -261,7 +262,7 @@ function IssueDetailView({
     serverLabelsRef.current = ids;
     if (pendingLabelsRef.current === 0) setLabelIds(ids);
   }, [issueLabelKey]);
-  const titleRef = React.useRef<HTMLInputElement>(null);
+  const titleRef = React.useRef<HTMLTextAreaElement>(null);
   // The title row (the compact header shows once it scrolls out) and the
   // sections that header jumps to.
   const titleRowRef = React.useRef<HTMLElement>(null);
@@ -754,21 +755,14 @@ function IssueDetailView({
           <div className="flex items-start gap-3">
             <h1 className="min-w-0 flex-1 text-xl font-semibold break-words">
               {canEdit ? (
-                <input
+                <IssueTitleField
                   ref={titleRef}
                   aria-label={tIssues("titleLabel")}
                   value={title}
-                  onChange={(e) => onTitleChange(e.target.value)}
+                  onChange={onTitleChange}
                   onBlur={(e) => saveText("title", e.currentTarget.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      e.currentTarget.blur();
-                    }
-                  }}
+                  onEnter={() => titleRef.current?.blur()}
                   placeholder={t("titlePlaceholder")}
-                  maxLength={300}
-                  className="w-full min-w-0 rounded-sm bg-transparent font-[inherit] outline-none placeholder:text-muted-foreground/70 focus-visible:ring-3 focus-visible:ring-ring/50"
                 />
               ) : (
                 issue.title

@@ -13,6 +13,7 @@ import {
   StatusProperty,
   TypeProperty,
 } from "@/components/issue-property-trigger";
+import { IssueTitleField } from "@/components/issue-title-field";
 import type { IssueType, Priority, Status } from "@/components/issues-board";
 import type { EditorHandle } from "@/components/knowledge-editor";
 import { MarkdownEditor } from "@/components/markdown-editor";
@@ -175,7 +176,7 @@ function IssueCreateForm({
   onCreated: () => void;
 }) {
   const t = useTranslations("issues");
-  const titleRef = React.useRef<HTMLInputElement>(null);
+  const titleRef = React.useRef<HTMLTextAreaElement>(null);
   const descriptionRef = React.useRef<EditorHandle>(null);
   const createMoreId = React.useId();
 
@@ -300,14 +301,14 @@ function IssueCreateForm({
           column and leaves the editor's block handle (32px) room in the
           inline-start margin: overflow-y-auto clips anything outside it. */}
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto ps-8 pe-5 py-3">
-        <input
+        <IssueTitleField
           ref={titleRef}
           aria-label={t("titleLabel")}
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={setTitle}
+          onEnter={() => descriptionRef.current?.focus()}
           placeholder={t("titlePlaceholder")}
-          maxLength={300}
-          className="w-full rounded-sm bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground/70 focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="text-xl font-semibold"
         />
         <MarkdownEditor
           ref={descriptionRef}

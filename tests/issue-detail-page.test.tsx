@@ -158,7 +158,7 @@ async function mount(props: Partial<Props> = {}) {
 }
 
 const titleInput = () =>
-  document.querySelector('input[aria-label="Title"]') as HTMLInputElement;
+  document.querySelector('textarea[aria-label="Title"]') as HTMLTextAreaElement;
 const editorDom = () => document.querySelector(".ProseMirror") as HTMLElement;
 const editor = () => (editorDom() as HTMLElement & { editor: Editor }).editor;
 const sidebar = () =>
@@ -183,7 +183,7 @@ async function typeTitle(value: string) {
   await act(async () => {
     input.focus();
     const setter = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      HTMLTextAreaElement.prototype,
       "value"
     )?.set;
     setter?.call(input, value);
@@ -288,7 +288,7 @@ describe("issue page layout", () => {
   it("keeps the title's save status beside the title, reserving no row under it", async () => {
     await mount();
     const input = document.querySelector(
-      'input[aria-label="Title"]'
+      'textarea[aria-label="Title"]'
     ) as HTMLElement;
     const status = document.querySelector(
       '[data-slot="save-status"][data-field="title"]'
@@ -950,7 +950,9 @@ describe("comment composer", () => {
   it("posts a comment written in the editor", async () => {
     addComment.mockResolvedValue({ success: true });
     await mount();
-    expect(document.querySelector("textarea")).toBeNull();
+    expect(
+      document.querySelector('textarea:not([aria-label="Title"])')
+    ).toBeNull();
     await write("Looks good");
     await ctrlEnter();
     expect(addComment).toHaveBeenCalledWith(

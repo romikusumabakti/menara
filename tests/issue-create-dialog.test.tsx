@@ -123,7 +123,7 @@ async function mount(props: Partial<DialogProps> = {}) {
 
 const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement;
 const titleInput = () =>
-  dialog().querySelector('input[aria-label="Title"]') as HTMLInputElement;
+  dialog().querySelector('textarea[aria-label="Title"]') as HTMLTextAreaElement;
 const createButton = () =>
   Array.from(dialog().querySelectorAll("button")).find(
     (b) => b.textContent === "Create issue"
@@ -155,7 +155,7 @@ async function setTitle(value: string) {
   const input = titleInput();
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      HTMLTextAreaElement.prototype,
       "value"
     )?.set;
     setter?.call(input, value);
@@ -276,6 +276,15 @@ describe("New issue dialog", () => {
       parentId: PARENT,
       labelIds: [LABEL],
     });
+  });
+
+  it("Enter in the summary moves focus to the description", async () => {
+    await mount();
+    await setTitle("Refund email missing");
+    titleInput().focus();
+    await keyDown(titleInput(), { key: "Enter" });
+    expect(createIssue).not.toHaveBeenCalled();
+    expect(editorDom().contains(document.activeElement)).toBe(true);
   });
 
   it("Enter in the title does not create; Ctrl/⌘+Enter in the description does", async () => {

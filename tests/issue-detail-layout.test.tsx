@@ -202,7 +202,7 @@ async function mount(props: Partial<Props> = {}) {
 const bar = () =>
   document.querySelector('[data-slot="issue-compact-bar"]') as HTMLElement;
 const titleInput = () =>
-  document.querySelector('input[aria-label="Title"]') as HTMLInputElement;
+  document.querySelector('textarea[aria-label="Title"]') as HTMLTextAreaElement;
 const composer = () =>
   document.querySelector('[data-slot="comment-composer"]') as HTMLElement;
 const editors = () =>
@@ -465,6 +465,26 @@ describe("header and sidebar cleanup", () => {
     expect(headings).toHaveLength(1);
     expect(headings[0]?.contains(titleInput())).toBe(true);
     expect(headings[0]?.textContent).not.toContain("SHOP-12");
+  });
+
+  it("a 300-character unbroken title wraps inside the main column", async () => {
+    const title = "A".repeat(300);
+    await mount({
+      issue: issueFixture({ title, jiraKey: "ACME-9" }),
+      jiraUrl: "https://acme.atlassian.net/browse/ACME-9",
+    });
+    const h1 = document.querySelector("h1") as HTMLElement;
+    expect(titleInput().value).toBe(title);
+    expect(titleInput().className).toContain("break-words");
+    expect(h1.className).toContain("min-w-0");
+    const link = [...document.querySelectorAll("a")].find(
+      (a) => a.textContent?.trim() === "Open in Jira"
+    );
+    expect(link).toBeDefined();
+    expect(h1.compareDocumentPosition(link as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    expect(link?.parentElement).toBe(h1.parentElement);
   });
 
   it("read-only, the title text is the h1", async () => {

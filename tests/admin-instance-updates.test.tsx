@@ -220,6 +220,31 @@ describe("Admin → Instance → Updates", () => {
     expect(button(t.update)?.disabled).toBe(true);
   });
 
+  it("shows the database upgrade step only in a Postgres major upgrade", async () => {
+    await render(
+      data({
+        status: status({ step: "postgresUpgrade", postgresUpgrade: true }),
+      })
+    );
+    const steps = [...container.querySelectorAll("li[data-step]")];
+    expect(steps.map((s) => s.getAttribute("data-step"))).toEqual([
+      "validate",
+      "backup",
+      "pull",
+      "postgresUpgrade",
+      "migrate",
+      "up",
+      "health",
+      "done",
+    ]);
+    expect(
+      container
+        .querySelector("li[data-step='postgresUpgrade']")
+        ?.getAttribute("data-state")
+    ).toBe("active");
+    expect(container.textContent).toContain(t.steps.postgresUpgrade);
+  });
+
   it("shows the rolled-back message by code", async () => {
     await render(
       data({

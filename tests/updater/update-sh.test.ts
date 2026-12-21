@@ -51,12 +51,18 @@ case "$*" in
   "compose run --rm migrate") step=migrate ;;
   "compose up -d --wait --wait-timeout 180") step=up ;;
   "compose stop app terminal") step=stop ;;
+  "compose up -d --wait --wait-timeout 180 postgres") step=pgup ;;
+  "compose run --rm --no-deps --entrypoint sh postgres -c "*) step=disk ;;
+  "compose run --rm --no-deps app menara restore --database-only "*) step=pgload ;;
   "compose run --rm --no-deps app menara restore "*) step=restore ;;
   *) echo "unexpected docker call" >&2; exit 99 ;;
 esac
 if [ "$step" = "\${STUB_SNAPSHOT:-}" ]; then
   cp updates/status.json "$STUB_STATE/snapshot.json"
   cp ./.env "$STUB_STATE/snapshot.env"
+  if [ -f .updater/postgres-upgrade.pending ]; then
+    cp .updater/postgres-upgrade.pending "$STUB_STATE/snapshot.marker"
+  fi
 fi
 # A request written while this run is busy.
 if [ "$step" = up ] && [ -n "\${STUB_NEW_REQUEST:-}" ] && [ ! -e "$STUB_STATE/new-request" ]; then
@@ -93,6 +99,7 @@ case $step in
     if [ -n "\${STUB_BACKUP_NO_LOCAL:-}" ]; then local_key=null; else local_key='"menara/2026-11-09T100000.000Z-abcdef-'"$v"'/"'; fi
     echo '{"id":"0195f0c2-0000-7abc-8def-0123456789ab","status":"succeeded","location":"s3","objectKey":"menara-backups/menara/2026-11-09T100000.000Z-abcdef-'"$v"'/","localObjectKey":'"$local_key"',"errorCode":null}' ;;
   up) printf '%s' "$v" > "$STUB_STATE/deployed" ;;
+  disk) printf '%s\\n' "\${STUB_DISK:-1000 100000000}" ;;
 esac
 exit 0
 `;
@@ -1331,6 +1338,43 @@ describe("update.sh and stateful images", () => {
     }
   );
 
+  it("TERM mid-migrate rolls back with newer stateful pins kept", () => {
+    const t = setup({ stateful: newer });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_KILL: "migrate" }).status).not.toBe(0);
+    expect(t.status()).toMatchObject({
+      step: "rollback",
+      state: "rolled_back",
+      code: "interrupted",
+    });
+    const env = t.readEnv().split("\n");
+    expect(env).toContain("MENARA_VERSION=1.2.0");
+    expect(env).toContain(pinLine("POSTGRES_IMAGE", "postgres", "1.2.0"));
+    expect(env).toContain(pinLine("VALKEY_IMAGE", "valkey", "1.3.0", newer));
+    expect(env).toContain(pinLine("GARAGE_IMAGE", "garage", "1.3.0", newer));
+    expect(highWater(t)).toBe(`${statefulLines("1.3.0", newer).join("\n")}\n`);
+  });
+
+  it("never pins a stateful image when its tags cannot be compared", () => {
+    // awk that prints nothing for tag_cmp with the target's valkey (a failed
+    // compare must not count as "not older").
+    const t = setup({ stateful: newer });
+    writeFileSync(
+      join(t.bin, "awk"),
+      `#!/bin/sh\ncase "$*" in *'split(a, p, ".")'*'a=9.2.2'*|*'a=9.2.2'*'split(a, p, ".")'*) exit 0 ;; esac\nexec ${REAL_AWK} "$@"\n`,
+      { mode: 0o755 }
+    );
+    t.request(updateTo("1.3.0"));
+    expect(t.run().status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "rolled_back",
+      code: "updaterError",
+    });
+    expect(t.readEnv()).toBe(t.env);
+    expect(t.dockerCalls().map((c) => c.split(" ")[2])).not.toContain("pull");
+    expect(highWater(t)).toBe(`${statefulLines("1.2.0").join("\n")}\n`);
+  });
+
   it("tag_cmp orders versions numerically", () => {
     // 9.10.0 is newer than 9.9.0 (a string order would say otherwise).
     const target: StatefulTags = { "1.3.0": { valkey: "9.9.0-alpine" } };
@@ -1351,6 +1395,201 @@ describe("update.sh and stateful images", () => {
     expect(t.logs().join("\n")).toContain(
       "valkey: keeping 9.10.0-alpine; the target pins 9.9.0-alpine"
     );
+  });
+});
+
+describe("update.sh and a Postgres major upgrade", () => {
+  // 1.3.0 moves postgres from 18 to 19.
+  const major: StatefulTags = { "1.3.0": { postgres: "19" } };
+  const pgLine = (version: string, stateful: StatefulTags = {}) =>
+    `POSTGRES_IMAGE=${pinOf("postgres", version, stateful)}`;
+  const highWater = (t: ReturnType<typeof setup>) =>
+    readFileSync(join(t.updater, "stateful.env"), "utf8");
+  const marker = (t: ReturnType<typeof setup>) =>
+    join(t.updater, "postgres-upgrade.pending");
+  const BACKUP =
+    "docker compose run --rm --no-deps app menara backup run --trigger update --keep-local [1.2.0]";
+  const step = (c: string) =>
+    c.startsWith(
+      "docker compose run --rm --no-deps --entrypoint sh postgres -c "
+    )
+      ? "disk"
+      : c;
+
+  it("upgrades postgres across a major", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    const result = t.run({ STUB_SNAPSHOT: "pgup" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(t.dockerCalls().map(step)).toEqual([
+      "docker compose stop app terminal [1.2.0]",
+      "disk",
+      BACKUP,
+      "docker compose pull [1.3.0]",
+      "docker compose up -d --wait --wait-timeout 180 postgres [1.3.0]",
+      "docker compose run --rm --no-deps app menara restore --database-only local:menara/2026-11-09T100000.000Z-abcdef-1.2.0/ [1.3.0]",
+      "docker compose run --rm migrate [1.3.0]",
+      "docker compose up -d --wait --wait-timeout 180 [1.3.0]",
+    ]);
+    // Written before the new Postgres first starts.
+    expect(readFileSync(join(t.state, "snapshot.marker"), "utf8")).toBe(
+      "from=1.2.0\n"
+    );
+    const during = updateStatusSchema.parse(
+      JSON.parse(readFileSync(join(t.state, "snapshot.json"), "utf8"))
+    );
+    expect(during).toMatchObject({
+      step: "postgresUpgrade",
+      state: "running",
+      postgresUpgrade: true,
+    });
+    expect(t.status()).toMatchObject({
+      state: "succeeded",
+      code: null,
+      postgresUpgrade: true,
+    });
+    // The upgrade backup is not a restore's safety backup.
+    expect(t.status().safetyBackup).toBeUndefined();
+    expect(t.readEnv().split("\n")).toContain(pgLine("1.3.0", major));
+    expect(highWater(t).split("\n")).toContain(pgLine("1.3.0", major));
+    expect(existsSync(marker(t))).toBe(false);
+    expect(t.logs().join("\n")).toContain(
+      "postgres: the old cluster /var/lib/postgresql/18/docker is kept; remove it by hand once you no longer need it"
+    );
+    expectNoSecrets(t);
+  });
+
+  it.each([
+    ["the load fails", { STUB_FAIL: "pgload" }, "postgresUpgradeFailed"],
+    [
+      "the new postgres does not start",
+      { STUB_FAIL: "pgup" },
+      "postgresUpgradeFailed",
+    ],
+    ["migrate fails", { STUB_FAIL: "migrate" }, "migrateFailed"],
+    ["health fails", { STUB_HEALTH_FAIL_VERSION: "1.3.0" }, "healthFailed"],
+    ["TERM interrupts the load", { STUB_KILL: "pgload" }, "interrupted"],
+  ])("rolls back to the old postgres when %s", (_name, env, code) => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(t.run(env).status).not.toBe(0);
+    expect(t.status()).toMatchObject({
+      step: "rollback",
+      state: "rolled_back",
+      code,
+    });
+    expect(t.readEnv()).toBe(t.env);
+    expect(t.readEnv().split("\n")).toContain(pgLine("1.2.0"));
+    expect(highWater(t).split("\n")).toContain(pgLine("1.2.0"));
+    expect(existsSync(marker(t))).toBe(false);
+    expect(t.dockerCalls().at(-1)).toBe(
+      "docker compose up -d --wait --wait-timeout 180 [1.2.0]"
+    );
+  });
+
+  it("keeps the marker when the rollback fails too", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(
+      t.run({ STUB_FAIL: "pgload", STUB_HEALTH_FAIL_VERSION: "1.2.0" }).status
+    ).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "failed",
+      code: "rollbackFailed",
+    });
+    expect(readFileSync(marker(t), "utf8")).toBe("from=1.2.0\n");
+  });
+
+  it.each([
+    ["without disk room", "1000000 1000"],
+    ["when the disk probe is unreadable", "garbage"],
+    ["when the probe numbers overflow", "1 1000000000000000000000"],
+  ])("refuses the upgrade %s", (_name, disk) => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_DISK: disk }).status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "refused",
+      code: "insufficientDisk",
+    });
+    const calls = t.dockerCalls().map(step);
+    expect(calls).toEqual([
+      "docker compose stop app terminal [1.2.0]",
+      "disk",
+      // Menara back up before the run ends.
+      "docker compose up -d --wait --wait-timeout 180 [1.2.0]",
+    ]);
+    expect(t.readEnv()).toBe(t.env);
+    expect(existsSync(marker(t))).toBe(false);
+    expect(existsSync(join(t.updater, "previous.env"))).toBe(false);
+  });
+
+  it("requires room for 1.5 times the cluster plus 1 GiB", () => {
+    const fits = setup({ stateful: major });
+    fits.request(updateTo("1.3.0"));
+    expect(fits.run({ STUB_DISK: "2000000 4048576" }).status).toBe(0);
+    const short = setup({ stateful: major });
+    short.request(updateTo("1.3.0"));
+    expect(short.run({ STUB_DISK: "2000000 4048575" }).status).toBe(1);
+    expect(short.status()).toMatchObject({ code: "insufficientDisk" });
+  });
+
+  it.each([
+    ["has no local copy", { STUB_BACKUP_NO_LOCAL: "1" }],
+    ["fails", { STUB_FAIL: "backup" }],
+  ])("aborts the upgrade when the backup %s", (_name, env) => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(t.run(env).status).toBe(1);
+    expect(t.status()).toMatchObject({ state: "failed", code: "backupFailed" });
+    expect(t.dockerCalls().map(step)).toEqual([
+      "docker compose stop app terminal [1.2.0]",
+      "disk",
+      BACKUP,
+      "docker compose up -d --wait --wait-timeout 180 [1.2.0]",
+    ]);
+    expect(t.readEnv()).toBe(t.env);
+    expect(existsSync(marker(t))).toBe(false);
+    expect(existsSync(join(t.updater, "previous.env"))).toBe(false);
+  });
+
+  it("a stop failure brings Menara back without pinning", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_FAIL: "stop" }).status).toBe(1);
+    expect(t.status()).toMatchObject({ state: "failed", code: "stopFailed" });
+    expect(t.dockerCalls()).toEqual([
+      "docker compose stop app terminal [1.2.0]",
+      "docker compose up -d --wait --wait-timeout 180 [1.2.0]",
+    ]);
+    expect(t.readEnv()).toBe(t.env);
+  });
+
+  it("TERM during the upgrade backup brings Menara back", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_KILL: "backup" }).status).not.toBe(0);
+    expect(t.status()).toMatchObject({ state: "failed", code: "interrupted" });
+    expect(t.dockerCalls().at(-1)).toBe(
+      "docker compose up -d --wait --wait-timeout 180 [1.2.0]"
+    );
+    expect(t.readEnv()).toBe(t.env);
+  });
+
+  it("a same-major postgres patch takes the normal path", () => {
+    const patch: StatefulTags = { "1.3.0": { postgres: "18.1" } };
+    const t = setup({ stateful: patch });
+    t.request(updateTo("1.3.0"));
+    const result = t.run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(t.dockerCalls()).toEqual([
+      "docker compose run --rm --no-deps app menara backup run --trigger update [1.2.0]",
+      "docker compose pull [1.3.0]",
+      "docker compose run --rm migrate [1.3.0]",
+      "docker compose up -d --wait --wait-timeout 180 [1.3.0]",
+    ]);
+    expect(highWater(t).split("\n")).toContain(pgLine("1.3.0", patch));
+    expect(t.status().postgresUpgrade).toBeUndefined();
   });
 });
 

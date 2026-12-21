@@ -94,6 +94,8 @@ export const UPDATE_STEPS = [
   "backup",
   "pull",
   "restore",
+  // Only in an update that moves Postgres to a newer major.
+  "postgresUpgrade",
   "migrate",
   "up",
   "health",
@@ -119,6 +121,7 @@ export const UPDATE_STATUS_CODES = [
   "belowMinFrom",
   "downgrade",
   "backupTooNew",
+  "insufficientDisk",
   // failed: nothing was changed (download) or the pre-update/restore backup failed
   "releaseUnavailable",
   "backupFailed",
@@ -128,6 +131,9 @@ export const UPDATE_STATUS_CODES = [
   "migrateFailed",
   "upFailed",
   "healthFailed",
+  // rolled_back: the new Postgres major did not start or load the dump; the
+  // old cluster runs again
+  "postgresUpgradeFailed",
   // rolled_back: `menara restore` refused (exit 3) before any write
   "restoreChecksumMismatch",
   "restoreKeyMismatch",
@@ -172,6 +178,8 @@ export const updateStatusSchema = z.object({
    * the update to the newer running version (which may still roll back).
    */
   restored: z.boolean().optional(),
+  /** An update that moves Postgres to a newer major (step postgresUpgrade). */
+  postgresUpgrade: z.boolean().optional(),
   /** The backup a restore took first (trigger `restore`), to undo it. */
   safetyBackup: z
     .object({

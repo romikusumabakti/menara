@@ -17,6 +17,13 @@
 # pins written to .env (update, rollback, restore) first keeps the high-water
 # of any stateful image it would move backward.
 #
+# postgres:<major> keeps its cluster in /var/lib/postgresql/<major>/docker, so
+# an update to a newer major starts an empty cluster beside the old one on the
+# same volume and loads a dump into it; the old cluster stays as it was, which
+# is what a rollback goes back to. .updater/postgres-upgrade.pending marks such
+# an update from before the new Postgres first starts until its high-water is
+# raised (or a rollback succeeded).
+#
 # Trust boundary: <dir>/updates is writable by the app (gid 1001), so the
 # request is untrusted. It is read once, accepted only as the exact canonical
 # single line lib/updates/request.ts writes (no JSON parser on the host), and
@@ -50,6 +57,12 @@ REQUESTED_RE='"requestedBy":"[A-Za-z0-9_-]{1,64}","requestedAt":"[0-9]{4}-[0-9]{
 IMAGE_KEYS='MENARA_IMAGE:app POSTGRES_IMAGE:postgres VALKEY_IMAGE:valkey GARAGE_IMAGE:garage IMGPROXY_IMAGE:imgproxy CADDY_IMAGE:caddy'
 # The images whose data must never be opened by an older one.
 STATEFUL_KEYS='POSTGRES_IMAGE VALKEY_IMAGE GARAGE_IMAGE'
+# Run by `sh` in a one-off postgres container: "<used KiB> <free KiB>" of the
+# Postgres volume.
+# shellcheck disable=SC2016 # expanded by the container's sh
+PG_SPACE='u=$(du -sk /var/lib/postgresql) && f=$(df -Pk /var/lib/postgresql | tail -n 1) && set -- $f && echo "${u%%[!0-9]*} $4"'
+# A Postgres major upgrade needs free room for 1.5 times the volume plus 1 GiB.
+PG_SPACE_MARGIN_KIB=1048576
 # The release assets pinned with the images, by sha256 in release.json.
 RELEASE_ASSETS='compose.yaml update.sh'
 NL='
@@ -142,6 +155,7 @@ write_status() { # <state> [code]
           "$(json_or_null "$safety_id")" "$safety_location" "$safety_key"
       fi &&
       if [ "$restored" = 1 ]; then printf '"restored":true,'; fi &&
+      if [ "$pg_upgrade" = 1 ]; then printf '"postgresUpgrade":true,'; fi &&
       printf '"logTail":%s}\n' "$(log_tail_json)"
   } >"$tmp" || ! grep -q '"logTail":\[.*\]}$' "$tmp" ||
     ! chmod 0640 "$tmp"; then
@@ -178,7 +192,8 @@ refuse() { finish refused "$1"; }
 # HUP) in the middle of a run still recovers, with signals ignored meanwhile:
 # - after `menara restore` ran: start the restore version again, restoreFailed;
 # - after the previous lines were recorded: put them back (rolled_back);
-# - before: nothing changed, failed.
+# - before: nothing changed, failed (app and terminal started again when a
+#   Postgres upgrade had stopped them).
 # Then a request written during the run is picked up by a fresh run.
 # shellcheck disable=SC2317,SC2329 # invoked by the EXIT trap (SC2317 before 0.11)
 on_exit() {
@@ -201,6 +216,7 @@ on_exit() {
     elif [ "$pinned" = 1 ]; then
       record_final failed rollbackFailed
     else
+      start_stopped
       record_final failed "$code"
     fi
   fi
@@ -506,7 +522,8 @@ raise_stateful() { # <key> <pin>
   high=$(env_value "$1" "$stateful")
   new_v=$(tag_version "$2") || return 1
   high_v=$(tag_version "$high") || return 1
-  if [ "$(tag_cmp "$new_v" "$high_v")" -lt 0 ] || [ "$2" = "$high" ]; then return 0; fi
+  c=$(tag_cmp "$new_v" "$high_v") && [ -n "$c" ] || return 1
+  if [ "$c" -lt 0 ] || [ "$2" = "$high" ]; then return 0; fi
   tmp=$(mktemp "$updater/.stateful.XXXXXX") || return 1
   if ! awk -F= -v k="$1" -v l="$1=$2" '$1 == k { print l; next } { print }' \
     "$stateful" >"$tmp"; then
@@ -526,7 +543,10 @@ raise_pulled() {
     raise_stateful "$key" "$(env_value "$key")" || return 1
   done
   pg_pin=$(env_value POSTGRES_IMAGE)
-  if [ "$(pg_major "$pg_pin")" = "$(pg_major "$(env_value POSTGRES_IMAGE "$stateful")")" ]; then
+  pg_new=$(pg_major "$pg_pin") || return 1
+  pg_high=$(pg_major "$(env_value POSTGRES_IMAGE "$stateful")") || return 1
+  c=$(tag_cmp "$pg_new" "$pg_high") && [ -n "$c" ] || return 1
+  if [ "$c" -eq 0 ]; then
     raise_stateful POSTGRES_IMAGE "$pg_pin" || return 1
   fi
 }
@@ -542,7 +562,11 @@ filter_pins() { # <pin file>
     high=$(env_value "$key" "$stateful")
     high_v=$(tag_version "$high") || return 1
     want_v=$(tag_version "$want") || want_v=
-    if [ -z "$want_v" ] || [ "$(tag_cmp "$want_v" "$high_v")" -lt 0 ]; then
+    c=-1
+    if [ -n "$want_v" ]; then
+      c=$(tag_cmp "$want_v" "$high_v") && [ -n "$c" ] || return 1
+    fi
+    if [ "$c" -lt 0 ]; then
       log "$(service_of "$key"): keeping $(pin_tag "$high"); the target pins $(pin_tag "$want" || echo none)"
       printf '%s=%s\n' "$key" "$high" >>"$keep" || return 1
     fi
@@ -582,14 +606,31 @@ healthy() { # <expected version>
 compose_up() { run_logged docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT"; }
 
 # Puts previous.env and compose.yaml.prev back and starts them; 0 when that
-# version is healthy.
+# version is healthy. A Postgres upgrade's marker goes only then: the old
+# cluster runs again.
 restore_previous() {
   log "putting the previous images and compose.yaml back"
   step=rollback
   write_status running
   filter_pins "$previous" && apply_env_lines "$previous" &&
     install_compose "$compose_prev" && compose_up &&
-    healthy "$(env_value MENARA_VERSION)"
+    healthy "$(env_value MENARA_VERSION)" && clear_marker
+}
+
+# App and terminal stopped for a Postgres upgrade, before anything was
+# pinned: start them again on the unchanged pins.
+start_stopped() {
+  if [ "$stopped" = 1 ]; then
+    stopped=0
+    log "starting Menara again; nothing was changed"
+    compose_up || log "Menara did not come back up"
+  fi
+}
+
+# finish, with app and terminal started again first.
+abort() { # <state> [code]
+  start_stopped
+  finish "$@"
 }
 
 # Ends the run after a failed step: rolled_back, or rollbackFailed.
@@ -636,18 +677,18 @@ refresh_updater() { # <version>
   fi
 }
 
-# Steps 5-10: record, pin, pull, migrate, up, health; rollback on failure.
-pin_and_start() { # <version> <pin file>
-  record_previous
-  # After a restore, previous.env now holds the restored version: from here a
-  # failure rolls back to it (never to the images from before the restore).
-  restore_invoked=0
+# Steps 5-7: pin and pull; rollback on failure.
+pin_and_pull() { # <version> <pin file>
   set_step pull
   filter_pins "$2"
   apply_env_lines "$2"
   install_compose "$work/v$1/compose.yaml"
   run_logged docker compose pull || rollback pull
   raise_pulled
+}
+
+# Steps 8-10: migrate, up, health; rollback on failure.
+start_pinned() { # <version>
   set_step migrate
   run_logged docker compose run --rm migrate || rollback migrate
   set_step up
@@ -656,23 +697,32 @@ pin_and_start() { # <version> <pin file>
   healthy "$1" || rollback health
 }
 
+# Steps 5-10: record, pin, pull, migrate, up, health; rollback on failure.
+pin_and_start() { # <version> <pin file>
+  record_previous
+  # After a restore, previous.env now holds the restored version: from here a
+  # failure rolls back to it (never to the images from before the restore).
+  restore_invoked=0
+  pin_and_pull "$@"
+  start_pinned "$1"
+}
+
 # `run --no-deps`: a one-shot app container must never start `migrate` (its
 # dependency) against the live database.
-backup() { # <trigger>
+backup() { # <trigger> [--keep-local]
   set_step backup
-  if ! run_logged docker compose run --rm --no-deps app menara backup run --trigger "$1"; then
+  if ! run_logged docker compose run --rm --no-deps app menara backup run --trigger "$@"; then
     code=$(sed -n 's/.*"errorCode":"\([A-Za-z0-9_]*\)".*/\1/p' "$work/out" | tail -n 1)
     if [ -n "$code" ]; then log "backup error code: $code"; fi
-    finish failed backupFailed
+    abort failed backupFailed
   fi
 }
 
-# The pre-restore backup, so the UI can offer to undo the restore. Its local
-# copy (localObjectKey, always kept for trigger `restore`) is what the status
-# names: undoing a restore must not depend on the restored database's
-# destination settings. The CLI's result line is checked like any other
-# untrusted JSON; 1 when it is unusable or has no local copy.
-remember_safety_backup() {
+# The local copy (localObjectKey) named by the backup CLI's result line in
+# $work/out, checked like any other untrusted JSON: sets backup_id (empty
+# when unusable) and backup_key; 1 when the line is unusable or has no local
+# copy.
+local_backup() {
   grep -E '^\{"id":' "$work/out" | tail -n 1 >"$work/backup.json"
   one_line_json "$work/backup.json" 4096 || return 1
   id=$(json_str id "$work/backup.json") || id=
@@ -682,10 +732,101 @@ remember_safety_backup() {
   matches "$key" "$OBJECT_KEY_RE" || return 1
   case $key in local:*) return 1 ;; esac
   matches "$id" '[A-Za-z0-9_-]{1,64}' || id=
-  safety_id=$id
+  backup_id=$id
+  backup_key=$key
+}
+
+# The pre-restore backup, so the UI can offer to undo the restore. Its local
+# copy (always kept for trigger `restore`) is what the status names: undoing
+# a restore must not depend on the restored database's destination settings.
+remember_safety_backup() {
+  local_backup || return 1
+  safety_id=$backup_id
   safety_location=local
-  safety_key=$key
-  log "safety backup: local:$key"
+  safety_key=$backup_key
+  log "safety backup: local:$backup_key"
+}
+
+# 0 when the target pins a newer Postgres major than .env (pg_old, pg_new).
+postgres_major_up() { # <pin file>
+  pg_old=$(pg_major "$(env_value POSTGRES_IMAGE)") || return 1
+  pg_new=$(pg_major "$(env_value POSTGRES_IMAGE "$1")") || return 1
+  if ! c=$(tag_cmp "$pg_new" "$pg_old") || [ -z "$c" ]; then
+    log "postgres: the majors $pg_old and $pg_new could not be compared"
+    finish failed updaterError
+  fi
+  [ "$c" -gt 0 ]
+}
+
+# The Postgres volume has room for a second cluster: free >= 1.5 x used +
+# 1 GiB. 1 when not, or when the probe's output is unusable.
+postgres_disk_room() {
+  run_logged docker compose run --rm --no-deps --entrypoint sh postgres -c "$PG_SPACE" ||
+    return 1
+  space=$(grep -Ex '[0-9]{1,15} [0-9]{1,15}' "$work/out" | tail -n 1)
+  if [ -z "$space" ]; then
+    log "postgres: the disk probe printed no usable sizes"
+    return 1
+  fi
+  used=${space% *}
+  free=${space#* }
+  need=$((used * 3 / 2 + PG_SPACE_MARGIN_KIB))
+  log "postgres: volume uses $used KiB, $free KiB free, $need KiB needed"
+  [ "$free" -ge "$need" ]
+}
+
+# The marker for the boot run: an upgrade from <from> may have left a
+# half-loaded new cluster. Complete or not at all.
+write_marker() {
+  tmp=$(mktemp "$updater/.marker.XXXXXX") || return 1
+  if ! printf 'from=%s\n' "$from" >"$tmp" || ! mv -f "$tmp" "$marker"; then
+    rm -f "$tmp"
+    log "postgres: $marker could not be written"
+    return 1
+  fi
+}
+
+clear_marker() {
+  if [ -e "$marker" ] || [ -L "$marker" ]; then
+    rm -f "$marker" || log "postgres: $marker could not be removed"
+  fi
+}
+
+# An update to a newer Postgres major: app and terminal stop before the
+# backup (nothing is written after the dump), whose local copy is loaded into
+# the new major's empty cluster; any failure from the pins on rolls back to
+# the old major and its untouched cluster.
+upgrade_postgres() { # <version> <pin file>
+  log "postgres: upgrading from major $pg_old to $pg_new"
+  set_step backup
+  stopped=1
+  run_logged docker compose stop app terminal || abort failed stopFailed
+  if ! postgres_disk_room; then
+    log "postgres: not enough free disk for a second cluster"
+    abort refused insufficientDisk
+  fi
+  backup update --keep-local
+  if ! local_backup; then
+    log "upgrade backup: no usable local copy"
+    abort failed backupFailed
+  fi
+  upgrade_key=$backup_key
+  log "upgrade backup: local:$upgrade_key"
+  record_previous
+  stopped=0
+  write_marker || rollback postgresUpgrade
+  pin_and_pull "$@"
+  set_step postgresUpgrade
+  run_logged docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" postgres ||
+    rollback postgresUpgrade
+  run_logged docker compose run --rm --no-deps app menara restore --database-only "local:$upgrade_key" ||
+    rollback postgresUpgrade
+  start_pinned "$1"
+  # A failure to raise the high-water would let a later rollback start the
+  # old major on stale data, so it rolls back now instead.
+  raise_stateful POSTGRES_IMAGE "$(env_value POSTGRES_IMAGE)" || rollback postgresUpgrade
+  clear_marker
+  log "postgres: the old cluster /var/lib/postgresql/$pg_old/docker is kept; remove it by hand once you no longer need it"
 }
 
 update() {
@@ -693,8 +834,13 @@ update() {
   need_release "$version" "$pin" releaseNotFound
   if older "$from" "$release_min_from"; then refuse belowMinFrom; fi
   if older "$version" "$from"; then refuse downgrade; fi
-  backup update
-  pin_and_start "$version" "$pin"
+  if postgres_major_up "$pin"; then
+    pg_upgrade=1
+    upgrade_postgres "$version" "$pin"
+  else
+    backup update
+    pin_and_start "$version" "$pin"
+  fi
   refresh_updater "$version"
   step="done"
   finish succeeded
@@ -799,6 +945,8 @@ final=0
 pinned=0
 restore_invoked=0
 restored=0
+pg_upgrade=0
+stopped=0
 caught=
 work=
 request=$updates/request.json
@@ -808,6 +956,7 @@ updater=$dir/.updater
 previous=$updater/previous.env
 compose_prev=$updater/compose.yaml.prev
 stateful=$updater/stateful.env
+marker=$updater/postgres-upgrade.pending
 
 if [ -L "$updater" ] || { [ -e "$updater" ] && [ ! -d "$updater" ]; }; then
   die "$updater is not a directory"

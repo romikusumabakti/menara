@@ -296,11 +296,15 @@ function VersionCard({ data }: { data: InstanceUpdatesData }) {
   );
 }
 
-/** The steps shown for a run, in order; rollback only once it happens. */
+/**
+ * The steps shown for a run, in order; the database upgrade only in a
+ * Postgres major upgrade, rollback only once it happens.
+ */
 function stepsOf(status: Status): (typeof UPDATE_STEPS)[number][] {
   return UPDATE_STEPS.filter(
     (s) =>
       (s !== "restore" || status.action === "restore") &&
+      (s !== "postgresUpgrade" || status.postgresUpgrade === true) &&
       (s !== "rollback" ||
         status.step === "rollback" ||
         status.state === "rolled_back")

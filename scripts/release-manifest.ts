@@ -3,7 +3,7 @@
 //   bun scripts/release-manifest.ts --version 1.2.0 \
 //     --app ghcr.io/romikusumabakti/menara:1.2.0@sha256:… \
 //     --images base-images.env --min-from release/min-from.txt \
-//     --assets ops/install --out release.json
+//     --min-restore release/min-restore.txt --assets ops/install --out release.json
 //
 // --images holds `<key>=<ref>@sha256:…` lines for the non-app images;
 // --assets is the dir of the release assets the updater pins with the images
@@ -44,11 +44,13 @@ export const IMAGE_RE =
 export function buildReleaseManifest({
   version,
   minFrom,
+  minRestore,
   images,
   assets,
 }: {
   version: string;
   minFrom: string;
+  minRestore: string;
   images: Record<ImageKey, string>;
   assets: Record<ReleaseAsset, string>;
 }): string {
@@ -60,6 +62,14 @@ export function buildReleaseManifest({
   }
   if (compareVersions(minFrom, version) > 0) {
     throw new Error(`minFrom ${minFrom} is newer than version ${version}`);
+  }
+  if (!VERSION_RE.test(minRestore)) {
+    throw new Error(`minRestore ${minRestore} is not X.Y.Z or X.Y.Z-beta.N`);
+  }
+  if (compareVersions(minRestore, version) > 0) {
+    throw new Error(
+      `minRestore ${minRestore} is newer than version ${version}`
+    );
   }
   const pinned = {} as Record<ImageKey, string>;
   for (const key of IMAGE_KEYS) {
@@ -88,6 +98,7 @@ export function buildReleaseManifest({
   const text = JSON.stringify({
     version,
     minFrom,
+    minRestore,
     images: pinned,
     assets: sums,
     notesUrl: `${RELEASE_URL}/v${version}`,
@@ -137,6 +148,7 @@ function main(argv: string[]): number {
       app: { type: "string" },
       images: { type: "string" },
       "min-from": { type: "string" },
+      "min-restore": { type: "string" },
       assets: { type: "string" },
       out: { type: "string" },
     },
@@ -144,9 +156,18 @@ function main(argv: string[]): number {
   });
   const { version, app, images, assets, out } = values;
   const minFromFile = values["min-from"];
-  if (!version || !app || !images || !minFromFile || !assets || !out) {
+  const minRestoreFile = values["min-restore"];
+  if (
+    !version ||
+    !app ||
+    !images ||
+    !minFromFile ||
+    !minRestoreFile ||
+    !assets ||
+    !out
+  ) {
     console.error(
-      "Usage: bun scripts/release-manifest.ts --version X.Y.Z --app <ref> --images <file> --min-from <file> --assets <dir> --out <file>"
+      "Usage: bun scripts/release-manifest.ts --version X.Y.Z --app <ref> --images <file> --min-from <file> --min-restore <file> --assets <dir> --out <file>"
     );
     return 1;
   }
@@ -154,6 +175,7 @@ function main(argv: string[]): number {
     const text = buildReleaseManifest({
       version,
       minFrom: readFileSync(minFromFile, "utf8").trim(),
+      minRestore: readFileSync(minRestoreFile, "utf8").trim(),
       images: {
         ...parseImageLines(readFileSync(images, "utf8")),
         app,

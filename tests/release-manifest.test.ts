@@ -44,11 +44,12 @@ describe("buildReleaseManifest", () => {
     const text = buildReleaseManifest({
       version: "1.2.0",
       minFrom: "0.1.0",
+      minRestore: "0.1.0",
       images: IMAGES,
       assets: ASSETS,
     });
     expect(text).toBe(
-      `{"version":"1.2.0","minFrom":"0.1.0","images":{"app":"${IMAGES.app}","postgres":"${IMAGES.postgres}","valkey":"${IMAGES.valkey}","garage":"${IMAGES.garage}","imgproxy":"${IMAGES.imgproxy}","caddy":"${IMAGES.caddy}"},"assets":{"compose.yaml":"${ASSETS["compose.yaml"]}","update.sh":"${ASSETS["update.sh"]}"},"notesUrl":"https://github.com/romikusumabakti/menara/releases/tag/v1.2.0"}`
+      `{"version":"1.2.0","minFrom":"0.1.0","minRestore":"0.1.0","images":{"app":"${IMAGES.app}","postgres":"${IMAGES.postgres}","valkey":"${IMAGES.valkey}","garage":"${IMAGES.garage}","imgproxy":"${IMAGES.imgproxy}","caddy":"${IMAGES.caddy}"},"assets":{"compose.yaml":"${ASSETS["compose.yaml"]}","update.sh":"${ASSETS["update.sh"]}"},"notesUrl":"https://github.com/romikusumabakti/menara/releases/tag/v1.2.0"}`
     );
     expect(text).not.toContain("\n");
     expect(text).not.toContain("\\");
@@ -61,6 +62,7 @@ describe("buildReleaseManifest", () => {
     const text = buildReleaseManifest({
       version: "1.3.0-beta.2",
       minFrom: "0.1.0",
+      minRestore: "0.1.0",
       images: {
         ...IMAGES,
         app: `ghcr.io/romikusumabakti/menara:1.3.0-beta.2@${digest("a")}`,
@@ -83,6 +85,7 @@ describe("buildReleaseManifest", () => {
       buildReleaseManifest({
         version: "1.2.0",
         minFrom: "0.1.0",
+        minRestore: "0.1.0",
         images: { ...IMAGES, postgres: ref },
         assets: ASSETS,
       })
@@ -95,6 +98,7 @@ describe("buildReleaseManifest", () => {
       buildReleaseManifest({
         version: "1.2.0",
         minFrom: "0.1.0",
+        minRestore: "0.1.0",
         images: rest as typeof IMAGES,
         assets: ASSETS,
       })
@@ -108,8 +112,38 @@ describe("buildReleaseManifest", () => {
     ["a minFrom above the version", "1.2.0", "1.3.0"],
   ])("rejects %s", (_label, version, minFrom) => {
     expect(() =>
-      buildReleaseManifest({ version, minFrom, images: IMAGES, assets: ASSETS })
+      buildReleaseManifest({
+        version,
+        minFrom,
+        minRestore: "0.1.0",
+        images: IMAGES,
+        assets: ASSETS,
+      })
     ).toThrow();
+  });
+
+  it("rejects a minRestore that is not a release version", () => {
+    expect(() =>
+      buildReleaseManifest({
+        version: "1.2.0",
+        minFrom: "0.1.0",
+        minRestore: "x",
+        images: IMAGES,
+        assets: ASSETS,
+      })
+    ).toThrow("minRestore x is not X.Y.Z or X.Y.Z-beta.N");
+  });
+
+  it("rejects a minRestore newer than the version", () => {
+    expect(() =>
+      buildReleaseManifest({
+        version: "1.2.0",
+        minFrom: "0.1.0",
+        minRestore: "1.3.0",
+        images: IMAGES,
+        assets: ASSETS,
+      })
+    ).toThrow("minRestore 1.3.0 is newer than version 1.2.0");
   });
 
   it.each([
@@ -121,6 +155,7 @@ describe("buildReleaseManifest", () => {
       buildReleaseManifest({
         version: "1.2.0",
         minFrom: "0.1.0",
+        minRestore: "0.1.0",
         images: IMAGES,
         assets: assets as typeof ASSETS,
       })
@@ -132,6 +167,7 @@ describe("buildReleaseManifest", () => {
       buildReleaseManifest({
         version: "1.2.1",
         minFrom: "0.1.0",
+        minRestore: "0.1.0",
         images: IMAGES,
         assets: ASSETS,
       })
@@ -171,6 +207,7 @@ describe("bun scripts/release-manifest.ts", () => {
         .join("\n")
     );
     writeFileSync(join(root, "min-from.txt"), "0.1.0\n");
+    writeFileSync(join(root, "min-restore.txt"), "0.1.0\n");
     const assets = join(root, "assets");
     mkdirSync(assets);
     writeFileSync(join(assets, "compose.yaml"), "services: {}\n");
@@ -188,6 +225,8 @@ describe("bun scripts/release-manifest.ts", () => {
         join(root, "images.env"),
         "--min-from",
         join(root, "min-from.txt"),
+        "--min-restore",
+        join(root, "min-restore.txt"),
         "--assets",
         assets,
         "--out",
@@ -202,6 +241,7 @@ describe("bun scripts/release-manifest.ts", () => {
       `${buildReleaseManifest({
         version: "1.2.0",
         minFrom: "0.1.0",
+        minRestore: "0.1.0",
         images: IMAGES,
         assets: {
           "compose.yaml": sha("services: {}\n"),
@@ -227,6 +267,7 @@ describe("bun scripts/release-manifest.ts", () => {
     roots.push(root);
     writeFileSync(join(root, "images.env"), "postgres=postgres:18\n");
     writeFileSync(join(root, "min-from.txt"), "0.1.0\n");
+    writeFileSync(join(root, "min-restore.txt"), "0.1.0\n");
     const result = spawnSync(
       "bun",
       [
@@ -239,6 +280,8 @@ describe("bun scripts/release-manifest.ts", () => {
         join(root, "images.env"),
         "--min-from",
         join(root, "min-from.txt"),
+        "--min-restore",
+        join(root, "min-restore.txt"),
         "--assets",
         "ops/install",
         "--out",
@@ -248,6 +291,12 @@ describe("bun scripts/release-manifest.ts", () => {
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/postgres/);
+  });
+
+  it("ships minRestore 0.1.0", () => {
+    expect(readFileSync("release/min-restore.txt", "utf8").trim()).toBe(
+      "0.1.0"
+    );
   });
 
   it("ships minFrom 0.1.0", () => {

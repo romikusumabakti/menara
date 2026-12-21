@@ -148,6 +148,7 @@ jobs:
             --app "$IMAGE:$VERSION@$DIGEST" \
             --images base-images.env \
             --min-from release/min-from.txt \
+            --min-restore release/min-restore.txt \
             --assets ops/install \
             --out release.json
 

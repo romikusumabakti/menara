@@ -486,6 +486,23 @@ describe("get_issue", () => {
     );
   });
 
+  it("returns the Jira status name of a mirrored issue, and omits it otherwise", async () => {
+    const cores = fakeCores();
+    cores.getIssueDetail.mockResolvedValue(detail({ jiraStatusName: "UAT" }));
+    const mirroredResult = await getIssueTool(
+      contextFor(cores),
+      "BETA-45",
+      null
+    );
+    expect(mirroredResult).toMatchObject({
+      ok: true,
+      data: { status: "open", jiraStatus: "UAT" },
+    });
+    cores.getIssueDetail.mockResolvedValue(detail({ jiraStatusName: null }));
+    const plain = await getIssueTool(contextFor(cores), "BETA-45", null);
+    expect(plain.ok && "jiraStatus" in plain.data).toBe(false);
+  });
+
   it("returns assignee, reporter and comment authors as person refs", async () => {
     const cores = fakeCores();
     cores.getIssueDetail.mockResolvedValue(

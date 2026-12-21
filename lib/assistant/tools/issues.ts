@@ -341,6 +341,7 @@ function detailData(
     project: projectKey,
     title: text(issue.title),
     status: issue.status,
+    jiraStatus: issue.jiraStatusName,
     type: issue.type,
     priority: issue.priority,
     estimate: issue.estimate,

@@ -18,6 +18,8 @@ Commands:
   migrate [--adopt]   Apply pending database migrations
   backup run [--trigger schedule|manual|update|restore]
                       Back up the instance to its S3 destination (or local)
+  backup fetch <objectKey>
+                      Copy an S3 backup into the local backups dir
   restore <objectKey> Restore an instance backup (the host updater runs it)
   seed demo [--print-passwords] [--force]
                       Fictional demo data and one test account per role (beta)

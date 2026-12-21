@@ -12,6 +12,7 @@ import {
 } from "@/lib/instance-backup/manifest";
 import {
   type BackupSource,
+  fetchBackup,
   localBackupSource,
   PG_RESTORE_FLAGS,
   pgRestoreDatabase,
@@ -647,5 +648,107 @@ describe("staging failures", () => {
       status: "refused",
       errorCode: "restoreStagingFailed",
     });
+  });
+});
+
+describe("fetchBackup (menara backup fetch)", () => {
+  const NAME = "2026-11-09T193000.000Z-abc123-1.2.0";
+
+  /** The local test backup, uploaded to an in-memory S3 store. */
+  async function remoteBackup() {
+    const local = await localBackup();
+    const rel = local.slice("local:".length);
+    const dir = join(root, "backups", rel);
+    const { readFile } = await import("node:fs/promises");
+    const prefix = `menara-backups/${rel}`;
+    const store = memoryStore({
+      [`${prefix}database.dump`]: await readFile(join(dir, "database.dump")),
+      [`${prefix}garage/a/one.txt`]: Buffer.from("one"),
+      [`${prefix}garage/b/two.txt`]: Buffer.from("two!"),
+      [`${prefix}manifest.json`]: await readFile(join(dir, "manifest.json")),
+    });
+    return { store, prefix };
+  }
+
+  function fetchDeps(store: ObjectStore, opened: string[] = []) {
+    return {
+      openSource: async (k: string) => {
+        opened.push(k);
+        return s3BackupSource(store, k);
+      },
+      localRoot: join(root, "kept"),
+      instance: "inst",
+      log: () => {},
+    };
+  }
+
+  it("stages an S3 backup in the local backups dir, verified and restorable as local:", async () => {
+    const { store, prefix } = await remoteBackup();
+    const result = await fetchBackup(prefix, fetchDeps(store));
+    expect(result).toEqual({
+      status: "fetched",
+      localObjectKey: `inst/${NAME}/`,
+      errorCode: null,
+    });
+    expect((await readdir(join(root, "kept"))).sort()).toEqual(["inst"]);
+    const d = deps({
+      openSource: async (k) =>
+        localBackupSource(join(root, "kept"), k.slice("local:".length)),
+    });
+    expect(await runRestore(`local:${result.localObjectKey}`, d)).toMatchObject(
+      { status: "restored" }
+    );
+    expect(d.garage.objects.get("b/two.txt")?.toString()).toBe("two!");
+  });
+
+  it("refuses a local: key and a key that is not a backup folder", async () => {
+    const { store } = await remoteBackup();
+    const opened: string[] = [];
+    for (const key of [
+      `local:menara/${NAME}/`,
+      "menara-backups/menara/not-a-backup/",
+      "a/../b/",
+    ]) {
+      expect(await fetchBackup(key, fetchDeps(store, opened))).toEqual({
+        status: "failed",
+        localObjectKey: null,
+        errorCode: "restoreNotFound",
+      });
+    }
+    expect(opened).toEqual([]);
+  });
+
+  it("keeps nothing when the download does not match its manifest", async () => {
+    const { store, prefix } = await remoteBackup();
+    store.objects.set(`${prefix}database.dump`, Buffer.from("tampered"));
+    expect(await fetchBackup(prefix, fetchDeps(store))).toMatchObject({
+      status: "failed",
+      errorCode: "restoreChecksumMismatch",
+    });
+    expect(await readdir(join(root, "kept"))).toEqual([]);
+  });
+
+  it("reports a missing backup as restoreNotFound", async () => {
+    const store = memoryStore();
+    expect(
+      await fetchBackup(`menara-backups/menara/${NAME}/`, fetchDeps(store))
+    ).toMatchObject({ status: "failed", errorCode: "restoreNotFound" });
+    expect(await readdir(join(root, "kept"))).toEqual([]);
+  });
+
+  it("reuses an identical local copy and never replaces a different one", async () => {
+    const { store, prefix } = await remoteBackup();
+    const first = await fetchBackup(prefix, fetchDeps(store));
+    expect(first.status).toBe("fetched");
+    expect(await fetchBackup(prefix, fetchDeps(store))).toEqual(first);
+    const kept = join(root, "kept", "inst", NAME);
+    await writeFile(join(kept, "manifest.json"), "{}");
+    expect(await fetchBackup(prefix, fetchDeps(store))).toMatchObject({
+      status: "failed",
+      errorCode: "restoreStagingFailed",
+    });
+    const { readFile } = await import("node:fs/promises");
+    expect(await readFile(join(kept, "manifest.json"), "utf8")).toBe("{}");
+    expect(await readdir(join(root, "kept"))).toEqual(["inst"]);
   });
 });

@@ -20,14 +20,15 @@
 //  4. Swap it in: both renames in one transaction, so the live database is
 //     either the old one or the restored one. The old one is then dropped
 //     (the pre-restore safety backup is the way back).
-//  5. (Skipped with databaseOnly.) Mirror the stored files into Garage: upload every backed-up object,
-//     then delete the ones the backup does not have. Release files are not in
-//     backups (archive.ts RELEASES_PREFIX), so they are left as they are.
+//  5. (Skipped with databaseOnly.) Mirror the stored files into Garage:
+//     upload every backed-up object, then delete the ones the backup does not
+//     have. Release files are not in backups (archive.ts RELEASES_PREFIX), so
+//     they are left as they are.
 // A failure up to and including 4 is a refusal (nothing live changed); a
 // failure in 5 is `failed`.
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import postgres from "postgres";
 import { BACKUP_OBJECT_KEY_RE } from "@/lib/updates/request";
@@ -35,6 +36,7 @@ import { compareVersions } from "@/lib/version";
 import {
   filesUnder,
   LOCAL_BACKUP_ROOT,
+  parseBackupName,
   pgEnv,
   RELEASES_PREFIX,
 } from "./archive";
@@ -430,6 +432,114 @@ export async function runRestore(
     await deps.database
       .close()
       .catch((e) => log(`restoreCloseFailed: ${describe(e)}`));
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// --- Fetch -------------------------------------------------------------------
+
+export type FetchResult = {
+  status: "fetched" | "failed";
+  /** `<instance>/<name>/` in the local backups dir: restorable as `local:<key>`. */
+  localObjectKey: string | null;
+  errorCode: RestoreErrorCode | null;
+};
+
+export interface FetchDeps {
+  openSource(objectKey: string): Promise<BackupSource>;
+  /** The local backups dir (LOCAL_BACKUP_ROOT). */
+  localRoot: string;
+  /** This install's folder in it (archive.ts instanceName). */
+  instance: string;
+  /** Diagnostics (stderr in the CLI). Never given a secret. */
+  log(line: string): void;
+}
+
+/** A complete backup folder holding exactly `manifestText`'s backup. */
+async function sameBackup(dir: string, manifestText: string): Promise<boolean> {
+  const text = await readFile(join(dir, MANIFEST_FILE), "utf8").catch(
+    () => null
+  );
+  if (text !== manifestText) return false;
+  return verifyStaged(dir, parseManifest(text)).then(
+    () => true,
+    () => false
+  );
+}
+
+/**
+ * `menara backup fetch <objectKey>`: copies an S3 backup into the local
+ * backups dir as `<instance>/<name>/`, checked against its manifest like a
+ * restore checks it, so it can be restored as `local:<key>` without the
+ * database's destination settings. The host updater runs it with the running
+ * images before a restore that moves Postgres to a newer major: that restore
+ * starts on the new major's empty cluster, which has no destination to read.
+ * The copy is an ordinary local backup (local retention applies to it). An
+ * identical copy already there is reused; a different one is never replaced.
+ */
+export async function fetchBackup(
+  objectKey: string,
+  deps: FetchDeps
+): Promise<FetchResult> {
+  const staging = join(
+    deps.localRoot,
+    `.fetch-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
+  );
+  try {
+    if (
+      !BACKUP_OBJECT_KEY_RE.test(objectKey) ||
+      objectKey.startsWith("local:")
+    ) {
+      throw new RestoreError("restoreNotFound", "not an S3 backup key");
+    }
+    const name = objectKey.replace(/\/$/, "").split("/").at(-1) ?? "";
+    if (!parseBackupName(name)) {
+      throw new RestoreError("restoreNotFound", "not a backup folder");
+    }
+    const source = await step("restoreNotFound", () =>
+      deps.openSource(objectKey)
+    );
+    const text = await reading(() => source.readManifest(staging));
+    let manifest: BackupManifest;
+    try {
+      manifest = parseManifest(text);
+    } catch (error) {
+      throw new RestoreError("restoreChecksumMismatch", describe(error));
+    }
+    const dir = await reading(() => source.stage(staging));
+    await verifyStaged(dir, manifest);
+
+    const instanceDir = join(deps.localRoot, deps.instance);
+    const target = join(instanceDir, name);
+    const localObjectKey = `${deps.instance}/${name}/`;
+    await step("restoreStagingFailed", () =>
+      mkdir(instanceDir, { recursive: true })
+    );
+    try {
+      // Fails on a non-empty folder of that name: never replaced.
+      await rename(dir, target);
+    } catch (error) {
+      if (!(await sameBackup(target, text))) {
+        throw new RestoreError(
+          "restoreStagingFailed",
+          `${localObjectKey} holds another backup: ${describe(error)}`
+        );
+      }
+      deps.log(`fetch: ${localObjectKey} is already kept here`);
+    }
+    return { status: "fetched", localObjectKey, errorCode: null };
+  } catch (error) {
+    const fetchError =
+      error instanceof RestoreError
+        ? error
+        : new RestoreError("restoreStagingFailed", describe(error));
+    deps.log(fetchError.message);
+    return {
+      status: "failed",
+      localObjectKey: null,
+      errorCode: fetchError.code,
+    };
+  } finally {
     await rm(staging, { recursive: true, force: true }).catch(() => {});
   }
 }

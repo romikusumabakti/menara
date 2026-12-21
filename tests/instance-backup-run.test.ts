@@ -799,6 +799,21 @@ describe("menara backup run arguments", () => {
   });
 });
 
+describe("menara backup fetch arguments", () => {
+  it("takes exactly one S3 object key", async () => {
+    const { parseFetchArgs } = await import("@/scripts/cli/backup");
+    const key = "menara-backups/menara/2026-11-09T100000.000Z-abcdef-1.2.0/";
+    expect(parseFetchArgs(["fetch", key])).toBe(key);
+    // Already local: nothing to fetch.
+    expect(parseFetchArgs(["fetch", "local:menara/x/"])).toBeNull();
+    expect(parseFetchArgs(["fetch", "--help"])).toBeNull();
+    expect(parseFetchArgs(["fetch", "a/../b/"])).toBeNull();
+    expect(parseFetchArgs(["fetch"])).toBeNull();
+    expect(parseFetchArgs(["fetch", key, key])).toBeNull();
+    expect(parseFetchArgs(["run", key])).toBeNull();
+  });
+});
+
 describe("s3ObjectStore uploads", () => {
   type Seen = { method: string; path: string; query: Record<string, unknown> };
 

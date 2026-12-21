@@ -1,9 +1,13 @@
 // `menara backup run [--trigger schedule|manual|update|restore] [--keep-local]`: one instance
 // backup to the configured S3 connection, or local when none is chosen.
-// Prints the result as one JSON line; exits non-zero when it failed.
+// `menara backup fetch <objectKey>`: a copy of an S3 backup in the local
+// backups dir. Each prints its result as one JSON line; exits non-zero when it
+// failed.
 import type { BackupTrigger } from "@/lib/instance-backup/archive";
+import { BACKUP_OBJECT_KEY_RE } from "@/lib/updates/request";
 
 export const BACKUP_USAGE = `Usage: menara backup run [--trigger schedule|manual|update|restore] [--keep-local]
+       menara backup fetch <objectKey>
   (in the image: bun dist/cli.js backup run [--trigger …] [--keep-local])
 
 Dumps DATABASE_URL, mirrors the Garage bucket and uploads both with a
@@ -17,7 +21,15 @@ local:<localObjectKey>): the host updater undoes a failed restore or a failed
 stateful upgrade from it.
 While another backup runs, nothing is done: status "alreadyRunning", errorCode
 "backupAlreadyRunning", exit 1. id is null then, and when the run could not be
-recorded at all.`;
+recorded at all.
+
+fetch copies the S3 backup <objectKey> (menara-backups/<instance>/<name>/ on
+the destination chosen in Admin → Backups) into /var/lib/menara/backups,
+checked against its manifest. Prints one JSON line
+{status,localObjectKey,errorCode}: status "fetched" with the copy restorable
+as local:<localObjectKey>, exit 0; status "failed" with a restore error code,
+exit 1. The host updater runs it before a restore that moves Postgres to a
+newer major.`;
 
 const TRIGGERS: readonly BackupTrigger[] = [
   "schedule",
@@ -51,11 +63,58 @@ export function parseBackupArgs(args: string[]): BackupArgs | null {
   return { trigger: trigger ?? "manual", keepLocal };
 }
 
+/** The S3 key from `fetch <objectKey>`, or null for anything else. */
+export function parseFetchArgs(args: string[]): string | null {
+  const [sub, key, ...rest] = args;
+  if (sub !== "fetch" || key === undefined || rest.length > 0) return null;
+  if (key.startsWith("local:")) return null;
+  return BACKUP_OBJECT_KEY_RE.test(key) ? key : null;
+}
+
+async function runFetch(args: string[]): Promise<number> {
+  const key = parseFetchArgs(args);
+  if (key === null) {
+    console.error(BACKUP_USAGE);
+    console.log(
+      JSON.stringify({
+        status: "failed",
+        localObjectKey: null,
+        errorCode: "restoreNotFound",
+      })
+    );
+    return 1;
+  }
+  // Loaded here so `--help` needs neither a database nor SECRETS_KEY.
+  const [restore, archive, { pgClient }] = await Promise.all([
+    import("@/lib/instance-backup/restore"),
+    import("@/lib/instance-backup/archive"),
+    import("@/lib/db"),
+  ]);
+  const result = await restore.fetchBackup(key, {
+    async openSource(objectKey) {
+      try {
+        return await restore.openBackupSource(objectKey);
+      } finally {
+        // Only the destination is read from the database.
+        await pgClient()
+          .end({ timeout: 5 })
+          .catch(() => {});
+      }
+    },
+    localRoot: archive.LOCAL_BACKUP_ROOT,
+    instance: archive.instanceName(),
+    log: (line) => console.error(line),
+  });
+  console.log(JSON.stringify(result));
+  return result.status === "fetched" ? 0 : 1;
+}
+
 export async function runBackup(args: string[]): Promise<number> {
   if (args.includes("--help")) {
     console.log(BACKUP_USAGE);
     return 0;
   }
+  if (args[0] === "fetch") return runFetch(args);
   const parsed = parseBackupArgs(args);
   if (!parsed) {
     console.error(BACKUP_USAGE);

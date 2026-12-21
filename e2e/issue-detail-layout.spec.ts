@@ -109,7 +109,7 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   if (!mainBox || !barBox || !asideBox) throw new Error("no layout boxes");
   expect(Math.abs(barBox.y - mainBox.y)).toBeLessThanOrEqual(1);
   // The bar ends at the main column; the sidebar is not under it and sticks
-  // at the scroller's padding edge (24px, less its 4px -m-1).
+  // at the scroller's content edge (24px, less its 4px -m-1).
   expect(barBox.x + barBox.width).toBeLessThanOrEqual(asideBox.x);
   expect(Math.abs(asideBox.y - (mainBox.y + 24 - 4))).toBeLessThanOrEqual(1);
   expect(asideBox.y + asideBox.height).toBeLessThanOrEqual(800);
@@ -131,6 +131,25 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   await page.keyboard.press("c");
   await expect(composer).toBeFocused();
   await expect(composer).toHaveText("");
+});
+
+// A sidebar taller than the viewport scrolls on its own and keeps a 24px
+// margin under it (the test viewport is short enough to make it overflow).
+test("tall sidebar keeps a bottom margin", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await page.goto(`/en/${KEY}/issues/1`);
+  await expect(page.getByLabel("Title")).toHaveValue(TITLE);
+  const aside = page.locator('aside[aria-label="Properties"]');
+  await page
+    .locator("#main-content")
+    .evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect(page.locator('[data-slot="issue-compact-bar"]')).toBeVisible();
+  const box = await aside.boundingBox();
+  if (!box) throw new Error("no aside box");
+  expect(await aside.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
+    true
+  );
+  expect(Math.abs(box.y + box.height - (320 - 24))).toBeLessThanOrEqual(1);
 });
 
 // scrollIntoView scrolls every scrollable ancestor, `overflow: hidden` ones

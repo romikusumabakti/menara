@@ -747,9 +747,9 @@ function IssueDetailView({
         ) : null}
 
         {/* The page's h1 is the editable title, with its save status beside
-            it (nothing reserved under it, nothing shifts when "Saving…"
-            appears) and "Open in Jira" at the end for a mirrored issue. The
-            meta line under it says who opened the issue and when. */}
+          it (nothing reserved under it, nothing shifts when "Saving…"
+          appears) and "Open in Jira" at the end for a mirrored issue. The
+          meta line under it says who opened the issue and when. */}
         <header ref={titleRowRef} className="flex flex-col gap-1.5">
           <div className="flex items-start gap-3">
             <h1 className="min-w-0 flex-1 text-xl font-semibold break-words">

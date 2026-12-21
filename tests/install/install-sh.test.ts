@@ -787,6 +787,15 @@ describe("install.sh --adopt --dry-run", () => {
       expect(r.stderr).toContain("holds Postgres 17 data, not Postgres 19");
     });
 
+    it("refuses a cluster at the volume's top (mounted at .../data) as an older major", () => {
+      const { r } = adoptOn19({ STUB_PG_DIRS: "root 17" });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(
+        "--adopt: volume menara_postgres_data holds Postgres 17 data, not Postgres 19 (this release's)"
+      );
+      expect(r.stdout).not.toContain("==> Install dir");
+    });
+
     it("proceeds when the volume holds the target major, read-only with the release's postgres image", () => {
       const { ctx, r } = adoptOn19({
         STUB_PG_DIRS: "18\n19\nlost+found\n0x19",
@@ -1156,6 +1165,30 @@ describe("install.sh --migrate-from --dry-run", () => {
     );
     const ok = migrate(m, { STUB_PG_DIRS: "1" });
     expect(ok.status, ok.all).toBe(0);
+  });
+
+  it("refuses an old Postgres volume with a cluster at its top", () => {
+    const r = migrate(migrateSetup(), { STUB_PG_DIRS: "root 0" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(
+      "--migrate-from: volume oldtool_postgres_data holds Postgres 0 data, not Postgres 1 (this release's)"
+    );
+    expect(r.stdout).not.toContain("==> Install dir");
+  });
+
+  it("refuses an old Postgres volume of a newer major, or when the probe fails", () => {
+    const m = migrateSetup();
+    const newer = migrate(m, { STUB_PG_DIRS: "2" });
+    expect(newer.status).toBe(1);
+    expect(newer.stderr).toContain(
+      "--migrate-from: volume oldtool_postgres_data holds Postgres 2 data, newer than this release's Postgres 1: install a release whose Postgres is 2 or later"
+    );
+    const failed = migrate(m, { STUB_PG_PROBE_FAIL: "1" });
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain(
+      "--migrate-from: cannot read the Postgres data directories in volume oldtool_postgres_data"
+    );
+    expect(failed.stdout).not.toContain("==> Install dir");
   });
 
   for (const [key, service, older, newer] of [

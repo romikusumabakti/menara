@@ -99,13 +99,16 @@ echo "$n"'
 VOLUME_SPACE='printf "%s %s\n" "$(du -sk /from | cut -f1)" "$(df -Pk /from/postgres | awk "NR == 2 { print \$4 }")"'
 # The Postgres clusters in a volume mounted at /v (postgres's
 # /var/lib/postgresql): each entry holding <major>/docker/PG_VERSION, one per
-# line, and the pre-18 layout's data/PG_VERSION as "data <its content>".
+# line; the pre-18 layout's data/PG_VERSION as "data <its content>", and a
+# cluster at the volume's top (a stack that mounted it at
+# /var/lib/postgresql/data) as "root <its content>".
 # shellcheck disable=SC2016
 PG_DIRS='cd /v || exit 1
 for d in *; do
   if [ -f "$d/docker/PG_VERSION" ]; then printf "%s\n" "$d"; fi
 done
-if [ -f data/PG_VERSION ]; then printf "data %s\n" "$(head -n 1 data/PG_VERSION)"; fi'
+if [ -f data/PG_VERSION ]; then printf "data %s\n" "$(head -n 1 data/PG_VERSION)"; fi
+if [ -f PG_VERSION ]; then printf "root %s\n" "$(head -n 1 PG_VERSION)"; fi'
 # psql in the postgres container as role $1, the SQL $2 on its stdin (so
 # psql variables work and a secret is never an argument), over the local
 # socket on the maintenance database.
@@ -521,7 +524,7 @@ check_pg_volume() { # <option> <volume>
   high=
   majors=
   has_target=0
-  for major in $(printf '%s\n' "$found" | sed -n 's/^\(data \)\{0,1\}\([0-9][0-9]*\)$/\2/p'); do
+  for major in $(printf '%s\n' "$found" | sed -n -e 's/^\(data \)\{0,1\}\([0-9][0-9]*\)$/\2/p' -e 's/^root \([0-9][0-9]*\)$/\1/p'); do
     majors="${majors:+$majors, }$major"
     compare_versions "$major" "$target"
     if [ "$cmp" = 0 ]; then has_target=1; fi

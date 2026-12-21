@@ -11,12 +11,19 @@
 # run it installs the update.sh of the release now running there, checked
 # against release.json's sha256, for the next run.
 #
+# Postgres, Valkey and Garage keep their data on volumes that an older image
+# may not read once a newer one wrote them, so .updater/stateful.env holds the
+# newest pin of each that ever started here (the high-water). Every set of
+# pins written to .env (update, rollback, restore) first keeps the high-water
+# of any stateful image it would move backward.
+#
 # Trust boundary: <dir>/updates is writable by the app (gid 1001), so the
 # request is untrusted. It is read once, accepted only as the exact canonical
 # single line lib/updates/request.ts writes (no JSON parser on the host), and
 # only validated values are ever used or logged. Everything this script
 # creates there is root-owned in a sticky dir, so the app cannot swap it.
-# Nothing from .env except versions is logged, and there is no `set -x`.
+# Nothing from .env except versions and image tags is logged, and there is no
+# `set -x`.
 #
 # .env and compose.yaml are only ever replaced by a complete file (written
 # next to them and renamed); a failed write leaves them as they were.
@@ -41,6 +48,8 @@ OBJECT_KEY_RE='(local:)?[A-Za-z0-9_][A-Za-z0-9._/-]*'
 REQUESTED_RE='"requestedBy":"[A-Za-z0-9_-]{1,64}","requestedAt":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z"'
 # .env key -> release.json images key. MENARA_VERSION is pinned with them.
 IMAGE_KEYS='MENARA_IMAGE:app POSTGRES_IMAGE:postgres VALKEY_IMAGE:valkey GARAGE_IMAGE:garage IMGPROXY_IMAGE:imgproxy CADDY_IMAGE:caddy'
+# The images whose data must never be opened by an older one.
+STATEFUL_KEYS='POSTGRES_IMAGE VALKEY_IMAGE GARAGE_IMAGE'
 # The release assets pinned with the images, by sha256 in release.json.
 RELEASE_ASSETS='compose.yaml update.sh'
 NL='
@@ -207,10 +216,10 @@ on_exit() {
 
 # --- .env ------------------------------------------------------------------
 
-env_line() { grep -E "^$1=" "$env_file" | tail -n 1; }
+env_line() { grep -E "^$1=" "${2:-$env_file}" | tail -n 1; }
 
-env_value() {
-  v=$(env_line "$1")
+env_value() { # <key> [file, default .env]
+  v=$(env_line "$1" "${2:-$env_file}")
   v=${v#*=}
   case $v in
     \"*\") v=${v#\"}; v=${v%\"} ;;
@@ -342,6 +351,9 @@ check_release() { # <file> <version> <pin file>
   for pair in $IMAGE_KEYS; do
     img=$(json_str "${pair#*:}" "$1") || return 1
     matches "$img" "$IMAGE_RE" || return 1
+    case " $STATEFUL_KEYS " in
+      *" ${pair%%:*} "*) tag_version "$img" >/dev/null || return 1 ;;
+    esac
     printf '%s=%s\n' "${pair%%:*}" "$img" >>"$3" || return 1
   done
 }
@@ -400,6 +412,146 @@ need_release() { # <version> <pin file> <not published code>
   esac
 }
 
+# --- stateful images ---------------------------------------------------------
+
+# The tag of a pin (name:tag@sha256:...), or 1 without one.
+pin_tag() { # <pin>
+  pt=${1%%@*}
+  case $pt in *:*) printf '%s\n' "${pt##*:}" ;; *) return 1 ;; esac
+}
+
+# The leading dotted number of a pin's tag after an optional `v` (`18`,
+# `9.2.2-alpine` -> 9.2.2, `v2.4.1` -> 2.4.1), or 1 when it has none.
+tag_version() { # <pin>
+  tv=$(pin_tag "$1") || return 1
+  tv=$(printf '%s\n' "${tv#v}" | sed -n 's/^\([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/p')
+  [ -n "$tv" ] || return 1
+  printf '%s\n' "$tv"
+}
+
+# Prints -1, 0 or 1 for two tag versions, compared per component (a missing
+# one counts as 0) as digit strings, so no size overflows.
+tag_cmp() { # <a> <b>
+  awk -v a="$1" -v b="$2" '
+    function num(x, y) {
+      x = "" x; y = "" y; sub(/^0+/, "", x); sub(/^0+/, "", y)
+      if (length(x) != length(y)) return length(x) < length(y) ? -1 : 1
+      return x < y ? -1 : (x > y ? 1 : 0)
+    }
+    BEGIN {
+      n = split(a, p, "."); m = split(b, q, ".")
+      for (i = 1; i <= (n > m ? n : m); i++) if ((c = num(p[i], q[i])) != 0) { print c; exit }
+      print 0
+    }'
+}
+
+# POSTGRES_IMAGE -> postgres, for the log.
+service_of() { printf '%s\n' "${1%_IMAGE}" | tr '[:upper:]' '[:lower:]'; }
+
+pg_major() { # <pin>
+  pm=$(tag_version "$1") || return 1
+  printf '%s\n' "${pm%%.*}"
+}
+
+# A complete <file> with one line per stateful key, each a digest pin with a
+# versioned tag, owned by us and not a symlink.
+valid_stateful() { # <file>
+  owned f "$1" && [ "$(wc -l <"$1")" -eq 3 ] || return 1
+  for key in $STATEFUL_KEYS; do
+    [ "$(grep -c "^$key=" "$1")" -eq 1 ] || return 1
+    vs=$(sed -n "s/^$key=//p" "$1")
+    matches "$vs" "$IMAGE_RE" && tag_version "$vs" >/dev/null || return 1
+  done
+}
+
+# Installs <tmp> as stateful.env when it is valid; 1 with the old one kept.
+replace_stateful() { # <tmp>
+  if ! chmod 0600 "$1" || ! valid_stateful "$1" || ! mv -f "$1" "$stateful"; then
+    rm -f "$1"
+    log "stateful.env: could not be written; it is unchanged"
+    return 1
+  fi
+}
+
+# Before anything changes .env: the current stateful pins become the
+# high-water when there is none yet (the first run of this updater, or a
+# fresh install). One that exists but is not valid is refused, never seeded
+# again: that could lower the high-water.
+seed_stateful() {
+  if [ -e "$stateful" ] || [ -L "$stateful" ]; then
+    if ! valid_stateful "$stateful"; then
+      log "instance: $stateful is not a valid high-water file"
+      refuse invalidInstall
+    fi
+    return 0
+  fi
+  tmp=$(mktemp "$updater/.stateful.XXXXXX") || return 1
+  for key in $STATEFUL_KEYS; do
+    printf '%s=%s\n' "$key" "$(env_value "$key")"
+  done >"$tmp" || { rm -f "$tmp"; return 1; }
+  replace_stateful "$tmp" || return 1
+  log "stateful.env: the current stateful images are the high-water"
+}
+
+# Makes <pin> the high-water of <key> when its tag sorts higher, or the same
+# with another pin (a rebuilt image).
+raise_stateful() { # <key> <pin>
+  high=$(env_value "$1" "$stateful")
+  new_v=$(tag_version "$2") || return 1
+  high_v=$(tag_version "$high") || return 1
+  if [ "$(tag_cmp "$new_v" "$high_v")" -lt 0 ] || [ "$2" = "$high" ]; then return 0; fi
+  tmp=$(mktemp "$updater/.stateful.XXXXXX") || return 1
+  if ! awk -F= -v k="$1" -v l="$1=$2" '$1 == k { print l; next } { print }' \
+    "$stateful" >"$tmp"; then
+    rm -f "$tmp"
+    log "stateful.env: could not be written; it is unchanged"
+    return 1
+  fi
+  replace_stateful "$tmp" || return 1
+  log "$(service_of "$1"): $(pin_tag "$2") is the new high-water"
+}
+
+# The pinned images in .env are pulled and about to start: once started they
+# may write their volumes, so they become the high-water. Postgres only within
+# its major.
+raise_pulled() {
+  for key in VALKEY_IMAGE GARAGE_IMAGE; do
+    raise_stateful "$key" "$(env_value "$key")" || return 1
+  done
+  pg_pin=$(env_value POSTGRES_IMAGE)
+  if [ "$(pg_major "$pg_pin")" = "$(pg_major "$(env_value POSTGRES_IMAGE "$stateful")")" ]; then
+    raise_stateful POSTGRES_IMAGE "$pg_pin" || return 1
+  fi
+}
+
+# In <pin file>, every stateful pin whose tag sorts below the high-water is
+# replaced by the high-water pin. The file is replaced as a complete one.
+filter_pins() { # <pin file>
+  keep=$work/keep.env
+  : >"$keep" || return 1
+  for key in $STATEFUL_KEYS; do
+    want=$(env_value "$key" "$1")
+    [ -n "$want" ] || continue
+    high=$(env_value "$key" "$stateful")
+    high_v=$(tag_version "$high") || return 1
+    want_v=$(tag_version "$want") || want_v=
+    if [ -z "$want_v" ] || [ "$(tag_cmp "$want_v" "$high_v")" -lt 0 ]; then
+      log "$(service_of "$key"): keeping $(pin_tag "$high"); the target pins $(pin_tag "$want" || echo none)"
+      printf '%s=%s\n' "$key" "$high" >>"$keep" || return 1
+    fi
+  done
+  [ -s "$keep" ] || return 0
+  tmp=$(mktemp "${1%/*}/.pins.XXXXXX") || return 1
+  if ! awk -F= 'NR == FNR { line[$1] = $0; next }
+    ($1 in line) { print line[$1]; next }
+    { print }' "$keep" "$1" >"$tmp" ||
+    [ "$(wc -l <"$tmp")" -ne "$(wc -l <"$1")" ] || ! mv -f "$tmp" "$1"; then
+    rm -f "$tmp"
+    log "the pins could not be filtered; nothing was changed"
+    return 1
+  fi
+}
+
 # --- steps -------------------------------------------------------------------
 
 healthy() { # <expected version>
@@ -428,7 +580,8 @@ restore_previous() {
   log "putting the previous images and compose.yaml back"
   step=rollback
   write_status running
-  apply_env_lines "$previous" && install_compose "$compose_prev" && compose_up &&
+  filter_pins "$previous" && apply_env_lines "$previous" &&
+    install_compose "$compose_prev" && compose_up &&
     healthy "$(env_value MENARA_VERSION)"
 }
 
@@ -483,9 +636,11 @@ pin_and_start() { # <version> <pin file>
   # failure rolls back to it (never to the images from before the restore).
   restore_invoked=0
   set_step pull
+  filter_pins "$2"
   apply_env_lines "$2"
   install_compose "$work/v$1/compose.yaml"
   run_logged docker compose pull || rollback pull
+  raise_pulled
   set_step migrate
   run_logged docker compose run --rm migrate || rollback migrate
   set_step up
@@ -567,9 +722,11 @@ restore() {
   fi
   record_previous
   set_step pull
+  filter_pins "$pin_backup"
   apply_env_lines "$pin_backup"
   install_compose "$work/v$version/compose.yaml"
   run_logged docker compose pull || rollback pull
+  raise_pulled
   set_step restore
   run_logged docker compose stop app terminal || rollback stop
   restore_invoked=1
@@ -643,6 +800,7 @@ request=$updates/request.json
 updater=$dir/.updater
 previous=$updater/previous.env
 compose_prev=$updater/compose.yaml.prev
+stateful=$updater/stateful.env
 
 if [ -L "$updater" ] || { [ -e "$updater" ] && [ ! -d "$updater" ]; }; then
   die "$updater is not a directory"
@@ -733,6 +891,10 @@ for pair in $IMAGE_KEYS; do
   matches "$(env_value "${pair%%:*}")" "$IMAGE_RE" ||
     { log "instance: ${pair%%:*} in .env is not pinned by digest"; refuse invalidInstall; }
 done
+for key in $STATEFUL_KEYS; do
+  tag_version "$(env_value "$key")" >/dev/null ||
+    { log "instance: $key in .env has no version tag"; refuse invalidInstall; }
+done
 http_port=$(env_value MENARA_HTTP_PORT)
 http_port=${http_port:-8080}
 host=$(env_value BETTER_AUTH_URL)
@@ -741,5 +903,7 @@ host=${host%%/*}
 host=${host%%:*}
 matches "$http_port" '[0-9]{1,5}' || { log "instance: MENARA_HTTP_PORT is not a port"; refuse invalidInstall; }
 matches "$host" '[A-Za-z0-9.-]{1,253}' || { log "instance: no hostname in BETTER_AUTH_URL"; refuse invalidInstall; }
+
+seed_stateful
 
 if [ "$action" = restore ]; then restore; else update; fi

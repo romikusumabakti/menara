@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -53,7 +54,10 @@ case "$*" in
   "compose run --rm --no-deps app menara restore "*) step=restore ;;
   *) echo "unexpected docker call" >&2; exit 99 ;;
 esac
-if [ "$step" = "\${STUB_SNAPSHOT:-}" ]; then cp updates/status.json "$STUB_STATE/snapshot.json"; fi
+if [ "$step" = "\${STUB_SNAPSHOT:-}" ]; then
+  cp updates/status.json "$STUB_STATE/snapshot.json"
+  cp ./.env "$STUB_STATE/snapshot.env"
+fi
 # A request written while this run is busy.
 if [ "$step" = up ] && [ -n "\${STUB_NEW_REQUEST:-}" ] && [ ! -e "$STUB_STATE/new-request" ]; then
   : > "$STUB_STATE/new-request"
@@ -1107,7 +1111,13 @@ describe("update.sh writes .env, compose.yaml and its state safely", () => {
     expect(t.status()).toMatchObject({ state: "rolled_back" });
     expect(t.readEnv()).toBe(t.env);
     expect(readdirSync(t.updater).sort()).toEqual(
-      [".env.prev", ".lock", "compose.yaml.prev", "previous.env"].sort()
+      [
+        ".env.prev",
+        ".lock",
+        "compose.yaml.prev",
+        "previous.env",
+        "stateful.env",
+      ].sort()
     );
   });
 
@@ -1122,6 +1132,176 @@ describe("update.sh writes .env, compose.yaml and its state safely", () => {
     });
     expect(existsSync(join(t.updates, "request.json"))).toBe(false);
     expect(t.calls()).toEqual([]);
+  });
+});
+
+describe("update.sh and stateful images", () => {
+  const STATEFUL_KEYS = ["POSTGRES_IMAGE", "VALKEY_IMAGE", "GARAGE_IMAGE"];
+  const statefulLines = (version: string, stateful: StatefulTags = {}) =>
+    imageLines(version, stateful).filter((l) =>
+      STATEFUL_KEYS.includes(l.split("=")[0] ?? "")
+    );
+  const highWater = (t: ReturnType<typeof setup>) =>
+    readFileSync(join(t.updater, "stateful.env"), "utf8");
+  const pinLine = (
+    envKey: string,
+    key: string,
+    version: string,
+    stateful: StatefulTags = {}
+  ) => `${envKey}=${pinOf(key, version, stateful)}`;
+  const newer: StatefulTags = {
+    "1.3.0": { valkey: "9.2.2-alpine", garage: "v2.6.0" },
+  };
+
+  it("seeds stateful.env from .env on the first run", () => {
+    const t = setup();
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_FAIL: "backup" }).status).toBe(1);
+    expect(highWater(t)).toBe(`${statefulLines("1.2.0").join("\n")}\n`);
+    expect(statSync(join(t.updater, "stateful.env")).mode & 0o777).toBe(0o600);
+  });
+
+  it("rollback keeps a started newer valkey and garage", () => {
+    const t = setup({ stateful: newer });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_FAIL: "migrate" }).status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "rolled_back",
+      code: "migrateFailed",
+    });
+    const env = t.readEnv().split("\n");
+    expect(env).toContain("MENARA_VERSION=1.2.0");
+    expect(env).toContain(pinLine("MENARA_IMAGE", "app", "1.2.0"));
+    expect(env).toContain(pinLine("POSTGRES_IMAGE", "postgres", "1.2.0"));
+    expect(env).toContain(pinLine("VALKEY_IMAGE", "valkey", "1.3.0", newer));
+    expect(env).toContain(pinLine("GARAGE_IMAGE", "garage", "1.3.0", newer));
+    expect(highWater(t)).toBe(`${statefulLines("1.3.0", newer).join("\n")}\n`);
+    expect(t.logs().join("\n")).toContain(
+      "valkey: keeping 9.2.2-alpine; the target pins 8.1.4-alpine"
+    );
+    expectNoSecrets(t);
+  });
+
+  it("a pull failure rolls back valkey too", () => {
+    const t = setup({ stateful: newer });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_FAIL: "pull" }).status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "rolled_back",
+      code: "pullFailed",
+    });
+    // Never started, so never the high-water.
+    expect(t.readEnv()).toBe(t.env);
+    expect(highWater(t)).toBe(`${statefulLines("1.2.0").join("\n")}\n`);
+  });
+
+  it("raises postgres at the pull only within its major", () => {
+    const patch: StatefulTags = { "1.3.0": { postgres: "18.1" } };
+    const same = setup({ stateful: patch });
+    same.request(updateTo("1.3.0"));
+    expect(same.run({ STUB_FAIL: "migrate" }).status).toBe(1);
+    expect(same.status()).toMatchObject({ state: "rolled_back" });
+    expect(same.readEnv().split("\n")).toContain(
+      pinLine("POSTGRES_IMAGE", "postgres", "1.3.0", patch)
+    );
+
+    const major: StatefulTags = { "1.3.0": { postgres: "19" } };
+    const other = setup({ stateful: major });
+    other.request(updateTo("1.3.0"));
+    expect(other.run({ STUB_FAIL: "migrate" }).status).toBe(1);
+    expect(other.status()).toMatchObject({ state: "rolled_back" });
+    expect(other.readEnv()).toBe(other.env);
+    expect(highWater(other)).toBe(`${statefulLines("1.2.0").join("\n")}\n`);
+  });
+
+  it("restore keeps newer stateful images", () => {
+    const valkey: StatefulTags = { "1.3.0": { valkey: "9.2.2-alpine" } };
+    const t = setup({ current: "1.3.0", stateful: valkey });
+    t.request(restoreOf("1.2.0"));
+    const result = t.run({ STUB_SNAPSHOT: "restore" });
+    expect(result.status, result.stderr).toBe(0);
+    const kept = pinLine("VALKEY_IMAGE", "valkey", "1.3.0", valkey);
+    const during = readFileSync(join(t.state, "snapshot.env"), "utf8");
+    expect(during.split("\n")).toContain("MENARA_VERSION=1.2.0");
+    expect(during.split("\n")).toContain(kept);
+    expect(t.readEnv()).toBe(t.env);
+    expect(t.logs().join("\n")).toContain(
+      "valkey: keeping 9.2.2-alpine; the target pins 8.1.4-alpine"
+    );
+  });
+
+  it("refuses a release whose stateful pin has no numeric tag", () => {
+    const t = setup({ stateful: { "1.3.0": { valkey: "latest" } } });
+    t.request(updateTo("1.3.0"));
+    expect(t.run().status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "refused",
+      code: "invalidRelease",
+    });
+    expect(t.dockerCalls()).toEqual([]);
+    expect(t.readEnv()).toBe(t.env);
+  });
+
+  it.each([
+    ["a symlink", "symlink"],
+    ["2 lines", "short"],
+    ["a non-digest pin", "digestless"],
+    ["a tag without a version", "versionless"],
+  ])(
+    "refuses a stateful.env that is not a valid owned file (%s)",
+    (_name, kind) => {
+      const t = setup();
+      mkdirSync(t.updater, { mode: 0o700 });
+      const file = join(t.updater, "stateful.env");
+      const lines = statefulLines("1.2.0");
+      let content = `${lines.join("\n")}\n`;
+      if (kind === "short") content = `${lines.slice(0, 2).join("\n")}\n`;
+      if (kind === "digestless")
+        content = content.replace(
+          /^VALKEY_IMAGE=.*$/m,
+          "VALKEY_IMAGE=docker.io/valkey/valkey:9.2.2-alpine"
+        );
+      if (kind === "versionless")
+        content = content.replace(
+          /^VALKEY_IMAGE=.*$/m,
+          `VALKEY_IMAGE=${image("docker.io/valkey/valkey", "latest")}`
+        );
+      const target = kind === "symlink" ? join(t.root, "elsewhere.env") : file;
+      writeFileSync(target, content, { mode: 0o600 });
+      if (kind === "symlink") symlinkSync(target, file);
+      t.request(updateTo("1.3.0"));
+      expect(t.run().status).toBe(1);
+      expect(t.status()).toMatchObject({
+        state: "refused",
+        code: "invalidInstall",
+      });
+      expect(readFileSync(target, "utf8")).toBe(content);
+      expect(lstatSync(file).isSymbolicLink()).toBe(kind === "symlink");
+      expect(t.dockerCalls()).toEqual([]);
+      expect(t.readEnv()).toBe(t.env);
+    }
+  );
+
+  it("tag_cmp orders versions numerically", () => {
+    // 9.10.0 is newer than 9.9.0 (a string order would say otherwise).
+    const target: StatefulTags = { "1.3.0": { valkey: "9.9.0-alpine" } };
+    const t = setup({ stateful: target });
+    mkdirSync(t.updater, { mode: 0o700 });
+    const high = `VALKEY_IMAGE=${image("docker.io/valkey/valkey", "9.10.0-alpine")}`;
+    const lines = statefulLines("1.2.0").map((l) =>
+      l.startsWith("VALKEY_IMAGE=") ? high : l
+    );
+    writeFileSync(join(t.updater, "stateful.env"), `${lines.join("\n")}\n`, {
+      mode: 0o600,
+    });
+    t.request(updateTo("1.3.0"));
+    const result = t.run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(t.readEnv().split("\n")).toContain(high);
+    expect(highWater(t)).toBe(`${lines.join("\n")}\n`);
+    expect(t.logs().join("\n")).toContain(
+      "valkey: keeping 9.10.0-alpine; the target pins 9.9.0-alpine"
+    );
   });
 });
 

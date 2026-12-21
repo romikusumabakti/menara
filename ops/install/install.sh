@@ -97,6 +97,15 @@ echo "$n"'
 # volumes' filesystem, where the copies go.
 # shellcheck disable=SC2016
 VOLUME_SPACE='printf "%s %s\n" "$(du -sk /from | cut -f1)" "$(df -Pk /from/postgres | awk "NR == 2 { print \$4 }")"'
+# The Postgres clusters in a volume mounted at /v (postgres's
+# /var/lib/postgresql): each entry holding <major>/docker/PG_VERSION, one per
+# line, and the pre-18 layout's data/PG_VERSION as "data <its content>".
+# shellcheck disable=SC2016
+PG_DIRS='cd /v || exit 1
+for d in *; do
+  if [ -f "$d/docker/PG_VERSION" ]; then printf "%s\n" "$d"; fi
+done
+if [ -f data/PG_VERSION ]; then printf "data %s\n" "$(head -n 1 data/PG_VERSION)"; fi'
 # psql in the postgres container as role $1, the SQL $2 on its stdin (so
 # psql variables work and a secret is never an argument), over the local
 # socket on the maintenance database.
@@ -194,6 +203,39 @@ healthy() { # <expected version>
   done
   log "health: no healthy response with version $1 (last HTTP $http)"
   return 1
+}
+
+# The next four are update.sh's, verbatim (tests/install checks it): stateful
+# pins are compared as the updater compares them.
+pin_tag() { # <pin>
+  pt=${1%%@*}
+  case $pt in *:*) printf '%s\n' "${pt##*:}" ;; *) return 1 ;; esac
+}
+
+tag_version() { # <pin>
+  tv=$(pin_tag "$1") || return 1
+  tv=$(printf '%s\n' "${tv#v}" | sed -n 's/^\([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/p')
+  [ -n "$tv" ] || return 1
+  printf '%s\n' "$tv"
+}
+
+tag_cmp() { # <a> <b>
+  awk -v a="$1" -v b="$2" '
+    function num(x, y) {
+      x = "" x; y = "" y; sub(/^0+/, "", x); sub(/^0+/, "", y)
+      if (length(x) != length(y)) return length(x) < length(y) ? -1 : 1
+      return x < y ? -1 : (x > y ? 1 : 0)
+    }
+    BEGIN {
+      n = split(a, p, "."); m = split(b, q, ".")
+      for (i = 1; i <= (n > m ? n : m); i++) if ((c = num(p[i], q[i])) != 0) { print c; exit }
+      print 0
+    }'
+}
+
+pg_major() { # <pin>
+  pm=$(tag_version "$1") || return 1
+  printf '%s\n' "${pm%%.*}"
 }
 
 fetch() { # <url> <file>
@@ -456,6 +498,64 @@ old_auto_update_off() {
   esac
 }
 
+# cmp=-1, 0 or 1 for two tag versions (tag_cmp); anything else stops.
+compare_versions() { # <a> <b>
+  cmp=$(tag_cmp "$1" "$2") || cmp=
+  case $cmp in
+    -1 | 0 | 1) ;;
+    *) die "cannot compare the versions $1 and $2" ;;
+  esac
+}
+
+# Refuses a Postgres volume the release's Postgres must not start on: one
+# holding a newer major, or other majors only (postgres:<major> would start
+# an empty cluster next to them). An empty volume, or one holding the
+# release's major, passes. Read-only, with the release's postgres image; a
+# failed probe refuses too.
+check_pg_volume() { # <option> <volume>
+  pg_image=$(env_value POSTGRES_IMAGE "$pins")
+  target=$(pg_major "$pg_image") || die "release v$version: the postgres image has no version tag"
+  found=$(docker run --rm --network none --user 0 -v "$2:/v:ro" --entrypoint sh "$pg_image" \
+    -c "$PG_DIRS" 2>>"$log_file" </dev/null) ||
+    die "$1: cannot read the Postgres data directories in volume $2 (docker run of the release's postgres image)"
+  high=
+  majors=
+  has_target=0
+  for major in $(printf '%s\n' "$found" | sed -n 's/^\(data \)\{0,1\}\([0-9][0-9]*\)$/\2/p'); do
+    majors="${majors:+$majors, }$major"
+    compare_versions "$major" "$target"
+    if [ "$cmp" = 0 ]; then has_target=1; fi
+    if [ -n "$high" ]; then compare_versions "$major" "$high"; else cmp=1; fi
+    if [ "$cmp" = 1 ]; then high=$major; fi
+  done
+  [ -n "$high" ] || return 0
+  compare_versions "$high" "$target"
+  if [ "$cmp" = 1 ]; then
+    die "$1: volume $2 holds Postgres $high data, newer than this release's Postgres $target: install a release whose Postgres is $high or later"
+  fi
+  if [ "$has_target" = 0 ]; then
+    die "$1: volume $2 holds Postgres $majors data, not Postgres $target (this release's): upgrade the old stack's Postgres to $target first, or install a release whose Postgres is $high"
+  fi
+}
+
+# The old install's Valkey and Garage are not newer than the release's:
+# their data cannot go back to an older version.
+check_old_stateful_pins() {
+  for key in VALKEY_IMAGE GARAGE_IMAGE; do
+    old_pin=$(env_value "$key" "$old_env")
+    [ -n "$old_pin" ] || continue
+    service=$(printf '%s' "${key%_IMAGE}" | tr '[:upper:]' '[:lower:]')
+    matches "$old_pin" "$IMAGE_RE" || die "--migrate-from: $key in $old_env is not pinned by digest"
+    old_v=$(tag_version "$old_pin") || die "--migrate-from: $key in $old_env has no version tag"
+    new_pin=$(env_value "$key" "$pins")
+    new_v=$(tag_version "$new_pin") || die "release v$version: the $service image has no version tag"
+    compare_versions "$old_v" "$new_v"
+    if [ "$cmp" = 1 ]; then
+      die "--migrate-from: the old $key ($(pin_tag "$old_pin")) is newer than this release's ($(pin_tag "$new_pin")): its data cannot go back; install a release with $service $(pin_tag "$old_pin") or later"
+    fi
+  done
+}
+
 # Every check before --migrate-from changes anything.
 migrate_preflight() {
   read_old
@@ -489,6 +589,7 @@ migrate_preflight() {
   for pair in $old_volumes; do
     if volume_exists "${pair#*:}"; then
       copies="$copies $pair"
+      if [ "${pair%%:*}" = postgres ]; then old_pg_volume=${pair#*:}; fi
       set -- "$@" -v "${pair#*:}:/from/${pair%%:*}:ro"
     elif [ "${pair%%:*}" = postgres ]; then
       die "--migrate-from: volume ${pair#*:} (the old database) not found"
@@ -496,6 +597,8 @@ migrate_preflight() {
       say "no old volume ${pair#*:}: ${name}_${pair%%:*} starts empty"
     fi
   done
+  check_pg_volume --migrate-from "$old_pg_volume"
+  check_old_stateful_pins
   old_auto_update_off
   old_idle
   # Read-only, with the old app image already on this host.
@@ -914,6 +1017,7 @@ main() {
     [ "$have_docker" = 1 ] || die "--adopt: Docker is not installed, so there is no stack to adopt"
     for pair in $ADOPT_VOLUMES; do
       volume=${pair#*:}
+      if [ "${pair%%:*}" = POSTGRES ]; then adopt_pg_volume=$volume; fi
       if volume_exists "$volume"; then
         # Stopped containers count: `up` or a restart policy would bring them back.
         if [ -n "$(docker ps -aq --filter "volume=$volume" </dev/null)" ]; then
@@ -923,6 +1027,8 @@ main() {
         die "--adopt: volume $volume (the old database) not found"
       fi
     done
+    # Postgres only: the old stack's other images are not pinned by version.
+    check_pg_volume --adopt "$adopt_pg_volume"
     old_port=$(env_value MENARA_HTTP_PORT "$adopt")
     old_port=${old_port:-$ADOPT_DEFAULT_PORT}
     if [ -n "$http_port" ] && [ "$http_port" != "$old_port" ]; then

@@ -66,6 +66,11 @@ case "$*" in
   *" exec -T postgres "*auto_update*) echo "\${STUB_AUTO_UPDATE-f}" ;;
   *" exec -T valkey "*) echo "\${STUB_QUEUED:-0}" ;;
   "run --rm --pull never "*) echo "\${STUB_SPACE:-2000 1000000}" ;;
+  # install.sh's probe of a Postgres volume's cluster directories: one line
+  # per entry it prints.
+  "run --rm --network none "*PG_VERSION*)
+    [ -z "\${STUB_PG_PROBE_FAIL:-}" ] || exit 125
+    printf '%s\\n' "\${STUB_PG_DIRS:-}" ;;
 esac
 exit 0
 `;
@@ -135,12 +140,16 @@ function image(name: string, version: string) {
 const fileSha256 = (path: string) =>
   createHash("sha256").update(readFileSync(path)).digest("hex");
 
-function releaseJson(version: string) {
+// tags: an image's tag when not the release version (e.g. postgres "19").
+function releaseJson(version: string, tags: Record<string, string> = {}) {
   return JSON.stringify({
     version,
     minFrom: "0.1.0",
     images: Object.fromEntries(
-      Object.entries(IMAGE_NAMES).map(([k, n]) => [k, image(n, version)])
+      Object.entries(IMAGE_NAMES).map(([k, n]) => [
+        k,
+        image(n, tags[k] ?? version),
+      ])
     ),
     assets: {
       "compose.yaml": fileSha256(COMPOSE),
@@ -737,6 +746,81 @@ describe("install.sh --adopt --dry-run", () => {
     expect(r.stderr).toContain("SECRETS_KEY");
   });
 
+  describe("the old Postgres volume", () => {
+    // Release 1.2.0 with Postgres 19; the probe prints the volume's entries
+    // that hold a cluster (<major>/docker/PG_VERSION).
+    const adoptOn19 = (env: Record<string, string>) => {
+      const { ctx, oldEnv } = adoptSetup();
+      writeFileSync(
+        join(ctx.releases, "1.2.0", "release.json"),
+        releaseJson("1.2.0", { postgres: "19" })
+      );
+      const r = install(
+        ctx,
+        [
+          "--dry-run",
+          "--version",
+          "v1.2.0",
+          "--dir",
+          ctx.dir,
+          "--adopt",
+          oldEnv,
+        ],
+        { STUB_VOLUMES: LEGACY_VOLUMES, ...env }
+      );
+      return { ctx, r };
+    };
+
+    it("refuses a volume holding only an older major", () => {
+      const { r } = adoptOn19({ STUB_PG_DIRS: "18" });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(
+        "--adopt: volume menara_postgres_data holds Postgres 18 data, not Postgres 19 (this release's): upgrade the old stack's Postgres to 19 first, or install a release whose Postgres is 18"
+      );
+      expect(r.stdout).not.toContain("==> Docker");
+      expect(r.stdout).not.toContain("==> Install dir");
+    });
+
+    it("refuses the pre-18 layout (data/PG_VERSION) as an older major", () => {
+      const { r } = adoptOn19({ STUB_PG_DIRS: "data 17" });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("holds Postgres 17 data, not Postgres 19");
+    });
+
+    it("proceeds when the volume holds the target major, read-only with the release's postgres image", () => {
+      const { ctx, r } = adoptOn19({
+        STUB_PG_DIRS: "18\n19\nlost+found\n0x19",
+      });
+      expect(r.status, r.all).toBe(0);
+      const pg = image(IMAGE_NAMES.postgres, "19");
+      expect(readFileSync(ctx.log, "utf8")).toContain(
+        `docker run --rm --network none --user 0 -v menara_postgres_data:/v:ro --entrypoint sh ${pg} -c`
+      );
+    });
+
+    it("proceeds on an empty volume", () => {
+      const { r } = adoptOn19({ STUB_PG_DIRS: "" });
+      expect(r.status, r.all).toBe(0);
+    });
+
+    it("refuses a volume holding a newer major", () => {
+      const { r } = adoptOn19({ STUB_PG_DIRS: "19\n20" });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(
+        "--adopt: volume menara_postgres_data holds Postgres 20 data, newer than this release's Postgres 19: install a release whose Postgres is 20 or later"
+      );
+      expect(r.stdout).not.toContain("==> Install dir");
+    });
+
+    it("refuses when the probe fails", () => {
+      const { r } = adoptOn19({ STUB_PG_PROBE_FAIL: "1" });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(
+        "--adopt: cannot read the Postgres data directories in volume menara_postgres_data"
+      );
+    });
+  });
+
   it("allows an existing .env in the dir in adopt mode and keeps a copy", () => {
     const { ctx, oldEnv } = adoptSetup();
     mkdirSync(ctx.dir);
@@ -1056,6 +1140,53 @@ describe("install.sh --migrate-from --dry-run", () => {
       `docker compose -f ${m.oldDir}/compose.yaml exec -T postgres`
     );
   });
+
+  it("refuses an old Postgres volume of another major", () => {
+    const m = migrateSetup();
+    // The release's postgres pin is tagged 1.4.0-beta.1: major 1.
+    const r = migrate(m, { STUB_PG_DIRS: "0" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(
+      "--migrate-from: volume oldtool_postgres_data holds Postgres 0 data, not Postgres 1 (this release's): upgrade the old stack's Postgres to 1 first, or install a release whose Postgres is 0"
+    );
+    expect(r.stdout).not.toContain("==> Install dir");
+    const pg = image(IMAGE_NAMES.postgres, "1.4.0-beta.1");
+    expect(readFileSync(m.ctx.log, "utf8")).toContain(
+      `docker run --rm --network none --user 0 -v oldtool_postgres_data:/v:ro --entrypoint sh ${pg} -c`
+    );
+    const ok = migrate(m, { STUB_PG_DIRS: "1" });
+    expect(ok.status, ok.all).toBe(0);
+  });
+
+  for (const [key, service, older, newer] of [
+    ["VALKEY_IMAGE", "valkey", "8.1.4-alpine", "9.2.2-alpine"],
+    ["GARAGE_IMAGE", "garage", "v2.4.0", "v2.6.1"],
+  ]) {
+    it(`refuses an old ${key} newer than the release's`, () => {
+      const env = oldEnv().replace(
+        new RegExp(`^${key}=.*$`, "m"),
+        `${key}=${image(IMAGE_NAMES[service as keyof typeof IMAGE_NAMES], newer)}`
+      );
+      const m = migrateSetup(env);
+      writeFileSync(
+        join(m.ctx.releases, "1.4.0-beta.1", "release.json"),
+        releaseJson("1.4.0-beta.1", { [service]: older })
+      );
+      const r = migrate(m);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(
+        `--migrate-from: the old ${key} (${newer}) is newer than this release's (${older}): its data cannot go back; install a release with ${service} ${newer} or later`
+      );
+      expect(r.stdout).not.toContain("==> Install dir");
+      // The same version is fine.
+      writeFileSync(
+        join(m.ctx.releases, "1.4.0-beta.1", "release.json"),
+        releaseJson("1.4.0-beta.1", { [service]: newer })
+      );
+      const ok = migrate(m);
+      expect(ok.status, ok.all).toBe(0);
+    });
+  }
 
   it("refuses while the old queues hold jobs", () => {
     const m = migrateSetup();
@@ -2186,7 +2317,15 @@ describe("lint", () => {
       const start = text.indexOf(`\n${name}() {`);
       return text.slice(start, text.indexOf("\n}\n", start) + 3);
     };
-    for (const name of ["healthy", "one_line_json", "json_str"]) {
+    for (const name of [
+      "healthy",
+      "one_line_json",
+      "json_str",
+      "pin_tag",
+      "tag_version",
+      "tag_cmp",
+      "pg_major",
+    ]) {
       expect(fn(install, name).length, name).toBeGreaterThan(20);
       expect(fn(install, name), name).toBe(fn(update, name));
     }

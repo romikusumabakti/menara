@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.5-slim AS base
+FROM oven/bun:1.5.0-slim AS base
 
 # Install dependencies only when needed
 FROM base AS deps
@@ -20,9 +20,9 @@ COPY . .
 #   dist/server/index.js  the Hono API + static server
 #   dist/server/pdf-text-worker.js  the PDF text worker it starts
 #   dist/terminal-server.js  the WebSocket terminal sidecar
-# The three bundles (server, PDF worker, terminal) are self-contained,
-# including ssh2's native .node file, so the runtime image needs no
-# node_modules.
+# The three bundles (server, PDF worker, terminal) are self-contained, so the
+# runtime image needs no node_modules. ssh2 ships no native addon into them:
+# under Bun it uses its JavaScript crypto.
 RUN bun run build
 
 # Production image: only the build output and the static public files.

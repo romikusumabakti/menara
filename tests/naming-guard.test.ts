@@ -117,8 +117,9 @@ function grepTracked(): { path: string; lineNo: string; text: string }[] {
     ["git", "grep", "-n", "-I", "-P", GREP, "--", ".", ":!www", ":!bun.lock"],
     { cwd: new URL("..", import.meta.url).pathname }
   );
-  // Exit 1 means no match; anything above is a real failure.
-  if (result.exitCode > 1) throw new Error(result.stderr.toString());
+  // Exit 1 means no match; any other code, or a signal (null), is a failure.
+  if (result.exitCode !== 0 && result.exitCode !== 1)
+    throw new Error(result.stderr.toString());
   return result.stdout
     .toString()
     .split("\n")

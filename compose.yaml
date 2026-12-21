@@ -201,7 +201,7 @@ services:
         condition: service_healthy
 
   garage:
-    image: dxflrs/garage:v2.3.0
+    image: dxflrs/garage:v2.4.1
     container_name: menara-garage
     restart: always
     # Secrets via env (not committed garage.toml). Generate once:
@@ -216,7 +216,7 @@ services:
       - garage_data:/var/lib/garage/data
 
   imgproxy:
-    image: ghcr.io/imgproxy/imgproxy:v4.0.6
+    image: ghcr.io/imgproxy/imgproxy:v4.0.27
     container_name: menara-imgproxy
     restart: always
     # Internal only — no published port. The app reaches it over the compose

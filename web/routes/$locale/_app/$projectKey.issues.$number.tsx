@@ -124,10 +124,11 @@ function IssueDetailPage() {
 // The detail page has no ancestor `loading.tsx`, so without this one a click
 // from the issue list hangs on the old page until every query resolves.
 // Mirrors `issue-detail-client`: title and description in the main column,
-// then comments; the properties sidebar from `lg`.
+// then comments; the properties sidebar from `lg`, 28px down where it rests
+// (under the compact header's place) when nothing sits above the layout.
 function IssuePending() {
   return (
-    <div className="grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:pt-11">
+    <div className="grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="flex min-w-0 max-w-3xl flex-col gap-6">
         <div className="flex flex-col gap-1.5">
           <Skeleton className="h-7 w-2/3" />
@@ -151,7 +152,7 @@ function IssuePending() {
         </div>
       </div>
       {/* Status, priority, assignee, type, labels, environment. */}
-      <div className="hidden flex-col gap-2 lg:flex">
+      <div className="hidden flex-col gap-2 lg:mt-7 lg:flex">
         {Array.from({ length: 6 }, (_, i) => (
           <Skeleton key={`row-${i}`} className="h-8 w-full" />
         ))}

@@ -13,8 +13,10 @@ import { Button } from "@/components/ui/button";
  * into view because of it (no show/hide loop). The holder is a child of the
  * scroller itself, right before the issue layout, so the bar spans the
  * scroller's whole width (both columns, past the layout's max-w-6xl) and
- * hides the app header's scroll shadow under one seam of its own; the
- * properties sidebar sticks under it. `-mb-6` takes back the scroller's
+ * hides the app header's scroll shadow under one seam of its own (the header
+ * is z-20 too; the bar paints over its shadow by coming later in the DOM);
+ * the properties sidebar sticks under it. Its contents keep to the layout's
+ * max-w-6xl, so on wide screens the buttons end where the issue does. `-mb-6` takes back the scroller's
  * gap-6 the holder would add before the layout. The bar's negative margins
  * reach across the scroller's side padding. Sticky offsets count from the
  * scroller's content edge (inside its py-6), so `-top-6` puts the bar flush
@@ -72,37 +74,39 @@ export function IssueCompactHeader({
       <div
         data-slot="issue-compact-bar"
         hidden={!shown}
-        className="absolute inset-x-0 top-0 -mx-4 flex h-12 items-center gap-2 border-b bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+        className="absolute inset-x-0 top-0 -mx-4 h-12 border-b bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
       >
-        <span className="shrink-0 font-mono text-sm text-muted-foreground">
-          {issueKey}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          {title}
-        </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="hidden sm:inline-flex"
-          onClick={onJumpDescription}
-        >
-          {t("jumpDescription")}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onJumpComments}>
-          {t("jumpComments", { count: commentCount })}
-        </Button>
-        {onComment ? (
+        <div className="flex h-full w-full max-w-6xl items-center gap-2">
+          <span className="shrink-0 font-mono text-sm text-muted-foreground">
+            {issueKey}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">
+            {title}
+          </span>
           <Button
             size="sm"
-            variant="outline"
-            // Apart from the composer's own "Comment" (post) button.
-            aria-label={t("writeComment")}
-            onClick={onComment}
+            variant="ghost"
+            className="hidden sm:inline-flex"
+            onClick={onJumpDescription}
           >
-            <MessageSquarePlus data-icon="inline-start" />
-            {t("addComment")}
+            {t("jumpDescription")}
           </Button>
-        ) : null}
+          <Button size="sm" variant="ghost" onClick={onJumpComments}>
+            {t("jumpComments", { count: commentCount })}
+          </Button>
+          {onComment ? (
+            <Button
+              size="sm"
+              variant="outline"
+              // Apart from the composer's own "Comment" (post) button.
+              aria-label={t("writeComment")}
+              onClick={onComment}
+            >
+              <MessageSquarePlus data-icon="inline-start" />
+              {t("addComment")}
+            </Button>
+          ) : null}
+        </div>
       </div>
     </div>
   );

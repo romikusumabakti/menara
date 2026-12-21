@@ -135,9 +135,9 @@ test("the picker's loading placeholder is the picker's size", async ({
   const popover = page.locator('[data-slot="popover-content"]');
   await expect(popover.locator('[data-slot="spinner"]').first()).toBeVisible();
   // Past the open animation (it scales the popup).
-  await expect
-    .poll(async () => (await popover.boundingBox())?.height)
-    .toBeGreaterThan(300);
+  await popover.evaluate((el) =>
+    Promise.all(el.getAnimations().map((a) => a.finished))
+  );
   const loading = await popover.boundingBox();
   release();
   await expect(

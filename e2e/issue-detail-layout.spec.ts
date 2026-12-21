@@ -128,6 +128,15 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   expect(
     Math.abs(wideBar.x + wideBar.width - (wideMain.x + (await scrollerWidth())))
   ).toBeLessThanOrEqual(1);
+  // Its buttons end where the layout does, not at the far edge.
+  const layoutBox = await page
+    .locator('[data-slot="issue-layout"]')
+    .boundingBox();
+  const lastButton = await bar.getByRole("button").last().boundingBox();
+  if (!layoutBox || !lastButton) throw new Error("no layout boxes");
+  expect(lastButton.x + lastButton.width).toBeLessThanOrEqual(
+    layoutBox.x + layoutBox.width + 1
+  );
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // Back up to the description: Comment scrolls to and focuses the composer.

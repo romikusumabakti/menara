@@ -21,6 +21,7 @@ export default function ReactionPicker({
       className="h-80"
       locale={emojibaseLocale(locale)}
       emojibaseUrl={EMOJIBASE_BASE_PATH}
+      // comment-reactions.tsx sizes the loading placeholder from this.
       columns={8}
       onEmojiSelect={({ emoji }) => onSelect(emoji)}
     >

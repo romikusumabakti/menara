@@ -197,7 +197,8 @@ const updaterOf = (version: string) =>
 function releaseJson(
   version: string,
   minFrom: string,
-  stateful: StatefulTags = {}
+  stateful: StatefulTags = {},
+  minRestore?: string
 ) {
   const images = Object.fromEntries(
     Object.values(IMAGE_KEYS).map(([key]) => [
@@ -208,6 +209,7 @@ function releaseJson(
   return JSON.stringify({
     version,
     minFrom,
+    ...(minRestore ? { minRestore } : {}),
     images,
     assets: {
       "compose.yaml": sha256(composeOf(version)),
@@ -240,12 +242,14 @@ afterEach(() => {
 type Setup = {
   current?: string;
   releases?: Record<string, string>;
+  minRestore?: Record<string, string>;
   stateful?: StatefulTags;
 };
 
 function setup({
   current = "1.2.0",
   releases = {},
+  minRestore = {},
   stateful = {},
 }: Setup = {}) {
   const root = mkdtempSync(join(tmpdir(), "update-sh-"));
@@ -277,7 +281,7 @@ function setup({
   for (const [v, minFrom] of Object.entries({ ...defaults, ...releases })) {
     writeFileSync(
       join(rel, `${v}.json`),
-      `${releaseJson(v, minFrom, stateful)}\n`
+      `${releaseJson(v, minFrom, stateful, minRestore[v])}\n`
     );
     mkdirSync(join(rel, v));
     writeFileSync(join(rel, v, "compose.yaml"), composeOf(v));
@@ -637,6 +641,45 @@ describe("update.sh", () => {
       },
     });
     expect(t.readEnv()).toBe(t.env);
+  });
+
+  it("restores a backup below minFrom when minRestore allows it", () => {
+    const t = setup({
+      current: "2.0.0",
+      releases: { "2.0.0": "1.3.0" },
+      minRestore: { "2.0.0": "1.0.0" },
+    });
+    t.request(restoreOf("1.2.0"));
+    t.run();
+    expect(t.status().code).not.toBe("belowMinFrom");
+    expect(t.dockerCalls()).toContain(
+      "docker compose run --rm --no-deps app menara restore local:menara/2026-11-08T023000.000Z-a1b2c3-1.2.0/ [1.2.0]"
+    );
+  });
+
+  it("falls back to minFrom without minRestore", () => {
+    const t = setup({ current: "2.0.0", releases: { "2.0.0": "1.3.0" } });
+    t.request(restoreOf("1.2.0"));
+    expect(t.run().status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "refused",
+      code: "belowMinFrom",
+    });
+    expect(t.dockerCalls()).toEqual([]);
+  });
+
+  it("refuses a release.json with an invalid minRestore", () => {
+    const t = setup({
+      current: "2.0.0",
+      releases: { "2.0.0": "1.3.0" },
+      minRestore: { "2.0.0": "x.y" },
+    });
+    t.request(restoreOf("1.2.0"));
+    expect(t.run().status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "refused",
+      code: "invalidRelease",
+    });
   });
 
   it("a failed update after a restore rolls back to the restored version", () => {

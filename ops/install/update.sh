@@ -344,6 +344,13 @@ check_release() { # <file> <version> <pin file>
   [ "$(json_str version "$1")" = "$2" ] || return 1
   release_min_from=$(json_str minFrom "$1") || return 1
   matches "$release_min_from" "$VERSION_RE" || return 1
+  # Restores are gated on minRestore; older releases lack it and use minFrom.
+  if grep -qF '"minRestore"' "$1"; then
+    release_min_restore=$(json_str minRestore "$1") || return 1
+    matches "$release_min_restore" "$VERSION_RE" || return 1
+  else
+    release_min_restore=$release_min_from
+  fi
   for asset in $RELEASE_ASSETS; do
     matches "$(json_str "$asset" "$1")" '[a-f0-9]{64}' || return 1
   done
@@ -375,7 +382,7 @@ fetch_asset() { # <version> <asset> <sha256> <file>
   fi
 }
 
-# 0: valid, pin file written, release_min_from set and the assets in
+# 0: valid, pin file written, release_min_from and release_min_restore set and the assets in
 # $work/v<version>/; 1: download failed; 2: not published (HTTP 404);
 # 3: invalid release.json or asset.
 load_release() { # <version> <pin file>
@@ -710,7 +717,7 @@ restore() {
     continue_to=$from
     pin_current=$work/pin-current.env
     need_release "$from" "$pin_current" releaseNotFound
-    if older "$version" "$release_min_from"; then refuse belowMinFrom; fi
+    if older "$version" "$release_min_restore"; then refuse belowMinFrom; fi
   fi
 
   # Taken by the running images, before anything changes.

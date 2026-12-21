@@ -206,9 +206,11 @@ A release that raises the Postgres major moves the data by dump and restore:
 4. It then runs `migrate`, brings the stack up and waits for health.
 
 Downtime is the backup plus the load. If anything fails, the updater rolls
-back to the old major with its data untouched (`postgresUpgradeFailed`). The
-old `<major>/docker` directory stays after a successful upgrade; remove it by
-hand once you no longer need to roll back. Find the volume with
+back to the old major with its data untouched. The status says where it
+failed: `postgresUpgradeFailed` when the new Postgres did not start or the
+load failed, `migrateFailed`, `upFailed` or `healthFailed` for the later
+steps. The old `<major>/docker` directory stays after a successful upgrade;
+remove it by hand once you no longer need to roll back. Find the volume with
 `docker volume ls` (it is `MENARA_VOLUME_POSTGRES` in `.env` on an adopted
 install, else `<instance>_postgres`), list the majors in it, then remove the
 old one:
@@ -221,12 +223,43 @@ docker run --rm -v <volume>:/v alpine rm -rf /v/<old major>
 Remove the old major, never the one the instance runs now (the tag of
 `POSTGRES_IMAGE` in `.env`): that is the live database.
 
+If the host stopped while the new Postgres was creating its cluster, the new
+major's directory is left half made, and every retry fails to start it
+(`postgresUpgradeFailed`) until you remove it. Use the same commands, but
+remove the **new** major (the Postgres tag of the release you are updating
+to). After the rollback, `.env` names the old major again: that one is the
+live database, so never remove it.
+
+The updater unit stops a run after `TimeoutStartSec=1h`
+(`menara-updater@.service`), and that hour covers the backup and the load
+too; a run cut off there rolls back (`interrupted`). For a big instance,
+raise it with a drop-in, `systemctl edit menara-updater@<instance>.service`:
+
+```ini
+[Service]
+TimeoutStartSec=3h
+```
+
+Admin › Updates can't tell a long run from a dead one: after 70 minutes it
+shows a run that is still going as interrupted and accepts a new request.
+That request waits until the run ends, and the run's own result then
+replaces the interrupted status.
+
 While an upgrade runs, `.updater/postgres-upgrade.pending` marks it. If the
 host stops mid-upgrade, the updater's next run rolls it back and the status
 shows the update as rolled back (interrupted). That includes a restore that
 raised the major: restoring a backup from a newer release can raise the
 Postgres major. That restore runs the same disk check (`insufficientDisk`), and
-the new major is committed only once its data is loaded.
+the new major is committed only once its data is loaded. A backup on S3 is
+first copied to the host (`menara backup fetch`, by the running version with
+the app and terminal stopped), because the new major's empty cluster has no
+backup destination to read it from; the copy stays as a local backup until
+local retention removes it. If the copy fails, the restore is refused
+(`restoreNotFound` or `restoreChecksumMismatch`) and Menara starts again. If
+the restore itself fails before the new major is committed, the updater goes
+back to the old major's cluster, which still holds the database from before
+the restore. The status is then `restoreFailed` with the safety backup, which
+undoes what the restore may already have written to stored files.
 
 `app`, `migrate` and `terminal` set `init: true` so `TERM` stops one-off
 containers. Docker has an init built in; Podman needs `catatonit` installed.
@@ -244,6 +277,7 @@ The image puts the CLI on `PATH` as `menara`. On a server run it with
 ```
 menara migrate [--adopt]        Apply pending migrations
 menara backup run [--trigger …] Back up the instance (S3 destination or local)
+menara backup fetch <objectKey> Copy an S3 backup into the local backups dir
 menara restore <objectKey>      Restore an instance backup (run by the updater)
 menara seed demo [--print-passwords] [--force]
 menara knowledge import <folder> --as <email> [--dry-run] [--update-visibility]

@@ -15,6 +15,10 @@
 #   node must not be downgraded once upgraded.
 # - postgres stays on 18 until the release after those: 19 needs the dump and
 #   restore upgrade.
+# The release that lifts a hold must also set release/min-from.txt to the
+# first release with this guard: otherwise an older update.sh pins the new
+# image directly (for Postgres, it starts an empty cluster in the new major's
+# directory).
 postgres=docker.io/library/postgres:18
 valkey=docker.io/valkey/valkey:8-alpine
 garage=docker.io/dxflrs/garage:v2.4.1

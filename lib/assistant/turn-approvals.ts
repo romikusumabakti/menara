@@ -37,10 +37,10 @@ export type PendingTurn = {
   /** Tools find_actions activated so far (they stay active). */
   activeTools: string[];
   /**
-   * The turn sent the tools it found deferred, so its messages hold the
+   * The turn sent every tool it found deferred, so its messages hold the
    * references that load them. Absent otherwise (a provider that does not
    * defer tools, or a turn an older release stored): a continuation that
-   * defers tools then sends the found ones loaded.
+   * defers tools then sends loaded the found ones no message refers to.
    */
   deferredTools?: true;
 };
@@ -81,6 +81,24 @@ export function continuationMessages(turn: PendingTurn): ModelMessage[] {
 /** What find_actions answers when it names tools instead of referring to them. */
 export function foundToolNames(names: string[]) {
   return { type: "text" as const, value: JSON.stringify({ actions: names }) };
+}
+
+/** The tools these messages refer to, which a request must send deferred. */
+export function referencedTools(messages: ModelMessage[]): Set<string> {
+  const names = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "tool") continue;
+    for (const part of message.content) {
+      if (part.type !== "tool-result" || part.output.type !== "content") {
+        continue;
+      }
+      for (const item of part.output.value) {
+        const name = referencedToolName(item);
+        if (name !== null) names.add(name);
+      }
+    }
+  }
+  return names;
 }
 
 /**

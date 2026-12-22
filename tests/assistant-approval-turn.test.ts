@@ -3,8 +3,10 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AssistantRuntime } from "@/lib/assistant/client";
+import type { ProviderOptions } from "@/lib/assistant/providers";
 import type { PendingTurn } from "@/lib/assistant/turn-approvals";
 import type { TurnContext } from "@/lib/assistant/turn-store";
+import type { OrgRole } from "@/lib/permissions";
 
 // The Assistant's approval round-trip through runTurn (lib/assistant/
 // run-turn) with the real agent runner and registry: a call that needs the
@@ -355,19 +357,20 @@ function runtime(): AssistantRuntime {
 
 function deps(
   model: MockLanguageModelV4,
-  provider: AssistantRuntime["provider"] = PROVIDERS[0]
+  provider: AssistantRuntime["provider"] = PROVIDERS[0],
+  orgRole: OrgRole = "admin"
 ): Parameters<typeof runTurn>[1] {
   return {
     model,
     loadRuntime: async () => ({ ...runtime(), provider }),
     loadViewer: async () => ({
       userId: USER_ID,
-      orgRole: "admin",
+      orgRole,
       projectIds: [],
       canManageKnowledge: true,
       scope: {
         userId: USER_ID,
-        orgRole: "admin",
+        orgRole,
         projectRoles: {},
         seesAllProjects: false,
       },
@@ -443,15 +446,37 @@ async function askToShred() {
 async function continueWith(
   pending: PendingTurn,
   reply = "Done.",
-  provider?: AssistantRuntime["provider"]
+  provider?: AssistantRuntime["provider"],
+  orgRole?: OrgRole
 ) {
   const { model, calls } = mockModel([{ text: reply }]);
   state.turn = turnWith(pending);
   state.status = "queued";
   state.toolCalls.length = 0;
-  await runTurn(MESSAGE_ID, deps(model, provider));
+  await runTurn(MESSAGE_ID, deps(model, provider, orgRole));
   return { calls, outcome: state.finished.at(-1) };
 }
+
+/** A pending turn as the previous release stored it: found tools by name. */
+function asPreviousRelease(pending: PendingTurn): PendingTurn {
+  const { deferredTools: _, ...stored } = pending;
+  return {
+    ...stored,
+    messages: adaptFoundTools(stored.messages, {
+      deferTools: false,
+      offered: () => true,
+    }),
+  };
+}
+
+/** A tool as a model call was sent it. */
+const sentTool = (call: LanguageModelV4CallOptions | undefined, name: string) =>
+  (
+    (call?.tools ?? []) as Array<{
+      name: string;
+      providerOptions?: ProviderOptions;
+    }>
+  ).find((t) => t.name === name);
 
 beforeEach(() => {
   state.finished.length = 0;
@@ -621,8 +646,7 @@ describe("a call that needs the person's approval", () => {
     const [first] = store.rows;
     if (!first) throw new Error("expected an approval");
     first.status = "approved";
-    // As the previous release stored it.
-    const { deferredTools: _, ...stored } = pending;
+    const stored = asPreviousRelease(pending);
     const { model, calls } = mockModel([
       { toolCalls: [{ ...SHRED_CALL, id: "call-2", input: { name: "beta" } }] },
     ]);
@@ -636,15 +660,79 @@ describe("a call that needs the person's approval", () => {
 
     const next = await continueWith(withDecision(again, second.id, "denied"));
     for (const call of [calls[0], next.calls[0]]) {
-      const shred = (
-        (call?.tools ?? []) as Array<{
-          name: string;
-          providerOptions?: unknown;
-        }>
-      ).find((t) => t.name === "shred_widget");
+      const shred = sentTool(call, "shred_widget");
       expect(shred).toBeDefined();
       expect(shred?.providerOptions).toBeUndefined();
     }
+  });
+
+  it("keeps a tool found by such a turn's continuation deferred in the next one", async () => {
+    const { pending } = await askToShred();
+    const [first] = store.rows;
+    if (!first) throw new Error("expected an approval");
+    first.status = "approved";
+    const stored = asPreviousRelease(pending);
+    const { model } = mockModel([
+      {
+        toolCalls: [
+          {
+            id: "call-find-2",
+            name: "find_actions",
+            input: { query: "rotate vault key", area: null },
+          },
+        ],
+      },
+      {
+        toolCalls: [
+          {
+            id: "call-rotate",
+            name: "rotate_vault_key",
+            input: { name: "acme", password: "new-password" },
+          },
+        ],
+      },
+    ]);
+    state.turn = turnWith(withDecision(stored, first.id, "approved"));
+    state.status = "queued";
+    await runTurn(MESSAGE_ID, deps(model));
+    const again = state.finished.at(-1)?.pendingTurn;
+    const second = store.rows[1];
+    if (!again || !second) throw new Error("expected a second approval");
+    expect(again.activeTools).toContain("rotate_vault_key");
+
+    const { calls } = await continueWith(
+      withDecision(again, second.id, "denied")
+    );
+    // The new one's reference is replayed; the first was only ever named.
+    expect(JSON.stringify(toolResultsOf(calls[0]))).toContain(
+      JSON.stringify(toolReferencePart("rotate_vault_key"))
+    );
+    expect(sentTool(calls[0], "rotate_vault_key")?.providerOptions).toEqual(
+      DEFERRED_TOOL_OPTIONS
+    );
+    const shred = sentTool(calls[0], "shred_widget");
+    expect(shred).toBeDefined();
+    expect(shred?.providerOptions).toBeUndefined();
+  });
+
+  it("replays a reference to a tool the person may no longer use as text", async () => {
+    const { pending } = await askToShred();
+    const [row] = store.rows;
+    if (!row) throw new Error("expected an approval");
+    const { calls, outcome } = await continueWith(
+      withDecision(pending, row.id, "denied"),
+      "Understood.",
+      undefined,
+      "qa"
+    );
+    expect(sentTool(calls[0], "shred_widget")).toBeUndefined();
+    expect(toolResultsOf(calls[0])).toContainEqual(
+      expect.objectContaining({
+        toolCallId: "call-find",
+        output: { type: "text", value: '{"actions":[]}' },
+      })
+    );
+    expect(outcome?.status).toBe("done");
   });
 
   it("continues on a provider that does not defer tools", async () => {

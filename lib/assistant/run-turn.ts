@@ -70,6 +70,7 @@ import {
   continuationMessages,
   type PendingTurn,
   REFUSED_APPROVAL_PREFIX,
+  referencedTools,
   type TurnApproval,
   withApprovalIds,
 } from "./turn-approvals";
@@ -835,12 +836,16 @@ async function settleTurn(
         return false;
       }
       const code = classifyError(error);
+      // Never the error object: a provider's holds the whole request (chat
+      // text, tool inputs, every tool definition).
       if (isThinkingPrefixError(error)) {
         console.error(
-          `[assistant] turn ${messageId} failed: thinking prefix changed`
+          `[assistant] turn ${messageId} failed: thinking prefix changed: ${errorSummary(error)}`
         );
       } else if (code === "assistant.failed") {
-        console.error(`[assistant] turn ${messageId} failed`, error);
+        console.error(
+          `[assistant] turn ${messageId} failed: ${errorSummary(error)}`
+        );
       }
       outcome = { status: "failed", errorCode: code };
       emit(recorder.finalize());
@@ -1128,10 +1133,15 @@ async function runClaimedTurn(
   // Tools find_actions activated: callable from the next step on.
   const found = new Set<string>(continuation?.activeTools ?? []);
   const deferTools = defersTools(runtime.provider);
-  // Found by a turn that did not defer them: no reference loads them.
-  const loadedTools = new Set<string>(
-    continuation?.deferredTools ? [] : continuation?.activeTools
-  );
+  // Found by a turn that did not defer them, so no reference loads them: sent
+  // loaded. A tool a replayed message refers to stays deferred.
+  const loadedTools = new Set<string>();
+  if (continuation && !continuation.deferredTools) {
+    const referenced = referencedTools(continuation.messages);
+    for (const name of continuation.activeTools) {
+      if (!referenced.has(name)) loadedTools.add(name);
+    }
+  }
   const built = buildAssistantTools(
     toolContext,
     async (call) => {
@@ -1405,8 +1415,8 @@ async function runClaimedTurn(
       ],
       approvals: requested,
       activeTools: [...found],
-      // Tools sent loaded have no reference: the next continuation loads
-      // them again.
+      // Tools sent loaded have no reference: without the flag the next
+      // continuation loads them again, and only them.
       ...(deferTools && loadedTools.size === 0 && { deferredTools: true }),
     };
   }

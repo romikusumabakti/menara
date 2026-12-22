@@ -1469,30 +1469,56 @@ describe("runTurn", () => {
     expect(tool && isDeferred(tool)).toBe(expected);
   });
 
-  it("logs a changed thinking prefix without the request", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { model } = mockModel([
-      {
-        error: new APICallError({
-          message: "bad request",
-          url: "https://api.example.invalid/v1",
-          requestBodyValues: { secret: "tool input" },
-          statusCode: 400,
-          responseBody:
-            '{"error":{"message":"The block is bound to a different conversation"}}',
-        }),
-      },
-    ]);
-    try {
-      await runTurn(MESSAGE_ID, deps(model));
-      expect(log.mock.calls).toEqual([
-        [`[assistant] turn ${MESSAGE_ID} failed: thinking prefix changed`],
-      ]);
-    } finally {
-      log.mockRestore();
+  const CHANGED_PREFIX =
+    "messages.1.content.0: The block is bound to a different conversation. The `tools` list differs.";
+  const refusal = (message: string) =>
+    new APICallError({
+      message,
+      url: "https://api.example.invalid/v1",
+      requestBodyValues: { messages: "private chat text" },
+      statusCode: 400,
+      responseBody: JSON.stringify({ error: { message } }),
+    });
+  const inRetryError = (error: APICallError) =>
+    new RetryError({
+      message: `Failed after 2 attempts. Last error: ${error.message}`,
+      reason: "maxRetriesExceeded",
+      errors: [error],
+    });
+
+  it.each([
+    [
+      "a changed thinking prefix",
+      refusal(CHANGED_PREFIX),
+      `thinking prefix changed: AI_APICallError: ${CHANGED_PREFIX}`,
+    ],
+    [
+      "a changed thinking prefix in a RetryError",
+      inRetryError(refusal(CHANGED_PREFIX)),
+      `thinking prefix changed: AI_RetryError: Failed after 2 attempts. Last error: ${CHANGED_PREFIX}`,
+    ],
+    ["another failure", refusal("bad input"), "AI_APICallError: bad input"],
+    [
+      "another failure in a RetryError",
+      inRetryError(refusal("bad input")),
+      "AI_RetryError: Failed after 2 attempts. Last error: bad input",
+    ],
+  ])(
+    "logs %s by its message, never the request",
+    async (_label, error, summary) => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await runTurn(MESSAGE_ID, deps(mockModel([{ error }]).model));
+        // One string: no error object, whose properties hold the request.
+        expect(log.mock.calls).toEqual([
+          [`[assistant] turn ${MESSAGE_ID} failed: ${summary}`],
+        ]);
+      } finally {
+        log.mockRestore();
+      }
+      expect(state.message.errorCode).toBe("assistant.failed");
     }
-    expect(state.message.errorCode).toBe("assistant.failed");
-  });
+  );
 
   it("sends no cache options for a provider without breakpoints", async () => {
     const { model, calls } = mockModel([{ text: ["Halo"], finish: "stop" }]);

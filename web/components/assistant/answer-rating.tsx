@@ -8,7 +8,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import {
   Popover,
   PopoverContent,
@@ -206,21 +206,23 @@ function CommentForm({
         onSend(value.trim());
       }}
     >
-      <Label id={`rate-label-${messageId}`} htmlFor={id}>
-        {t("rateCommentLabel")}
-      </Label>
-      <Textarea
-        ref={field}
-        id={id}
-        value={value}
-        maxLength={MAX_COMMENT_CHARS}
-        aria-describedby={`${id}-hint`}
-        onChange={(e) => setValue(e.target.value)}
-        className="max-h-40"
-      />
-      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-        {t("rateCommentHint")}
-      </p>
+      <Field className="gap-2">
+        <FieldLabel id={`rate-label-${messageId}`} htmlFor={id}>
+          {t("rateCommentLabel")}
+        </FieldLabel>
+        <Textarea
+          ref={field}
+          id={id}
+          value={value}
+          maxLength={MAX_COMMENT_CHARS}
+          aria-describedby={`${id}-hint`}
+          onChange={(e) => setValue(e.target.value)}
+          className="max-h-40"
+        />
+        <FieldDescription id={`${id}-hint`} className="text-xs">
+          {t("rateCommentHint")}
+        </FieldDescription>
+      </Field>
       <Button
         type="submit"
         size="sm"

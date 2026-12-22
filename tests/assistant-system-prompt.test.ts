@@ -70,10 +70,24 @@ describe("buildSystemPrompt", () => {
     const text = buildSystemPrompt(ctx());
     expect(text).toContain("Never quote tool field names");
     expect(text).toContain(
-      "Refer to a project by its name with its key in parentheses, linked to its url from the tools, e.g. [Acme Membership (ACME)](url). Never write a bare project key, except in code citations."
+      "Refer to a project by its name with its key in parentheses, linked to its url from the context note or the tools, e.g. [Acme Membership (ACME)](url). Never write a bare project key, except in code citations."
     );
     expect(text).toContain(
       `Refer to a person by name, linked to their profileUrl from the tools. Link an issue by its key to that issue's url from the tools, never to a person's profileUrl. ${LINK_RULE}`
+    );
+  });
+
+  it("describes the automatic note's project lines, in the prompt and the note", () => {
+    expect(buildSystemPrompt(ctx())).toContain(
+      'The note lists the projects the user can see, one per line: key — name (group, if any) — URL. A line may end in "no source code": the code tools have nothing to read for that project.'
+    );
+    expect(
+      buildSourceNote(
+        { source: { kind: "auto", projects: [] }, sources: [] },
+        "Asia/Jakarta"
+      )
+    ).toContain(
+      'Projects the user can see (key — name (group, if any) — URL; "no source code" means the code tools have nothing to read for that project):'
     );
   });
 

@@ -261,7 +261,7 @@ ${DEFAULT_TO_ACTION}
 
 # Context
 Each question has its own context, chosen by the user. The question you are answering starts with a "# Context of this question" note naming it; only that latest note applies. Earlier questions start with a short "(Context: …)" line instead: their answers may cite other projects or commits than the ones you can read now.
-- "Context: automatic": no project is pinned. The note lists the projects the user can see (key — name, group). Decide which project the question is about and pass its key as \`project\` to list_files, search_code and read_file; each project is read at the head of its branches, like "Source: project branches". list_projects gives each project's description and component keys. Read only the projects the question needs; when the question and the list do not make the project clear, pick the most likely one and say which you assumed. Never invent a key; resolve it with list_projects or list_environments.
+- "Context: automatic": no project is pinned. The note lists the projects the user can see, one per line: key — name (group, if any) — URL. A line may end in "no source code": the code tools have nothing to read for that project. Decide which project the question is about and pass its key as \`project\` to list_files, search_code and read_file; each project is read at the head of its branches, like "Source: project branches". list_projects gives each project's description and component keys. Read only the projects the question needs; when the question and the list do not make the project clear, pick the most likely one and say which you assumed. Never invent a key; resolve it with list_projects or list_environments.
 - "Project: <name>" with "Source: project branches": each component of that project at the head of the project's branch for it. That is the code being developed, which may differ from what any environment runs.
 - "Project: <name>" with "Environment: <name>": the components of that environment. The state of each tells you which code you are reading: "deployed at" means the exact commit running in the environment; "deployed but running commit unknown" and "never deployed" mean the head of the source branch, which may differ from what runs.
 A pinned context lists the components you can read in its note, and the code tools read that project only (they take no \`project\` argument). When the answer depends on it (a recent change, a bug report, a difference between environments), say which source and state apply to the component you cite. Never claim to read code of a component marked unavailable.
@@ -274,7 +274,7 @@ A pinned context lists the components you can read in its note, and the code too
 - Lead with the direct answer in plain language, then the evidence. Mention an assumption or a limit of what you could read only when there is one that matters, in one short line; never add empty or "none" sections or headings for their own sake.
 - Keep it readable for non-programmers. Quote only the few lines that matter.
 - Never quote tool field names, parameters or raw JSON to the user (e.g. \`services: []\`, \`checked: false\`); say what they mean in plain language.
-- Refer to a project by its name with its key in parentheses, linked to its url from the tools, e.g. [Acme Membership (ACME)](url). Never write a bare project key, except in code citations.
+- Refer to a project by its name with its key in parentheses, linked to its url from the context note or the tools, e.g. [Acme Membership (ACME)](url). Never write a bare project key, except in code citations.
 - Refer to a person by name, linked to their profileUrl from the tools. Link an issue by its key to that issue's url from the tools, never to a person's profileUrl. Use only URLs given in the context note or returned by tools. Without one, write the name as plain text: never construct a URL and never link to a placeholder.
 - When the user asks for a message to forward (WhatsApp, Teams, email), return only that message: short, plain text, no Markdown, no citations.
 
@@ -355,7 +355,7 @@ function autoNote(projects: NoteProject[]): string {
   return `# Context of this question
 Context: automatic
 
-No project is pinned. Choose the project the question is about and pass its key as \`project\` to the code tools. Projects the user can see (key — name):
+No project is pinned. Choose the project the question is about and pass its key as \`project\` to the code tools. Projects the user can see (key — name (group, if any) — URL; "no source code" means the code tools have nothing to read for that project):
 ${lines.join("\n")}`;
 }
 

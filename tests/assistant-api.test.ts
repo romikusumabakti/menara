@@ -21,7 +21,7 @@ type Message = {
   conversationId: string;
   role: "user" | "assistant";
   content: string;
-  status: "queued" | "streaming" | "done" | "failed";
+  status: "queued" | "streaming" | "done" | "failed" | "awaiting_approval";
   errorCode: string | null;
   attachmentIds: string[];
   projectId: string | null;
@@ -76,6 +76,13 @@ const store = vi.hoisted(() => ({
     kind: "brd" | "jira";
     content: Record<string, unknown>;
     issueId: string | null;
+  }[],
+  // Ratings of answers, by message and person.
+  ratings: [] as {
+    messageId: string;
+    userId: string;
+    rating: "up" | "down";
+    comment: string | null;
   }[],
   // Uploaded files of a chat, by their storage key.
   files: [] as { conversationId: string; storageKey: string }[],
@@ -545,6 +552,35 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/assistant/rating-store", () => {
+  const drop = (messageId: string, userId: string) => {
+    store.ratings = store.ratings.filter(
+      (r) => r.messageId !== messageId || r.userId !== userId
+    );
+  };
+  return {
+    findRatedMessage: async (messageId: string) => {
+      const m = store.messages.find((x) => x.id === messageId);
+      const c = store.conversations.find((x) => x.id === m?.conversationId);
+      return m && c
+        ? {
+            conversation: { id: c.id, userId: c.userId },
+            temporary: c.temporary ?? false,
+            role: m.role,
+            status: m.status,
+            errorCode: m.errorCode,
+          }
+        : null;
+    },
+    setRating: async (input: (typeof store.ratings)[number]) => {
+      drop(input.messageId, input.userId);
+      store.ratings.push(input);
+    },
+    clearRating: async (messageId: string, userId: string) =>
+      drop(messageId, userId),
+  };
+});
+
 // The answers' resumable streams (Valkey): their own tests are
 // tests/assistant-turn-stream*.test.ts.
 const turnStream = vi.hoisted(() => ({
@@ -692,6 +728,7 @@ beforeEach(() => {
   store.toolCalls = [];
   store.drafts = [];
   store.files = [];
+  store.ratings = [];
   store.unlinked = {};
   state.viewers = [];
   state.jiraPush = { [PROJECT_KMEM]: true };
@@ -1411,6 +1448,118 @@ describe("retry-answer", () => {
       status: "failed",
       errorCode: "assistant.unavailable",
     });
+  });
+});
+
+describe("rate-answer", () => {
+  /** A chat of the current user with one done answer. */
+  async function answeredChat() {
+    const id = await newConversation();
+    await send(id);
+    const answer = store.messages.findLast((m) => m.conversationId === id)!;
+    answer.status = "done";
+    const question = store.messages.findLast(
+      (m) => m.conversationId === id && m.role === "user"
+    )!;
+    return { id, answer, question };
+  }
+
+  const rate = (messageId: string, extra: object = {}) =>
+    post("/rate-answer", { messageId, rating: "down", ...extra });
+
+  async function expectNotRatable(res: Response) {
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "assistant.not_ratable" });
+    expect(store.ratings).toEqual([]);
+  }
+
+  it("stores the person's rating with its trimmed comment, and clears it", async () => {
+    const { answer } = await answeredChat();
+    const res = await rate(answer.id, { comment: "  Wrong rounding  " });
+    expect(res.status).toBe(200);
+    expect(store.ratings).toEqual([
+      {
+        messageId: answer.id,
+        userId: QA,
+        rating: "down",
+        comment: "Wrong rounding",
+      },
+    ]);
+
+    expect((await rate(answer.id, { rating: null })).status).toBe(200);
+    expect(store.ratings).toEqual([]);
+  });
+
+  it.each([undefined, "", "   "])(
+    "stores no comment for %j",
+    async (comment) => {
+      const { answer } = await answeredChat();
+      expect((await rate(answer.id, { comment })).status).toBe(200);
+      expect(store.ratings[0]?.comment).toBeNull();
+    }
+  );
+
+  it("takes 1,000 characters of comment and refuses 1,001", async () => {
+    const { answer } = await answeredChat();
+    const res = await rate(answer.id, { comment: "a".repeat(1001) });
+    expect(res.status).toBe(400);
+    expect(store.ratings).toEqual([]);
+    expect((await rate(answer.id, { comment: "a".repeat(1000) })).status).toBe(
+      200
+    );
+  });
+
+  it("rates a failed answer", async () => {
+    const { answer } = await answeredChat();
+    Object.assign(answer, { status: "failed", errorCode: "assistant.failed" });
+    expect((await rate(answer.id)).status).toBe(200);
+  });
+
+  it.each(["down", null])(
+    "is the same 404 for another person's, an unknown and a malformed message (%s)",
+    async (rating) => {
+      as(OTHER);
+      const theirs = await answeredChat();
+      await rate(theirs.answer.id);
+      // An admin is no exception.
+      as(ADMIN, "admin");
+      const bodies = [];
+      for (const messageId of [theirs.answer.id, UNKNOWN_ID, "not-an-id"]) {
+        const res = await rate(messageId, { rating });
+        expect(res.status).toBe(404);
+        bodies.push(await res.json());
+      }
+      expect(new Set(bodies.map((b) => JSON.stringify(b))).size).toBe(1);
+      expect(store.ratings).toHaveLength(1);
+    }
+  );
+
+  it("refuses a question", async () => {
+    const { question } = await answeredChat();
+    await expectNotRatable(await rate(question.id));
+  });
+
+  it.each(["queued", "streaming", "awaiting_approval"] as const)(
+    "refuses a %s answer, to set and to clear",
+    async (status) => {
+      const { answer } = await answeredChat();
+      answer.status = status;
+      await expectNotRatable(await rate(answer.id));
+      await expectNotRatable(await rate(answer.id, { rating: null }));
+    }
+  );
+
+  it("refuses a stopped answer", async () => {
+    const id = await newConversation();
+    await send(id);
+    await post("/stop-answer", { conversationId: id });
+    await expectNotRatable(await rate(store.messages[1]!.id));
+  });
+
+  it("refuses an answer of a temporary chat", async () => {
+    const { id, answer } = await answeredChat();
+    store.conversations.find((c) => c.id === id)!.temporary = true;
+    await expectNotRatable(await rate(answer.id));
   });
 });
 
@@ -2599,19 +2748,21 @@ describe("an impersonated session", () => {
     state.impersonatedBy = null;
   });
 
-  it.each(["/send-message", "/retry-answer", "/edit-last-question"])(
-    "refuses POST %s with agentImpersonation",
-    async (path) => {
-      as(QA);
-      state.impersonatedBy = ADMIN;
-      const res = await post(path, {
-        conversationId: UNKNOWN_ID,
-        content: "hi",
-      });
-      expect(res.status).toBe(403);
-      expect(await res.json()).toMatchObject({ code: "agentImpersonation" });
-    }
-  );
+  it.each([
+    "/send-message",
+    "/retry-answer",
+    "/edit-last-question",
+    "/rate-answer",
+  ])("refuses POST %s with agentImpersonation", async (path) => {
+    as(QA);
+    state.impersonatedBy = ADMIN;
+    const res = await post(path, {
+      conversationId: UNKNOWN_ID,
+      content: "hi",
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "agentImpersonation" });
+  });
 
   it("refuses the MCP consent page's data", async () => {
     as(QA);

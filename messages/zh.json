@@ -5045,6 +5045,7 @@
     "nothingToRetry": "没有可重试的回答。",
     "nothingToEdit": "没有可编辑的问题。",
     "temporaryChat": "临时聊天无法置顶。",
+    "notRatable": "无法对此回答评分。",
     "interrupted": "回答已中断，请重新发送消息。",
     "stopped": "已停止",
     "failed": "助手无法回答，请重试。",

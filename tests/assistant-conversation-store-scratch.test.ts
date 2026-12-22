@@ -302,6 +302,7 @@ describe.skipIf(!enabled)(
           environmentId: env.id,
         },
         toolCalls: [],
+        rating: null,
       });
       // The answer carries no context; the second question asked about the
       // project branches.

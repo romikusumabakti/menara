@@ -152,6 +152,15 @@ export async function retryAnswer(conversationId: string) {
 }
 
 /**
+ * Rates an answer `up` or `down` with an optional comment (at most 1,000
+ * characters); `rating: null` clears it. Refused with `assistant.not_ratable`
+ * for a pending or stopped answer and in a temporary chat.
+ */
+export async function rateAnswer(input: Body<"rate-answer">) {
+  return parseResponse(routes["rate-answer"].$post({ json: input }));
+}
+
+/**
  * Sends a question. `context` is what it asks about: `{ kind: "auto" }`, a
  * pinned project `{ kind: "project", projectId }` (its branches) or a pinned
  * environment `{ kind: "environment", environmentId }` (its running commits).

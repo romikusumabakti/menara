@@ -11,6 +11,7 @@ export const ASSISTANT_ERROR_MESSAGE_KEYS = {
   "assistant.nothing_to_retry": "nothingToRetry",
   "assistant.nothing_to_edit": "nothingToEdit",
   "assistant.temporary_chat": "temporaryChat",
+  "assistant.not_ratable": "notRatable",
   "assistant.unavailable": "unavailable",
   "assistant.credit_exhausted": "creditExhausted",
   "assistant.refused": "refused",

@@ -1,0 +1,469 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "133c8eec-e084-4d2e-91bf-c8091cbe463e",
+  "prevIds": [
+    "5576736f-7252-4d2c-90c0-ca46dc7dc270"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "assistant_rating"
+      ],
+      "writes": [
+        "s|enum|public.assistant_rating",
+        "n|enum|public.assistant_rating",
+        "e|enum|public.assistant_rating",
+        "n|type|public.assistant_rating"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_message_ratings"
+      ],
+      "writes": [
+        "s|tbl|public.assistant_message_ratings",
+        "n|tbl|public.assistant_message_ratings",
+        "e|tbl|public.assistant_message_ratings",
+        "n|rel|public.assistant_message_ratings",
+        "n|type|public.assistant_message_ratings",
+        "n|rel|public.assistant_message_ratings_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.assistant_rating"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "assistant_message_ratings",
+        "assistant_message_ratings_message_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.assistant_message_ratings_message_user_idx",
+        "n|idx|public.assistant_message_ratings_message_user_idx",
+        "e|idx|public.assistant_message_ratings_message_user_idx",
+        "n|rel|public.assistant_message_ratings_message_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_message_ratings",
+        "n|sch|public",
+        "n|col|public.assistant_message_ratings.message_id",
+        "n|col|public.assistant_message_ratings.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "assistant_message_ratings",
+        "assistant_message_ratings_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.assistant_message_ratings_created_idx",
+        "n|idx|public.assistant_message_ratings_created_idx",
+        "e|idx|public.assistant_message_ratings_created_idx",
+        "n|rel|public.assistant_message_ratings_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_message_ratings",
+        "n|sch|public",
+        "n|col|public.assistant_message_ratings.created_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_message_ratings"
+      ],
+      "writes": [
+        "s|fk|public.assistant_message_ratings.assistant_message_ratings_conversation_id_fk",
+        "n|fk|public.assistant_message_ratings.assistant_message_ratings_conversation_id_fk",
+        "e|fk|public.assistant_message_ratings.assistant_message_ratings_conversation_id_fk",
+        "n|con|public.assistant_message_ratings.assistant_message_ratings_conversation_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_message_ratings",
+        "n|sch|public",
+        "n|tbl|public.assistant_conversations",
+        "n|sch|public",
+        "n|col|public.assistant_message_ratings.conversation_id",
+        "n|col|public.assistant_conversations.id",
+        "e|uniqueness|public.assistant_conversations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_message_ratings"
+      ],
+      "writes": [
+        "s|fk|public.assistant_message_ratings.assistant_message_ratings_message_id_fk",
+        "n|fk|public.assistant_message_ratings.assistant_message_ratings_message_id_fk",
+        "e|fk|public.assistant_message_ratings.assistant_message_ratings_message_id_fk",
+        "n|con|public.assistant_message_ratings.assistant_message_ratings_message_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_message_ratings",
+        "n|sch|public",
+        "n|tbl|public.assistant_messages",
+        "n|sch|public",
+        "n|col|public.assistant_message_ratings.message_id",
+        "n|col|public.assistant_messages.id",
+        "e|uniqueness|public.assistant_messages.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_message_ratings"
+      ],
+      "writes": [
+        "s|fk|public.assistant_message_ratings.assistant_message_ratings_user_id_fk",
+        "n|fk|public.assistant_message_ratings.assistant_message_ratings_user_id_fk",
+        "e|fk|public.assistant_message_ratings.assistant_message_ratings_user_id_fk",
+        "n|con|public.assistant_message_ratings.assistant_message_ratings_user_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_message_ratings",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.assistant_message_ratings.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "assistant_message_ratings",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "assistant_rating",
+        "values": [
+          "up",
+          "down"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "conversation_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "message_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "rating",
+        "type": "assistant_rating",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "comment",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "answered_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "error_code",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "created_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "updated_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "assistant_message_ratings_message_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "message_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "assistant_message_ratings_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "assistant_message_ratings_conversation_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "conversation_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "assistant_conversations",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "assistant_message_ratings_message_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "message_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "assistant_messages",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "assistant_message_ratings_user_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "assistant_message_ratings_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

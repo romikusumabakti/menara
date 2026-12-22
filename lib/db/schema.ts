@@ -3791,6 +3791,8 @@ export const assistantMessageStatusEnum = pgEnum("assistant_message_status", [
   "awaiting_approval",
 ]);
 
+export const assistantRatingEnum = pgEnum("assistant_rating", ["up", "down"]);
+
 export const assistantDraftKindEnum = pgEnum("assistant_draft_kind", [
   "brd",
   "jira",
@@ -3904,6 +3906,45 @@ export const assistantMessages = pgTable(
       t.conversationId,
       t.createdAt
     ),
+  ]
+);
+
+// A person's rating of an answer (lib/assistant/rating-store.ts). It outlives
+// the message (a retry or an edit nulls `messageId`), so when it was answered
+// and how it ended are copied here; `comment` is private text.
+export const assistantMessageRatings = pgTable(
+  "assistant_message_ratings",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => assistantConversations.id, {
+        name: "assistant_message_ratings_conversation_id_fk",
+        onDelete: "cascade",
+      }),
+    messageId: uuid("message_id").references(() => assistantMessages.id, {
+      name: "assistant_message_ratings_message_id_fk",
+      onDelete: "set null",
+    }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "assistant_message_ratings_user_id_fk",
+        onDelete: "cascade",
+      }),
+    rating: assistantRatingEnum("rating").notNull(),
+    comment: text("comment"),
+    answeredAt: timestamp("answered_at").notNull(),
+    errorCode: text("error_code"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("assistant_message_ratings_message_user_idx").on(
+      t.messageId,
+      t.userId
+    ),
+    index("assistant_message_ratings_created_idx").on(t.createdAt),
   ]
 );
 

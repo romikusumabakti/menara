@@ -56,6 +56,12 @@ import {
 } from "@/lib/assistant/errors";
 import { enqueueAssistantTurn } from "@/lib/assistant/queue";
 import {
+  clearRating,
+  findRatedMessage,
+  type RatedMessage,
+  setRating,
+} from "@/lib/assistant/rating-store";
+import {
   type IssueAttachment,
   listIssueAttachments,
   normalizeJiraKey,
@@ -565,6 +571,47 @@ export async function stopAnswer(
 ): Promise<{ id: string | null }> {
   const { conversation } = await ownConversation(conversationId);
   return { id: await stopPendingAnswer(conversation.id) };
+}
+
+export const MAX_RATING_COMMENT_CHARS = 1000;
+
+export const rateAnswerInputSchema = z.object({
+  // Any string: rateAnswer answers a malformed id as an unknown one.
+  messageId: z.string(),
+  // Null clears the rating.
+  rating: z.enum(["up", "down"]).nullable(),
+  comment: z.string().trim().max(MAX_RATING_COMMENT_CHARS).optional(),
+});
+
+/**
+ * Sets or clears the caller's rating of an answer in their own chat; an
+ * unknown, malformed or someone else's message is a 404. Only a finished
+ * answer can be rated (done or failed): a question, a pending or stopped
+ * answer and a temporary chat are refused (assistant.not_ratable).
+ */
+export async function rateAnswer({
+  messageId,
+  rating,
+  comment,
+}: z.infer<typeof rateAnswerInputSchema>): Promise<void> {
+  const found: { message?: RatedMessage } = {};
+  const { userId } = await requireOwnConversation(async () => {
+    if (!uuidSchema.safeParse(messageId).success) return null;
+    found.message = (await findRatedMessage(messageId)) ?? undefined;
+    return found.message?.conversation ?? null;
+  });
+  const { message } = found;
+  if (!message) notFound();
+  if (
+    message.temporary ||
+    message.role !== "assistant" ||
+    (message.status !== "done" && message.status !== "failed") ||
+    message.errorCode === "assistant.stopped"
+  ) {
+    throw await refusal(409, "assistant.not_ratable");
+  }
+  if (rating === null) return clearRating(messageId, userId);
+  await setRating({ messageId, userId, rating, comment: comment || null });
 }
 
 export type Allowance = {

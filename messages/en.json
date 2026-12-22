@@ -5045,6 +5045,7 @@
     "nothingToRetry": "There is no answer to retry.",
     "nothingToEdit": "There is no question to edit.",
     "temporaryChat": "A temporary chat can't be pinned.",
+    "notRatable": "This answer can't be rated.",
     "interrupted": "The answer was interrupted. Send your message again.",
     "stopped": "Stopped",
     "failed": "The assistant could not answer. Try again.",

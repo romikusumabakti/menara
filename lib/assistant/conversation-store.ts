@@ -38,6 +38,7 @@ import {
   uploadsOfConversation,
 } from "./file-store";
 import { readsFilesNatively } from "./providers";
+import { type MessageRating, ratingsOfMessages } from "./rating-store";
 import type { AssistantSource } from "./sources";
 import type { AssistantPart } from "./turn-parts";
 
@@ -498,6 +499,8 @@ export type ConversationMessage = {
   createdAt: Date;
   /** Assistant messages only; result metadata, never the tool input. */
   toolCalls: ToolCallMeta[];
+  /** The owner's rating of an answer; null when not rated. */
+  rating: MessageRating | null;
 };
 
 export type ConversationDraft = {
@@ -605,11 +608,13 @@ export async function loadConversationDetail(
       .where(eq(assistantDrafts.conversationId, conversationId))
       .orderBy(asc(assistantDrafts.id)),
   ]);
-  const [calls, uploads] = await Promise.all([
-    toolCallsByMessage(
-      messages.filter((m) => m.role === "assistant").map((m) => m.id)
-    ),
+  const answerIds = messages
+    .filter((m) => m.role === "assistant")
+    .map((m) => m.id);
+  const [calls, uploads, ratings] = await Promise.all([
+    toolCallsByMessage(answerIds),
     uploadsOfConversation(conversationId, conversation.userId),
+    ratingsOfMessages(answerIds, conversation.userId),
   ]);
   return {
     id: conversation.id,
@@ -637,6 +642,7 @@ export async function loadConversationDetail(
           })
         ),
         toolCalls: calls.get(m.id) ?? [],
+        rating: ratings.get(m.id) ?? null,
       })
     ),
     drafts,

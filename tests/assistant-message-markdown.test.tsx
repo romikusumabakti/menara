@@ -56,6 +56,7 @@ const message = (
   files: [],
   createdAt: "2026-11-16T01:00:00Z",
   toolCalls: [],
+  rating: null,
   context: null,
   parts: null,
 });

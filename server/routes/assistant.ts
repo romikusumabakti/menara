@@ -22,6 +22,8 @@ import {
   listIssueAttachmentsForPicker,
   pinConversation,
   pinConversationInputSchema,
+  rateAnswer,
+  rateAnswerInputSchema,
   renameConversation,
   renameConversationInputSchema,
   retryAnswer,
@@ -53,6 +55,11 @@ export const assistantRouter = sessionRouter()
     await next();
   })
   .use("/edit-last-question", async (_c, next) => {
+    await refuseWhileImpersonating();
+    await next();
+  })
+  // A rating is the person's own opinion, never one given in their name.
+  .use("/rate-answer", async (_c, next) => {
     await refuseWhileImpersonating();
     await next();
   })
@@ -107,6 +114,12 @@ export const assistantRouter = sessionRouter()
   .post("/edit-last-question", json(editQuestionInputSchema), async (c) =>
     c.json(await editQuestion(c.req.valid("json")))
   )
+  // `{ rating: null }` clears it.
+  .post("/rate-answer", json(rateAnswerInputSchema), async (c) => {
+    const input = c.req.valid("json");
+    await rateAnswer(input);
+    return c.json({ id: input.messageId });
+  })
   .post("/send-message", json(sendMessageInputSchema), async (c) =>
     c.json(await sendMessage(c.req.valid("json")))
   )

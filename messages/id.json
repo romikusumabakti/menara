@@ -5045,6 +5045,7 @@
     "nothingToRetry": "Tidak ada jawaban untuk diulang.",
     "nothingToEdit": "Tidak ada pertanyaan untuk diedit.",
     "temporaryChat": "Chat sementara tidak bisa disematkan.",
+    "notRatable": "Jawaban ini tidak bisa dinilai.",
     "interrupted": "Jawaban terputus. Kirim ulang pesan Anda.",
     "stopped": "Dihentikan",
     "failed": "Asisten tidak dapat menjawab. Coba lagi.",

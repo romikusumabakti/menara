@@ -169,6 +169,11 @@ const ASSISTANT_CHAT = excluded(
   ]
 );
 
+const ANSWER_RATINGS = excluded(
+  "Rating one of the Assistant's answers is a person's own opinion of it: an agent never rates in their name.",
+  ["POST /api/assistant/rate-answer"]
+);
+
 const UI_PLUMBING = excluded(
   "UI plumbing: health, version, static brand assets, the manifest, slug and key helpers, form pickers, the person's recently-opened list and dashboard aggregates. None changes anything beyond that recently-opened list; the data they show comes from read actions (list_issues, list_people, list_labels, list_environment_runs, list_deploys).",
   [
@@ -239,6 +244,7 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...SECRET_VALUES,
   ...ARCHIVE_FILES,
   ...ASSISTANT_CHAT,
+  ...ANSWER_RATINGS,
   ...UI_PLUMBING,
   ...MILESTONES_COMPAT,
   ...LIVE_STREAMS_AND_IMPORTS,

@@ -5045,6 +5045,7 @@
     "nothingToRetry": "No hay ninguna respuesta que reintentar.",
     "nothingToEdit": "No hay ninguna pregunta que editar.",
     "temporaryChat": "Un chat temporal no se puede fijar.",
+    "notRatable": "Esta respuesta no se puede valorar.",
     "interrupted": "La respuesta se interrumpió. Envía tu mensaje de nuevo.",
     "stopped": "Detenida",
     "failed": "El asistente no pudo responder. Inténtalo de nuevo.",

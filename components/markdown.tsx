@@ -395,9 +395,10 @@ export function Markdown({
     // still unwrap a key the model linked to a person's profile.
     return [...base, ...repairs, [remarkIssueKeys, { prefixes }] as Pluggable];
   }, [lineBreaks, linkProjects, prefixes]);
-  // Streamdown's memo compares content, not plugins: remount it when the
-  // known issue or project keys change (they load after the first render), or
-  // the text keeps what the earlier plugins made of it.
+  // Streamdown's memo compares the content and, a few levels deep, the plugins
+  // with their options (by reference below that). The key also remounts it when
+  // the known issue or project keys change (they load after the first render),
+  // so no block keeps what the earlier plugins made of it.
   const pluginsKey = React.useMemo(
     () =>
       `${[...prefixes].sort().join(",")}|${(linkProjects ?? [])

@@ -1574,7 +1574,7 @@ export async function addCommentFor(
 
 /** Filter/sort/page state of the global issue list — mirrors the URL query. */
 export type IssueQuery = {
-  /** Free text over the title and the human key (`CMEM-42`). */
+  /** Free text over the title, description, comments and key (`CMEM-42`). */
   q?: string;
   status?: string;
   /** Any of these statuses; wins over `status` and `view` when non-empty. */

@@ -426,9 +426,14 @@ export function MessageView({
             <CopyButton value={message.content} label={t("copyAnswer")} />
           )}
           {rateable &&
+            conversationId &&
             (message.status === "done" || message.status === "failed") &&
             message.errorCode !== "assistant.stopped" && (
-              <AnswerRating messageId={message.id} rating={message.rating} />
+              <AnswerRating
+                conversationId={conversationId}
+                messageId={message.id}
+                rating={message.rating}
+              />
             )}
           {isLast && onRetry && (
             <TooltipHint label={t("retry")}>

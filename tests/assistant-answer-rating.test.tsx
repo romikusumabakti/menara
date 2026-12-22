@@ -258,6 +258,26 @@ describe("rating an answer", () => {
     expect(sent()).toHaveLength(2);
   });
 
+  it("leaves the other chats' requests and data alone", async () => {
+    const other = ["assistant", "getConversation", ["c2"]];
+    let signal: AbortSignal | undefined;
+    void queryClient
+      .fetchQuery({
+        queryKey: other,
+        queryFn: (context) => {
+          signal = context.signal;
+          return new Promise(() => {});
+        },
+      })
+      .catch(() => {});
+    seed();
+    await render();
+    await press(up());
+    expect(cachedRating()).toEqual({ rating: "up", comment: null });
+    expect(signal?.aborted).toBe(false);
+    expect(queryClient.getQueryState(other)?.fetchStatus).toBe("fetching");
+  });
+
   it("restores the previous rating and says so when the request fails", async () => {
     api.rateAnswer.mockRejectedValue(new Error("offline"));
     seed({ rating: { rating: "down", comment: "Old note" } });

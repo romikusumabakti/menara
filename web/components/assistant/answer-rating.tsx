@@ -19,6 +19,7 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import {
   type Conversation,
   type ConversationMessage,
+  getConversationQuery,
   rateAnswer,
 } from "@/web/api/assistant";
 
@@ -26,9 +27,6 @@ type Rating = ConversationMessage["rating"];
 
 // Mirrors the API's limit (server/services/assistant.ts).
 const MAX_COMMENT_CHARS = 1000;
-
-/** The cached chats' key prefix (getConversationQuery). */
-const CONVERSATION_KEY = ["assistant", "getConversation"] as const;
 
 const BUTTON_CLASS =
   "text-muted-foreground hover:text-foreground aria-pressed:text-foreground aria-pressed:[&_svg]:fill-current";
@@ -42,9 +40,11 @@ const BUTTON_CLASS =
  * is rolled back.
  */
 export function AnswerRating({
+  conversationId,
   messageId,
   rating,
 }: {
+  conversationId: string;
   messageId: string;
   rating: Rating;
 }) {
@@ -54,12 +54,13 @@ export function AnswerRating({
   // The button that opened the comment, which gets the focus back.
   const opener = React.useRef<HTMLElement | null>(null);
   const field = React.useRef<HTMLTextAreaElement>(null);
+  const { queryKey } = getConversationQuery(conversationId);
   const mutationKey = ["assistant", "rateAnswer", messageId];
   const busy = useIsMutating({ mutationKey }) > 0;
 
   const write = (next: Rating) =>
-    queryClient.setQueriesData<Conversation>(
-      { queryKey: CONVERSATION_KEY },
+    queryClient.setQueryData<Conversation>(
+      queryKey,
       (chat) =>
         chat && {
           ...chat,
@@ -78,7 +79,7 @@ export function AnswerRating({
         ...(next?.comment ? { comment: next.comment } : {}),
       }),
     onMutate: async (next) => {
-      await queryClient.cancelQueries({ queryKey: CONVERSATION_KEY });
+      await queryClient.cancelQueries({ queryKey });
       write(next);
       return { previous: rating };
     },
@@ -86,7 +87,7 @@ export function AnswerRating({
       if (result) write(result.previous);
       toast.error(t("rateFailed"));
       // The refusal may mean the answer changed: read it again.
-      void queryClient.invalidateQueries({ queryKey: CONVERSATION_KEY });
+      void queryClient.invalidateQueries({ queryKey });
     },
   });
 

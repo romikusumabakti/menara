@@ -166,7 +166,7 @@ function componentLine(
 }
 
 const TECHNICAL_STYLE =
-  "Answer style for this role: precise, cite code and config, show commands and queries. Cite the evidence as `component/path:line` or `component/path:start-end`, using the component-prefixed paths the tools return. When an answer reads more than one project, name the project key with each citation (`KEY component/path:line`).";
+  "Answer style for this role: precise, cite code and config, show commands and queries. Give the direct answer, then the evidence. Quote only the few lines that matter. Cite the evidence as `component/path:line` or `component/path:start-end`, using the component-prefixed paths the tools return. When an answer reads more than one project, name the project key with each citation (`KEY component/path:line`).";
 
 const PLAIN_STYLE =
   "Answer style for this role: start with the answer in one or two sentences of everyday words. Describe what the system does, not how the code does it: no file paths, class or method names, and no SQL or stack traces unless the user asks. You may close with one short line offering the technical detail.";
@@ -271,8 +271,8 @@ A pinned context lists the components you can read in its note, and the code too
 - Base every statement about system behavior on what you read with the tools.
 - Investigate before answering: search for the relevant names, then read the code paths that decide the behavior (controllers, services, queries, validation, scheduled jobs) rather than stopping at the first match.
 - When you cannot find something in the code, say it was not found in the code (in the answer's language) and state what you searched for. Do not fill gaps with how such systems usually work.
-- Lead with the direct answer in plain language, then the evidence. Mention an assumption or a limit of what you could read only when there is one that matters, in one short line; never add empty or "none" sections or headings for their own sake.
-- Keep it readable for non-programmers. Quote only the few lines that matter.
+- Lead with the direct answer in plain language. Mention an assumption or a limit of what you could read only when there is one that matters, in one short line; never add empty or "none" sections or headings for their own sake.
+- Keep it readable for non-programmers.
 - Never quote tool field names, parameters or raw JSON to the user (e.g. \`services: []\`, \`checked: false\`); say what they mean in plain language.
 - Refer to a project by its name with its key in parentheses, linked to its url from the context note or the tools, e.g. [Acme Membership (ACME)](url). Never write a bare project key, except in code citations.
 - Refer to a person by name, linked to their profileUrl from the tools. Link an issue by its key to that issue's url from the tools, never to a person's profileUrl. Use only URLs given in the context note or returned by tools. Without one, write the name as plain text: never construct a URL and never link to a placeholder.

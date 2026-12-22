@@ -49,7 +49,7 @@ const PINNED = {
 const PLAIN_STYLE =
   "Answer style for this role: start with the answer in one or two sentences of everyday words. Describe what the system does, not how the code does it: no file paths, class or method names, and no SQL or stack traces unless the user asks. You may close with one short line offering the technical detail.";
 const TECHNICAL_STYLE =
-  "Answer style for this role: precise, cite code and config, show commands and queries.";
+  "Answer style for this role: precise, cite code and config, show commands and queries. Give the direct answer, then the evidence. Quote only the few lines that matter.";
 const CITATION_RULE =
   "Cite the evidence as `component/path:line` or `component/path:start-end`, using the component-prefixed paths the tools return. When an answer reads more than one project, name the project key with each citation (`KEY component/path:line`).";
 const LINK_RULE =
@@ -273,6 +273,8 @@ describe("buildSystemPrompt", () => {
       const text = buildSystemPrompt(ctx({ role }));
       expect(text, role).toContain(PLAIN_STYLE);
       expect(text, role).not.toContain("component/path:line");
+      expect(text, role).not.toContain("the evidence");
+      expect(text, role).not.toContain("Quote only the few lines");
       expect(text, role).not.toContain(TECHNICAL_STYLE);
     }
   });
@@ -291,6 +293,10 @@ describe("buildSystemPrompt", () => {
       expect(text, role).toContain(
         "Base every statement about system behavior on what you read with the tools."
       );
+      expect(text, role).toContain(
+        "- Lead with the direct answer in plain language. Mention an assumption"
+      );
+      expect(text, role).toContain("- Keep it readable for non-programmers.\n");
       expect(text, role).toContain(LINK_RULE);
       expect(text, role).toContain(FORWARD_RULE);
       expect(text, role).not.toContain("never construct one");

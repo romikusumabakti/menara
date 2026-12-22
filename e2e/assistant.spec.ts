@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   type AssistantStub,
+  BAD_LINK_COMMIT,
   DRAFT_SUMMARY,
   NAMED_TITLE,
   startAssistantStub,
@@ -370,11 +371,33 @@ test("a pinned chat moves to Pinned, and search finds a chat by its text", async
   await expect(pinned).toHaveCount(0);
 });
 
-test("an answer rated down keeps its comment until the rating is cleared", async ({
+test("an answer's bad link shows as text, and its project link opens the project", async ({
+  page,
+}) => {
+  const project = `${PROJECT_NAME} (${KEY})`;
+  await page.goto("/en/assistant");
+  await page.getByPlaceholder(ASK).fill(`bad links for ${project}`);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible({
+    timeout: 30_000,
+  });
+
+  await expect(
+    page.getByText(`Commit ${BAD_LINK_COMMIT} changed`)
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: BAD_LINK_COMMIT })).toHaveCount(
+    0
+  );
+  await page.getByRole("link", { name: project, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/${KEY}(?:[/?]|$)`));
+});
+
+test("a rating can change, and keeps its comment until it changes or is cleared", async ({
   page,
 }) => {
   await page.goto("/en/assistant");
   await ask(page, `Rate this ${Date.now()}`);
+  const up = page.getByRole("button", { name: "Good answer" });
   const down = page.getByRole("button", { name: "Bad answer" });
   const reopen = page.getByRole("button", { name: "Comment on this answer" });
   const field = page.getByRole("textbox", {
@@ -395,6 +418,22 @@ test("an answer rated down keeps its comment until the rating is cleared", async
   await expect(field).toHaveValue("It names the wrong module");
   await page.keyboard.press("Escape");
   await expect(reopen).toBeFocused();
+
+  const changed = page.waitForResponse("**/api/assistant/rate-answer");
+  await up.click();
+  expect((await changed).ok()).toBe(true);
+  await page.reload();
+  await expect(up).toHaveAttribute("aria-pressed", "true");
+  await expect(down).toHaveAttribute("aria-pressed", "false");
+  await expect(reopen).toHaveCount(0);
+
+  const lowered = page.waitForResponse("**/api/assistant/rate-answer");
+  await down.click();
+  expect((await lowered).ok()).toBe(true);
+  await expect(up).toHaveAttribute("aria-pressed", "false");
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
 
   const cleared = page.waitForResponse("**/api/assistant/rate-answer");
   await down.click();

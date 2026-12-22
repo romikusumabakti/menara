@@ -12,6 +12,9 @@ import type { AddressInfo } from "node:net";
  * A question containing "draft a ticket" (with no tool result yet) streams a
  * `propose_jira_draft` call with fixed, valid arguments, then a short answer.
  *
+ * A question containing "bad links for <project>" is answered with a commit
+ * and that project, both linked to addresses that do not exist.
+ *
  * A question containing "slow" streams a word every STEP_MS for a long time,
  * so a spec can click Stop mid-answer; only its first request is slow, so a
  * Retry of the same question answers at once.
@@ -79,6 +82,16 @@ const JIRA_DRAFT_ARGS = JSON.stringify({
 const DRAFT_PREAMBLE = ["Drafting", " the", " ticket."];
 const DRAFT_FINAL = ["The", " draft", " is", " ready."];
 
+const BAD_LINKS_QUESTION = /bad links for (.+)/;
+/** A commit the bad links answer names. */
+export const BAD_LINK_COMMIT = "1a2b3c4d";
+const badLinksAnswer = (project: string) => [
+  "Commit",
+  ` [${BAD_LINK_COMMIT}](https://example.invalid)`,
+  " changed",
+  ` [${project}](https://acme).`,
+];
+
 function lastUserText(messages: ChatMessage[]): string {
   const last = messages.findLast((m) => m.role === "user");
   if (!last) return "";
@@ -141,7 +154,9 @@ export async function startAssistantStub(): Promise<AssistantStub> {
         ? Array.from({ length: SLOW_WORDS }, (_, i) => `word${i} `)
         : FAST_ANSWER;
       const callsDraft = question.includes("draft a ticket") && !hasToolResult;
-      if (callsTool) words = TOOL_PREAMBLE;
+      const badLinksFor = BAD_LINKS_QUESTION.exec(question)?.[1];
+      if (badLinksFor) words = badLinksAnswer(badLinksFor);
+      else if (callsTool) words = TOOL_PREAMBLE;
       else if (question.includes("use a tool")) words = TOOL_FINAL;
       else if (callsDraft) words = DRAFT_PREAMBLE;
       else if (question.includes("draft a ticket")) words = DRAFT_FINAL;

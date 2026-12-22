@@ -84,6 +84,8 @@ const store = vi.hoisted(() => ({
     rating: "up" | "down";
     comment: string | null;
   }[],
+  // A retry deletes the answer right after the rating's check found it.
+  answerVanishes: false,
   // Uploaded files of a chat, by their storage key.
   files: [] as { conversationId: string; storageKey: string }[],
   // draft id -> the Jira issue an earlier failed create left unlinked.
@@ -558,10 +560,15 @@ vi.mock("@/lib/assistant/rating-store", () => {
       (r) => r.messageId !== messageId || r.userId !== userId
     );
   };
+  const exists = (messageId: string) =>
+    store.messages.some((m) => m.id === messageId);
   return {
     findRatedMessage: async (messageId: string) => {
       const m = store.messages.find((x) => x.id === messageId);
       const c = store.conversations.find((x) => x.id === m?.conversationId);
+      if (store.answerVanishes) {
+        store.messages = store.messages.filter((x) => x !== m);
+      }
       return m && c
         ? {
             conversation: { id: c.id, userId: c.userId },
@@ -573,11 +580,15 @@ vi.mock("@/lib/assistant/rating-store", () => {
         : null;
     },
     setRating: async (input: (typeof store.ratings)[number]) => {
+      if (!exists(input.messageId)) return false;
       drop(input.messageId, input.userId);
       store.ratings.push(input);
+      return true;
     },
-    clearRating: async (messageId: string, userId: string) =>
-      drop(messageId, userId),
+    clearRating: async (messageId: string, userId: string) => {
+      drop(messageId, userId);
+      return exists(messageId);
+    },
   };
 });
 
@@ -729,6 +740,7 @@ beforeEach(() => {
   store.drafts = [];
   store.files = [];
   store.ratings = [];
+  store.answerVanishes = false;
   store.unlinked = {};
   state.viewers = [];
   state.jiraPush = { [PROJECT_KMEM]: true };
@@ -1533,6 +1545,22 @@ describe("rate-answer", () => {
       expect(store.ratings).toHaveLength(1);
     }
   );
+
+  it.each(["down", null])(
+    "is a 404 when the answer is gone by the time of the write (%s)",
+    async (rating) => {
+      const { answer } = await answeredChat();
+      store.answerVanishes = true;
+      const res = await rate(answer.id, { rating });
+      expect(res.status).toBe(404);
+      expect(store.ratings).toEqual([]);
+    }
+  );
+
+  it("clears an answer that has no rating", async () => {
+    const { answer } = await answeredChat();
+    expect((await rate(answer.id, { rating: null })).status).toBe(200);
+  });
 
   it("refuses a question", async () => {
     const { question } = await answeredChat();

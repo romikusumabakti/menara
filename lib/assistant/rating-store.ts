@@ -54,14 +54,14 @@ export async function findRatedMessage(
 
 /**
  * Stores or replaces the person's rating of an answer, copying when it was
- * answered and how it ended, which outlive the message. Nothing happens if
- * the message is gone by now (replaced meanwhile).
+ * answered and how it ended, which outlive the message. False, with nothing
+ * written, if the message is gone by now (replaced meanwhile).
  */
 export async function setRating(
   input: MessageRating & { messageId: string; userId: string }
-): Promise<void> {
+): Promise<boolean> {
   const { messageId, userId, rating, comment } = input;
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     // Locked, so a retry cannot delete it between the read and the insert.
     const [message] = await tx
       .select({
@@ -73,7 +73,7 @@ export async function setRating(
       .from(assistantMessages)
       .where(eq(assistantMessages.id, messageId))
       .for("share");
-    if (!message) return;
+    if (!message) return false;
     await tx
       .insert(assistantMessageRatings)
       .values({
@@ -99,21 +99,36 @@ export async function setRating(
           `could not store a rating (${error.cause?.code ?? "unknown"})`
         );
       });
+    return true;
   });
 }
 
+/**
+ * Removes the person's rating of an answer, if there is one. False if the
+ * message is gone by now, whose rating then stays.
+ */
 export async function clearRating(
   messageId: string,
   userId: string
-): Promise<void> {
-  await db
-    .delete(assistantMessageRatings)
-    .where(
-      and(
-        eq(assistantMessageRatings.messageId, messageId),
-        eq(assistantMessageRatings.userId, userId)
-      )
-    );
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // Locked as in setRating.
+    const [message] = await tx
+      .select({ id: assistantMessages.id })
+      .from(assistantMessages)
+      .where(eq(assistantMessages.id, messageId))
+      .for("share");
+    if (!message) return false;
+    await tx
+      .delete(assistantMessageRatings)
+      .where(
+        and(
+          eq(assistantMessageRatings.messageId, messageId),
+          eq(assistantMessageRatings.userId, userId)
+        )
+      );
+    return true;
+  });
 }
 
 /** The person's ratings of these messages, by message id. */

@@ -259,6 +259,26 @@ describe.skipIf(!enabled)("answer ratings on a real Postgres", () => {
     expect(await rowsOf(chat.conversationId)).toEqual([]);
   });
 
+  it("tells whether the answer was still there to rate or clear", async () => {
+    const store = await import("@/lib/assistant/conversation-store");
+    const { setRating, clearRating } = await import(
+      "@/lib/assistant/rating-store"
+    );
+    const chat = await answered();
+    const mine = { messageId: chat.assistantMessageId, userId: USER };
+    const rating = { ...mine, rating: "up" as const, comment: null };
+
+    expect(await clearRating(mine.messageId, USER)).toBe(true);
+    expect(await setRating(rating)).toBe(true);
+
+    await store.replaceLastAnswer(chat.conversationId);
+
+    expect(await setRating(rating)).toBe(false);
+    expect(await clearRating(mine.messageId, USER)).toBe(false);
+    // The rating made while it was there stays.
+    expect(await rowsOf(chat.conversationId)).toHaveLength(1);
+  });
+
   it("keeps the comment out of a failed write's error", async () => {
     const { setRating } = await import("@/lib/assistant/rating-store");
     const chat = await answered();

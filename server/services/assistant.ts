@@ -585,7 +585,8 @@ export const rateAnswerInputSchema = z.object({
 
 /**
  * Sets or clears the caller's rating of an answer in their own chat; an
- * unknown, malformed or someone else's message is a 404. Only a finished
+ * unknown, malformed or someone else's message is a 404, and so is one
+ * replaced while the request ran. Only a finished
  * answer can be rated (done or failed): a question, a pending or stopped
  * answer and a temporary chat are refused (assistant.not_ratable).
  */
@@ -610,8 +611,16 @@ export async function rateAnswer({
   ) {
     throw await refusal(409, "assistant.not_ratable");
   }
-  if (rating === null) return clearRating(messageId, userId);
-  await setRating({ messageId, userId, rating, comment: comment || null });
+  const written =
+    rating === null
+      ? await clearRating(messageId, userId)
+      : await setRating({
+          messageId,
+          userId,
+          rating,
+          comment: comment || null,
+        });
+  if (!written) notFound();
 }
 
 export type Allowance = {

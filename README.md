@@ -211,8 +211,8 @@ A release that raises the Postgres major moves the data by dump and restore:
 Downtime is the backup plus the load. If anything fails, the updater rolls
 back to the old major with its data untouched. The status says where it
 failed: `postgresUpgradeFailed` when the new cluster could not be made, the
-new Postgres did not start or the load failed, `migrateFailed`, `upFailed` or `healthFailed` for the later
-steps. The old `<major>/docker` directory stays after a successful upgrade;
+new Postgres did not start or the load failed, `migrateFailed`, `upFailed` or
+`healthFailed` for the later steps. The old `<major>/docker` directory stays after a successful upgrade;
 remove it by hand once you no longer need to roll back. Find the volume with
 `docker volume ls` (it is `MENARA_VOLUME_POSTGRES` in `.env` on an adopted
 install, else `<instance>_postgres`), list the majors in it, then remove the

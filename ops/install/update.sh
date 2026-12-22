@@ -83,10 +83,13 @@ PG_SPACE='u=$(du -sk /var/lib/postgresql 2>/dev/null; true); f=$(df -Pk /var/lib
 # <major>/docker (left by a failed start) is replaced; anything else in it
 # fails the run. Only paths under the new major's directory are touched. As
 # PID 1, bash ignores TERM without a trap; with it, bash exits once the current
-# command (at most the init itself) returns, before the rename.
+# command (at most the init itself) returns, before the rename. The temp
+# server starts without the service's args: mirror any future `command:` of
+# the postgres service in compose.yaml here.
 # shellcheck disable=SC2016 # expanded by the container's bash
 PG_INIT='set -Eeo pipefail
-trap "exit 143" TERM INT
+trap "exit 143" TERM
+trap "exit 130" INT
 source /usr/local/bin/docker-entrypoint.sh
 docker_setup_env
 if [ "$(id -u)" != 0 ]; then
@@ -108,7 +111,7 @@ export PGDATA=$final.menara-init
 rm -rf "$PGDATA"
 docker_create_db_directories
 gosu postgres bash -c "$BASH_EXECUTION_STRING"
-mv "$PGDATA" "$final"
+mv -T "$PGDATA" "$final"
 echo "postgres: $final initialized"'
 # A Postgres major upgrade needs free room for 1.5 times the volume plus 1 GiB.
 PG_SPACE_MARGIN_KIB=1048576

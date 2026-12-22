@@ -40,8 +40,18 @@ import { draftResultsOf } from "./draft-results";
 import { useAssistantErrorText } from "./error-text";
 import { MessageSources } from "./message-sources";
 
+const NO_PROJECTS: never[] = [];
+
+/** The Assistant's Markdown: links it made up are repaired or dropped. */
+function AssistantMarkdown(
+  props: Omit<React.ComponentProps<typeof Markdown>, "linkProjects">
+) {
+  const projects = useQuery(listProjectsQuery()).data ?? NO_PROJECTS;
+  return <Markdown {...props} linkProjects={projects} />;
+}
+
 const renderStepText = (text: string) => (
-  <Markdown mode="static" className="text-sm" content={text} />
+  <AssistantMarkdown mode="static" className="text-sm" content={text} />
 );
 
 /**
@@ -340,7 +350,7 @@ export function MessageView({
         </>
       )}
       {answer && (
-        <Markdown
+        <AssistantMarkdown
           mode="streaming"
           animating={pending}
           className="text-sm"

@@ -19,6 +19,10 @@ import { IssueKeyLink } from "@/components/issues/issue-key-link";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
 import { classifyLink } from "@/lib/markdown-links";
+import {
+  type LinkProject,
+  remarkAssistantLinks,
+} from "@/lib/remark-assistant-links";
 import { remarkIssueKeys } from "@/lib/remark-issue-keys";
 import { cn } from "@/lib/utils";
 
@@ -351,6 +355,7 @@ const EDGE_MARGINS =
  * (javascript:) is kept as plain text. Images load only with `allowImages`;
  * `lineBreaks` keeps single newlines; `headingIds` gives headings
  * github-slugger ids. Each block takes the direction of its own text.
+ * `linkProjects` (the Assistant's text) repairs made-up link addresses.
  */
 export function Markdown({
   content,
@@ -359,6 +364,7 @@ export function Markdown({
   allowImages = false,
   lineBreaks = false,
   headingIds = false,
+  linkProjects,
   className,
 }: {
   content: string;
@@ -368,6 +374,7 @@ export function Markdown({
   allowImages?: boolean;
   lineBreaks?: boolean;
   headingIds?: boolean;
+  linkProjects?: readonly LinkProject[];
   className?: string;
 }) {
   const t = useTranslations("assistant");
@@ -376,16 +383,27 @@ export function Markdown({
   const prefixes = React.useContext(IssueKeyPrefixesContext);
   const remarkPlugins = React.useMemo(() => {
     const base = lineBreaks ? REMARK_PLUGINS_WITH_BREAKS : REMARK_PLUGINS;
-    // Always on: with no prefixes yet it links nothing, but still unwraps a
-    // key the model linked to a person's profile.
-    return [...base, [remarkIssueKeys, { prefixes }] as Pluggable];
-  }, [lineBreaks, prefixes]);
+    const repairs: Pluggable[] = linkProjects
+      ? [
+          [
+            remarkAssistantLinks,
+            { projects: linkProjects, origin: window.location.origin },
+          ],
+        ]
+      : [];
+    // Issue keys are always on: with no prefixes yet they link nothing, but
+    // still unwrap a key the model linked to a person's profile.
+    return [...base, ...repairs, [remarkIssueKeys, { prefixes }] as Pluggable];
+  }, [lineBreaks, linkProjects, prefixes]);
   // Streamdown's memo compares content, not plugins: remount it when the
-  // known keys change (they load after the first render), or the keys stay
-  // plain text.
+  // known issue or project keys change (they load after the first render), or
+  // the text keeps what the earlier plugins made of it.
   const pluginsKey = React.useMemo(
-    () => [...prefixes].sort().join(","),
-    [prefixes]
+    () =>
+      `${[...prefixes].sort().join(",")}|${(linkProjects ?? [])
+        .map((p) => p.key)
+        .join(",")}`,
+    [prefixes, linkProjects]
   );
   const translations = React.useMemo(
     () => ({ copyCode: t("copyCode"), copied: tCommon("copied") }),

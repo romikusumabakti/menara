@@ -266,6 +266,28 @@ describe("Admin → Instance → Updates", () => {
     ).toBe("done");
   });
 
+  it("names the interrupted target of a boot recovery and the version back in place", async () => {
+    // The boot run after a Postgres upgrade cut off by a reboot: .env pinned
+    // 1.3.0, previous.env (and now the instance) is 1.2.0.
+    await render(
+      data({
+        status: status({
+          version: "1.3.0",
+          from: "1.2.0",
+          step: "rollback",
+          state: "rolled_back",
+          code: "interrupted",
+          finishedAt: "2026-11-09T20:05:00Z",
+        }),
+      })
+    );
+    const text = container.textContent ?? "";
+    expect(text).toContain("Update to 1.3.0");
+    expect(text).toContain("Running 1.2.0 on the Stable channel.");
+    expect(text).toContain(t.rolledBackTitle);
+    expect(text).toContain(t.statusCodes.interrupted);
+  });
+
   it("says a restore stands on the backup's version when only its follow-up update rolled back", async () => {
     await render(
       data({

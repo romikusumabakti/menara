@@ -1723,9 +1723,10 @@ describe("update.sh and a Postgres major upgrade", () => {
     const result = t.run();
     expect(result.status, result.stderr).toBe(1);
     expect(t.status()).toMatchObject({
+      // The interrupted update, from the version it rolled back to.
       action: "update",
       version: "1.3.0",
-      from: "1.3.0",
+      from: "1.2.0",
       step: "rollback",
       state: "rolled_back",
       code: "interrupted",

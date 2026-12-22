@@ -954,6 +954,8 @@ recover_upgrade() {
     finish failed rollbackFailed
   fi
   check_instance
+  # The status reads "update from <previous> to <interrupted target>".
+  from=$(env_value MENARA_VERSION "$previous")
   pinned=1
   if restore_previous; then finish rolled_back interrupted; fi
   finish failed rollbackFailed

@@ -1734,7 +1734,21 @@ function issueListWhere(
       // The key the user sees ("CMEM-42") exists only as a composite, so match
       // it as one — searching "CMEM-42" should find exactly that issue.
       sql`(${projects.key} || '-' || ${issues.number}) ILIKE ${pattern}`,
-      ilike(issues.jiraKey, pattern)
+      ilike(issues.jiraKey, pattern),
+      // What was only written in the discussion. EXISTS, so several matching
+      // comments still count their issue once; a deleted one is not searched.
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(issueComments)
+          .where(
+            and(
+              eq(issueComments.issueId, issues.id),
+              isNull(issueComments.deletedAt),
+              ilike(issueComments.body, pattern)
+            )
+          )
+      )
     );
     if (search) conditions.push(search);
   }

@@ -362,7 +362,7 @@ const ALWAYS = {
     inputSchema: z.strictObject({
       query: nullable(
         z.string(),
-        'Text over title, description and key (e.g. "ACME-12"); null for no text filter.'
+        'Text over title, description, comments and key (e.g. "ACME-12"); null for no text filter.'
       ),
       project: nullable(z.string(), "Only this project key; null for all."),
       status: nullable(

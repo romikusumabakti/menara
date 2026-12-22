@@ -216,4 +216,66 @@ describe.skipIf(!enabled)("assistant context tools on a real Postgres", () => {
       ["loose", null],
     ]);
   });
+
+  it("flags which of the viewer's projects have source code", async () => {
+    const d = drizzle({ client });
+    const { loadAssistantViewer, loadProjectEntries, visibleProjects } =
+      await import("@/lib/assistant/viewer");
+    const member = one(
+      await d
+        .insert(schema.users)
+        .values({
+          id: "00000000-0000-7000-8000-00000000a004",
+          name: "sources",
+          email: "sources@example.com",
+          role: "qa",
+        })
+        .returning()
+    );
+    const ci = one(
+      await d
+        .insert(schema.ciConnections)
+        .values({
+          name: "ci",
+          provider: "woodpecker",
+          forge: "bitbucket",
+          baseUrl: "https://ci.example.com",
+        })
+        .returning()
+    );
+    const project = async (key: string) =>
+      one(
+        await d.insert(schema.projects).values({ name: key, key }).returning()
+      ).id;
+    const withRepository = async (projectId: string, componentKey: string) => {
+      await d.insert(schema.appComponents).values({
+        componentKey,
+        ciConnectionId: ci.id,
+        repoFullName: `acme/${componentKey}`,
+        bundleImage: `${componentKey}-deploy`,
+        notifySecret: "x",
+      });
+      await d
+        .insert(schema.projectServices)
+        .values({ projectId, componentKey });
+    };
+    const sourced = await project("SRC");
+    const bare = await project("BARE");
+    const hidden = await project("HIDDEN");
+    await withRepository(sourced, "acme-api");
+    await withRepository(hidden, "acme-web");
+    await d
+      .insert(schema.projectMembers)
+      .values(
+        [sourced, bare].map((projectId) => ({ projectId, userId: member.id }))
+      );
+
+    const viewer = await loadAssistantViewer(member.id);
+    const listed = visibleProjects(viewer, await loadProjectEntries());
+
+    expect(listed.map((p) => [p.key, p.hasSources])).toEqual([
+      ["BARE", false],
+      ["SRC", true],
+    ]);
+  });
 });

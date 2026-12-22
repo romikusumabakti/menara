@@ -30,7 +30,7 @@ describe("remarkAssistantLinks: links named after a project", () => {
   it.each([
     ["Acme Membership (ACME)", "https://menara.invalidhost/ACME"],
     ["ACME", "https://acme"],
-    ["Acme Membership", "#"],
+    ["Acme Membership (ACME)", "#"],
     ["Acme Membership (ACME)", `${ORIGIN}/`],
     ["Acme Membership (ACME)", `${ORIGIN}/issues/key/ACME-12`],
     ["Acme Membership (ACME)", `${ORIGIN}/ACMEX`],
@@ -46,6 +46,9 @@ describe("remarkAssistantLinks: links named after a project", () => {
     ["ACME", "/ACME?tab=issues"],
     ["Dev 1 (ACME)", `${ORIGIN}/ACME/dev-1`],
     ["ACME-12", `${ORIGIN}/issues/key/ACME-12`],
+    // The bare name is not a project link: a real address stays.
+    ["Acme Membership", "https://docs.example.com/a"],
+    ["Acme Membership", `${ORIGIN}/BETA`],
   ])("leaves [%s](%s) as it is", (label, url) => {
     expect(run(link(url, label))).toEqual([link(url, label)]);
   });
@@ -64,6 +67,7 @@ describe("remarkAssistantLinks: invented addresses", () => {
     ["x", "https://menara"],
     ["x", "#"],
     ["Beta (BETA)", "https://acme"],
+    ["Acme Membership", "https://acme"],
     ["x", "http://app.example/path"],
     ["x", "http://app.TEST"],
     ["x", "//acme/ACME"],

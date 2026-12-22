@@ -1,9 +1,9 @@
 import { classifyLink } from "@/lib/markdown-links";
 
 // A remark plugin for the Assistant's Markdown, repairing addresses the model
-// made up. A link named after a known project ("Name (KEY)", "Name" or "KEY")
-// points at /KEY unless it already leads there or below. Any other link to a
-// bare `#`, a host without a dot or a reserved domain becomes its text.
+// made up. A link whose text is a known project ("Name (KEY)" or "KEY") points
+// at /KEY unless it already leads there or below. Any other link to a bare
+// `#`, a host without a dot or a reserved domain becomes its text.
 
 export type LinkProject = { key: string; name: string };
 
@@ -94,15 +94,11 @@ export function remarkAssistantLinks(options: {
   projects: readonly LinkProject[];
   origin: string;
 }) {
-  // In this order, so that a full "Name (KEY)" beats a key, and a key beats
-  // another project's name.
   const keys = new Map(
-    [
-      (p: LinkProject) => p.name,
-      (p: LinkProject) => p.key,
-      (p: LinkProject) => `${p.name} (${p.key})`,
-    ].flatMap((label) =>
-      options.projects.map((p) => [label(p).toLowerCase(), p.key] as const)
+    options.projects.flatMap((p) =>
+      [p.key, `${p.name} (${p.key})`].map(
+        (label) => [label.toLowerCase(), p.key] as const
+      )
     )
   );
   return (tree: MdNode) => {

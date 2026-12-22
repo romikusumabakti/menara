@@ -144,15 +144,14 @@ const type = async (value: string) => {
 const sent = () => api.rateAnswer.mock.calls.map(([input]) => input);
 
 describe("rating an answer", () => {
-  it("offers two unpressed buttons on a done and on a failed answer", async () => {
-    seed();
+  it.each([
+    ["a done answer", { status: "done" }],
+    ["a failed answer", { status: "failed", errorCode: "assistant.failed" }],
+  ])("offers two unpressed buttons on %s", async (_name, data) => {
+    seed(data);
     await render();
     expect(pressed(up())).toBe("false");
     expect(pressed(down())).toBe("false");
-    await act(async () =>
-      seed({ status: "failed", errorCode: "assistant.failed" })
-    );
-    expect(up()).toBeDefined();
   });
 
   it.each([

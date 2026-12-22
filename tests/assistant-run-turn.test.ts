@@ -19,6 +19,7 @@ import {
 } from "@/lib/assistant/providers";
 import type { AssistantSource } from "@/lib/assistant/sources";
 import { instanceOrigin } from "@/lib/assistant/tools/links";
+import type { PendingTurn } from "@/lib/assistant/turn-approvals";
 import type { TurnContext } from "@/lib/assistant/turn-store";
 
 type MessageRow = {
@@ -195,6 +196,7 @@ vi.mock("@/lib/assistant/title", () => ({
 const {
   runTurn,
   classifyError,
+  isThinkingPrefixError,
   TurnError,
   MAX_ITERATIONS,
   STEP_LIMIT_NOTE,
@@ -1391,6 +1393,100 @@ describe("runTurn", () => {
     expect(names[0]).not.toContain("query_database");
     expect(names[1]).toContain("query_database");
     expect(names[1]?.length).toBeGreaterThan(names[0]?.length ?? 0);
+  });
+
+  /** A pending turn whose call the person denied, query_database found. */
+  const pendingTurn = (extra: Partial<PendingTurn> = {}): PendingTurn => ({
+    messages: [
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "tu_ask",
+            toolName: "query_database",
+            input: {},
+          },
+          {
+            type: "tool-approval-request",
+            approvalId: "approval-1",
+            toolCallId: "tu_ask",
+          },
+        ],
+      },
+    ],
+    approvals: [
+      {
+        approvalId: "approval-1",
+        toolCallId: "tu_ask",
+        toolName: "query_database",
+        input: {},
+        decision: { approved: false, reason: "approvalDenied" },
+      },
+    ],
+    activeTools: ["query_database"],
+    ...extra,
+  });
+  const bindingModel = {
+    loadRuntime: async () => runtime({ modelId: "claude-sonnet-5-5" }),
+  };
+  /** The one request of the continuation of `pending`. */
+  async function continuationCall(pending: PendingTurn) {
+    state.turn = { ...baseTurn(), continuation: pending };
+    const { model, calls } = mockModel([{ text: ["Halo"], finish: "stop" }]);
+    await runTurn(MESSAGE_ID, deps(model, bindingModel));
+    expect(state.message.status).toBe("done");
+    return calls[0];
+  }
+
+  it("asks to drop thinking whose prefix changed on a continuation only", async () => {
+    const { model, calls } = mockModel([{ text: ["Halo"], finish: "stop" }]);
+    await runTurn(MESSAGE_ID, deps(model, bindingModel));
+    expect(calls[0]?.providerOptions?.anthropic?.thinking).toEqual({
+      type: "adaptive",
+    });
+
+    state.message.status = "queued";
+    const call = await continuationCall(pendingTurn({ deferredTools: true }));
+    expect(call?.providerOptions?.anthropic?.thinking).toEqual({
+      type: "adaptive",
+      blockBinding: { prefixMismatchBehavior: "drop_block" },
+    });
+  });
+
+  it.each([
+    ["loads the found tools of a turn that did not defer them", {}, false],
+    ["keeps them deferred otherwise", { deferredTools: true as const }, true],
+  ])("a continuation %s", async (_label, extra, expected) => {
+    const call = await continuationCall(pendingTurn(extra));
+    const tool = toolsOf(call).find((t) => t.name === "query_database");
+    expect(tool).toBeDefined();
+    expect(tool && isDeferred(tool)).toBe(expected);
+  });
+
+  it("logs a changed thinking prefix without the request", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { model } = mockModel([
+      {
+        error: new APICallError({
+          message: "bad request",
+          url: "https://api.example.invalid/v1",
+          requestBodyValues: { secret: "tool input" },
+          statusCode: 400,
+          responseBody:
+            '{"error":{"message":"The block is bound to a different conversation"}}',
+        }),
+      },
+    ]);
+    try {
+      await runTurn(MESSAGE_ID, deps(model));
+      expect(log.mock.calls).toEqual([
+        [`[assistant] turn ${MESSAGE_ID} failed: thinking prefix changed`],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+    expect(state.message.errorCode).toBe("assistant.failed");
   });
 
   it("sends no cache options for a provider without breakpoints", async () => {
@@ -2826,6 +2922,42 @@ describe("classifyError", () => {
     ],
   ])("%s", (_label, error, code) => {
     expect(classifyError(error)).toBe(code);
+  });
+});
+
+describe("isThinkingPrefixError", () => {
+  const api = (statusCode: number, message: string) =>
+    new APICallError({
+      message: "request failed",
+      url: "https://api.example.invalid/v1",
+      requestBodyValues: {},
+      statusCode,
+      responseBody: JSON.stringify({ error: { message } }),
+    });
+  const changed = api(
+    400,
+    "messages.1.content.0: The block is bound to a different conversation"
+  );
+  const retried = new RetryError({
+    message: "x",
+    reason: "errorNotRetryable",
+    errors: [changed],
+  });
+
+  it.each([
+    ["the 400", changed],
+    ["the 400 inside a RetryError", retried],
+  ])("is true for %s, which still fails the turn", (_label, error) => {
+    expect(isThinkingPrefixError(error)).toBe(true);
+    expect(classifyError(error)).toBe("assistant.failed");
+  });
+
+  it.each([
+    ["another 400", api(400, "bad")],
+    ["another status", api(500, "bound to a different conversation")],
+    ["a plain error", new Error("bound to a different conversation")],
+  ])("is false for %s", (_label, error) => {
+    expect(isThinkingPrefixError(error)).toBe(false);
   });
 });
 

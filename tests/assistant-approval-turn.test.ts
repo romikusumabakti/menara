@@ -1,4 +1,4 @@
-import { simulateReadableStream } from "ai";
+import { type ModelMessage, simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -202,6 +202,7 @@ const { defineAction } = await import("@/lib/actions/define");
 const { registerActions } = await import("@/lib/actions/registry");
 const { runTurn } = await import("@/lib/assistant/run-turn");
 const { PROVIDERS } = await import("@/lib/assistant/providers");
+const { adaptFoundTools } = await import("@/lib/assistant/turn-approvals");
 const { withDecision } = await import("@/lib/assistant/approval-turns");
 const { ASSISTANT_WRITE_LIMIT } = await import("@/lib/assistant/action-tools");
 const { setRateLimitConnectionForTests } = await import("@/lib/rate-limit");
@@ -350,10 +351,13 @@ function runtime(): AssistantRuntime {
   } as AssistantRuntime;
 }
 
-function deps(model: MockLanguageModelV4): Parameters<typeof runTurn>[1] {
+function deps(
+  model: MockLanguageModelV4,
+  provider: AssistantRuntime["provider"] = PROVIDERS[0]
+): Parameters<typeof runTurn>[1] {
   return {
     model,
-    loadRuntime: async () => runtime(),
+    loadRuntime: async () => ({ ...runtime(), provider }),
     loadViewer: async () => ({
       userId: USER_ID,
       orgRole: "admin",
@@ -434,12 +438,16 @@ async function askToShred() {
 }
 
 /** Runs the continuation of `pending` once the person decided. */
-async function continueWith(pending: PendingTurn, reply = "Done.") {
+async function continueWith(
+  pending: PendingTurn,
+  reply = "Done.",
+  provider?: AssistantRuntime["provider"]
+) {
   const { model, calls } = mockModel([{ text: reply }]);
   state.turn = turnWith(pending);
   state.status = "queued";
   state.toolCalls.length = 0;
-  await runTurn(MESSAGE_ID, deps(model));
+  await runTurn(MESSAGE_ID, deps(model, provider));
   return { calls, outcome: state.finished.at(-1) };
 }
 
@@ -487,6 +495,7 @@ describe("a call that needs the person's approval", () => {
       },
     ]);
     expect(pending.activeTools).toEqual(["shred_widget"]);
+    expect(pending.deferredTools).toBe(true);
     // Every step after the question: find_actions' call and result, then
     // the call that waits.
     expect(pending.messages.map((m) => m.role)).toEqual([
@@ -605,6 +614,57 @@ describe("a call that needs the person's approval", () => {
     ).toEqual(["call-find", "call-shred", "call-shred-2"]);
   });
 
+  it("keeps a found tool loaded through every continuation of a turn that did not defer it", async () => {
+    const { pending } = await askToShred();
+    const [first] = store.rows;
+    if (!first) throw new Error("expected an approval");
+    first.status = "approved";
+    // As the previous release stored it.
+    const { deferredTools: _, ...stored } = pending;
+    const { model, calls } = mockModel([
+      { toolCalls: [{ ...SHRED_CALL, id: "call-2", input: { name: "beta" } }] },
+    ]);
+    state.turn = turnWith(withDecision(stored, first.id, "approved"));
+    state.status = "queued";
+    await runTurn(MESSAGE_ID, deps(model));
+    const again = state.finished.at(-1)?.pendingTurn;
+    const second = store.rows[1];
+    if (!again || !second) throw new Error("expected a second approval");
+    expect(again.deferredTools).toBeUndefined();
+
+    const next = await continueWith(withDecision(again, second.id, "denied"));
+    for (const call of [calls[0], next.calls[0]]) {
+      const shred = (
+        (call?.tools ?? []) as Array<{
+          name: string;
+          providerOptions?: unknown;
+        }>
+      ).find((t) => t.name === "shred_widget");
+      expect(shred).toBeDefined();
+      expect(shred?.providerOptions).toBeUndefined();
+    }
+  });
+
+  it("continues on a provider that does not defer tools", async () => {
+    const { pending } = await askToShred();
+    const [row] = store.rows;
+    if (!row) throw new Error("expected an approval");
+    row.status = "approved";
+    const { calls } = await continueWith(
+      withDecision(pending, row.id, "approved"),
+      "Done.",
+      "openai"
+    );
+    expect(toolNames(calls[0])).toContain("shred_widget");
+    expect(toolResultsOf(calls[0])).toContainEqual(
+      expect.objectContaining({
+        toolCallId: "call-find",
+        output: { type: "text", value: '{"actions":["shred_widget"]}' },
+      })
+    );
+    expect(shredRuns).toHaveBeenCalledTimes(1);
+  });
+
   it("counts the request toward the chat's write quota: over it, no approval is asked", async () => {
     limits.counts.set(
       `assistant:rl:write:${CONVERSATION_ID}`,
@@ -701,6 +761,81 @@ describe("a call that needs the person's approval", () => {
       withDecision(denied, "a1", "approved").approvals[0]?.decision
     ).toEqual({ approved: false, reason: "approvalDenied" });
   });
+});
+
+describe("adaptFoundTools", () => {
+  const foundMessage = (
+    output: Extract<
+      Extract<ModelMessage, { role: "tool" }>["content"][number],
+      { type: "tool-result" }
+    >["output"]
+  ): ModelMessage => ({
+    role: "tool",
+    content: [
+      {
+        type: "tool-result",
+        toolCallId: "call-find",
+        toolName: "find_actions",
+        output,
+      },
+    ],
+  });
+  const references = (...names: string[]) =>
+    foundMessage({
+      type: "content",
+      value: names.map((toolName) => ({
+        type: "custom",
+        providerOptions: { anthropic: { type: "tool-reference", toolName } },
+      })),
+    });
+  const names = (...actions: string[]) =>
+    foundMessage({ type: "text", value: JSON.stringify({ actions }) });
+  const offered = (name: string) => name === "touch_widget";
+
+  it("removes the references to tools no longer offered", () => {
+    expect(
+      adaptFoundTools([references("shred_widget", "touch_widget")], {
+        deferTools: true,
+        offered,
+      })
+    ).toEqual([references("touch_widget")]);
+  });
+
+  it("answers as a search without a hit when none is left", () => {
+    expect(
+      adaptFoundTools([references("shred_widget")], {
+        deferTools: true,
+        offered,
+      })
+    ).toEqual([names()]);
+  });
+
+  it("names the offered tools for a provider that does not defer them", () => {
+    expect(
+      adaptFoundTools([references("shred_widget", "touch_widget")], {
+        deferTools: false,
+        offered,
+      })
+    ).toEqual([names("touch_widget")]);
+  });
+
+  it.each([true, false])(
+    "leaves every other message as stored (deferTools %s)",
+    (deferTools) => {
+      const messages: ModelMessage[] = [
+        { role: "assistant", content: "Looking for shred_widget." },
+        names("shred_widget"),
+        foundMessage({
+          type: "content",
+          value: [{ type: "text", text: "shred_widget" }],
+        }),
+      ];
+      const before = structuredClone(messages);
+      expect(adaptFoundTools(messages, { deferTools, offered })).toEqual(
+        before
+      );
+    }
+  );
 });
 
 describe("write-only inputs (a password the agent sets)", () => {

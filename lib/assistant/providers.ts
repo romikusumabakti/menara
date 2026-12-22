@@ -119,14 +119,50 @@ export function createLanguageModel(config: ProviderConfig): LanguageModel {
  */
 const OPENAI_NO_STORE = { store: false } as const;
 
-/** Per-call options that turn on reasoning at the configured effort. */
+/**
+ * The Anthropic models (id prefixes) that bind each thinking block to the
+ * system prompt, tools and messages before it, and refuse a changed prefix.
+ */
+const THINKING_BINDING_MODELS = [
+  "claude-fable-5-1",
+  "claude-fable-5-2",
+  "claude-mythos-5-1",
+  "claude-mythos-5-2",
+  "claude-opus-5-5",
+  "claude-opus-5-6",
+  "claude-sonnet-5-5",
+  "claude-sonnet-5-6",
+  "claude-haiku-5-5",
+] as const;
+
+/**
+ * Per-call options that turn on reasoning at the configured effort. A
+ * `continuation` replays thinking after the date, the person's role, the
+ * settings or the release may have changed what came before it: the models
+ * that check it are asked to drop that thinking instead of failing.
+ */
 export function providerOptionsFor(
   provider: Provider,
-  effort: AssistantEffort
+  effort: AssistantEffort,
+  opts: { modelId?: string; continuation?: boolean } = {}
 ): ProviderOptions {
   switch (provider) {
-    case "anthropic":
-      return { anthropic: { thinking: { type: "adaptive" }, effort } };
+    case "anthropic": {
+      const dropsChanged =
+        opts.continuation === true &&
+        THINKING_BINDING_MODELS.some((id) => opts.modelId?.startsWith(id));
+      return {
+        anthropic: {
+          thinking: {
+            type: "adaptive",
+            ...(dropsChanged && {
+              blockBinding: { prefixMismatchBehavior: "drop_block" },
+            }),
+          },
+          effort,
+        },
+      };
+    }
     case "openai":
       return { openai: { reasoningEffort: effort, ...OPENAI_NO_STORE } };
     case "google":

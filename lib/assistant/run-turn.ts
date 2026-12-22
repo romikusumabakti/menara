@@ -65,6 +65,7 @@ import type { SnapshotRef } from "./tools/code";
 import { createDataTurn, type DataCores } from "./tools/data";
 import { projectRef } from "./tools/links";
 import {
+  adaptFoundTools,
   continuationMessages,
   type PendingTurn,
   REFUSED_APPROVAL_PREFIX,
@@ -332,6 +333,20 @@ export function classifyError(
   }
   if (status === 429 || status >= 500) return "assistant.unavailable";
   return "assistant.failed";
+}
+
+const CHANGED_THINKING_PREFIX = /bound to a different conversation/i;
+
+/**
+ * Whether Anthropic refused the request because what precedes a replayed
+ * thinking block (system prompt, tools, messages) is not what it was.
+ */
+export function isThinkingPrefixError(error: unknown): boolean {
+  if (RetryError.isInstance(error)) {
+    return isThinkingPrefixError(error.lastError);
+  }
+  const failure = providerFailureOf(error);
+  return failure?.status === 400 && CHANGED_THINKING_PREFIX.test(failure.text);
 }
 
 /**
@@ -818,7 +833,11 @@ async function settleTurn(
         return false;
       }
       const code = classifyError(error);
-      if (code === "assistant.failed") {
+      if (isThinkingPrefixError(error)) {
+        console.error(
+          `[assistant] turn ${messageId} failed: thinking prefix changed`
+        );
+      } else if (code === "assistant.failed") {
         console.error(`[assistant] turn ${messageId} failed`, error);
       }
       outcome = { status: "failed", errorCode: code };
@@ -1106,6 +1125,11 @@ async function runClaimedTurn(
   );
   // Tools find_actions activated: callable from the next step on.
   const found = new Set<string>(continuation?.activeTools ?? []);
+  const deferTools = defersTools(runtime.provider);
+  // Found by a turn that did not defer them: no reference loads them.
+  const loadedTools = new Set<string>(
+    continuation?.deferredTools ? [] : continuation?.activeTools
+  );
   const built = buildAssistantTools(
     toolContext,
     async (call) => {
@@ -1127,7 +1151,8 @@ async function runClaimedTurn(
       execute: deps.executeTool,
       lastToolProviderOptions: cache,
       strictBudget: strictBudgetFor(runtime.provider),
-      deferTools: defersTools(runtime.provider),
+      deferTools,
+      loadedTools,
       approvedCalls,
       onFound: (names) => {
         for (const name of names) found.add(name);
@@ -1170,7 +1195,18 @@ async function runClaimedTurn(
     model: runtime.model,
     instructions,
     messages: buildHistory(
-      turn,
+      continuation
+        ? {
+            ...turn,
+            continuation: {
+              ...continuation,
+              messages: adaptFoundTools(continuation.messages, {
+                deferTools,
+                offered: (name) => Object.hasOwn(tools, name),
+              }),
+            },
+          }
+        : turn,
       buildSourceNote(
         { source: resolved.question, sources: resolved.prompt },
         turn.timeZone
@@ -1182,7 +1218,10 @@ async function runClaimedTurn(
     toolChoice: "auto",
     maxOutputTokens: outputTokenLimitFor(runtime.provider),
     providerOptions: mergeProviderOptions(
-      providerOptionsFor(runtime.provider, runtime.effort),
+      providerOptionsFor(runtime.provider, runtime.effort, {
+        modelId: runtime.modelId,
+        continuation: continuation !== null,
+      }),
       cache
     ),
     abortSignal: abort.signal,
@@ -1364,6 +1403,9 @@ async function runClaimedTurn(
       ],
       approvals: requested,
       activeTools: [...found],
+      // Tools sent loaded have no reference: the next continuation loads
+      // them again.
+      ...(deferTools && loadedTools.size === 0 && { deferredTools: true }),
     };
   }
 

@@ -70,6 +70,36 @@ describe("providerOptionsFor", () => {
     });
   });
 
+  it("anthropic: a continuation drops thinking whose prefix changed", () => {
+    expect(
+      providerOptionsFor("anthropic", "medium", {
+        modelId: "claude-sonnet-5-5",
+        continuation: true,
+      })
+    ).toEqual({
+      anthropic: {
+        thinking: {
+          type: "adaptive",
+          blockBinding: { prefixMismatchBehavior: "drop_block" },
+        },
+        effort: "medium",
+      },
+    });
+  });
+
+  it.each([
+    ["a first turn", { modelId: "claude-sonnet-5-5" }],
+    [
+      "a model without the check",
+      { modelId: "claude-opus-5", continuation: true },
+    ],
+    ["an unknown model", { continuation: true }],
+  ])("anthropic: no block binding for %s", (_label, opts) => {
+    expect(providerOptionsFor("anthropic", "medium", opts)).toEqual({
+      anthropic: { thinking: { type: "adaptive" }, effort: "medium" },
+    });
+  });
+
   it("openai: the reasoning effort, nothing stored at OpenAI", () => {
     expect(providerOptionsFor("openai", "high")).toEqual({
       openai: { reasoningEffort: "high", store: false },

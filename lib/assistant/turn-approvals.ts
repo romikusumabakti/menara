@@ -35,6 +35,13 @@ export type PendingTurn = {
   approvals: TurnApproval[];
   /** Tools find_actions activated so far (they stay active). */
   activeTools: string[];
+  /**
+   * The turn sent the tools it found deferred, so its messages hold the
+   * references that load them. Absent otherwise (a provider that does not
+   * defer tools, or a turn an older release stored): a continuation that
+   * defers tools then sends the found ones loaded.
+   */
+  deferredTools?: true;
 };
 
 /** The reason a decision sends the model (a code, never prose). */
@@ -68,6 +75,52 @@ export function continuationMessages(turn: PendingTurn): ModelMessage[] {
     messages.push({ role: "tool", content: responses });
   }
   return messages;
+}
+
+/** What find_actions answers when it names tools instead of referring to them. */
+export function foundToolNames(names: string[]) {
+  return { type: "text" as const, value: JSON.stringify({ actions: names }) };
+}
+
+/**
+ * A pending turn's messages with find_actions' tool references fitted to
+ * the continuation's request: without the tools no longer offered (the API
+ * refuses a reference to an undeclared tool), or as names for a provider
+ * that does not defer tools. Everything else stays as stored.
+ */
+export function adaptFoundTools(
+  messages: ModelMessage[],
+  options: { deferTools: boolean; offered: (name: string) => boolean }
+): ModelMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "tool") return message;
+    return {
+      ...message,
+      content: message.content.map((part) => {
+        if (part.type !== "tool-result" || part.output.type !== "content") {
+          return part;
+        }
+        const references = part.output.value.flatMap((item) => {
+          const reference =
+            item.type === "custom"
+              ? item.providerOptions?.anthropic
+              : undefined;
+          return reference?.type === "tool-reference"
+            ? [{ item, name: String(reference.toolName) }]
+            : [];
+        });
+        if (references.length === 0) return part;
+        const kept = references.filter(({ name }) => options.offered(name));
+        return {
+          ...part,
+          output:
+            options.deferTools && kept.length > 0
+              ? { ...part.output, value: kept.map(({ item }) => item) }
+              : foundToolNames(kept.map(({ name }) => name)),
+        };
+      }),
+    };
+  });
 }
 
 /**

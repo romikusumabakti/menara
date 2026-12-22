@@ -34,6 +34,7 @@ import {
 } from "./tool-defs";
 import type { ToolMeta, ToolResult } from "./tools/code";
 import { DATA_TOOL_NAMES } from "./tools/data";
+import { foundToolNames } from "./turn-approvals";
 
 // The Assistant's tools, generated from the action registry (lib/actions,
 // spec Goal 2): every action the person may do is a tool, called through the
@@ -547,7 +548,7 @@ export function buildAssistantTools(
       const names = result.data.actions.map((action) => action.tool);
       const references = names.filter(isDeferred);
       if (references.length === 0) {
-        return { type: "text", value: JSON.stringify({ actions: names }) };
+        return foundToolNames(names);
       }
       return {
         type: "content",

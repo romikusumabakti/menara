@@ -70,12 +70,14 @@ export const Route = createFileRoute("/$locale/_app/admin/assistant")({
   beforeLoad: async ({ context: { queryClient } }) => {
     await requireOrgRole(queryClient, { assistant: ["manage"] });
   },
-  loader: ({ context: { queryClient } }) =>
-    Promise.all([
+  loader: ({ context: { queryClient } }) => {
+    // Not awaited: the ratings card shows its own loading and error states.
+    void queryClient.prefetchInfiniteQuery(listAssistantRatingsInfiniteQuery());
+    return Promise.all([
       loaderQuery(queryClient, getAssistantSettingsQuery()),
       loaderQuery(queryClient, getAssistantUsageQuery()),
-      queryClient.ensureInfiniteQueryData(listAssistantRatingsInfiniteQuery()),
-    ]),
+    ]);
+  },
   component: AssistantPage,
 });
 
@@ -179,7 +181,7 @@ function RatingsCard() {
       </CardHeader>
       <CardContent>
         <Tabs value={filter} onValueChange={setFilter}>
-          <TabsList>
+          <TabsList aria-label={t("ratingsTitle")}>
             <TabsTrigger value="all">{t("ratingsAll")}</TabsTrigger>
             <TabsTrigger value="down">{t("ratingsBad")}</TabsTrigger>
           </TabsList>
@@ -198,7 +200,6 @@ function RatingsCard() {
 function RatingsList({ rating }: { rating?: "down" }) {
   const t = useTranslations("assistantSettings");
   const tCommon = useTranslations("common");
-  const tErrors = useTranslations("assistantErrors");
   const tTable = useTranslations("dataTable");
   const format = useFormatter();
   const list = useInfiniteQuery(listAssistantRatingsInfiniteQuery(rating));
@@ -237,9 +238,7 @@ function RatingsList({ rating }: { rating?: "down" }) {
                     </Badge>
                     {row.errorCode && (
                       <Badge variant="outline">
-                        {row.errorCode === "assistant.stopped"
-                          ? tErrors("stopped")
-                          : t("ratingsFailedAnswer")}
+                        {t("ratingsFailedAnswer")}
                       </Badge>
                     )}
                   </div>
@@ -263,7 +262,9 @@ function RatingsList({ rating }: { rating?: "down" }) {
         <p className="text-sm text-muted-foreground">{tCommon("loading")}</p>
       )}
       {list.isError && (
-        <p className="text-sm text-destructive">{t("ratingsLoadFailed")}</p>
+        <p role="alert" className="text-sm text-destructive">
+          {t("ratingsLoadFailed")}
+        </p>
       )}
       {list.isError && !list.hasNextPage && (
         <Button variant="outline" size="sm" onClick={() => list.refetch()}>

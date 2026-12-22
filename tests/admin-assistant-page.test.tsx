@@ -95,7 +95,8 @@ let root: ReturnType<typeof createRoot>;
 async function render(
   settings: Partial<Settings> = {},
   usage: Partial<typeof USAGE> = {},
-  all = pages([]),
+  /** Null: not in the cache, so the page asks for them. */
+  all: ReturnType<typeof pages> | null = pages([]),
   bad = pages([])
 ) {
   const queryClient = new QueryClient({
@@ -110,7 +111,7 @@ async function render(
     ...usage,
   });
   const key = ["assistant-settings", "listAssistantRatings"];
-  queryClient.setQueryData([...key, "all"], all);
+  if (all) queryClient.setQueryData([...key, "all"], all);
   queryClient.setQueryData([...key, "down"], bad);
   const Page = Route.options.component as React.ComponentType;
   await act(async () => {
@@ -458,21 +459,47 @@ describe("/admin/assistant", () => {
     expect(container.textContent).toContain("Wulan");
   });
 
-  it("marks a rating of a failed or stopped answer", async () => {
+  it("marks a rating of a failed answer", async () => {
     await render(
       {},
       {},
       pages([
         { ...RATING, errorCode: "assistant.failed" },
-        { ...RATING, id: "rating-2", errorCode: "assistant.stopped" },
+        { ...RATING, id: "rating-2" },
       ])
     );
     const rows = [...container.querySelectorAll("tbody tr")].map(
       (row) => row.textContent
     );
     expect(rows[0]).toContain(t.ratingsFailedAnswer);
-    expect(rows[1]).toContain(messages.assistantErrors.stopped);
     expect(rows[1]).not.toContain(t.ratingsFailedAnswer);
+  });
+
+  it("names the filter for assistive technology", async () => {
+    await render();
+    expect(
+      container.querySelector("[role='tablist']")?.getAttribute("aria-label")
+    ).toBe(t.ratingsTitle);
+  });
+
+  it("opens without the ratings when they fail to load, and announces it", async () => {
+    api.ratings.mockRejectedValue(new Error("offline"));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    const loader = Route.options.loader as unknown as (args: {
+      context: { queryClient: QueryClient };
+    }) => Promise<unknown>;
+    await expect(loader({ context: { queryClient } })).resolves.toBeDefined();
+    expect(api.ratings).toHaveBeenCalledOnce();
+
+    await render({}, {}, null);
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+    expect(container.querySelector("[role='alert']")?.textContent).toBe(
+      t.ratingsLoadFailed
+    );
+    expect(button(messages.dataTable.retry)).toBeDefined();
+    expect(byId("assistant-model")).not.toBeNull();
   });
 
   it("loads the next page on demand", async () => {

@@ -835,7 +835,11 @@ local_backup() {
 # rolls back. Every way back (compose_up) recreates them. Before the marker
 # they are only stopped: the boot run then has nothing to recover, and the
 # runtime starting them again on the unchanged old cluster is what brings
-# Menara back.
+# Menara back. One gap stays on purpose: a raising restore that loses power
+# after its commit (marker cleared) and before compose_up leaves them
+# removed, so Menara stays down, status interrupted, until an operator runs
+# `docker compose up -d`. The old app on the restored new-major database
+# would be worse, and the boot run never starts containers on its own.
 remove_app() {
   run_logged docker compose rm --stop --force app terminal || rollback stop
 }
@@ -951,10 +955,10 @@ valid_previous() {
 
 # A run with the marker left by one that never finished (SIGKILL, power
 # loss): the new Postgres may have started on a half-loaded cluster, and
-# `restart: always` keeps it running (app and terminal were removed, so
-# nothing serves it). Back to the
-# previous images and the old major's cluster, before anything else. Without
-# a way back, the marker stays for an operator.
+# `restart: always` keeps it running (this updater removes app and terminal
+# first, so nothing serves it; a marker from an older updater left them only
+# stopped). Back to the previous images and the old major's cluster, before
+# anything else. Without a way back, the marker stays for an operator.
 recover_upgrade() {
   if valid_marker; then
     log "postgres: an upgrade from $(sed -n 's/^from=//p' "$marker") did not finish; returning to the previous images"

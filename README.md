@@ -269,11 +269,15 @@ undoes what the restore may already have written to stored files.
 
 Before the new Postgres first starts, with the marker written, the updater
 removes the app and terminal containers rather than leaving them stopped:
-Docker and Podman start a stopped `restart: always` container again at boot,
-and it would serve the half-loaded new cluster until the rollback, which
-recreates them. A host that stops earlier (during the disk check, the backup
-or the fetch) has nothing to roll back, and the restarted app runs on the
-unchanged old cluster.
+Docker (and Podman with `podman-restart.service` enabled) starts a stopped
+`restart: always` container again at boot, and it would serve the half-loaded
+new cluster until the rollback, which recreates them. Their `docker logs` go
+with them. A host that stops earlier (during the disk check, the backup or the
+fetch) has nothing to roll back, and the restarted app runs on the unchanged
+old cluster. One case stays down on purpose: power lost during a restore that
+moves to a new major, after the restored data is committed and before the
+containers start again. The status then reads `interrupted`; run
+`docker compose up -d` in the install directory.
 
 `app`, `migrate` and `terminal` set `init: true` so `TERM` stops one-off
 containers. Docker has an init built in; Podman needs `catatonit` installed.

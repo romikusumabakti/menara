@@ -16,14 +16,15 @@
 # - postgres stays on 18 until the release after those: 19 needs the dump and
 #   restore upgrade.
 # The release that lifts a hold must also set release/min-from.txt to the
-# first release with this guard: otherwise an older update.sh pins the new
-# image directly. For Postgres that never succeeds: postgres:19 refuses to
-# start beside the 18 cluster (its entrypoint exits 1), so `migrate` fails
-# and the older update.sh rolls every image back to 18 (migrateFailed),
-# leaving an empty 19/docker. min-from does not gate restores, though: an
-# older update.sh restores a backup of such a release into the running 18
-# cluster (or fails to), then cannot start 19 and ends restoreFailed with
-# Postgres down until an operator pins 18 again.
+# first release with this guard (for Postgres, the first one that also
+# removes app and terminal during the upgrade): otherwise an older update.sh
+# pins the new image directly. For Postgres that never succeeds: postgres:19
+# refuses to start beside the 18 cluster (its entrypoint exits 1), so
+# `migrate` fails and the older update.sh rolls every image back to 18
+# (migrateFailed), leaving an empty 19/docker. min-from does not gate
+# restores, though: an older update.sh restores a backup of such a release
+# into the running 18 cluster (or fails to), then cannot start 19 and ends
+# restoreFailed with Postgres down until an operator pins 18 again.
 postgres=docker.io/library/postgres:18
 valkey=docker.io/valkey/valkey:8-alpine
 garage=docker.io/dxflrs/garage:v2.4.1

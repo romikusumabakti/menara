@@ -84,6 +84,18 @@ input.
   ones it finds callable from the next step. The capabilities are the same as
   over MCP; only discovery differs.
 
+For the built-in Assistant, how a found tool becomes callable depends on the
+provider. A thinking block from Anthropic is only valid with the tools it was
+created with, so there every offered tool is sent on every request, those
+outside the always-on set as deferred, and `find_actions` answers with
+references that load them: the tool list never changes while a turn runs, and
+no tool schema is strict. The other providers get the found tools added to the
+list. A turn that continues after an approval also asks Anthropic (on models
+that check this) to drop thinking blocks that no longer match.
+
+The text search of `list_issues` covers an issue's title, description,
+comments and key.
+
 ## Approvals
 
 An agent call waits for the person's approval when it:
@@ -415,8 +427,8 @@ rule of the strictest environment the branch deploys to, like
 `start_service_build`. `get_build_step_log` answers the last 300 lines only (the
 page shows up to 5000).
 
-Admin and instance settings, CI connections and Jira sites (`admin:write`
-for the changes) are strong org rights: `instance:manage` for the instance
+Admin and instance settings, CI connections and Jira sites (`admin:write` for
+the changes) are strong org rights: `instance:manage` for the instance
 backups, the backup destination, updates, branding, the MCP switch and the
 archives of deleted environments; `server:manage` for the instance SSH key;
 `assistant:manage` for the Assistant's settings; `integration:manage` for CI
@@ -425,15 +437,15 @@ connections and Jira sites. Their reads (`get_instance_backups`,
 `get_instance_ssh_key`, `get_instance_ssh_key_authorized_line`,
 `get_branding`, `get_mcp_settings`, `list_environment_archives`,
 `get_assistant_settings`, `get_assistant_usage`, `list_assistant_ratings`,
-`test_assistant_connection`,
-`list_ci_connections`, `verify_ci_connection`, `list_jira_connections`,
-`get_jira_connection`, `test_jira_connection`) run under a strong-read grant;
-`get_instance_backup_attention` (Home's card) is a plain read, and
-`list_ci_connection_options` and `list_ci_repositories` are for every role
-that may register an app. `list_ci_repo_branches` (a plain read) lists a
-repository's branches for those roles on any repo of the connection, and for
-project members with `environment:update` or `deploy:configure` on the
-`projectId` they pass when a registered service builds that repo. Every change waits for a strong approval:
+`test_assistant_connection`, `list_ci_connections`, `verify_ci_connection`,
+`list_jira_connections`, `get_jira_connection`, `test_jira_connection`) run
+under a strong-read grant; `get_instance_backup_attention` (Home's card) is a
+plain read, and `list_ci_connection_options` and `list_ci_repositories` are
+for every role that may register an app. `list_ci_repo_branches` (a plain
+read) lists a repository's branches for those roles on any repo of the
+connection, and for project members with `environment:update` or
+`deploy:configure` on the `projectId` they pass when a registered service
+builds that repo. Every change waits for a strong approval:
 `run_instance_backup`, `acknowledge_instance_backup`,
 `save_instance_backup_settings`, `save_backup_destination`,
 `test_backup_destination` (it sends a secret to the endpoint it names),

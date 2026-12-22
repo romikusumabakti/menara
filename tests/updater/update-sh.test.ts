@@ -35,15 +35,20 @@ import { hostTools, lintToolAvailable } from "../support/host-tools";
 // release than .env's is marked `compose=<v>`.
 
 const SCRIPT = join(__dirname, "..", "..", "ops/install/update.sh");
+/** The one-off container that makes a new Postgres major's cluster. */
+const PG_INIT_CALL =
+  "docker compose run --rm --no-deps --entrypoint bash postgres -c ";
 const SECRET = "secrets-key-Zq9!do-not-log";
 
 const STUB_DOCKER = `#!/bin/sh
 v=$(sed -n 's/^MENARA_VERSION=//p' ./.env)
 c=$(sed -n 's/^# compose v//p' ./compose.yaml)
+# One line per call (PG_INIT has several).
+args=$(printf '%s' "$*" | tr '\\n' ' ')
 if [ "$c" = "$v" ]; then
-  printf 'docker %s [%s]\\n' "$*" "$v" >> "$STUB_LOG"
+  printf 'docker %s [%s]\\n' "$args" "$v" >> "$STUB_LOG"
 else
-  printf 'docker %s [%s] compose=%s\\n' "$*" "$v" "$c" >> "$STUB_LOG"
+  printf 'docker %s [%s] compose=%s\\n' "$args" "$v" "$c" >> "$STUB_LOG"
 fi
 case "$*" in
   "compose run --rm --no-deps app menara backup run --trigger "*) step=backup ;;
@@ -53,6 +58,7 @@ case "$*" in
   "compose stop app terminal") step=stop ;;
   "compose up -d --wait --wait-timeout 180 postgres") step=pgup ;;
   "compose run --rm --no-deps --entrypoint sh postgres -c "*) step=disk ;;
+  "compose run --rm --no-deps --entrypoint bash postgres -c "*) step=pginit ;;
   "compose run --rm --no-deps app menara backup fetch "*) step=fetch ;;
   "compose run --rm --no-deps app menara restore --database-only "*) step=pgload ;;
   "compose run --rm --no-deps app menara restore "*) step=restore ;;
@@ -954,6 +960,38 @@ describe("update.sh", () => {
     expect(t.calls()).toEqual([]);
   });
 
+  // The snippet the one-off postgres container runs to make a new major's
+  // cluster (bash: it sources the image's docker-entrypoint.sh).
+  const pgInit = () => {
+    const match = /^PG_INIT='([^']*)'$/m.exec(readFileSync(SCRIPT, "utf8"));
+    if (!match?.[1]) throw new Error("PG_INIT not found in update.sh");
+    return match[1];
+  };
+
+  it("PG_INIT is valid bash", () => {
+    const result = spawnSync("bash", ["-n", "-c", pgInit()], {
+      encoding: "utf8",
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
+  it("PG_INIT is shellcheck clean", (ctx) => {
+    if (!lintToolAvailable("shellcheck")) {
+      console.warn("shellcheck not found; skipping the lint of PG_INIT");
+      ctx.skip();
+    }
+    // SC1091: the sourced entrypoint is in the image; SC2154: the variables
+    // it sets (DATABASE_ALREADY_EXISTS, PG_MAJOR, POSTGRES_PASSWORD).
+    const result = spawnSync(
+      "shellcheck",
+      ["-s", "bash", "-e", "SC1091,SC2154", "-"],
+      { encoding: "utf8", input: pgInit() }
+    );
+    expect(result.stdout + result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
   it("shellcheck clean", (ctx) => {
     if (!lintToolAvailable("shellcheck")) {
       console.warn("shellcheck not found; skipping the lint of update.sh");
@@ -1431,7 +1469,9 @@ describe("update.sh and a Postgres major upgrade", () => {
       "docker compose run --rm --no-deps --entrypoint sh postgres -c "
     )
       ? "disk"
-      : c;
+      : c.startsWith(PG_INIT_CALL)
+        ? `pginit ${c.slice(c.lastIndexOf("["))}`
+        : c;
 
   it("upgrades postgres across a major", () => {
     const t = setup({ stateful: major });
@@ -1443,6 +1483,9 @@ describe("update.sh and a Postgres major upgrade", () => {
       "disk",
       BACKUP,
       "docker compose pull [1.3.0]",
+      // The new major's cluster is made before its first start: the image's
+      // entrypoint refuses to while the old major's cluster is on the volume.
+      "pginit [1.3.0]",
       "docker compose up -d --wait --wait-timeout 180 postgres [1.3.0]",
       "docker compose run --rm --no-deps app menara restore --database-only local:menara/2026-11-09T100000.000Z-abcdef-1.2.0/ [1.3.0]",
       "docker compose run --rm migrate [1.3.0]",
@@ -1474,6 +1517,16 @@ describe("update.sh and a Postgres major upgrade", () => {
       "postgres: the old cluster /var/lib/postgresql/18/docker is kept; remove it by hand once you no longer need it"
     );
     expectNoSecrets(t);
+    // The one-off container reads the password from the service's env, never
+    // from its arguments, and the snippet is logged as one line.
+    expect(t.calls().join("\n")).not.toContain("pg-pass-do-not-log");
+    const logged = t
+      .logs()
+      .join("\n")
+      .split("\n")
+      .filter((l) => l.includes(`+ ${PG_INIT_CALL}`));
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain("docker_init_database_dir");
   });
 
   it.each([
@@ -1482,6 +1535,16 @@ describe("update.sh and a Postgres major upgrade", () => {
       "the new postgres does not start",
       { STUB_FAIL: "pgup" },
       "postgresUpgradeFailed",
+    ],
+    [
+      "the new cluster cannot be initialized",
+      { STUB_FAIL: "pginit" },
+      "postgresUpgradeFailed",
+    ],
+    [
+      "TERM interrupts the cluster init",
+      { STUB_KILL: "pginit" },
+      "interrupted",
     ],
     ["migrate fails", { STUB_FAIL: "migrate" }, "migrateFailed"],
     ["health fails", { STUB_HEALTH_FAIL_VERSION: "1.3.0" }, "healthFailed"],
@@ -1502,6 +1565,35 @@ describe("update.sh and a Postgres major upgrade", () => {
     expect(t.dockerCalls().at(-1)).toBe(
       "docker compose up -d --wait --wait-timeout 180 [1.2.0]"
     );
+  });
+
+  it("makes the new cluster with the marker written and the new pins", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_SNAPSHOT: "pginit" }).status).toBe(0);
+    expect(readFileSync(join(t.state, "snapshot.marker"), "utf8")).toBe(
+      "from=1.2.0\n"
+    );
+    expect(
+      readFileSync(join(t.state, "snapshot.env"), "utf8").split("\n")
+    ).toContain(pgLine("1.3.0", major));
+    const during = updateStatusSchema.parse(
+      JSON.parse(readFileSync(join(t.state, "snapshot.json"), "utf8"))
+    );
+    expect(during).toMatchObject({ step: "postgresUpgrade", state: "running" });
+  });
+
+  it("keeps the marker when the cluster init and the rollback both fail", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(
+      t.run({ STUB_FAIL: "pginit", STUB_HEALTH_FAIL_VERSION: "1.2.0" }).status
+    ).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "failed",
+      code: "rollbackFailed",
+    });
+    expect(readFileSync(marker(t), "utf8")).toBe("from=1.2.0\n");
   });
 
   it("keeps the marker when the rollback fails too", () => {
@@ -1708,7 +1800,9 @@ describe("update.sh and a Postgres major upgrade", () => {
     expect(t.calls().slice(before)).toEqual(RECOVERY);
     const log = t.logs().join("\n");
     expect(log).toContain("postgres: the upgrade marker is not valid");
-    expect(log).not.toContain("rm -rf");
+    // The marker's value is never logged (the upgrade's own log has PG_INIT,
+    // whose `rm -rf "$PGDATA"` is not it).
+    expect(log).not.toContain("rm -rf /");
   });
 
   it.each([
@@ -1830,7 +1924,8 @@ describe("update.sh and a Postgres major upgrade", () => {
       "docker compose run --rm --no-deps app menara backup run --trigger restore [1.2.0]",
       "docker compose pull [1.3.0]",
       "docker compose stop app terminal [1.3.0]",
-      // The restore loads into the new major's cluster.
+      // The restore loads into the new major's cluster, made first.
+      "pginit [1.3.0]",
       "docker compose up -d --wait --wait-timeout 180 postgres [1.3.0]",
       "docker compose run --rm --no-deps app menara restore local:menara/2026-11-08T023000.000Z-a1b2c3-1.3.0/ [1.3.0]",
       "docker compose up -d --wait --wait-timeout 180 [1.3.0]",
@@ -1983,6 +2078,7 @@ exec ${realMktemp} "$@"
       `docker compose run --rm --no-deps app menara backup fetch ${S3_KEY} [1.2.0]`,
       "docker compose pull [1.3.0]",
       "docker compose stop app terminal [1.3.0]",
+      "pginit [1.3.0]",
       "docker compose up -d --wait --wait-timeout 180 postgres [1.3.0]",
       "docker compose run --rm --no-deps app menara restore local:menara/2026-11-08T023000.000Z-a1b2c3-1.3.0/ [1.3.0]",
       "docker compose up -d --wait --wait-timeout 180 [1.3.0]",
@@ -2068,7 +2164,17 @@ exec ${realMktemp} "$@"
       { STUB_FAIL: "pgup" },
       "postgresUpgradeFailed",
     ],
+    [
+      "cannot initialize the new cluster",
+      { STUB_FAIL: "pginit" },
+      "postgresUpgradeFailed",
+    ],
     ["is interrupted before it loads", { STUB_KILL: "pgup" }, "interrupted"],
+    [
+      "is interrupted while the new cluster is made",
+      { STUB_KILL: "pginit" },
+      "interrupted",
+    ],
   ])(
     "a restore that raises the postgres major and %s rolls back",
     (_name, env, code) => {

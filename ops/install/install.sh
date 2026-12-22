@@ -511,8 +511,8 @@ compare_versions() { # <a> <b>
 }
 
 # Refuses a Postgres volume the release's Postgres must not start on: one
-# holding a newer major, or other majors only (postgres:<major> would start
-# an empty cluster next to them). An empty volume, or one holding the
+# holding a newer major, or other majors only (postgres:<major> refuses to
+# start next to them). An empty volume, or one holding the
 # release's major, passes. Read-only, with the release's postgres image; a
 # failed probe refuses too.
 check_pg_volume() { # <option> <volume>

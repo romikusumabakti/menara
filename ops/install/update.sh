@@ -18,16 +18,18 @@
 # of any stateful image it would move backward.
 #
 # postgres:<major> keeps its cluster in /var/lib/postgresql/<major>/docker, so
-# an update to a newer major starts an empty cluster beside the old one on the
-# same volume and loads a dump into it; the old cluster stays as it was, which
-# is what a rollback goes back to. .updater/postgres-upgrade.pending marks such
-# an update (or a restore whose release moves to a newer major) from before
-# the new Postgres first starts until its high-water is raised (or a rollback
-# succeeded). A run killed in between (SIGKILL, power loss) has no EXIT trap,
-# so the next run (the boot run at the latest) rolls back to the old major
-# before anything else. Such a restore of an S3 backup first copies it to the
-# local backups dir with the running images (`menara backup fetch`): the new
-# major's empty cluster has no backup destination to read it from.
+# an update to a newer major makes an empty cluster beside the old one on the
+# same volume (in a one-off container: the image's entrypoint refuses to while
+# another major's cluster is there) and loads a dump into it; the old cluster
+# stays as it was, which is what a rollback goes back to.
+# .updater/postgres-upgrade.pending marks such an update (or a restore whose
+# release moves to a newer major) from before the new Postgres first starts
+# until its high-water is raised (or a rollback succeeded). A run killed in
+# between (SIGKILL, power loss) has no EXIT trap, so the next run (the boot
+# run at the latest) rolls back to the old major before anything else. Such
+# a restore of an S3 backup first copies it to the local backups dir with the
+# running images (`menara backup fetch`): the new major's empty cluster has no
+# backup destination to read it from.
 #
 # Trust boundary: <dir>/updates is writable by the app (gid 1001), so the
 # request is untrusted. It is read once, accepted only as the exact canonical
@@ -43,7 +45,8 @@
 # Progress goes to <dir>/updates/status.json (written atomically, 0640
 # root:1001, the app only reads it) and <dir>/updates/logs/<runId>.log.
 # Exit status: 0 when nothing was requested, another run holds the lock, or
-# the run succeeded; 1 otherwise (the status file has the code).
+# the run succeeded; 143, 130 or 129 when TERM, INT or HUP ended the run; 1
+# otherwise. The status file has the code either way.
 set -eu
 
 APP_GID=1001
@@ -67,6 +70,46 @@ STATEFUL_KEYS='POSTGRES_IMAGE VALKEY_IMAGE GARAGE_IMAGE'
 # mid-walk, so only its output counts (the sizes are checked here).
 # shellcheck disable=SC2016 # expanded by the container's sh
 PG_SPACE='u=$(du -sk /var/lib/postgresql 2>/dev/null; true); f=$(df -Pk /var/lib/postgresql | tail -n 1) && set -- $f && echo "${u%%[!0-9]*} $4"'
+# Run by `bash` in a one-off container of the new Postgres major's image (its
+# env from compose.yaml, so no secret is in the arguments): makes that major's
+# cluster with the image's own init functions (its docker-entrypoint.sh is made
+# to be sourced), minus its refusal to do so while another major's cluster is
+# on the volume. Like the entrypoint, it prepares the directories as root and
+# runs the init as postgres (gosu, the same snippet again); the image's failed
+# start leaves <major>/ root-owned. The cluster is made in
+# <major>/docker.menara-init and renamed to <major>/docker once complete: a run
+# cut off in the middle leaves no half-made cluster that a later start would
+# take as initialized. Nothing happens when the cluster exists; an empty
+# <major>/docker (left by a failed start) is replaced; anything else in it
+# fails the run. Only paths under the new major's directory are touched. As
+# PID 1, bash ignores TERM without a trap; with it, bash exits once the current
+# command (at most the init itself) returns, before the rename.
+# shellcheck disable=SC2016 # expanded by the container's bash
+PG_INIT='set -Eeo pipefail
+trap "exit 143" TERM INT
+source /usr/local/bin/docker-entrypoint.sh
+docker_setup_env
+if [ "$(id -u)" != 0 ]; then
+  case $PGDATA in *.menara-init) ;; *) echo "postgres: run the cluster init as root" >&2; exit 1 ;; esac
+  docker_verify_minimum_env
+  docker_init_database_dir
+  pg_setup_hba_conf postgres
+  export PGPASSWORD=$POSTGRES_PASSWORD
+  docker_temp_server_start postgres
+  docker_setup_db
+  docker_temp_server_stop
+  exit 0
+fi
+final=/var/lib/postgresql/$PG_MAJOR/docker
+if [ "$PGDATA" != "$final" ]; then echo "postgres: unexpected PGDATA $PGDATA" >&2; exit 1; fi
+if [ -n "$DATABASE_ALREADY_EXISTS" ]; then echo "postgres: $final is already initialized"; exit 0; fi
+if [ -e "$final" ] && ! rmdir "$final"; then echo "postgres: $final holds files but no cluster; remove it by hand" >&2; exit 1; fi
+export PGDATA=$final.menara-init
+rm -rf "$PGDATA"
+docker_create_db_directories
+gosu postgres bash -c "$BASH_EXECUTION_STRING"
+mv "$PGDATA" "$final"
+echo "postgres: $final initialized"'
 # A Postgres major upgrade needs free room for 1.5 times the volume plus 1 GiB.
 PG_SPACE_MARGIN_KIB=1048576
 # The release assets pinned with the images, by sha256 in release.json.
@@ -105,9 +148,10 @@ log() {
   printf '%s\n' "$1" >&2
 }
 
-# Runs a command with its output in the log (and in $work/out).
+# Runs a command with its output in the log (and in $work/out). The command
+# is logged on one line.
 run_logged() {
-  log "+ $*"
+  log "+ $(printf '%s' "$*" | tr '\n' ' ')"
   rc=0
   "$@" >"$work/out" 2>&1 || rc=$?
   cat "$work/out" >>"$log_file"
@@ -852,6 +896,12 @@ postgres_disk_room() {
   [ "$free" -ge "$need" ]
 }
 
+# The cluster of the new Postgres major pinned in .env, made before its first
+# start (PG_INIT); 0 when it already exists.
+init_postgres_cluster() {
+  run_logged docker compose run --rm --no-deps --entrypoint bash postgres -c "$PG_INIT"
+}
+
 # The marker for the boot run: an upgrade from <from> may have left a
 # half-loaded new cluster. Complete or not at all.
 write_marker() {
@@ -922,8 +972,8 @@ clear_marker() {
 
 # An update to a newer Postgres major: app and terminal stop before the
 # backup (nothing is written after the dump), whose local copy is loaded into
-# the new major's empty cluster; any failure from the pins on rolls back to
-# the old major and its untouched cluster.
+# the new major's empty cluster (made first); any failure from the pins on
+# rolls back to the old major and its untouched cluster.
 upgrade_postgres() { # <version> <pin file>
   log "postgres: upgrading from major $pg_old to $pg_new"
   set_step backup
@@ -945,6 +995,7 @@ upgrade_postgres() { # <version> <pin file>
   write_marker || rollback postgresUpgrade
   pin_and_pull "$@"
   set_step postgresUpgrade
+  init_postgres_cluster || rollback postgresUpgrade
   run_logged docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" postgres ||
     rollback postgresUpgrade
   run_logged docker compose run --rm --no-deps app menara restore --database-only "local:$upgrade_key" ||
@@ -1034,6 +1085,7 @@ restore() {
   set_step restore
   run_logged docker compose stop app terminal || rollback stop
   if [ "$pg_raise" = 1 ]; then
+    init_postgres_cluster || rollback postgresUpgrade
     run_logged docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" postgres ||
       rollback postgresUpgrade
   fi

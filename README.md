@@ -201,14 +201,17 @@ A release that raises the Postgres major moves the data by dump and restore:
    for a second cluster. If not, it refuses with `insufficientDisk` and starts
    the app again.
 2. It takes a pre-update backup that stays on the host.
-3. The new Postgres starts on its own empty `<major>/docker` directory in the
-   volume, and a database-only load fills it.
+3. It makes the new major's empty cluster in its own `<major>/docker`
+   directory in the volume, with a one-off container of the new image (the
+   image's own startup refuses to while the old major's cluster is in the
+   volume). The new Postgres then starts on it, and a database-only load
+   fills it.
 4. It then runs `migrate`, brings the stack up and waits for health.
 
 Downtime is the backup plus the load. If anything fails, the updater rolls
 back to the old major with its data untouched. The status says where it
-failed: `postgresUpgradeFailed` when the new Postgres did not start or the
-load failed, `migrateFailed`, `upFailed` or `healthFailed` for the later
+failed: `postgresUpgradeFailed` when the new cluster could not be made, the
+new Postgres did not start or the load failed, `migrateFailed`, `upFailed` or `healthFailed` for the later
 steps. The old `<major>/docker` directory stays after a successful upgrade;
 remove it by hand once you no longer need to roll back. Find the volume with
 `docker volume ls` (it is `MENARA_VOLUME_POSTGRES` in `.env` on an adopted
@@ -223,12 +226,15 @@ docker run --rm -v <volume>:/v alpine rm -rf /v/<old major>
 Remove the old major, never the one the instance runs now (the tag of
 `POSTGRES_IMAGE` in `.env`): that is the live database.
 
-If the host stopped while the new Postgres was creating its cluster, the new
-major's directory is left half made, and every retry fails to start it
-(`postgresUpgradeFailed`) until you remove it. Use the same commands, but
-remove the **new** major (the Postgres tag of the release you are updating
-to). After the rollback, `.env` names the old major again: that one is the
-live database, so never remove it.
+The new cluster is made in `<major>/docker.menara-init` and renamed to
+`<major>/docker` only once complete, so a host that stops in the middle
+leaves nothing the next attempt can't replace. If the new major's
+`<major>/docker` holds files but no cluster (not made by the updater), every
+retry fails (`postgresUpgradeFailed`, the log says it holds files but no
+cluster) until you remove it. Use the same commands, but remove the **new**
+major (the Postgres tag of the release you are updating to). After the
+rollback, `.env` names the old major again: that one is the live database, so
+never remove it.
 
 The updater unit stops a run after `TimeoutStartSec=1h`
 (`menara-updater@.service`), and that hour covers the backup and the load

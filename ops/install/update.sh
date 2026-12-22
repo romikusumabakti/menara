@@ -828,6 +828,18 @@ local_backup() {
   backup_key=$key
 }
 
+# App and terminal before a new Postgres major's cluster is made, with the
+# marker written: removed, not stopped, since Docker (and podman-restart)
+# starts a stopped `restart: always` container again at boot, and after a
+# power loss it would run on the half-loaded new cluster until the boot run
+# rolls back. Every way back (compose_up) recreates them. Before the marker
+# they are only stopped: the boot run then has nothing to recover, and the
+# runtime starting them again on the unchanged old cluster is what brings
+# Menara back.
+remove_app() {
+  run_logged docker compose rm --stop --force app terminal || rollback stop
+}
+
 # The pre-restore backup, so the UI can offer to undo the restore. Its local
 # copy (always kept for trigger `restore`) is what the status names: undoing
 # a restore must not depend on the restored database's destination settings.
@@ -939,7 +951,8 @@ valid_previous() {
 
 # A run with the marker left by one that never finished (SIGKILL, power
 # loss): the new Postgres may have started on a half-loaded cluster, and
-# `restart: always` keeps it (and the app on it) running. Back to the
+# `restart: always` keeps it running (app and terminal were removed, so
+# nothing serves it). Back to the
 # previous images and the old major's cluster, before anything else. Without
 # a way back, the marker stays for an operator.
 recover_upgrade() {
@@ -978,7 +991,8 @@ clear_marker() {
 # An update to a newer Postgres major: app and terminal stop before the
 # backup (nothing is written after the dump), whose local copy is loaded into
 # the new major's empty cluster (made first); any failure from the pins on
-# rolls back to the old major and its untouched cluster.
+# rolls back to the old major and its untouched cluster. Once the marker is
+# written they are removed (remove_app).
 upgrade_postgres() { # <version> <pin file>
   log "postgres: upgrading from major $pg_old to $pg_new"
   set_step backup
@@ -998,6 +1012,7 @@ upgrade_postgres() { # <version> <pin file>
   record_previous
   stopped=0
   write_marker || rollback postgresUpgrade
+  remove_app
   pin_and_pull "$@"
   set_step postgresUpgrade
   init_postgres_cluster || rollback postgresUpgrade
@@ -1088,11 +1103,13 @@ restore() {
   run_logged docker compose pull || rollback pull
   raise_pulled
   set_step restore
-  run_logged docker compose stop app terminal || rollback stop
   if [ "$pg_raise" = 1 ]; then
+    remove_app
     init_postgres_cluster || rollback postgresUpgrade
     run_logged docker compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" postgres ||
       rollback postgresUpgrade
+  else
+    run_logged docker compose stop app terminal || rollback stop
   fi
   restore_invoked=1
   rc=0

@@ -56,6 +56,7 @@ case "$*" in
   "compose run --rm migrate") step=migrate ;;
   "compose up -d --wait --wait-timeout 180") step=up ;;
   "compose stop app terminal") step=stop ;;
+  "compose rm --stop --force app terminal") step=rm ;;
   "compose up -d --wait --wait-timeout 180 postgres") step=pgup ;;
   "compose run --rm --no-deps --entrypoint sh postgres -c "*) step=disk ;;
   "compose run --rm --no-deps --entrypoint bash postgres -c "*) step=pginit ;;
@@ -1482,6 +1483,9 @@ describe("update.sh and a Postgres major upgrade", () => {
       "docker compose stop app terminal [1.2.0]",
       "disk",
       BACKUP,
+      // Removed once the marker is written: `restart: always` would start a
+      // stopped app again at boot, on the half-loaded new cluster.
+      "docker compose rm --stop --force app terminal [1.2.0]",
       "docker compose pull [1.3.0]",
       // The new major's cluster is made before its first start: the image's
       // entrypoint refuses to while the old major's cluster is on the volume.
@@ -1672,6 +1676,52 @@ describe("update.sh and a Postgres major upgrade", () => {
       "docker compose up -d --wait --wait-timeout 180 [1.2.0]",
     ]);
     expect(t.readEnv()).toBe(t.env);
+  });
+
+  it("removes app and terminal only once the marker is written", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_SNAPSHOT: "rm" }).status).toBe(0);
+    expect(readFileSync(join(t.state, "snapshot.marker"), "utf8")).toBe(
+      "from=1.2.0\n"
+    );
+    // Still on the old pins: nothing new has started yet.
+    expect(
+      readFileSync(join(t.state, "snapshot.env"), "utf8").split("\n")
+    ).toContain(pgLine("1.2.0"));
+  });
+
+  it("a removal failure rolls back to the old postgres", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    expect(t.run({ STUB_FAIL: "rm" }).status).toBe(1);
+    expect(t.status()).toMatchObject({
+      step: "rollback",
+      state: "rolled_back",
+      code: "stopFailed",
+    });
+    expect(t.dockerCalls().map(step).slice(-2)).toEqual([
+      "docker compose rm --stop --force app terminal [1.2.0]",
+      // Recreates the removed containers.
+      "docker compose up -d --wait --wait-timeout 180 [1.2.0]",
+    ]);
+    expect(t.readEnv()).toBe(t.env);
+    expect(existsSync(marker(t))).toBe(false);
+  });
+
+  it("a run killed before the marker only stopped app and terminal", () => {
+    const t = setup({ stateful: major });
+    t.request(updateTo("1.3.0"));
+    t.run({ STUB_SIGKILL: "backup", TMPDIR: t.root });
+    spawnSync("flock", [join(t.updater, ".lock"), "true"]);
+    // Stopped, not removed: `restart: always` starts them again at boot, on
+    // the old cluster, since the boot run has nothing to recover.
+    expect(t.dockerCalls().some((c) => c.includes("compose rm"))).toBe(false);
+    expect(existsSync(marker(t))).toBe(false);
+    const before = t.calls().length;
+    expect(t.run().status).toBe(0);
+    expect(t.calls().slice(before)).toEqual([]);
+    expect(t.status()).toMatchObject({ state: "failed", code: "interrupted" });
   });
 
   it("TERM during the upgrade backup brings Menara back", () => {
@@ -1924,7 +1974,7 @@ describe("update.sh and a Postgres major upgrade", () => {
       "disk",
       "docker compose run --rm --no-deps app menara backup run --trigger restore [1.2.0]",
       "docker compose pull [1.3.0]",
-      "docker compose stop app terminal [1.3.0]",
+      "docker compose rm --stop --force app terminal [1.3.0]",
       // The restore loads into the new major's cluster, made first.
       "pginit [1.3.0]",
       "docker compose up -d --wait --wait-timeout 180 postgres [1.3.0]",
@@ -2010,6 +2060,23 @@ describe("update.sh and a Postgres major upgrade", () => {
     }
   );
 
+  it("a restore that raises the postgres major rolls back when app and terminal cannot be removed", () => {
+    const t = setup({ stateful: major });
+    t.request(restoreOf("1.3.0"));
+    expect(t.run({ STUB_FAIL: "rm" }).status).toBe(1);
+    expect(t.status()).toMatchObject({
+      state: "rolled_back",
+      code: "stopFailed",
+    });
+    const calls = t.dockerCalls();
+    expect(calls.some((c) => c.includes("menara restore "))).toBe(false);
+    expect(calls.at(-1)).toBe(
+      "docker compose up -d --wait --wait-timeout 180 [1.2.0]"
+    );
+    expect(t.readEnv()).toBe(t.env);
+    expect(existsSync(marker(t))).toBe(false);
+  });
+
   it("a restore that raises the postgres major keeps the marker when it cannot return", () => {
     const t = setup({ stateful: major });
     t.request(restoreOf("1.3.0"));
@@ -2078,7 +2145,7 @@ exec ${realMktemp} "$@"
       // The running images still read the destination from the old cluster.
       `docker compose run --rm --no-deps app menara backup fetch ${S3_KEY} [1.2.0]`,
       "docker compose pull [1.3.0]",
-      "docker compose stop app terminal [1.3.0]",
+      "docker compose rm --stop --force app terminal [1.3.0]",
       "pginit [1.3.0]",
       "docker compose up -d --wait --wait-timeout 180 postgres [1.3.0]",
       "docker compose run --rm --no-deps app menara restore local:menara/2026-11-08T023000.000Z-a1b2c3-1.3.0/ [1.3.0]",

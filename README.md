@@ -267,6 +267,14 @@ back to the old major's cluster, which still holds the database from before
 the restore. The status is then `restoreFailed` with the safety backup, which
 undoes what the restore may already have written to stored files.
 
+Before the new Postgres first starts, with the marker written, the updater
+removes the app and terminal containers rather than leaving them stopped:
+Docker and Podman start a stopped `restart: always` container again at boot,
+and it would serve the half-loaded new cluster until the rollback, which
+recreates them. A host that stops earlier (during the disk check, the backup
+or the fetch) has nothing to roll back, and the restarted app runs on the
+unchanged old cluster.
+
 `app`, `migrate` and `terminal` set `init: true` so `TERM` stops one-off
 containers. Docker has an init built in; Podman needs `catatonit` installed.
 

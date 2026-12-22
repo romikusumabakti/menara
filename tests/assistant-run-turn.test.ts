@@ -11,11 +11,15 @@ import type { AssistantRuntime } from "@/lib/assistant/client";
 import { CHARS_PER_TOKEN } from "@/lib/assistant/pricing";
 import {
   cacheControlFor,
+  DEFERRED_TOOL_OPTIONS,
+  isDeferredTool,
   outputTokenLimitFor,
   PROVIDERS,
   type Provider,
   type ProviderOptions,
   providerOptionsFor,
+  suggestedModels,
+  toolReferencePart,
 } from "@/lib/assistant/providers";
 import type { AssistantSource } from "@/lib/assistant/sources";
 import { instanceOrigin } from "@/lib/assistant/tools/links";
@@ -335,11 +339,11 @@ const sourceNoteOf = (call: LanguageModelV4CallOptions | undefined) => {
 const toolsOf = (call: LanguageModelV4CallOptions | undefined) =>
   (call?.tools ?? []) as Array<{
     name: string;
-    providerOptions?: { anthropic?: { deferLoading?: boolean } };
+    providerOptions?: ProviderOptions;
   }>;
 
 const isDeferred = (t: ReturnType<typeof toolsOf>[number]) =>
-  t.providerOptions?.anthropic?.deferLoading === true;
+  isDeferredTool(t.providerOptions);
 
 // --- fixtures ----------------------------------------------------------------
 
@@ -483,8 +487,12 @@ const CACHING = PROVIDERS.find((p) => cacheControlFor(p)) as Provider;
 const CACHE = cacheControlFor(CACHING) as ProviderOptions;
 
 /** The request-level options: the provider's, plus its cache control. */
-function requestOptions(provider: Provider, effort: "low" | "medium" | "high") {
-  const options = providerOptionsFor(provider, effort);
+function requestOptions(
+  provider: Provider,
+  effort: "low" | "medium" | "high",
+  opts?: Parameters<typeof providerOptionsFor>[2]
+) {
+  const options = providerOptionsFor(provider, effort, opts);
   for (const [name, extra] of Object.entries(cacheControlFor(provider) ?? {})) {
     options[name] = { ...options[name], ...extra };
   }
@@ -1314,9 +1322,7 @@ describe("runTurn", () => {
     expect(loaded.at(-1)?.providerOptions).toEqual(CACHE);
     expect(loaded.slice(0, -1).some((t) => t.providerOptions)).toBe(false);
     for (const deferredTool of tools.slice(loaded.length)) {
-      expect(deferredTool.providerOptions).toEqual({
-        anthropic: { deferLoading: true },
-      });
+      expect(deferredTool.providerOptions).toEqual(DEFERRED_TOOL_OPTIONS);
     }
     expect(conversationOf(call)).toEqual([
       {
@@ -1346,13 +1352,17 @@ describe("runTurn", () => {
   const systemOf = (call: LanguageModelV4CallOptions | undefined) =>
     call?.prompt.filter((m) => m.role === "system");
 
-  it("sends Anthropic the same tools and system messages after find_actions", async () => {
+  it("sends a provider that defers tools the same tools and system messages after find_actions", async () => {
     const { model, calls } = mockModel(searchThenAnswer());
     await runTurn(MESSAGE_ID, deps(model));
 
     expect(calls).toHaveLength(2);
     expect(calls[1]?.tools).toEqual(calls[0]?.tools);
     expect(systemOf(calls[1])).toEqual(systemOf(calls[0]));
+    // The first request's messages are the unchanged start of the second's.
+    const first = conversationOf(calls[0]);
+    expect(conversationOf(calls[1]).slice(0, first.length)).toEqual(first);
+    expect(conversationOf(calls[1]).length).toBeGreaterThan(first.length);
     // What it found reaches the model as references to the deferred tools.
     expect(conversationOf(calls[1]).at(-1)).toMatchObject({
       role: "tool",
@@ -1362,15 +1372,7 @@ describe("runTurn", () => {
           output: {
             type: "content",
             value: expect.arrayContaining([
-              {
-                type: "custom",
-                providerOptions: {
-                  anthropic: {
-                    type: "tool-reference",
-                    toolName: "query_database",
-                  },
-                },
-              },
+              toolReferencePart("query_database"),
             ]),
           },
         },
@@ -1427,8 +1429,10 @@ describe("runTurn", () => {
     activeTools: ["query_database"],
     ...extra,
   });
+  // Binds thinking to its prefix (tests/assistant-providers.test.ts).
+  const BINDING_MODEL = suggestedModels(CACHING)[0]?.id;
   const bindingModel = {
-    loadRuntime: async () => runtime({ modelId: "claude-sonnet-5-5" }),
+    loadRuntime: async () => runtime({ modelId: BINDING_MODEL }),
   };
   /** The one request of the continuation of `pending`. */
   async function continuationCall(pending: PendingTurn) {
@@ -1442,16 +1446,17 @@ describe("runTurn", () => {
   it("asks to drop thinking whose prefix changed on a continuation only", async () => {
     const { model, calls } = mockModel([{ text: ["Halo"], finish: "stop" }]);
     await runTurn(MESSAGE_ID, deps(model, bindingModel));
-    expect(calls[0]?.providerOptions?.anthropic?.thinking).toEqual({
-      type: "adaptive",
-    });
+    const optionsWith = (continuation: boolean) =>
+      requestOptions(CACHING, "medium", {
+        modelId: BINDING_MODEL,
+        continuation,
+      });
+    expect(optionsWith(true)).not.toEqual(optionsWith(false));
+    expect(calls[0]?.providerOptions).toEqual(optionsWith(false));
 
     state.message.status = "queued";
     const call = await continuationCall(pendingTurn({ deferredTools: true }));
-    expect(call?.providerOptions?.anthropic?.thinking).toEqual({
-      type: "adaptive",
-      blockBinding: { prefixMismatchBehavior: "drop_block" },
-    });
+    expect(call?.providerOptions).toEqual(optionsWith(true));
   });
 
   it.each([

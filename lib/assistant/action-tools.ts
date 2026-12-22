@@ -24,7 +24,12 @@ import {
 import type { ActionArea, AssistantMode } from "@/lib/actions/types";
 import { errorSummary } from "@/lib/error-summary";
 import { consumeMinuteQuota } from "@/lib/rate-limit";
-import type { ProviderOptions, StrictBudget } from "./providers";
+import {
+  DEFERRED_TOOL_OPTIONS,
+  type ProviderOptions,
+  type StrictBudget,
+  toolReferencePart,
+} from "./providers";
 import {
   type RecordedToolCall,
   strictTools,
@@ -207,7 +212,7 @@ const ACTION_AREAS = [
   "read",
 ] as const satisfies readonly ActionArea[];
 
-const FIND_ACTIONS_DESCRIPTION = `Find more Menara actions the user may do, beyond the tools you have now: by keywords of what to do (e.g. "drop database", "restart service", "database query"), optionally within one area. Returns up to ${MAX_FOUND_ACTIONS} actions with their tool name, description and input schema; the tools found can be called from your next step. Some calls need the user's approval: the chat then shows them an approval card and you continue once they decided.`;
+const FIND_ACTIONS_DESCRIPTION = `Find more Menara actions the user may do, beyond the tools you have now: by keywords of what to do (e.g. "drop database", "restart service", "database query"), optionally within one area. The matching actions (up to ${MAX_FOUND_ACTIONS}) can be called from your next step. Some calls need the user's approval: the chat then shows them an approval card and you continue once they decided.`;
 
 /** What find_actions takes: strict for the model, lenient when validated. */
 const findActionsModelInput = z.strictObject({
@@ -469,7 +474,7 @@ export function buildAssistantTools(
   const last = alwaysOn.at(-1);
   const providerOptionsOf = (name: string) => {
     if (isDeferred(name)) {
-      return { providerOptions: { anthropic: { deferLoading: true } } };
+      return { providerOptions: DEFERRED_TOOL_OPTIONS };
     }
     return name === last && options.lastToolProviderOptions
       ? { providerOptions: options.lastToolProviderOptions }
@@ -543,8 +548,7 @@ export function buildAssistantTools(
       if (!options.deferTools || !result.ok) {
         return toolModelOutput(FIND_ACTIONS, result);
       }
-      // Anthropic's custom tool search: a reference loads a deferred tool.
-      // The model has the others already.
+      // A reference loads a deferred tool; the model has the others already.
       const names = result.data.actions.map((action) => action.tool);
       const references = names.filter(isDeferred);
       if (references.length === 0) {
@@ -552,12 +556,7 @@ export function buildAssistantTools(
       }
       return {
         type: "content",
-        value: references.map((toolName) => ({
-          type: "custom" as const,
-          providerOptions: {
-            anthropic: { type: "tool-reference", toolName },
-          },
-        })),
+        value: references.map(toolReferencePart),
       };
     },
   });

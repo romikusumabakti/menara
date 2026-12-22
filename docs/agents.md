@@ -85,13 +85,13 @@ input.
   over MCP; only discovery differs.
 
 For the built-in Assistant, how a found tool becomes callable depends on the
-provider. A thinking block from Anthropic is only valid with the tools it was
-created with, so there every offered tool is sent on every request, those
-outside the always-on set as deferred, and `find_actions` answers with
-references that load them: the tool list never changes while a turn runs, and
-no tool schema is strict. The other providers get the found tools added to the
-list. A turn that continues after an approval also asks Anthropic (on models
-that check this) to drop thinking blocks that no longer match.
+provider. A provider that binds thinking to its tools accepts a thinking block
+only with the tools it was created with, so there every offered tool is sent on
+every request, those outside the always-on set as deferred, and `find_actions`
+answers with references that load them: the tool list never changes while a turn
+runs, and no tool schema is strict. The other providers get the found tools
+added to the list. A turn that continues after an approval also asks the models
+that check this to drop thinking blocks that no longer match.
 
 The text search of `list_issues` covers an issue's title, description,
 comments and key.

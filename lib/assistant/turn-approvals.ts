@@ -1,4 +1,5 @@
 import type { ModelMessage, ToolApprovalResponse } from "ai";
+import { referencedToolName } from "./providers";
 
 // The Assistant's approval round-trip across the worker queue (spec Goal 3).
 // A turn whose model calls an action that needs the person's approval ends
@@ -101,13 +102,8 @@ export function adaptFoundTools(
           return part;
         }
         const references = part.output.value.flatMap((item) => {
-          const reference =
-            item.type === "custom"
-              ? item.providerOptions?.anthropic
-              : undefined;
-          return reference?.type === "tool-reference"
-            ? [{ item, name: String(reference.toolName) }]
-            : [];
+          const name = referencedToolName(item);
+          return name === null ? [] : [{ item, name }];
         });
         if (references.length === 0) return part;
         const kept = references.filter(({ name }) => options.offered(name));

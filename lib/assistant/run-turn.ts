@@ -33,6 +33,7 @@ import { resolveProjectSources as defaultResolveProjectSources } from "./project
 import {
   cacheControlFor,
   defersTools,
+  isDeferredTool,
   outputTokenLimitFor,
   type ProviderOptions,
   providerOptionsFor,
@@ -338,8 +339,9 @@ export function classifyError(
 const CHANGED_THINKING_PREFIX = /bound to a different conversation/i;
 
 /**
- * Whether Anthropic refused the request because what precedes a replayed
- * thinking block (system prompt, tools, messages) is not what it was.
+ * Whether a provider that binds thinking to what precedes it (system prompt,
+ * tools, messages) refused the request because that changed for a replayed
+ * thinking block.
  */
 export function isThinkingPrefixError(error: unknown): boolean {
   if (RetryError.isInstance(error)) {
@@ -1164,7 +1166,7 @@ async function runClaimedTurn(
   // Deferred tools stay out of the model's context, so out of the estimate.
   const toolsChars = JSON.stringify(
     activeTools()
-      .filter((name) => !tools[name]?.providerOptions?.anthropic?.deferLoading)
+      .filter((name) => !isDeferredTool(tools[name]?.providerOptions))
       .map((name) => [name, tools[name]?.description])
   ).length;
   const instructionsChars = promptCharsOf(instructions);

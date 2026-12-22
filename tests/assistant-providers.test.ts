@@ -3,7 +3,9 @@ import {
   ASSISTANT_EFFORTS,
   cacheControlFor,
   createLanguageModel,
+  DEFERRED_TOOL_OPTIONS,
   defersTools,
+  isDeferredTool,
   KNOWN_MODELS,
   outputTokenLimitFor,
   PROVIDER_LABEL_KEYS,
@@ -11,10 +13,12 @@ import {
   type Prices,
   probeOptionsFor,
   providerOptionsFor,
+  referencedToolName,
   strictBudgetFor,
   strictToolLimitFor,
   suggestedModels,
   titleModelFor,
+  toolReferencePart,
 } from "@/lib/assistant/providers";
 import { encryptSecret } from "@/lib/secrets";
 
@@ -60,6 +64,30 @@ describe("createLanguageModel", () => {
 describe("defersTools", () => {
   it.each(PROVIDERS)("defers tools on anthropic only (%s)", (provider) => {
     expect(defersTools(provider)).toBe(provider === "anthropic");
+  });
+});
+
+describe("deferred tools and their references", () => {
+  it("defers a tool with deferLoading", () => {
+    expect(DEFERRED_TOOL_OPTIONS).toEqual({
+      anthropic: { deferLoading: true },
+    });
+    expect(isDeferredTool(DEFERRED_TOOL_OPTIONS)).toBe(true);
+    expect(isDeferredTool(cacheControlFor("anthropic"))).toBe(false);
+    expect(isDeferredTool(undefined)).toBe(false);
+  });
+
+  it("refers to a tool, whose name reads back from that part only", () => {
+    const part = toolReferencePart("restart_service");
+    expect(part).toEqual({
+      type: "custom",
+      providerOptions: {
+        anthropic: { type: "tool-reference", toolName: "restart_service" },
+      },
+    });
+    expect(referencedToolName(part)).toBe("restart_service");
+    expect(referencedToolName({ type: "custom" })).toBeNull();
+    expect(referencedToolName({ ...part, type: "text" })).toBeNull();
   });
 });
 

@@ -122,6 +122,8 @@ const OPENAI_NO_STORE = { store: false } as const;
 /**
  * The Anthropic models (id prefixes) that bind each thinking block to the
  * system prompt, tools and messages before it, and refuse a changed prefix.
+ * A new model that does so must be added here, or a continuation whose prefix
+ * changed fails on it.
  */
 const THINKING_BINDING_MODELS = [
   "claude-fable-5-1",
@@ -202,6 +204,39 @@ export function strictToolLimitFor(provider: Provider): number | null {
  */
 export function defersTools(provider: Provider): boolean {
   return provider === "anthropic";
+}
+
+/** The options of a tool sent deferred (defersTools). */
+export const DEFERRED_TOOL_OPTIONS = {
+  anthropic: { deferLoading: true },
+} as const satisfies ProviderOptions;
+
+/** Whether a tool's options defer it. */
+export function isDeferredTool(options: ProviderOptions | undefined): boolean {
+  return options?.anthropic?.deferLoading === true;
+}
+
+/**
+ * A part of a tool result that loads a deferred tool (Anthropic's custom tool
+ * search).
+ */
+export function toolReferencePart(toolName: string) {
+  return {
+    type: "custom" as const,
+    providerOptions: { anthropic: { type: "tool-reference", toolName } },
+  };
+}
+
+/** The tool a part of a tool result refers to; null for any other part. */
+export function referencedToolName(part: {
+  type: string;
+  providerOptions?: ProviderOptions;
+}): string | null {
+  const reference =
+    part.type === "custom" ? part.providerOptions?.anthropic : undefined;
+  return reference?.type === "tool-reference"
+    ? String(reference.toolName)
+    : null;
 }
 
 /** Anthropic's structured-outputs limits across all strict schemas of a request. */

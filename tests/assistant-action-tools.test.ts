@@ -58,7 +58,13 @@ const {
   findActions,
   MAX_FOUND_ACTIONS,
 } = await import("@/lib/assistant/action-tools");
-const { strictBudgetFor } = await import("@/lib/assistant/providers");
+const {
+  cacheControlFor,
+  isDeferredTool,
+  PROVIDERS,
+  strictBudgetFor,
+  toolReferencePart,
+} = await import("@/lib/assistant/providers");
 const { listedActions } = await import("@/lib/mcp/tool-access");
 const { createDataTurn, DATA_TOOL_NAMES } = await import(
   "@/lib/assistant/tools/data"
@@ -330,15 +336,9 @@ const foundTools = (...names: string[]) => ({
   meta: { tools: names },
 });
 
-const reference = (toolName: string) => ({
-  type: "custom",
-  providerOptions: { anthropic: { type: "tool-reference", toolName } },
-});
-
 const deferred = (built: ReturnType<typeof buildAssistantTools>) =>
-  Object.keys(built.tools).filter(
-    (name) =>
-      built.tools[name]?.providerOptions?.anthropic?.deferLoading === true
+  Object.keys(built.tools).filter((name) =>
+    isDeferredTool(built.tools[name]?.providerOptions)
   );
 
 const strictNames = (built: ReturnType<typeof buildAssistantTools>) =>
@@ -371,11 +371,11 @@ describe("deferred tools", () => {
   });
 
   it("keeps the cache breakpoint on find_actions alone", () => {
-    const cache = { anthropic: { cacheControl: { type: "ephemeral" } } };
+    const cache = cacheControlFor(PROVIDERS[0]);
     const built = build({ lastToolProviderOptions: cache });
     expect(
       Object.keys(built.tools).filter(
-        (name) => built.tools[name]?.providerOptions?.anthropic?.cacheControl
+        (name) => built.tools[name]?.providerOptions === cache
       )
     ).toEqual([FIND_ACTIONS]);
   });
@@ -387,7 +387,7 @@ describe("deferred tools", () => {
     expect(Object.keys(built.tools)).toEqual(Object.keys(build().tools));
     expect(
       await modelOutput(built, foundTools("touch_widget", "poke_widget"))
-    ).toEqual({ type: "content", value: [reference("poke_widget")] });
+    ).toEqual({ type: "content", value: [toolReferencePart("poke_widget")] });
   });
 
   it("answers a search with references to the deferred tools found", async () => {
@@ -399,7 +399,7 @@ describe("deferred tools", () => {
     });
     expect(await modelOutput(built, output)).toEqual({
       type: "content",
-      value: [reference("touch_widget")],
+      value: [toolReferencePart("touch_widget")],
     });
   });
 
@@ -414,7 +414,7 @@ describe("deferred tools", () => {
     const built = build();
     expect(
       await modelOutput(built, foundTools("get_run", "touch_widget"))
-    ).toEqual({ type: "content", value: [reference("touch_widget")] });
+    ).toEqual({ type: "content", value: [toolReferencePart("touch_widget")] });
     expect(
       await modelOutput(built, foundTools("get_run", "get_issue"))
     ).toEqual({ type: "text", value: '{"actions":["get_run","get_issue"]}' });
@@ -432,7 +432,7 @@ describe("deferred tools", () => {
   });
 
   it("marks no tool strict", () => {
-    const strictBudget = strictBudgetFor("anthropic");
+    const strictBudget = strictBudgetFor(PROVIDERS[0]);
     expect(strictNames(build({ strictBudget }))).toEqual([]);
     expect(
       strictNames(build({ strictBudget, deferTools: false })).length

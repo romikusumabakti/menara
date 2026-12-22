@@ -201,7 +201,9 @@ vi.mock("@/lib/approvals/store", async (importOriginal) => ({
 const { defineAction } = await import("@/lib/actions/define");
 const { registerActions } = await import("@/lib/actions/registry");
 const { runTurn } = await import("@/lib/assistant/run-turn");
-const { PROVIDERS } = await import("@/lib/assistant/providers");
+const { DEFERRED_TOOL_OPTIONS, PROVIDERS, toolReferencePart } = await import(
+  "@/lib/assistant/providers"
+);
 const { adaptFoundTools } = await import("@/lib/assistant/turn-approvals");
 const { withDecision } = await import("@/lib/assistant/approval-turns");
 const { ASSISTANT_WRITE_LIMIT } = await import("@/lib/assistant/action-tools");
@@ -467,12 +469,12 @@ describe("a call that needs the person's approval", () => {
   it("is found with find_actions and callable from the next step", async () => {
     const { calls } = await askToShred();
     expect(toolNames(calls[0])).toContain("find_actions");
-    // Anthropic is sent every tool from the start, this one deferred until
-    // find_actions refers to it.
+    // This provider is sent every tool from the start, this one deferred
+    // until find_actions refers to it.
     expect(calls[0]?.tools).toContainEqual(
       expect.objectContaining({
         name: "shred_widget",
-        providerOptions: { anthropic: { deferLoading: true } },
+        providerOptions: DEFERRED_TOOL_OPTIONS,
       })
     );
     expect(calls[1]?.tools).toEqual(calls[0]?.tools);
@@ -783,10 +785,7 @@ describe("adaptFoundTools", () => {
   const references = (...names: string[]) =>
     foundMessage({
       type: "content",
-      value: names.map((toolName) => ({
-        type: "custom",
-        providerOptions: { anthropic: { type: "tool-reference", toolName } },
-      })),
+      value: names.map(toolReferencePart),
     });
   const names = (...actions: string[]) =>
     foundMessage({ type: "text", value: JSON.stringify({ actions }) });

@@ -7,6 +7,8 @@ import {
   type ConversationMessage,
   getConversationQuery,
 } from "@/web/api/assistant";
+import type { getMe } from "@/web/api/session";
+import { ME_QUERY_KEY } from "@/web/query-client";
 import { draftResultsOf } from "./draft-results";
 import { MessageView, type ShownMessage } from "./message-view";
 import { isNearBottom } from "./stick-to-bottom";
@@ -98,6 +100,10 @@ function LoadedThread({
   onDraftReady,
 }: ThreadProps & { conversation: Conversation }) {
   const queryClient = useQueryClient();
+  // The API refuses a rating given in someone's name (and in a temporary chat).
+  const impersonated =
+    queryClient.getQueryData<Awaited<ReturnType<typeof getMe>>>(ME_QUERY_KEY)
+      ?.session.impersonated ?? false;
   const pending = pendingAnswer(conversation);
   const conversationRef = React.useRef(conversation);
   React.useEffect(() => {
@@ -202,6 +208,7 @@ function LoadedThread({
             onEdit={message.id === lastQuestionId ? onEditLast : undefined}
             editDisabled={editDisabled}
             onOpenDraft={onOpenDraft}
+            rateable={!conversation.temporary && !impersonated}
             projectBranches={isProjectBranches(
               messages.slice(0, index).findLast((m) => m.role === "user")
             )}

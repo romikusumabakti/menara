@@ -28,6 +28,7 @@ import {
 } from "@/web/api/assistant";
 import { listProjectsQuery } from "@/web/api/project-catalog";
 import { layoutAnswer } from "./answer-layout";
+import { AnswerRating } from "./answer-rating";
 import { AnswerSteps } from "./answer-steps";
 import {
   ApprovalBatchBar,
@@ -81,13 +82,14 @@ function QuestionContextLabel({ context }: { context: MessageContext }) {
 }
 
 /**
- * Actions under a message: hidden until the message is hovered or focused
- * (always visible on touch screens and on the last answer).
+ * Actions under a message: hidden until the message is hovered or focused, or
+ * one of them has its popup open (always visible on touch screens and on the
+ * last answer).
  */
 function actionsClass(always: boolean) {
   return always
     ? "flex gap-1 opacity-100"
-    : "flex gap-1 opacity-0 group-hover/message:opacity-100 group-focus-within/message:opacity-100 pointer-coarse:opacity-100";
+    : "flex gap-1 opacity-0 group-hover/message:opacity-100 group-focus-within/message:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100";
 }
 
 // Mirrors the API's limit (server/services/assistant.ts).
@@ -196,6 +198,7 @@ export function MessageView({
   editDisabled = false,
   onOpenDraft,
   conversationId,
+  rateable = false,
 }: {
   message: ShownMessage;
   /** The chat, read again when an approval card is decided. */
@@ -215,6 +218,8 @@ export function MessageView({
   editDisabled?: boolean;
   /** Opens the draft the answer saved (a chip under the answer). */
   onOpenDraft?: (draftId: string) => void;
+  /** The chat's answers can be rated: not temporary, and the user's own. */
+  rateable?: boolean;
 }) {
   const t = useTranslations("assistant");
   const [editing, setEditing] = React.useState(false);
@@ -420,6 +425,11 @@ export function MessageView({
           {message.content && (
             <CopyButton value={message.content} label={t("copyAnswer")} />
           )}
+          {rateable &&
+            (message.status === "done" || message.status === "failed") &&
+            message.errorCode !== "assistant.stopped" && (
+              <AnswerRating messageId={message.id} rating={message.rating} />
+            )}
           {isLast && onRetry && (
             <TooltipHint label={t("retry")}>
               <Button

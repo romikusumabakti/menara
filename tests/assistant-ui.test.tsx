@@ -257,6 +257,7 @@ beforeEach(() => {
   queryClient.setQueryData(ME_QUERY_KEY, {
     user: { id: "user-1" },
     orgRole: "member",
+    session: { impersonated: false },
     timeZone: "UTC",
   });
   composerDrafts.resetForTests();

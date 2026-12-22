@@ -370,6 +370,40 @@ test("a pinned chat moves to Pinned, and search finds a chat by its text", async
   await expect(pinned).toHaveCount(0);
 });
 
+test("an answer rated down keeps its comment until the rating is cleared", async ({
+  page,
+}) => {
+  await page.goto("/en/assistant");
+  await ask(page, `Rate this ${Date.now()}`);
+  const down = page.getByRole("button", { name: "Bad answer" });
+  const reopen = page.getByRole("button", { name: "Comment on this answer" });
+  const field = page.getByRole("textbox", {
+    name: "What was wrong? (optional)",
+  });
+
+  await down.click();
+  await expect(down).toHaveAttribute("aria-pressed", "true");
+  await expect(field).toBeFocused();
+  await field.fill("It names the wrong module");
+  await page.getByRole("dialog").getByRole("button", { name: "Send" }).click();
+  await expect(field).toHaveCount(0);
+  await expect(down).toBeFocused();
+
+  await page.reload();
+  await expect(down).toHaveAttribute("aria-pressed", "true");
+  await reopen.click();
+  await expect(field).toHaveValue("It names the wrong module");
+  await page.keyboard.press("Escape");
+  await expect(reopen).toBeFocused();
+
+  const cleared = page.waitForResponse("**/api/assistant/rate-answer");
+  await down.click();
+  expect((await cleared).ok()).toBe(true);
+  await page.reload();
+  await expect(down).toHaveAttribute("aria-pressed", "false");
+  await expect(reopen).toHaveCount(0);
+});
+
 test("a temporary chat is badged and never listed or found", async ({
   page,
 }) => {

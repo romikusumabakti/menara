@@ -1,9 +1,11 @@
 import { sessionRouter } from "@/server/router";
 import {
+  assistantRatingsQuerySchema,
   assistantSettingsInputSchema,
   assistantUsageQuerySchema,
   getAssistantSettings,
   getAssistantUsage,
+  listAssistantRatings,
   saveAssistantSettings,
   testAssistantConnection,
 } from "@/server/services/assistant-settings";
@@ -17,5 +19,8 @@ export const assistantSettingsRouter = sessionRouter()
   )
   .get("/usage", query(assistantUsageQuerySchema), async (c) =>
     c.json(await getAssistantUsage(c.req.valid("query")))
+  )
+  .get("/ratings", query(assistantRatingsQuerySchema), async (c) =>
+    c.json(await listAssistantRatings(c.req.valid("query")))
   )
   .post("/test", async (c) => c.json(await testAssistantConnection()));

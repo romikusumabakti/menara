@@ -48,6 +48,11 @@ vi.mock("@/lib/db", () => ({
 const activity = vi.hoisted(() => ({ record: vi.fn() }));
 vi.mock("@/lib/activity", () => ({ recordActivity: activity.record }));
 
+const ratings = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock("@/lib/assistant/rating-store", () => ({
+  listRatings: ratings.list,
+}));
+
 const llm = vi.hoisted(() => ({
   // The model the route's test connection gets; set per test.
   model: null as unknown,
@@ -170,6 +175,8 @@ describe("permissions", () => {
     expect((await send("GET", BASE)).status).toBe(403);
     expect((await send("PUT", BASE, { enabled: true })).status).toBe(403);
     expect((await send("POST", `${BASE}/test`)).status).toBe(403);
+    expect((await send("GET", `${BASE}/ratings`)).status).toBe(403);
+    expect(ratings.list).not.toHaveBeenCalled();
     expect(state.lastSet).toBeNull();
     expect(llm.configs).toEqual([]);
   });
@@ -485,6 +492,48 @@ describe("settings", () => {
     expect(state.lastSet).toBeNull();
     const ok = await send("PUT", BASE, { orgContext: "x".repeat(4000) });
     expect(await ok.json()).toMatchObject({ success: true });
+  });
+});
+
+describe("GET /ratings", () => {
+  const page = {
+    ratings: [
+      {
+        id: "rating-1",
+        rating: "down",
+        comment: "Wrong rounding",
+        answeredAt: "2026-12-01T03:00:42.000Z",
+        errorCode: null,
+        person: { id: "user-2", name: "Wulan" },
+      },
+    ],
+    nextCursor: "next",
+  };
+
+  it("answers a page, 20 by default, with the filter and cursor passed on", async () => {
+    ratings.list.mockResolvedValue(page);
+    const res = await send("GET", `${BASE}/ratings`);
+    expect(await res.json()).toEqual(page);
+    await send("GET", `${BASE}/ratings?rating=down&cursor=next&limit=50`);
+    expect(ratings.list.mock.calls).toEqual([
+      [{ limit: 20 }],
+      [{ rating: "down", cursor: "next", limit: 50 }],
+    ]);
+  });
+
+  it("rejects a limit outside 1..50 and an unknown rating", async () => {
+    for (const q of ["limit=0", "limit=51", "limit=a", "rating=bad"]) {
+      expect((await send("GET", `${BASE}/ratings?${q}`)).status, q).toBe(400);
+    }
+    expect(ratings.list).not.toHaveBeenCalled();
+  });
+
+  it("answers 400 invalid_cursor to a cursor that does not decode", async () => {
+    const { InvalidCursorError } = await import("@/lib/keyset");
+    ratings.list.mockRejectedValue(new InvalidCursorError());
+    const res = await send("GET", `${BASE}/ratings?cursor=junk`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "invalid_cursor" });
   });
 });
 

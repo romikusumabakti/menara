@@ -140,6 +140,7 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_environment_archives",
   "get_assistant_settings",
   "get_assistant_usage",
+  "list_assistant_ratings",
   "test_assistant_connection",
   "list_ci_connections",
   "list_ci_connection_options",

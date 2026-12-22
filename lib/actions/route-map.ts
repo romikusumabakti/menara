@@ -439,6 +439,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "GET /api/assistant-settings": "admin.assistantSettings",
   "PUT /api/assistant-settings": "admin.saveAssistantSettings",
   "GET /api/assistant-settings/usage": "admin.assistantUsage",
+  "GET /api/assistant-settings/ratings": "admin.assistantRatings",
   "POST /api/assistant-settings/test": "admin.testAssistant",
   "GET /api/ci-connections": "admin.ciConnections",
   "GET /api/ci-connections/options": "admin.ciConnectionOptions",

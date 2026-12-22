@@ -1073,6 +1073,7 @@ const ADMIN_ASSISTANT_TOOLS = [
   "get_assistant_settings",
   "save_assistant_settings",
   "get_assistant_usage",
+  "list_assistant_ratings",
   "test_assistant_connection",
 ];
 const ADMIN_INTEGRATION_TOOLS = [

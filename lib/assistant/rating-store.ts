@@ -1,10 +1,19 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   assistantConversations,
   assistantMessageRatings,
   assistantMessages,
+  users,
 } from "@/lib/db/schema";
+import {
+  decodeKeysetCursor,
+  encodeCursor,
+  type KeysetKey,
+  keysetAfter,
+  keysetOrderBy,
+  keysetPosition,
+} from "@/lib/keyset";
 import type { ConversationOwner, MessageStatus } from "./conversation-store";
 
 /**
@@ -176,4 +185,72 @@ export async function ratingsOfMessages(
       messageId ? [[messageId, { rating, comment }]] : []
     )
   );
+}
+
+/**
+ * A rating as admins see it: nothing in it leads to the chat (no chat title,
+ * conversation or message id, or message text).
+ */
+export type RatedAnswer = MessageRating & {
+  /** The rating's own id. */
+  id: string;
+  answeredAt: string;
+  errorCode: string | null;
+  person: { id: string; name: string };
+};
+
+const RATINGS_MAX = 50;
+
+/**
+ * One page of everyone's ratings, newest first by when first given. Throws
+ * InvalidCursorError for a cursor that does not decode.
+ */
+export async function listRatings(input: {
+  rating?: MessageRating["rating"];
+  cursor?: string;
+  limit: number;
+}): Promise<{ ratings: RatedAnswer[]; nextCursor: string | null }> {
+  const keys: KeysetKey[] = [
+    { expr: assistantMessageRatings.createdAt, cast: "timestamp" },
+    { expr: assistantMessageRatings.id, cast: "uuid" },
+  ];
+  const conditions: SQL[] = [];
+  if (input.rating) {
+    conditions.push(eq(assistantMessageRatings.rating, input.rating));
+  }
+  if (input.cursor) {
+    const after = decodeKeysetCursor(input.cursor, keys);
+    conditions.push(keysetAfter(keys, "desc", after));
+  }
+  const limit = Math.min(input.limit, RATINGS_MAX);
+  const rows = await db
+    .select({
+      id: assistantMessageRatings.id,
+      rating: assistantMessageRatings.rating,
+      comment: assistantMessageRatings.comment,
+      answeredAt: assistantMessageRatings.answeredAt,
+      errorCode: assistantMessageRatings.errorCode,
+      userId: assistantMessageRatings.userId,
+      userName: users.name,
+      position: keysetPosition(keys),
+    })
+    .from(assistantMessageRatings)
+    .innerJoin(users, eq(users.id, assistantMessageRatings.userId))
+    .where(and(...conditions))
+    .orderBy(...keysetOrderBy(keys, "desc"))
+    .limit(limit + 1);
+
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    ratings: page.map(
+      ({ position: _position, userId, userName, answeredAt, ...row }) => ({
+        ...row,
+        answeredAt: answeredAt.toISOString(),
+        person: { id: userId, name: userName },
+      })
+    ),
+    nextCursor:
+      rows.length > limit && last ? encodeCursor(last.position) : null,
+  };
 }

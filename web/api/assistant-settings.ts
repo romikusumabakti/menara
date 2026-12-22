@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { parseResponse } from "hono/client";
 import { api, NO_REFETCH, orFailure } from "@/web/api/client";
 
@@ -22,6 +22,24 @@ export const getAssistantUsageQuery = () =>
   queryOptions({
     queryKey: ["assistant-settings", "getAssistantUsage"],
     queryFn: getAssistantUsage,
+  });
+
+export async function listAssistantRatings(rating?: "down", cursor?: string) {
+  return parseResponse(
+    routes.ratings.$get({
+      query: { ...(rating && { rating }), ...(cursor && { cursor }) },
+    })
+  );
+}
+
+/** Newest first; `down` keeps the bad answers only. */
+export const listAssistantRatingsInfiniteQuery = (rating?: "down") =>
+  infiniteQueryOptions({
+    queryKey: ["assistant-settings", "listAssistantRatings", rating ?? "all"],
+    queryFn: ({ pageParam }) =>
+      listAssistantRatings(rating, pageParam ?? undefined),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor,
   });
 
 export async function saveAssistantSettings(

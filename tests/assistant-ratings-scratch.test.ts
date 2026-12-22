@@ -339,4 +339,93 @@ describe.skipIf(!enabled)("answer ratings on a real Postgres", () => {
     expect(error).toBeInstanceOf(Error);
     expect(Bun.inspect(error)).not.toContain("private remark");
   });
+
+  it("lists ratings for admins: newest first, filtered and keyset paged", async () => {
+    const store = await import("@/lib/assistant/conversation-store");
+    const { setRating, listRatings } = await import(
+      "@/lib/assistant/rating-store"
+    );
+    const table = schema.assistantMessageRatings;
+    await drizzle({ client }).delete(table);
+    const rate = async (
+      rating: "up" | "down",
+      comment: string | null,
+      createdAt: string
+    ) => {
+      const chat = await answered();
+      await setRating({
+        messageId: chat.assistantMessageId,
+        userId: USER,
+        rating,
+        comment,
+      });
+      // Set as text: a JS Date would drop the microseconds.
+      await client`update assistant_message_ratings
+        set created_at = ${createdAt}::text::timestamp
+        where conversation_id = ${chat.conversationId}`;
+      const row = one(await rowsOf(chat.conversationId));
+      return { ...chat, ratingId: row.id };
+    };
+    const oldest = await rate("down", "Wrong rounding", "2026-12-02 00:00:00");
+    // Two that differ by a microsecond, and two that tie exactly.
+    const micro1 = await rate("up", null, "2026-12-03 00:00:00.000001");
+    const micro2 = await rate("down", null, "2026-12-03 00:00:00.000002");
+    const tie1 = await rate("down", null, "2026-12-04 00:00:00");
+    const tie2 = await rate("up", null, "2026-12-04 00:00:00");
+    // A retried answer keeps its rating, without its message.
+    await store.replaceLastAnswer(oldest.conversationId);
+    const newestFirst = [tie2, tie1, micro2, micro1, oldest].map(
+      (r) => r.ratingId
+    );
+
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await listRatings({ limit: 1, cursor });
+      seen.push(...page.ratings.map((r) => r.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    expect(seen).toEqual(newestFirst);
+
+    const down = await listRatings({ rating: "down", limit: 2 });
+    const rest = await listRatings({
+      rating: "down",
+      limit: 2,
+      cursor: down.nextCursor ?? undefined,
+    });
+    expect([...down.ratings, ...rest.ratings].map((r) => r.id)).toEqual([
+      tie1.ratingId,
+      micro2.ratingId,
+      oldest.ratingId,
+    ]);
+    expect(rest.nextCursor).toBeNull();
+    expect(rest.ratings).toEqual([
+      {
+        id: oldest.ratingId,
+        rating: "down",
+        comment: "Wrong rounding",
+        answeredAt: ANSWERED.toISOString(),
+        errorCode: null,
+        person: { id: USER, name: "Wulan" },
+      },
+    ]);
+  });
+
+  it("refuses a malformed cursor and never lists more than 50", async () => {
+    const { listRatings } = await import("@/lib/assistant/rating-store");
+    const { encodeCursor, InvalidCursorError } = await import("@/lib/keyset");
+    for (const cursor of ["junk", encodeCursor(["yesterday", "nope"])]) {
+      await expect(listRatings({ limit: 1, cursor })).rejects.toBeInstanceOf(
+        InvalidCursorError
+      );
+    }
+    await client`insert into assistant_message_ratings
+      (conversation_id, user_id, rating, answered_at)
+      select conversation_id, user_id, rating, answered_at
+      from assistant_message_ratings, generate_series(1, 11)
+      `;
+    const page = await listRatings({ limit: 500 });
+    expect(page.ratings).toHaveLength(50);
+    expect(page.nextCursor).not.toBeNull();
+  });
 });

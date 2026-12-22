@@ -10,6 +10,7 @@ import messages from "../messages/en.json";
 const api = vi.hoisted(() => ({
   save: vi.fn(),
   test: vi.fn(),
+  ratings: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -21,6 +22,13 @@ vi.mock("@/web/api/assistant-settings", () => ({
   getAssistantUsageQuery: () => ({
     queryKey: ["assistant-settings", "getAssistantUsage"],
     queryFn: () => null,
+  }),
+  listAssistantRatingsInfiniteQuery: (rating?: "down") => ({
+    queryKey: ["assistant-settings", "listAssistantRatings", rating ?? "all"],
+    queryFn: ({ pageParam }: { pageParam: string | null }) =>
+      api.ratings(rating, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page: { nextCursor: string | null }) => page.nextCursor,
   }),
   saveAssistantSettings: api.save,
   testAssistantConnection: api.test,
@@ -65,12 +73,30 @@ const SETTINGS: Settings = {
 
 const USAGE = { rows: [], totalUsd: 0, monthToDateUsd: 0, estimatedRows: 0 };
 
+const RATING = {
+  id: "rating-1",
+  rating: "down",
+  comment: "Wrong rounding\n<b>not bold</b> **not bold**",
+  answeredAt: "2026-12-01T03:00:42.000Z",
+  errorCode: null as string | null,
+  person: { id: "user-2", name: "Wulan" },
+};
+
+type Page = { ratings: (typeof RATING)[]; nextCursor: string | null };
+
+const pages = (
+  ratings: (typeof RATING)[],
+  nextCursor: string | null = null
+) => ({ pages: [{ ratings, nextCursor }] as Page[], pageParams: [null] });
+
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 async function render(
   settings: Partial<Settings> = {},
-  usage: Partial<typeof USAGE> = {}
+  usage: Partial<typeof USAGE> = {},
+  all = pages([]),
+  bad = pages([])
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -83,6 +109,9 @@ async function render(
     ...USAGE,
     ...usage,
   });
+  const key = ["assistant-settings", "listAssistantRatings"];
+  queryClient.setQueryData([...key, "all"], all);
+  queryClient.setQueryData([...key, "down"], bad);
   const Page = Route.options.component as React.ComponentType;
   await act(async () => {
     root.render(
@@ -150,6 +179,7 @@ beforeEach(() => {
   api.save.mockReset();
   api.save.mockResolvedValue({ success: true, message: "Saved" });
   api.test.mockReset();
+  api.ratings.mockReset();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -390,5 +420,73 @@ describe("/admin/assistant", () => {
         .join("|");
       expect(container.innerHTML).not.toMatch(new RegExp(words, "i"));
     }
+  });
+
+  const tab = (label: string) =>
+    [...container.querySelectorAll<HTMLElement>("[role='tab']")].find(
+      (el) => el.textContent === label
+    );
+
+  it("says when there are no ratings, for either filter", async () => {
+    await render();
+    expect(container.textContent).toContain(t.ratingsTitle);
+    expect(container.textContent).toContain(t.ratingsEmpty);
+    await act(async () => tab(t.ratingsBad)?.click());
+    expect(container.textContent).toContain(t.ratingsEmptyBad);
+    expect(api.ratings).not.toHaveBeenCalled();
+  });
+
+  it("lists rating, comment as plain text, person and date, and filters bad answers", async () => {
+    const good = {
+      ...RATING,
+      id: "rating-2",
+      rating: "up",
+      comment: null as unknown as string,
+      person: { id: "user-3", name: "Bagus" },
+    };
+    await render({}, {}, pages([good, RATING]), pages([RATING]));
+    expect(container.textContent).toContain("Bagus");
+    expect(container.textContent).toContain(t.ratingsUp);
+    expect(container.textContent).toContain(RATING.comment);
+    expect(container.querySelector("td b")).toBeNull();
+    expect(container.textContent).toContain("2026");
+    expect(container.textContent).not.toContain(t.ratingsFailedAnswer);
+    expect(container.querySelector("td a")).toBeNull();
+
+    await act(async () => tab(t.ratingsBad)?.click());
+    expect(container.textContent).not.toContain("Bagus");
+    expect(container.textContent).toContain("Wulan");
+  });
+
+  it("marks a rating of a failed or stopped answer", async () => {
+    await render(
+      {},
+      {},
+      pages([
+        { ...RATING, errorCode: "assistant.failed" },
+        { ...RATING, id: "rating-2", errorCode: "assistant.stopped" },
+      ])
+    );
+    const rows = [...container.querySelectorAll("tbody tr")].map(
+      (row) => row.textContent
+    );
+    expect(rows[0]).toContain(t.ratingsFailedAnswer);
+    expect(rows[1]).toContain(messages.assistantErrors.stopped);
+    expect(rows[1]).not.toContain(t.ratingsFailedAnswer);
+  });
+
+  it("loads the next page on demand", async () => {
+    api.ratings.mockResolvedValue({
+      ratings: [
+        { ...RATING, id: "rating-9", person: { id: "u9", name: "Sekar" } },
+      ],
+      nextCursor: null,
+    });
+    await render({}, {}, pages([RATING], "next-page"));
+    await act(async () => button(t.ratingsLoadMore)?.click());
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+    expect(api.ratings).toHaveBeenCalledExactlyOnceWith(undefined, "next-page");
+    expect(container.textContent).toContain("Sekar");
+    expect(button(t.ratingsLoadMore)).toBeUndefined();
   });
 });

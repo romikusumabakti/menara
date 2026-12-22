@@ -21,13 +21,15 @@ import {
   type Provider,
   probeOptionsFor,
 } from "@/lib/assistant/providers";
+import { listRatings } from "@/lib/assistant/rating-store";
 import { quotaDay } from "@/lib/assistant/usage";
 import { db } from "@/lib/db";
 import { assistantUsage, instanceSettings, users } from "@/lib/db/schema";
+import { InvalidCursorError } from "@/lib/keyset";
 import type { OrgPermissions } from "@/lib/permissions";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import type { ActionResponse } from "@/lib/types";
-import { CodedHTTPException } from "@/server/errors";
+import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
@@ -559,4 +561,34 @@ export async function getAssistantUsageFor(
     monthToDateUsd: Number(month?.total ?? 0),
     estimatedRows: rows.reduce((sum, r) => sum + Number(r.estimated ?? 0), 0),
   };
+}
+
+// The query of the ratings list: the route's strings, the action's values.
+export const assistantRatingsQuerySchema = z.object({
+  rating: z.enum(["up", "down"]).optional(),
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export type AssistantRatingsQuery = z.input<typeof assistantRatingsQuerySchema>;
+
+/** Everyone's rated answers (rating-store.ts), never the chats behind them. */
+export async function listAssistantRatings(input: AssistantRatingsQuery) {
+  return listAssistantRatingsFor(await accessScopeFromSession(), input);
+}
+
+export async function listAssistantRatingsFor(
+  scope: AccessScope,
+  input: AssistantRatingsQuery,
+  via?: WriteVia
+) {
+  await requireStrongOrgPermissionIn(scope, ASSISTANT_MANAGE, via, "read");
+  try {
+    return await listRatings(assistantRatingsQuerySchema.parse(input));
+  } catch (error) {
+    if (error instanceof InvalidCursorError) {
+      badRequest("Invalid cursor", "invalid_cursor");
+    }
+    throw error;
+  }
 }

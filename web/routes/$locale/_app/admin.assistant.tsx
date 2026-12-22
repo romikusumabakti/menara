@@ -1,9 +1,9 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Bot } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 import { AdvancedOptions } from "@/components/advanced-options";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   PROVIDER_LABEL_KEYS,
@@ -48,12 +49,14 @@ import {
   type Provider,
   suggestedModels,
 } from "@/lib/assistant/providers";
+import { DATE_TIME } from "@/lib/format-date";
 import {
   type AssistantSettings,
   type AssistantUsage,
   type ConnectionTest,
   getAssistantSettingsQuery,
   getAssistantUsageQuery,
+  listAssistantRatingsInfiniteQuery,
   saveAssistantSettings,
   testAssistantConnection,
 } from "@/web/api/assistant-settings";
@@ -71,6 +74,7 @@ export const Route = createFileRoute("/$locale/_app/admin/assistant")({
     Promise.all([
       loaderQuery(queryClient, getAssistantSettingsQuery()),
       loaderQuery(queryClient, getAssistantUsageQuery()),
+      queryClient.ensureInfiniteQueryData(listAssistantRatingsInfiniteQuery()),
     ]),
   component: AssistantPage,
 });
@@ -96,6 +100,7 @@ function AssistantPage() {
           </CardContent>
         </Card>
         <UsageCard usage={usage} />
+        <RatingsCard />
       </div>
     </>
   );
@@ -160,6 +165,122 @@ function UsageCard({ usage }: { usage: AssistantUsage }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function RatingsCard() {
+  const t = useTranslations("assistantSettings");
+  const [filter, setFilter] = useState<"all" | "down">("all");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">{t("ratingsTitle")}</CardTitle>
+        <CardDescription>{t("ratingsDescription")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Tabs value={filter} onValueChange={setFilter}>
+          <TabsList>
+            <TabsTrigger value="all">{t("ratingsAll")}</TabsTrigger>
+            <TabsTrigger value="down">{t("ratingsBad")}</TabsTrigger>
+          </TabsList>
+          <TabsContent value={filter}>
+            <RatingsList
+              key={filter}
+              rating={filter === "down" ? "down" : undefined}
+            />
+          </TabsContent>
+        </Tabs>
+      </CardContent>
+    </Card>
+  );
+}
+
+function RatingsList({ rating }: { rating?: "down" }) {
+  const t = useTranslations("assistantSettings");
+  const tCommon = useTranslations("common");
+  const tErrors = useTranslations("assistantErrors");
+  const tTable = useTranslations("dataTable");
+  const format = useFormatter();
+  const list = useInfiniteQuery(listAssistantRatingsInfiniteQuery(rating));
+  const ratings = list.data?.pages.flatMap((page) => page.ratings);
+
+  return (
+    <div className="flex flex-col items-center gap-3">
+      {ratings?.length === 0 && (
+        <p className="self-start text-sm text-muted-foreground">
+          {rating ? t("ratingsEmptyBad") : t("ratingsEmpty")}
+        </p>
+      )}
+      {ratings && ratings.length > 0 && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("ratingsRating")}</TableHead>
+              <TableHead className="w-full">{t("ratingsComment")}</TableHead>
+              <TableHead>{t("ratingsPerson")}</TableHead>
+              <TableHead>{t("ratingsDate")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {ratings.map((row) => (
+              <TableRow key={row.id} className="*:align-top">
+                <TableCell>
+                  <div className="flex flex-col items-start gap-1">
+                    <Badge
+                      variant={
+                        row.rating === "down" ? "destructive" : "secondary"
+                      }
+                    >
+                      {row.rating === "down"
+                        ? t("ratingsDown")
+                        : t("ratingsUp")}
+                    </Badge>
+                    {row.errorCode && (
+                      <Badge variant="outline">
+                        {row.errorCode === "assistant.stopped"
+                          ? tErrors("stopped")
+                          : t("ratingsFailedAnswer")}
+                      </Badge>
+                    )}
+                  </div>
+                </TableCell>
+                <TableCell className="whitespace-pre-wrap">
+                  {/* Narrow enough to read on a phone without scrolling sideways. */}
+                  <div className="min-w-36 wrap-anywhere sm:min-w-64">
+                    {row.comment}
+                  </div>
+                </TableCell>
+                <TableCell>{row.person.name}</TableCell>
+                <TableCell>
+                  {format.dateTime(new Date(row.answeredAt), DATE_TIME)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {list.isPending && (
+        <p className="text-sm text-muted-foreground">{tCommon("loading")}</p>
+      )}
+      {list.isError && (
+        <p className="text-sm text-destructive">{t("ratingsLoadFailed")}</p>
+      )}
+      {list.isError && !list.hasNextPage && (
+        <Button variant="outline" size="sm" onClick={() => list.refetch()}>
+          {tTable("retry")}
+        </Button>
+      )}
+      {list.hasNextPage && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+        >
+          {t("ratingsLoadMore")}
+        </Button>
+      )}
+    </div>
   );
 }
 

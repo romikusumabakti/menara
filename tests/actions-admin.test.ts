@@ -375,6 +375,7 @@ const STRONG_READS = [
   "admin.environmentArchives",
   "admin.assistantSettings",
   "admin.assistantUsage",
+  "admin.assistantRatings",
   "admin.testAssistant",
   "admin.ciConnections",
   "admin.verifyCiConnection",
@@ -406,8 +407,8 @@ const REMOVALS = [
 const IDS = [...WEAK_READS, ...STRONG_READS, ...STRONG_WRITES, ...REMOVALS];
 
 describe("the admin actions' definitions", () => {
-  it("registers the thirty-eight actions in the admin area, writes under admin:write", () => {
-    expect(new Set(IDS).size).toBe(38);
+  it("registers the thirty-nine actions in the admin area, writes under admin:write", () => {
+    expect(new Set(IDS).size).toBe(39);
     expect(
       listActions()
         .filter((def) => def.area === "admin" && def.id.startsWith("admin."))
@@ -427,7 +428,7 @@ describe("the admin actions' definitions", () => {
     const mapped = Object.entries(routeActionMap).filter(([, id]) =>
       id.startsWith("admin.")
     );
-    expect(mapped).toHaveLength(38);
+    expect(mapped).toHaveLength(39);
     expect(new Set(mapped.map(([, id]) => id))).toEqual(new Set(IDS));
   });
 
@@ -612,6 +613,58 @@ describe("strong reads", () => {
     });
     expect(JSON.stringify(result)).not.toContain("llm-ciphertext");
     expect(JSON.stringify(result)).not.toContain('apiKey"');
+  });
+
+  it("lists rated answers with nothing that leads to the chat", async () => {
+    state.tables.set("assistant_message_ratings", [
+      {
+        id: "rating-1",
+        conversationId: "chat-private",
+        messageId: "message-private",
+        rating: "down",
+        comment: "Wrong\nDB_PASSWORD=hunter2-acme-value",
+        answeredAt: new Date("2026-12-01T03:00:42Z"),
+        errorCode: null,
+        userId: ME,
+        userName: "Wulan",
+        position: ["2026-12-01T03:01:00.000000", "rating-1"],
+      },
+    ]);
+    grant();
+    const result = await runAgentAction(
+      caller(admin),
+      "admin.assistantRatings",
+      { rating: "down" }
+    );
+    expect(result).toEqual({
+      status: "ok",
+      output: {
+        ratings: [
+          {
+            id: "rating-1",
+            rating: "down",
+            comment: expect.stringContaining("Wrong"),
+            answeredAt: "2026-12-01T03:00:42.000Z",
+            errorCode: null,
+            person: { id: ME, name: "Wulan" },
+          },
+        ],
+        nextCursor: null,
+      },
+    });
+    const text = JSON.stringify(result);
+    expect(text).not.toContain("hunter2");
+    expect(text).not.toContain("private");
+  });
+
+  it("offers the rated answers only with assistant:manage", async () => {
+    expect(action("admin.assistantRatings").mcpName).toBe(
+      "list_assistant_ratings"
+    );
+    expect(
+      await runAgentAction(caller(engineer), "admin.assistantRatings", {})
+    ).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(approvals.requestStrongReadGrant).not.toHaveBeenCalled();
   });
 
   it("answers the CI connections with has…Token flags only", async () => {

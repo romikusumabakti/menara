@@ -424,7 +424,8 @@ connections and Jira sites. Their reads (`get_instance_backups`,
 `get_backup_destination`, `get_instance_updates`, `check_instance_updates`,
 `get_instance_ssh_key`, `get_instance_ssh_key_authorized_line`,
 `get_branding`, `get_mcp_settings`, `list_environment_archives`,
-`get_assistant_settings`, `get_assistant_usage`, `test_assistant_connection`,
+`get_assistant_settings`, `get_assistant_usage`, `list_assistant_ratings`,
+`test_assistant_connection`,
 `list_ci_connections`, `verify_ci_connection`, `list_jira_connections`,
 `get_jira_connection`, `test_jira_connection`) run under a strong-read grant;
 `get_instance_backup_attention` (Home's card) is a plain read, and

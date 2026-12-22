@@ -15,6 +15,7 @@ CREATE TABLE "assistant_message_ratings" (
 --> statement-breakpoint
 CREATE UNIQUE INDEX "assistant_message_ratings_message_user_idx" ON "assistant_message_ratings" ("message_id","user_id");--> statement-breakpoint
 CREATE INDEX "assistant_message_ratings_created_idx" ON "assistant_message_ratings" ("created_at");--> statement-breakpoint
+CREATE INDEX "assistant_message_ratings_conversation_idx" ON "assistant_message_ratings" ("conversation_id");--> statement-breakpoint
 ALTER TABLE "assistant_message_ratings" ADD CONSTRAINT "assistant_message_ratings_conversation_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "assistant_conversations"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "assistant_message_ratings" ADD CONSTRAINT "assistant_message_ratings_message_id_fk" FOREIGN KEY ("message_id") REFERENCES "assistant_messages"("id") ON DELETE SET NULL;--> statement-breakpoint
 ALTER TABLE "assistant_message_ratings" ADD CONSTRAINT "assistant_message_ratings_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE;

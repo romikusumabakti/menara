@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "133c8eec-e084-4d2e-91bf-c8091cbe463e",
+  "id": "d3e65b21-df99-43c1-917c-f163acaa6f7a",
   "prevIds": [
     "5576736f-7252-4d2c-90c0-ca46dc7dc270"
   ],
@@ -83,6 +83,26 @@
         "n|tbl|public.assistant_message_ratings",
         "n|sch|public",
         "n|col|public.assistant_message_ratings.created_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "assistant_message_ratings",
+        "assistant_message_ratings_conversation_idx"
+      ],
+      "writes": [
+        "s|idx|public.assistant_message_ratings_conversation_idx",
+        "n|idx|public.assistant_message_ratings_conversation_idx",
+        "e|idx|public.assistant_message_ratings_conversation_idx",
+        "n|rel|public.assistant_message_ratings_conversation_idx"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_message_ratings",
+        "n|sch|public",
+        "n|col|public.assistant_message_ratings.conversation_id"
       ]
     },
     {
@@ -378,6 +398,30 @@
         "columns": [
           {
             "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_message_ratings",
+        "name": "assistant_message_ratings_conversation_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "conversation_id",
             "isExpression": false,
             "asc": true,
             "nullsFirst": false,

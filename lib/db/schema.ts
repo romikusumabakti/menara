@@ -3945,6 +3945,8 @@ export const assistantMessageRatings = pgTable(
       t.userId
     ),
     index("assistant_message_ratings_created_idx").on(t.createdAt),
+    // Deleting a chat cascades by it.
+    index("assistant_message_ratings_conversation_idx").on(t.conversationId),
   ]
 );
 

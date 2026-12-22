@@ -856,6 +856,13 @@ describe("lookups by client-supplied id check the caller first", () => {
     expect(deletion.indexOf("ownConversation(")).toBeLessThan(
       deletion.indexOf("deleteConversationRows(")
     );
+    // A rating is written or cleared only after the owner check passed.
+    const rating = body(source, "rateAnswer");
+    const ownerCheck = rating.indexOf("await requireOwnConversation(");
+    expect(ownerCheck).toBeGreaterThan(-1);
+    for (const write of ["setRating(", "clearRating("]) {
+      expect(rating.indexOf(write), write).toBeGreaterThan(ownerCheck);
+    }
     // The live answer opens only for the chat's owner.
     expect(
       body(

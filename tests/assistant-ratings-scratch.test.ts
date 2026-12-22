@@ -45,6 +45,7 @@ function one<T>(rows: T[]): T {
 describe.skipIf(!enabled)("answer ratings on a real Postgres", () => {
   let client: ReturnType<typeof postgres>;
   let previousUrl: string | undefined;
+  let databaseUrl: string;
 
   beforeAll(() => {
     const password = encodeURIComponent(
@@ -58,6 +59,7 @@ describe.skipIf(!enabled)("answer ratings on a real Postgres", () => {
         .trim()
     );
     const url = `postgres://postgres:${password}@127.0.0.1:5432/${DB_NAME}`;
+    databaseUrl = url;
     psql("postgres", [
       "-c",
       `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`,
@@ -278,6 +280,48 @@ describe.skipIf(!enabled)("answer ratings on a real Postgres", () => {
     // The rating made while it was there stays.
     expect(await rowsOf(chat.conversationId)).toHaveLength(1);
   });
+
+  /** Resolves once another connection waits on a lock `pid` holds. */
+  async function blockedBy(pid: number) {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const waiting = await client`
+        select 1 from pg_stat_activity
+        where datname = current_database()
+          and ${pid} = any(pg_blocking_pids(pid))`;
+      if (waiting.length > 0) return;
+    }
+    throw new Error("nothing blocked on the retry");
+  }
+
+  it("does not deadlock with a retry of the same answer", async () => {
+    const { setRating } = await import("@/lib/assistant/rating-store");
+    const chat = await answered();
+    const other = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+    let rated: Promise<unknown> = Promise.resolve();
+    try {
+      // replaceLastAnswer's statements, held open between its conversation
+      // lock and its delete while the rating runs into them.
+      await other.begin(async (tx) => {
+        const [me] = await tx`select pg_backend_pid() as pid`;
+        await tx`select id from assistant_conversations
+          where id = ${chat.conversationId} for update`;
+        rated = setRating({
+          messageId: chat.assistantMessageId,
+          userId: USER,
+          rating: "up",
+          comment: null,
+        }).catch((error: Error) => error.message);
+        await blockedBy(me?.pid);
+        await tx`delete from assistant_messages
+          where id = ${chat.assistantMessageId}`;
+      });
+      expect(await rated).toBe(false);
+    } finally {
+      await rated;
+      await other.end();
+    }
+  }, 15_000);
 
   it("keeps the comment out of a failed write's error", async () => {
     const { setRating } = await import("@/lib/assistant/rating-store");

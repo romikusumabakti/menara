@@ -52,6 +52,43 @@ export async function findRatedMessage(
   return { conversation: { id: conversationId, userId }, ...message };
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * The answer, locked until the transaction ends; null when it or its chat is
+ * gone. The chat is locked first, the order of a retry, an edit and a delete
+ * (conversation-store.ts), which would deadlock with the opposite one. Key
+ * share is the weakest lock their FOR UPDATE conflicts with.
+ */
+async function lockAnswer(tx: Tx, messageId: string) {
+  const [conversation] = await tx
+    .select({ id: assistantConversations.id })
+    .from(assistantConversations)
+    .where(
+      inArray(
+        assistantConversations.id,
+        tx
+          .select({ id: assistantMessages.conversationId })
+          .from(assistantMessages)
+          .where(eq(assistantMessages.id, messageId))
+      )
+    )
+    .for("key share");
+  if (!conversation) return null;
+  // Read under that lock: a replacement may have just deleted it.
+  const [message] = await tx
+    .select({
+      conversationId: assistantMessages.conversationId,
+      createdAt: assistantMessages.createdAt,
+      finishedAt: assistantMessages.finishedAt,
+      errorCode: assistantMessages.errorCode,
+    })
+    .from(assistantMessages)
+    .where(eq(assistantMessages.id, messageId))
+    .for("share");
+  return message ?? null;
+}
+
 /**
  * Stores or replaces the person's rating of an answer, copying when it was
  * answered and how it ended, which outlive the message. False, with nothing
@@ -62,17 +99,7 @@ export async function setRating(
 ): Promise<boolean> {
   const { messageId, userId, rating, comment } = input;
   return db.transaction(async (tx) => {
-    // Locked, so a retry cannot delete it between the read and the insert.
-    const [message] = await tx
-      .select({
-        conversationId: assistantMessages.conversationId,
-        createdAt: assistantMessages.createdAt,
-        finishedAt: assistantMessages.finishedAt,
-        errorCode: assistantMessages.errorCode,
-      })
-      .from(assistantMessages)
-      .where(eq(assistantMessages.id, messageId))
-      .for("share");
+    const message = await lockAnswer(tx, messageId);
     if (!message) return false;
     await tx
       .insert(assistantMessageRatings)
@@ -112,13 +139,7 @@ export async function clearRating(
   userId: string
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
-    // Locked as in setRating.
-    const [message] = await tx
-      .select({ id: assistantMessages.id })
-      .from(assistantMessages)
-      .where(eq(assistantMessages.id, messageId))
-      .for("share");
-    if (!message) return false;
+    if (!(await lockAnswer(tx, messageId))) return false;
     await tx
       .delete(assistantMessageRatings)
       .where(

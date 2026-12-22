@@ -178,6 +178,7 @@ describe("scanDatabase", () => {
       "runs",
       "assistant_messages",
       "assistant_conversations",
+      "assistant_message_ratings",
       "notifications",
     ]) {
       expect(HISTORICAL_TABLES.has(name)).toBe(true);

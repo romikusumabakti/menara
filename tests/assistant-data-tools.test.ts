@@ -38,8 +38,16 @@ const PROJECTS: ProjectEntry[] = [
     name: "Acme Membership",
     group: null,
     description: null,
+    hasSources: true,
   },
-  { id: BETA_ID, key: "BETA", name: "Beta", group: null, description: null },
+  {
+    id: BETA_ID,
+    key: "BETA",
+    name: "Beta",
+    group: null,
+    description: null,
+    hasSources: true,
+  },
 ];
 
 const envId = (n: number) =>
@@ -1265,6 +1273,7 @@ describe("get_overview", () => {
       name: `Project ${n}`,
       group: null,
       description: null,
+      hasSources: true,
     }));
     const result = await overview(admin, fakeCores([]), many);
     expect(result.projects).toHaveLength(10);

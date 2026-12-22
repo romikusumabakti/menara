@@ -433,6 +433,7 @@ describe("a read through the runner", () => {
           url: "https://menara.example/ACME",
           group: null,
           description: null,
+          hasSources: true,
           components: ["backend"],
         },
       ],

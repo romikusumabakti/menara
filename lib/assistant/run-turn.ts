@@ -62,6 +62,7 @@ import {
 } from "./tool-defs";
 import type { SnapshotRef } from "./tools/code";
 import { createDataTurn, type DataCores } from "./tools/data";
+import { projectRef } from "./tools/links";
 import {
   continuationMessages,
   type PendingTurn,
@@ -426,8 +427,8 @@ type ResolvedSources = QuestionSources & {
 };
 
 /**
- * The question and the sources read up front (pinned), or the projects the
- * viewer can see (automatic, read lazily).
+ * The question, the sources read up front (pinned; an automatic question
+ * reads lazily) and the projects the viewer can see.
  */
 type QuestionSources = {
   question: QuestionSource;
@@ -445,6 +446,14 @@ type SourceDeps = Required<
   >
 >;
 
+/** The key and link of the project a pinned question names. */
+function pinnedProject(projects: ProjectEntry[], projectId: string) {
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new TurnError("assistant.context_gone");
+  const { key, url } = projectRef(project);
+  return { projectKey: key, projectUrl: url };
+}
+
 /**
  * The source the turn's question asked about, from its user message: the
  * running commits of its environment, the branches of its project, or
@@ -459,38 +468,50 @@ async function resolveQuestionSources(
   deps: SourceDeps
 ): Promise<QuestionSources> {
   const { context } = turn;
+  if (context.kind === "gone") {
+    throw new TurnError(
+      context.of === "environment"
+        ? "assistant.environment_gone"
+        : "assistant.context_gone"
+    );
+  }
+  if (context.kind !== "auto" && !viewerSees(viewer, context.projectId)) {
+    throw new TurnError("assistant.context_gone");
+  }
+  const projects = visibleProjects(viewer, await deps.loadProjects());
   switch (context.kind) {
-    case "gone":
-      throw new TurnError(
-        context.of === "environment"
-          ? "assistant.environment_gone"
-          : "assistant.context_gone"
-      );
     case "auto": {
-      const projects = visibleProjects(viewer, await deps.loadProjects());
-      return { question: { kind: "auto", projects }, sources: [], projects };
+      const listed = projects.map((p) => ({
+        ...projectRef(p),
+        group: p.group,
+        hasSources: p.hasSources,
+      }));
+      return {
+        question: { kind: "auto", projects: listed },
+        sources: [],
+        projects,
+      };
     }
     case "project":
-      if (!viewerSees(viewer, context.projectId)) {
-        throw new TurnError("assistant.context_gone");
-      }
       return {
-        question: { kind: "project", projectName: context.projectName },
+        question: {
+          kind: "project",
+          projectName: context.projectName,
+          ...pinnedProject(projects, context.projectId),
+        },
         sources: await deps.resolveProjectSources(context.projectId),
-        projects: [],
+        projects,
       };
     case "environment":
-      if (!viewerSees(viewer, context.projectId)) {
-        throw new TurnError("assistant.context_gone");
-      }
       return {
         question: {
           kind: "environment",
           environmentName: context.environmentName,
           projectName: context.projectName,
+          ...pinnedProject(projects, context.projectId),
         },
         sources: await deps.resolveSources(context.environmentId),
-        projects: [],
+        projects,
       };
   }
 }
@@ -1032,13 +1053,8 @@ async function runClaimedTurn(
     },
   ];
   const attachments: AttachmentRef[] = parseAttachmentRefs(turn.attachmentIds);
-  // The data tools read the viewer's projects: an automatic question has
-  // them already; a pinned one loads them only if a data tool asks.
   const data = createDataTurn(viewer, {
-    projects:
-      resolved.question.kind === "auto"
-        ? async () => resolved.projects
-        : async () => visibleProjects(viewer, await sourceDeps.loadProjects()),
+    projects: async () => resolved.projects,
     cores: deps.dataCores,
     timeZone: turn.timeZone,
     probeTimeoutMs: deps.probeTimeoutMs,

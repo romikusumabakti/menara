@@ -689,6 +689,7 @@ export type ToolName = keyof typeof AUTO_INPUTS | DataToolName;
 export type ListedProject = ProjectRef & {
   group: string | null;
   description: string | null;
+  hasSources: boolean;
   components: string[];
 };
 
@@ -869,9 +870,14 @@ async function runProjectCode(
     };
   }
   if (snaps.length === 0) {
+    // No snapshot: either there is nothing to download, or every one failed.
+    const sources = await ctx.sourcesFor(project);
+    const registered = !("error" in sources) && sources.length > 0;
     return {
       ok: false,
-      error: `No source code of project ${project} can be read.`,
+      error: registered
+        ? `The source code of project ${project} could not be downloaded. Try again later.`
+        : `Project ${project} has no source code registered in Menara. An engineer can add it in the project's settings, under Sources.`,
       meta: { project },
     };
   }

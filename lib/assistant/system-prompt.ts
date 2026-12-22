@@ -68,7 +68,20 @@ const TECHNICAL_ROLES: ReadonlySet<OrgRole> = new Set([
 ]);
 
 /** A project an automatic question may read, as its note lists it. */
-export type NoteProject = { key: string; name: string; group: string | null };
+export type NoteProject = {
+  key: string;
+  name: string;
+  group: string | null;
+  url: string;
+  hasSources: boolean;
+};
+
+/** The project a pinned question names, as its note links it. */
+type PinnedProject = {
+  projectName: string;
+  projectKey: string;
+  projectUrl: string;
+};
 
 /**
  * What a question asks about: the branches of a pinned project, the commits
@@ -76,8 +89,8 @@ export type NoteProject = { key: string; name: string; group: string | null };
  * user's visible projects the model chooses to read. Chosen per question.
  */
 export type QuestionSource =
-  | { kind: "project"; projectName: string }
-  | { kind: "environment"; environmentName: string; projectName: string }
+  | ({ kind: "project" } & PinnedProject)
+  | ({ kind: "environment"; environmentName: string } & PinnedProject)
   | { kind: "auto"; projects: NoteProject[] };
 
 /** Projects an automatic question's note lists; list_projects has the rest. */
@@ -152,6 +165,12 @@ function componentLine(
   return `- ${source.componentKey}: repo ${source.repoFullName}, ${commit}, ${describeSourceState(source, question, timeZone)}`;
 }
 
+const TECHNICAL_STYLE =
+  "Answer style for this role: precise, cite code and config, show commands and queries. Cite the evidence as `component/path:line` or `component/path:start-end`, using the component-prefixed paths the tools return. When an answer reads more than one project, name the project key with each citation (`KEY component/path:line`).";
+
+const PLAIN_STYLE =
+  "Answer style for this role: start with the answer in one or two sentences of everyday words. Describe what the system does, not how the code does it: no file paths, class or method names, and no SQL or stack traces unless the user asks. You may close with one short line offering the technical detail.";
+
 /**
  * Who the model talks with: name, role, title, timezone and the tool groups
  * they lack, then the answer style for their role group. Depends only on the
@@ -172,9 +191,7 @@ function aboutUser(ctx: SystemPromptContext): string {
     `- Timezone: ${ctx.timeZone}`,
     ...ctx.lacking.map((gap) => `- They have ${GAP_LINES[gap]}.`),
   ];
-  const style = TECHNICAL_ROLES.has(ctx.role)
-    ? "Answer style for this role: precise, cite code and config, show commands and queries."
-    : "Answer style for this role: plain language, behavior before code, no SQL or stack traces unless asked.";
+  const style = TECHNICAL_ROLES.has(ctx.role) ? TECHNICAL_STYLE : PLAIN_STYLE;
   return `# User
 ${who} Do not open your answers with their name; use it only where it comes naturally, such as when returning a greeting.
 ${lines.join("\n")}
@@ -251,14 +268,15 @@ A pinned context lists the components you can read in its note, and the code too
 
 # How to answer
 - Answer in the language the user writes the question in; when the question gives no clear signal (for example only code or a key), answer in Indonesian. Keep file paths, code, identifiers, class and method names, configuration keys, SQL, log lines and error messages verbatim in their original language. DPLK terms (Iuran, Kepesertaan, Manfaat Pensiun) stay as they are.
-- Base every statement about system behavior on what you read with the tools. Cite the evidence as \`component/path:line\` or \`component/path:start-end\`, using the component-prefixed paths the tools return. When an answer reads more than one project, name the project key with each citation (\`KEY component/path:line\`).
+- Base every statement about system behavior on what you read with the tools.
 - Investigate before answering: search for the relevant names, then read the code paths that decide the behavior (controllers, services, queries, validation, scheduled jobs) rather than stopping at the first match.
 - When you cannot find something in the code, say it was not found in the code (in the answer's language) and state what you searched for. Do not fill gaps with how such systems usually work.
 - Lead with the direct answer in plain language, then the evidence. Mention an assumption or a limit of what you could read only when there is one that matters, in one short line; never add empty or "none" sections or headings for their own sake.
 - Keep it readable for non-programmers. Quote only the few lines that matter.
 - Never quote tool field names, parameters or raw JSON to the user (e.g. \`services: []\`, \`checked: false\`); say what they mean in plain language.
 - Refer to a project by its name with its key in parentheses, linked to its url from the tools, e.g. [Acme Membership (ACME)](url). Never write a bare project key, except in code citations.
-- Refer to a person by name, linked to their profileUrl from the tools. Link an issue by its key to that issue's url from the tools, never to a person's profileUrl. Use only URLs returned by tools; never construct one.
+- Refer to a person by name, linked to their profileUrl from the tools. Link an issue by its key to that issue's url from the tools, never to a person's profileUrl. Use only URLs given in the context note or returned by tools. Without one, write the name as plain text: never construct a URL and never link to a placeholder.
+- When the user asks for a message to forward (WhatsApp, Teams, email), return only that message: short, plain text, no Markdown, no citations.
 
 # Withheld content
 Some files are withheld because they may hold secrets or real participant data (environment files, keystores, credential files, configuration with passwords, data dumps). The tools report them as withheld: list_files counts and names them, search_code counts them, read_file says "File withheld". A withheld file exists; it is not missing. Never try to reveal, reconstruct or guess their content, and do not request that the user paste it. You may say that a value is configured in a withheld file.
@@ -326,9 +344,11 @@ export function questionContextLabel(
 }
 
 function autoNote(projects: NoteProject[]): string {
-  const lines = projects
-    .slice(0, AUTO_NOTE_PROJECT_LIMIT)
-    .map((p) => `- ${p.key} — ${p.name}${p.group ? ` (${p.group})` : ""}`);
+  const lines = projects.slice(0, AUTO_NOTE_PROJECT_LIMIT).map((p) => {
+    const group = p.group ? ` (${p.group})` : "";
+    const noSource = p.hasSources ? "" : " — no source code";
+    return `- ${p.key} — ${p.name}${group} — ${p.url}${noSource}`;
+  });
   const more = projects.length - AUTO_NOTE_PROJECT_LIMIT;
   if (more > 0) lines.push(`- +${more} more, call list_projects`);
   if (lines.length === 0) lines.push("- (the user can see no project)");
@@ -369,7 +389,7 @@ export function buildSourceNote(
     ? ""
     : "\n\nNo source code is available for this question. Say so when it needs the code, and answer only from issues, Menara data and the knowledge base, labeling everything else as an assumption.";
   return `# Context of this question
-Project: ${source.projectName}
+Project: [${source.projectName} (${source.projectKey})](${source.projectUrl})
 ${heading}
 
 Components and the source you can read for each:

@@ -18,6 +18,7 @@ import {
   providerOptionsFor,
 } from "@/lib/assistant/providers";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import { instanceOrigin } from "@/lib/assistant/tools/links";
 import type { TurnContext } from "@/lib/assistant/turn-store";
 
 type MessageRow = {
@@ -380,6 +381,7 @@ const PROJECTS = [
     name: "Kestrel Membership",
     group: "Acme",
     description: "Membership",
+    hasSources: true,
   },
   {
     id: "project-2",
@@ -387,6 +389,7 @@ const PROJECTS = [
     name: "Osprey",
     group: null,
     description: null,
+    hasSources: false,
   },
   {
     id: "project-secret",
@@ -394,6 +397,7 @@ const PROJECTS = [
     name: "Secret Ledger",
     group: null,
     description: "Hidden",
+    hasSources: true,
   },
 ];
 
@@ -2069,6 +2073,14 @@ describe("runTurn", () => {
     }
   );
 
+  it("fails with context_gone when the pinned project is no longer listed", async () => {
+    state.turn = { ...baseTurn(), context: PROJECT_CONTEXT };
+    const { model, calls } = mockModel([]);
+    await runTurn(MESSAGE_ID, deps(model, { loadProjects: async () => [] }));
+    expect(calls).toHaveLength(0);
+    expect(state.message.errorCode).toBe("assistant.context_gone");
+  });
+
   it("fails with context_gone when the pinned project was deleted", async () => {
     state.turn = {
       ...baseTurn(),
@@ -2095,8 +2107,21 @@ describe("runTurn", () => {
     for (const t of tools.slice(0, 7))
       expect(t.inputSchema.properties).not.toHaveProperty("project");
     expect(tools.slice(7).map((t) => t.name)).toContain("list_environments");
-    expect(loadProjects).not.toHaveBeenCalled();
+    // Once, for the pinned project's key and url.
+    expect(loadProjects).toHaveBeenCalledOnce();
   });
+
+  it.each([envContext("Dev 1", "env-1"), PROJECT_CONTEXT])(
+    "links the pinned project in the note of a $kind question",
+    async (context) => {
+      state.turn = { ...baseTurn(), context };
+      const { model, calls } = mockModel([{ text: ["ok"], finish: "stop" }]);
+      await runTurn(MESSAGE_ID, deps(model));
+      expect(sourceNoteOf(calls[0])).toContain(
+        `Project: [Kestrel Membership (KST)](${instanceOrigin()}/KST)\n`
+      );
+    }
+  );
 
   it("probes at most 10 environments live in a turn; a hung probe reads unknown and the turn goes on", async () => {
     state.turn = autoTurn();
@@ -2203,13 +2228,16 @@ describe("runTurn", () => {
     );
     const note = sourceNoteOf(calls[0]);
     expect(note).toContain("Context: automatic");
-    expect(note).toContain("- KST — Kestrel Membership (Acme)\n- OSP — Osprey");
+    expect(note).toContain(
+      `- KST — Kestrel Membership (Acme) — ${instanceOrigin()}/KST\n- OSP — Osprey — ${instanceOrigin()}/OSP — no source code`
+    );
     expect(note).not.toContain("SEC");
     expect(note).not.toContain("Secret Ledger");
     expect(toolsOf(calls[0]).map((t) => t.name)).toContain("list_projects");
     const listed = JSON.stringify(calls[1]?.prompt);
     expect(listed).toContain("Kestrel Membership");
     expect(listed).toContain('\\"group\\":\\"Acme\\"');
+    expect(listed).toContain('\\"hasSources\\":false');
     expect(listed).toContain('\\"components\\":[\\"backend\\"]');
     expect(listed).not.toContain("Secret Ledger");
     expect(resolveProjectSources).not.toHaveBeenCalledWith("project-secret");
@@ -2286,6 +2314,7 @@ describe("runTurn", () => {
       name: `Project ${i + 1}`,
       group: null,
       description: null,
+      hasSources: true,
     }));
     let inFlight = 0;
     let peak = 0;
@@ -2743,6 +2772,8 @@ describe("buildSystemPrompt", () => {
           kind: "environment",
           environmentName: "Dev 1",
           projectName: "Kestrel Membership",
+          projectKey: "KST",
+          projectUrl: "http://localhost:3000/KST",
         },
         sources,
       },
@@ -2751,7 +2782,12 @@ describe("buildSystemPrompt", () => {
   const projectNote = (sources: NoteSources) =>
     buildSourceNote(
       {
-        source: { kind: "project", projectName: "Kestrel Membership" },
+        source: {
+          kind: "project",
+          projectName: "Kestrel Membership",
+          projectKey: "KST",
+          projectUrl: "http://localhost:3000/KST",
+        },
         sources,
       },
       "Asia/Jakarta"

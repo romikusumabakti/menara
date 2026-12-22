@@ -28,11 +28,34 @@ const ctx = (
   ...overrides,
 });
 
-const project = (n: number, group: string | null = null) => ({
-  key: `P${String(n).padStart(3, "0")}`,
-  name: `Project ${n}`,
-  group,
-});
+const project = (n: number, group: string | null = null) => {
+  const key = `P${String(n).padStart(3, "0")}`;
+  return {
+    key,
+    name: `Project ${n}`,
+    group,
+    url: `http://localhost:3000/${key}`,
+    hasSources: true,
+  };
+};
+
+/** The pinned project of a source note. */
+const PINNED = {
+  projectName: "Acme Membership",
+  projectKey: "ACME",
+  projectUrl: "http://localhost:3000/ACME",
+};
+
+const PLAIN_STYLE =
+  "Answer style for this role: start with the answer in one or two sentences of everyday words. Describe what the system does, not how the code does it: no file paths, class or method names, and no SQL or stack traces unless the user asks. You may close with one short line offering the technical detail.";
+const TECHNICAL_STYLE =
+  "Answer style for this role: precise, cite code and config, show commands and queries.";
+const CITATION_RULE =
+  "Cite the evidence as `component/path:line` or `component/path:start-end`, using the component-prefixed paths the tools return. When an answer reads more than one project, name the project key with each citation (`KEY component/path:line`).";
+const LINK_RULE =
+  "Use only URLs given in the context note or returned by tools. Without one, write the name as plain text: never construct a URL and never link to a placeholder.";
+const FORWARD_RULE =
+  "When the user asks for a message to forward (WhatsApp, Teams, email), return only that message: short, plain text, no Markdown, no citations.";
 
 describe("buildSystemPrompt", () => {
   it("treats ticked attachments as context and reads others only on request (Ruling 34)", () => {
@@ -50,7 +73,7 @@ describe("buildSystemPrompt", () => {
       "Refer to a project by its name with its key in parentheses, linked to its url from the tools, e.g. [Acme Membership (ACME)](url). Never write a bare project key, except in code citations."
     );
     expect(text).toContain(
-      "Refer to a person by name, linked to their profileUrl from the tools. Link an issue by its key to that issue's url from the tools, never to a person's profileUrl. Use only URLs returned by tools; never construct one."
+      `Refer to a person by name, linked to their profileUrl from the tools. Link an issue by its key to that issue's url from the tools, never to a person's profileUrl. ${LINK_RULE}`
     );
   });
 
@@ -231,16 +254,32 @@ describe("buildSystemPrompt", () => {
     ).toContain("no project data (code, environments, deploys, issues)");
   });
 
-  it("tunes the guidance to the role group", () => {
-    for (const role of ["qa", "ba", "pm", "staff", "observer"] as const) {
+  it("answers non-technical roles in plain words, without code citations", () => {
+    for (const role of ["ba", "pm", "qa", "staff", "observer"] as const) {
       const text = buildSystemPrompt(ctx({ role }));
-      expect(text, role).toContain("behavior before code");
-      expect(text, role).not.toContain("show commands and queries");
+      expect(text, role).toContain(PLAIN_STYLE);
+      expect(text, role).not.toContain("component/path:line");
+      expect(text, role).not.toContain(TECHNICAL_STYLE);
     }
+  });
+
+  it("asks technical roles to cite code", () => {
     for (const role of ["engineer", "infra", "admin"] as const) {
       const text = buildSystemPrompt(ctx({ role }));
-      expect(text, role).toContain("show commands and queries");
-      expect(text, role).not.toContain("behavior before code");
+      expect(text, role).toContain(`${TECHNICAL_STYLE} ${CITATION_RULE}`);
+      expect(text, role).not.toContain(PLAIN_STYLE);
+    }
+  });
+
+  it("gives every role the grounding, link and forwarding rules", () => {
+    for (const role of Object.keys(ROLE_LINES) as (keyof typeof ROLE_LINES)[]) {
+      const text = buildSystemPrompt(ctx({ role }));
+      expect(text, role).toContain(
+        "Base every statement about system behavior on what you read with the tools."
+      );
+      expect(text, role).toContain(LINK_RULE);
+      expect(text, role).toContain(FORWARD_RULE);
+      expect(text, role).not.toContain("never construct one");
     }
   });
 
@@ -294,7 +333,7 @@ describe("buildSystemPrompt", () => {
       expect(text).toContain(`This Menara instance is called ${APP_NAME}`);
     }
     const note = buildSourceNote(
-      { source: { kind: "project", projectName: "Kestrel" }, sources: [] },
+      { source: { kind: "project", ...PINNED }, sources: [] },
       "Asia/Jakarta"
     );
     expect(note.replaceAll(APP_NAME, "")).not.toMatch(/\bPanel\b/);
@@ -354,14 +393,26 @@ describe("aboutInstance", () => {
 });
 
 describe("buildSourceNote", () => {
-  it("lists the projects of an automatic question with their group", () => {
+  it("lists an automatic question's projects with their url, marking those without source", () => {
     const note = buildSourceNote(
       {
         source: {
           kind: "auto",
           projects: [
-            { key: "KST", name: "Kestrel", group: "Acme" },
-            { key: "OSP", name: "Osprey", group: null },
+            {
+              key: "ACME",
+              name: "Acme Membership",
+              group: "Acme",
+              url: "http://localhost:3000/ACME",
+              hasSources: true,
+            },
+            {
+              key: "BETA",
+              name: "Beta",
+              group: null,
+              url: "http://localhost:3000/BETA",
+              hasSources: false,
+            },
           ],
         },
         sources: [],
@@ -369,8 +420,10 @@ describe("buildSourceNote", () => {
       "Asia/Jakarta"
     );
     expect(note).toMatch(/^# Context of this question\nContext: automatic\n/);
-    expect(note).toContain("- KST — Kestrel (Acme)\n- OSP — Osprey");
-    expect(note).toContain("project");
+    expect(note.split("\n").filter((l) => l.startsWith("- "))).toEqual([
+      "- ACME — Acme Membership (Acme) — http://localhost:3000/ACME",
+      "- BETA — Beta — http://localhost:3000/BETA — no source code",
+    ]);
     expect(note).not.toContain("No source code is available");
     expect(note).not.toContain("more, call list_projects");
   });
@@ -394,27 +447,27 @@ describe("buildSourceNote", () => {
   it("names the pinned project for project branches and for an environment", () => {
     const branches = buildSourceNote(
       {
-        source: { kind: "project", projectName: "Kestrel" },
+        source: { kind: "project", ...PINNED },
         sources: [],
       },
       "Asia/Jakarta"
     );
     expect(branches).toMatch(
-      /^# Context of this question\nProject: Kestrel\nSource: project branches\n/
+      /^# Context of this question\nProject: \[Acme Membership \(ACME\)\]\(http:\/\/localhost:3000\/ACME\)\nSource: project branches\n/
     );
     const environment = buildSourceNote(
       {
         source: {
           kind: "environment",
           environmentName: "Dev 1",
-          projectName: "Kestrel",
+          ...PINNED,
         },
         sources: [],
       },
       "Asia/Jakarta"
     );
     expect(environment).toMatch(
-      /^# Context of this question\nProject: Kestrel\nEnvironment: Dev 1\n/
+      /^# Context of this question\nProject: \[Acme Membership \(ACME\)\]\(http:\/\/localhost:3000\/ACME\)\nEnvironment: Dev 1\n/
     );
   });
 });

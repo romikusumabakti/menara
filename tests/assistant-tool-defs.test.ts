@@ -113,6 +113,7 @@ const listProjects = vi.fn(async () => [
     url: "http://localhost:3000/KST",
     group: "Acme",
     description: "Membership",
+    hasSources: true,
     components: ["backend"],
   },
 ]);
@@ -751,6 +752,7 @@ describe("executeTool in automatic context", () => {
             url: "http://localhost:3000/KST",
             group: "Acme",
             description: "Membership",
+            hasSources: true,
             components: ["backend"],
           },
         ],
@@ -814,17 +816,46 @@ describe("executeTool in automatic context", () => {
     expect(calls).toEqual([]);
   });
 
-  it("says so when no code of the project can be read", async () => {
-    const empty = { ...autoCtx, snapshotsFor: async () => [] };
+  it("says a project without sources has no source code registered", async () => {
     const result = await executeTool(
-      "list_files",
-      { project: "KST", glob: "**" },
-      empty
+      "search_code",
+      { project: "ACME", pattern: "x" },
+      { ...autoCtx, snapshotsFor: async () => [], sourcesFor: async () => [] }
     );
     expect(result).toEqual({
       ok: false,
-      error: "No source code of project KST can be read.",
-      meta: { project: "KST" },
+      error:
+        "Project ACME has no source code registered in Menara. An engineer can add it in the project's settings, under Sources.",
+      meta: { project: "ACME" },
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("says when every snapshot of a project failed to download", async () => {
+    const result = await executeTool(
+      "search_code",
+      { project: "ACME", pattern: "x" },
+      {
+        ...autoCtx,
+        snapshotsFor: async () => [],
+        sourcesFor: async () => [
+          {
+            componentKey: "backend",
+            repoFullName: "acme/acme-membership",
+            ciConnectionId: "conn-1",
+            commitSha: null,
+            ref: "main",
+            deployed: false,
+            deployedAt: null,
+          },
+        ],
+      }
+    );
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "The source code of project ACME could not be downloaded. Try again later.",
+      meta: { project: "ACME" },
     });
     expect(calls).toEqual([]);
   });

@@ -42,6 +42,7 @@ describe("assistant tool links", () => {
           name: "Acme Membership",
           group: null,
           description: null,
+          hasSources: false,
         },
       ],
       {
@@ -57,6 +58,7 @@ describe("assistant tool links", () => {
         url: "https://app.example.com/ACME",
         group: null,
         description: null,
+        hasSources: false,
         components: [],
       },
     ]);

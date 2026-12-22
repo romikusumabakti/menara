@@ -196,6 +196,7 @@ export function projectAccess(
           ...projectRef(project),
           group: project.group,
           description: project.description,
+          hasSources: project.hasSources,
           components: (await sources(project)).map((s) => s.componentKey),
         })
       ),

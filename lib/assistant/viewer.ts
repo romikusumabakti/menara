@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, exists, sql } from "drizzle-orm";
 import {
   type AccessScope,
   AccessScopeError,
@@ -6,7 +6,7 @@ import {
   scopedProjectIds,
 } from "@/lib/access-scope";
 import { db } from "@/lib/db";
-import { projectGroups, projects } from "@/lib/db/schema";
+import { projectGroups, projectServices, projects } from "@/lib/db/schema";
 import { canOrg, type OrgRole } from "@/lib/permissions";
 
 /**
@@ -66,6 +66,8 @@ export type ProjectEntry = {
   name: string;
   group: string | null;
   description: string | null;
+  /** The project has at least one service in its Sources. */
+  hasSources: boolean;
 };
 
 /** The viewer may still use the assistant on the project (every role that sees it may). */
@@ -85,6 +87,12 @@ export async function loadProjectEntries(): Promise<ProjectEntry[]> {
       name: projects.name,
       group: projectGroups.name,
       description: projects.description,
+      hasSources: sql<boolean>`${exists(
+        db
+          .select({ one: sql`1` })
+          .from(projectServices)
+          .where(eq(projectServices.projectId, projects.id))
+      )}`,
     })
     .from(projects)
     .leftJoin(projectGroups, eq(projectGroups.id, projects.groupId))

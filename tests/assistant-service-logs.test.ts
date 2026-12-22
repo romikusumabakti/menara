@@ -171,6 +171,7 @@ const PROJECTS: ProjectEntry[] = [
     name: "Acme",
     group: null,
     description: null,
+    hasSources: true,
   },
 ];
 const environment = {

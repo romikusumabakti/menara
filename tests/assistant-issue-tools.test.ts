@@ -55,8 +55,22 @@ const viewer: AssistantViewer = {
   },
 };
 const PROJECTS: ProjectEntry[] = [
-  { id: ACME_ID, key: "ACME", name: "Acme", group: null, description: null },
-  { id: BETA_ID, key: "BETA", name: "Beta", group: null, description: null },
+  {
+    id: ACME_ID,
+    key: "ACME",
+    name: "Acme",
+    group: null,
+    description: null,
+    hasSources: true,
+  },
+  {
+    id: BETA_ID,
+    key: "BETA",
+    name: "Beta",
+    group: null,
+    description: null,
+    hasSources: true,
+  },
 ];
 const person = (id: string, name: string, email: string) => ({
   id,

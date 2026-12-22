@@ -657,6 +657,20 @@ describe("strong reads", () => {
     expect(text).not.toContain("private");
   });
 
+  it("refuses a cursor that is too long or malformed", async () => {
+    grant();
+    const read = (cursor: string) =>
+      runAgentAction(caller(admin), "admin.assistantRatings", { cursor });
+    expect(await read("x".repeat(501))).toMatchObject({
+      status: "refused",
+      code: "invalidInput",
+    });
+    expect(await read("not-a-cursor")).toMatchObject({
+      status: "refused",
+      code: "invalid_cursor",
+    });
+  });
+
   it("offers the rated answers only with assistant:manage", async () => {
     expect(action("admin.assistantRatings").mcpName).toBe(
       "list_assistant_ratings"

@@ -3,6 +3,7 @@ import {
   ASSISTANT_EFFORTS,
   cacheControlFor,
   createLanguageModel,
+  defersTools,
   KNOWN_MODELS,
   outputTokenLimitFor,
   PROVIDER_LABEL_KEYS,
@@ -53,6 +54,12 @@ describe("createLanguageModel", () => {
     expect(() =>
       createLanguageModel({ ...config("openai-compatible"), baseUrl: null })
     ).toThrow();
+  });
+});
+
+describe("defersTools", () => {
+  it.each(PROVIDERS)("defers tools on anthropic only (%s)", (provider) => {
+    expect(defersTools(provider)).toBe(provider === "anthropic");
   });
 });
 

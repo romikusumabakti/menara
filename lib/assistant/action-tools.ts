@@ -39,11 +39,14 @@ import { DATA_TOOL_NAMES } from "./tools/data";
 // spec Goal 2): every action the person may do is a tool, called through the
 // agent runner (permission on the target, environment and approval rules,
 // output filter) as the Assistant conversation. The model starts with a
-// fixed always-on set; `find_actions` searches the rest and activates what
-// it finds from the next step. An action that needs the person's approval
-// is an AI SDK tool approval request (toolApproval): the turn stops, the
-// chat shows the approval card, and a continuation runs (or denies) the
-// call once the person decided (lib/assistant/approval-turns).
+// fixed always-on set; `find_actions` searches the rest, and what it finds
+// is callable from the next step. Where the provider needs a stable tool
+// list (defersTools), every tool is sent from the start, the rest deferred,
+// and `find_actions` refers the model to what it found. An action that
+// needs the person's approval is an AI SDK tool approval request
+// (toolApproval): the turn stops, the chat shows the approval card, and a
+// continuation runs (or denies) the call once the person decided
+// (lib/assistant/approval-turns).
 
 export const FIND_ACTIONS = "find_actions";
 
@@ -393,15 +396,30 @@ export type AssistantToolsOptions = {
   strictBudget?: StrictBudget | null;
   /** A continuation's approved calls: tool call id → approval id. */
   approvedCalls?: ReadonlyMap<string, string>;
-  /** Told the tool names find_actions found (activated next step). */
+  /** Told the tool names find_actions found (callable next step). */
   onFound?: (names: string[]) => void;
+  /**
+   * Send every tool on every request, deferred outside the always-on set,
+   * none strict (defersTools).
+   */
+  deferTools?: boolean;
+  /** With deferTools: tools sent loaded besides the always-on set. */
+  loadedTools?: ReadonlySet<string>;
 };
 
 export type AssistantTools = {
-  /** Every offered action as a tool, then find_actions. */
+  /**
+   * Every offered action as a tool, and find_actions, in the order they are
+   * sent: with deferTools the always-on ones first, else find_actions last.
+   */
   tools: ToolSet;
   /** The always-on tools offered to this person, in order. */
   alwaysOn: string[];
+  /**
+   * The tools of the next request, given those find_actions found: with
+   * deferTools always every tool, else the always-on ones and the found.
+   */
+  activeTools(found: ReadonlySet<string>): string[];
   /** Asks the approval rule before each call (streamText toolApproval). */
   toolApproval: (options: {
     toolCall: { toolName: string; input: unknown };
@@ -414,8 +432,9 @@ export type AssistantTools = {
  * The turn's tools: each call runs through the agent runner and is then
  * passed to `record` for the audit trail (a failing `record` fails the
  * call). Strict mode goes to the tools whose model-facing schema is
- * strict-ready, within the provider's budgets; the last always-on tool
- * carries `lastToolProviderOptions` (a prompt-cache breakpoint).
+ * strict-ready, within the provider's budgets (none with deferTools); the
+ * last always-on tool carries `lastToolProviderOptions` (a prompt-cache
+ * breakpoint).
  */
 export function buildAssistantTools(
   ctx: ToolContext,
@@ -433,17 +452,28 @@ export function buildAssistantTools(
   // The tools with a strict-ready schema are the Assistant's own reads, so
   // the strict set stays what it was (the database reads first, active or
   // not); the registry's other actions are never strict.
-  const strict = strictTools(
-    actions
-      .filter((action) => action.strictReady)
-      .map((action) => [action.name, { inputSchema: action.inputSchema }]),
-    options.strictBudget ?? null
-  );
+  const strict = options.deferTools
+    ? new Set<string>()
+    : strictTools(
+        actions
+          .filter((action) => action.strictReady)
+          .map((action) => [action.name, { inputSchema: action.inputSchema }]),
+        options.strictBudget ?? null
+      );
+  // Sent but kept out of the model's context until find_actions refers to it.
+  const isDeferred = (name: string) =>
+    options.deferTools === true &&
+    !alwaysOn.includes(name) &&
+    !options.loadedTools?.has(name);
   const last = alwaysOn.at(-1);
-  const cacheOn = (name: string) =>
-    name === last && options.lastToolProviderOptions
+  const providerOptionsOf = (name: string) => {
+    if (isDeferred(name)) {
+      return { providerOptions: { anthropic: { deferLoading: true } } };
+    }
+    return name === last && options.lastToolProviderOptions
       ? { providerOptions: options.lastToolProviderOptions }
       : {};
+  };
 
   const tools: ToolSet = {};
   for (const action of actions) {
@@ -454,7 +484,7 @@ export function buildAssistantTools(
         Record<string, unknown>
       >,
       strict: strict.has(name),
-      ...cacheOn(name),
+      ...providerOptionsOf(name),
       execute: async (
         input: Record<string, unknown>,
         { toolCallId, abortSignal }
@@ -479,7 +509,7 @@ export function buildAssistantTools(
   tools[FIND_ACTIONS] = tool({
     description: FIND_ACTIONS_DESCRIPTION,
     inputSchema: findActionsModelInput,
-    ...cacheOn(FIND_ACTIONS),
+    ...providerOptionsOf(FIND_ACTIONS),
     execute: async (input: unknown) => {
       const parsed = findActionsInput.safeParse(input);
       const result: ActionToolResult = parsed.success
@@ -507,8 +537,28 @@ export function buildAssistantTools(
       });
       return result;
     },
-    toModelOutput: ({ output }) =>
-      toolModelOutput(FIND_ACTIONS, output as ToolResult<unknown>),
+    toModelOutput: ({ output }) => {
+      const result = output as ToolResult<{ actions: FoundAction[] }>;
+      if (!options.deferTools || !result.ok) {
+        return toolModelOutput(FIND_ACTIONS, result);
+      }
+      // Anthropic's custom tool search: a reference loads a deferred tool.
+      // The model has the others already.
+      const names = result.data.actions.map((action) => action.tool);
+      const references = names.filter(isDeferred);
+      if (references.length === 0) {
+        return { type: "text", value: JSON.stringify({ actions: names }) };
+      }
+      return {
+        type: "content",
+        value: references.map((toolName) => ({
+          type: "custom" as const,
+          providerOptions: {
+            anthropic: { type: "tool-reference", toolName },
+          },
+        })),
+      };
+    },
   });
 
   const caller = assistantCaller(ctx);
@@ -531,9 +581,27 @@ export function buildAssistantTools(
     }
   };
 
+  // The provider is sent the tools in the object's order: the loaded prefix
+  // first, the same on every request.
+  const ordered: ToolSet = options.deferTools
+    ? Object.fromEntries(
+        [...new Set([...alwaysOn, ...Object.keys(tools)])].map((name) => [
+          name,
+          tools[name] as ToolSet[string],
+        ])
+      )
+    : tools;
+
   return {
-    tools,
+    tools: ordered,
     alwaysOn,
+    activeTools: (found) => {
+      if (options.deferTools) return Object.keys(ordered);
+      const added = [...found].filter(
+        (name) => Object.hasOwn(tools, name) && !alwaysOn.includes(name)
+      );
+      return [...alwaysOn, ...added];
+    },
     toolApproval,
     actionOf: (name) => byName.get(name),
   };

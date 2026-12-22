@@ -32,6 +32,7 @@ import { CHARS_PER_TOKEN, estimateUsage } from "./pricing";
 import { resolveProjectSources as defaultResolveProjectSources } from "./project-sources";
 import {
   cacheControlFor,
+  defersTools,
   outputTokenLimitFor,
   type ProviderOptions,
   providerOptionsFor,
@@ -1126,6 +1127,7 @@ async function runClaimedTurn(
       execute: deps.executeTool,
       lastToolProviderOptions: cache,
       strictBudget: strictBudgetFor(runtime.provider),
+      deferTools: defersTools(runtime.provider),
       approvedCalls,
       onFound: (names) => {
         for (const name of names) found.add(name);
@@ -1133,14 +1135,12 @@ async function runClaimedTurn(
     }
   );
   const { tools } = built;
-  const activeTools = () => [
-    ...built.alwaysOn,
-    ...[...found].filter(
-      (name) => Object.hasOwn(tools, name) && !built.alwaysOn.includes(name)
-    ),
-  ];
+  const activeTools = () => built.activeTools(found);
+  // Deferred tools stay out of the model's context, so out of the estimate.
   const toolsChars = JSON.stringify(
-    activeTools().map((name) => [name, tools[name]?.description])
+    activeTools()
+      .filter((name) => !tools[name]?.providerOptions?.anthropic?.deferLoading)
+      .map((name) => [name, tools[name]?.description])
   ).length;
   const instructionsChars = promptCharsOf(instructions);
 

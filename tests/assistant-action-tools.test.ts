@@ -58,6 +58,7 @@ const {
   findActions,
   MAX_FOUND_ACTIONS,
 } = await import("@/lib/assistant/action-tools");
+const { strictBudgetFor } = await import("@/lib/assistant/providers");
 const { listedActions } = await import("@/lib/mcp/tool-access");
 const { createDataTurn, DATA_TOOL_NAMES } = await import(
   "@/lib/assistant/tools/data"
@@ -300,6 +301,158 @@ describe("find_actions", () => {
     expect(result.ok).toBe(true);
     expect(result.data.actions[0]?.tool).toBe("shred_widget");
     expect(found).toContain("shred_widget");
+  });
+});
+
+const modelOutput = async (
+  built: ReturnType<typeof buildAssistantTools>,
+  output: unknown
+) =>
+  built.tools[FIND_ACTIONS]?.toModelOutput?.({
+    toolCallId: "call-1",
+    input: {},
+    output,
+  });
+
+const searched = async (
+  built: ReturnType<typeof buildAssistantTools>,
+  query: string
+) =>
+  built.tools[FIND_ACTIONS]?.execute?.({ query, area: null }, {
+    toolCallId: "call-1",
+    messages: [],
+  } as never);
+
+/** A successful search as find_actions returns it, of these tools. */
+const foundTools = (...names: string[]) => ({
+  ok: true,
+  data: { actions: names.map((tool) => ({ tool })) },
+  meta: { tools: names },
+});
+
+const reference = (toolName: string) => ({
+  type: "custom",
+  providerOptions: { anthropic: { type: "tool-reference", toolName } },
+});
+
+const deferred = (built: ReturnType<typeof buildAssistantTools>) =>
+  Object.keys(built.tools).filter(
+    (name) =>
+      built.tools[name]?.providerOptions?.anthropic?.deferLoading === true
+  );
+
+const strictNames = (built: ReturnType<typeof buildAssistantTools>) =>
+  Object.keys(built.tools).filter((name) => built.tools[name]?.strict);
+
+describe("deferred tools", () => {
+  const build = (
+    options: Parameters<typeof buildAssistantTools>[2] = {},
+    orgRole: AccessScope["orgRole"] = "admin"
+  ) =>
+    buildAssistantTools(ctxFor(orgRole), noRecord, {
+      deferTools: true,
+      ...options,
+    });
+
+  it("defers every tool outside the always-on set, after those in order", () => {
+    const built = build();
+    const names = Object.keys(built.tools);
+    expect(names.slice(0, built.alwaysOn.length)).toEqual(built.alwaysOn);
+    expect(deferred(built)).toEqual(names.slice(built.alwaysOn.length));
+    expect(deferred(built)).toContain("touch_widget");
+  });
+
+  it("offers every tool at every step, whatever was found", () => {
+    const built = build();
+    const before = built.activeTools(new Set());
+    expect(before).toEqual(Object.keys(built.tools));
+    expect(before.slice(0, built.alwaysOn.length)).toEqual(built.alwaysOn);
+    expect(built.activeTools(new Set(["touch_widget"]))).toEqual(before);
+  });
+
+  it("keeps the cache breakpoint on find_actions alone", () => {
+    const cache = { anthropic: { cacheControl: { type: "ephemeral" } } };
+    const built = build({ lastToolProviderOptions: cache });
+    expect(
+      Object.keys(built.tools).filter(
+        (name) => built.tools[name]?.providerOptions?.anthropic?.cacheControl
+      )
+    ).toEqual([FIND_ACTIONS]);
+  });
+
+  it("sends a loaded tool in its place, not deferred and never referenced", async () => {
+    const built = build({ loadedTools: new Set(["touch_widget"]) });
+    expect(deferred(built)).not.toContain("touch_widget");
+    expect(deferred(built)).toContain("poke_widget");
+    expect(Object.keys(built.tools)).toEqual(Object.keys(build().tools));
+    expect(
+      await modelOutput(built, foundTools("touch_widget", "poke_widget"))
+    ).toEqual({ type: "content", value: [reference("poke_widget")] });
+  });
+
+  it("answers a search with references to the deferred tools found", async () => {
+    const built = build();
+    const output = await searched(built, "touch");
+    // The chat and the audit still get the whole result.
+    expect(output).toMatchObject({
+      data: { actions: [{ id: "widget.touch", tool: "touch_widget" }] },
+    });
+    expect(await modelOutput(built, output)).toEqual({
+      type: "content",
+      value: [reference("touch_widget")],
+    });
+  });
+
+  it("says so in text when nothing is found", async () => {
+    const built = build();
+    expect(
+      await modelOutput(built, await searched(built, "zzzz qqqq"))
+    ).toEqual({ type: "text", value: '{"actions":[]}' });
+  });
+
+  it("never references an always-on tool, and names them when only those match", async () => {
+    const built = build();
+    expect(
+      await modelOutput(built, foundTools("get_run", "touch_widget"))
+    ).toEqual({ type: "content", value: [reference("touch_widget")] });
+    expect(
+      await modelOutput(built, foundTools("get_run", "get_issue"))
+    ).toEqual({ type: "text", value: '{"actions":["get_run","get_issue"]}' });
+  });
+
+  it("answers a refused search as error text", async () => {
+    const built = build();
+    const output = await built.tools[FIND_ACTIONS]?.execute?.({}, {
+      toolCallId: "call-1",
+      messages: [],
+    } as never);
+    expect(await modelOutput(built, output)).toMatchObject({
+      type: "error-text",
+    });
+  });
+
+  it("marks no tool strict", () => {
+    const strictBudget = strictBudgetFor("anthropic");
+    expect(strictNames(build({ strictBudget }))).toEqual([]);
+    expect(
+      strictNames(build({ strictBudget, deferTools: false })).length
+    ).toBeGreaterThan(0);
+  });
+
+  it("changes nothing without deferTools", async () => {
+    const built = buildAssistantTools(ctxFor("admin"), noRecord);
+    expect(deferred(built)).toEqual([]);
+    expect(Object.keys(built.tools).at(-1)).toBe(FIND_ACTIONS);
+    expect(built.activeTools(new Set())).toEqual(built.alwaysOn);
+    expect(built.activeTools(new Set(["touch_widget", "gone"]))).toEqual([
+      ...built.alwaysOn,
+      "touch_widget",
+    ]);
+    const output = await searched(built, "touch");
+    expect(await modelOutput(built, output)).toEqual({
+      type: "text",
+      value: JSON.stringify((output as { data: unknown }).data),
+    });
   });
 });
 

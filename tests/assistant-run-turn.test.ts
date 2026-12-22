@@ -331,7 +331,13 @@ const sourceNoteOf = (call: LanguageModelV4CallOptions | undefined) => {
 
 /** The tool definitions of a call, with their provider options. */
 const toolsOf = (call: LanguageModelV4CallOptions | undefined) =>
-  (call?.tools ?? []) as Array<{ name: string; providerOptions?: unknown }>;
+  (call?.tools ?? []) as Array<{
+    name: string;
+    providerOptions?: { anthropic?: { deferLoading?: boolean } };
+  }>;
+
+const isDeferred = (t: ReturnType<typeof toolsOf>[number]) =>
+  t.providerOptions?.anthropic?.deferLoading === true;
 
 // --- fixtures ----------------------------------------------------------------
 
@@ -1293,16 +1299,23 @@ describe("runTurn", () => {
     // The seven Stage 2 tools, the two commit tools, the two draft tools,
     // read_upload, then the nine data tools every role gets; then the
     // always-on writes a QA may do, get_run and find_actions (the cache
-    // breakpoint). Nothing else is sent until find_actions finds it.
-    expect(tools.slice(21).map((t) => t.name)).toEqual([
+    // breakpoint). Everything else is sent deferred, after these.
+    const loaded = tools.filter((t) => !isDeferred(t));
+    expect(tools.slice(0, loaded.length)).toEqual(loaded);
+    expect(loaded.slice(21).map((t) => t.name)).toEqual([
       "create_issue",
       "update_issue",
       "add_issue_comment",
       "get_run",
       "find_actions",
     ]);
-    expect(tools.at(-1)?.providerOptions).toEqual(CACHE);
-    expect(tools.slice(0, -1).some((t) => t.providerOptions)).toBe(false);
+    expect(loaded.at(-1)?.providerOptions).toEqual(CACHE);
+    expect(loaded.slice(0, -1).some((t) => t.providerOptions)).toBe(false);
+    for (const deferredTool of tools.slice(loaded.length)) {
+      expect(deferredTool.providerOptions).toEqual({
+        anthropic: { deferLoading: true },
+      });
+    }
     expect(conversationOf(call)).toEqual([
       {
         role: "user",
@@ -1313,6 +1326,71 @@ describe("runTurn", () => {
       },
     ]);
     expect(sourceNoteOf(call)).toContain("Environment: Dev 1");
+  });
+
+  const searchThenAnswer = (): Step[] => [
+    {
+      toolCalls: [
+        {
+          id: "tu_find",
+          name: "find_actions",
+          input: { query: "query database", area: null },
+        },
+      ],
+      finish: "tool-calls",
+    },
+    { text: ["Halo"], finish: "stop" },
+  ];
+  const systemOf = (call: LanguageModelV4CallOptions | undefined) =>
+    call?.prompt.filter((m) => m.role === "system");
+
+  it("sends Anthropic the same tools and system messages after find_actions", async () => {
+    const { model, calls } = mockModel(searchThenAnswer());
+    await runTurn(MESSAGE_ID, deps(model));
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.tools).toEqual(calls[0]?.tools);
+    expect(systemOf(calls[1])).toEqual(systemOf(calls[0]));
+    // What it found reaches the model as references to the deferred tools.
+    expect(conversationOf(calls[1]).at(-1)).toMatchObject({
+      role: "tool",
+      content: [
+        {
+          toolName: "find_actions",
+          output: {
+            type: "content",
+            value: expect.arrayContaining([
+              {
+                type: "custom",
+                providerOptions: {
+                  anthropic: {
+                    type: "tool-reference",
+                    toolName: "query_database",
+                  },
+                },
+              },
+            ]),
+          },
+        },
+      ],
+    });
+    expect(state.message.status).toBe("done");
+  });
+
+  it("adds the found tools to the next request on the other providers", async () => {
+    const { model, calls } = mockModel(searchThenAnswer());
+    await runTurn(
+      MESSAGE_ID,
+      deps(model, {
+        loadRuntime: async () =>
+          runtime({ provider: "openai" satisfies Provider }),
+      })
+    );
+
+    const names = calls.map((call) => toolsOf(call).map((t) => t.name));
+    expect(names[0]).not.toContain("query_database");
+    expect(names[1]).toContain("query_database");
+    expect(names[1]?.length).toBeGreaterThan(names[0]?.length ?? 0);
   });
 
   it("sends no cache options for a provider without breakpoints", async () => {

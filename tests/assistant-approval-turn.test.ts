@@ -459,8 +459,18 @@ describe("a call that needs the person's approval", () => {
   it("is found with find_actions and callable from the next step", async () => {
     const { calls } = await askToShred();
     expect(toolNames(calls[0])).toContain("find_actions");
-    expect(toolNames(calls[0])).not.toContain("shred_widget");
-    expect(toolNames(calls[1])).toContain("shred_widget");
+    // Anthropic is sent every tool from the start, this one deferred until
+    // find_actions refers to it.
+    expect(calls[0]?.tools).toContainEqual(
+      expect.objectContaining({
+        name: "shred_widget",
+        providerOptions: { anthropic: { deferLoading: true } },
+      })
+    );
+    expect(calls[1]?.tools).toEqual(calls[0]?.tools);
+    expect(JSON.stringify(toolResultsOf(calls[1]))).toContain(
+      '{"type":"tool-reference","toolName":"shred_widget"}'
+    );
   });
 
   it("ends the turn awaiting approval, with the card's part and a pending approval", async () => {

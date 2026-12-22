@@ -157,6 +157,17 @@ export function strictToolLimitFor(provider: Provider): number | null {
   return provider === "anthropic" ? STRICT_TOOL_LIMIT : null;
 }
 
+/**
+ * Whether a request carries every offered tool, the ones not loaded yet
+ * deferred. Anthropic binds each thinking block to the system prompt and the
+ * tools before it, so a list that grows mid-turn makes the next request fail;
+ * no tool is strict then (Anthropic cannot compile that many strict schemas).
+ * The other providers are sent the tools as they are found.
+ */
+export function defersTools(provider: Provider): boolean {
+  return provider === "anthropic";
+}
+
 /** Anthropic's structured-outputs limits across all strict schemas of a request. */
 export const STRICT_TOOL_LIMIT = 20;
 /** Parameters whose type is a union (a nullable field is `anyOf [T, null]`). */

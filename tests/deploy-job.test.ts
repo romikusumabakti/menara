@@ -82,7 +82,7 @@ vi.mock("@/lib/disk/estimates", () => ({
   DEPLOY_NEEDED_BYTES: 2 * 1024 ** 3,
   dockerRootDir: async () => "/var/lib/docker",
 }));
-vi.mock("@/lib/disk/prune", () => ({ pruneDanglingImages: async () => {} }));
+vi.mock("@/lib/disk/prune", () => ({ pruneUnusedImages: async () => {} }));
 
 // The stored variables are faked; the per-dir inputs (managedEnvFileInputs)
 // run for real against the faked repositories, as in the preview.

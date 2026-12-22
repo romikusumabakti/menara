@@ -28,7 +28,7 @@ import { DiskFullError, isDiskFullOutput } from "@/lib/disk/errors";
 import { DEPLOY_NEEDED_BYTES, dockerRootDir } from "@/lib/disk/estimates";
 import { recordMeasuredDisk } from "@/lib/disk/monitor";
 import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
-import { pruneDanglingImages } from "@/lib/disk/prune";
+import { pruneUnusedImages } from "@/lib/disk/prune";
 import { loadServerCredentials } from "@/lib/environments";
 import { updateEnvironmentHealth } from "@/lib/health/repository";
 import { clearStopped } from "@/lib/health/status";
@@ -189,7 +189,7 @@ async function recordClaimedDeployment(
   deploymentId: string,
   runId: string
 ): Promise<DeployJobResult> {
-  // The compose server whose dangling images are pruned once the deploy is
+  // The compose server whose unused images are pruned once the deploy is
   // final; null for artifact targets.
   let pruneOn: SshTarget | null;
   try {
@@ -221,12 +221,12 @@ async function recordClaimedDeployment(
     );
     return { status: "failed" };
   }
-  // The deployment is final and the environment free again. Untagged layers
-  // left by earlier pulls go; tagged images stay for rollback. Best effort:
+  // The deployment is final and the environment free again. Unused images
+  // older than a week go (lib/disk/prune.ts). Best effort:
   // its output or failure only reaches the run log.
   if (pruneOn) {
     const target = pruneOn;
-    await pruneDanglingImages(target, (line) => appendRunOutput(runId, line));
+    await pruneUnusedImages(target, (line) => appendRunOutput(runId, line));
   }
   // The deployment succeeded; a run-row hiccup must not turn that into a
   // failed run.

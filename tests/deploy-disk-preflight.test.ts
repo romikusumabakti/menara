@@ -4,7 +4,7 @@ import { RemoteCommandError } from "@/lib/remote-command-error";
 
 // A deploy checks the deploy dir (and, for compose, Docker's root dir) for
 // 2 GiB free before touching the server; after a successful compose deploy
-// dangling images are pruned, best effort.
+// unused images older than a week are pruned, best effort.
 
 const TARGET_ID = "0197f3a0-1b2c-7def-8000-0123456789c1";
 const ENV_ID = "0197f3a0-1b2c-7def-8000-0123456789c2";
@@ -12,6 +12,7 @@ const SERVER_ID = "0197f3a0-1b2c-7def-8000-0123456789c3";
 const DEPLOYMENT_ID = "0197f3a0-1b2c-7def-8000-0123456789c4";
 const RUN_ID = "0197f3a0-1b2c-7def-8000-0123456789c5";
 const TAG = "origin-kestrel-development-abc1234";
+const PRUNE_COMMAND = 'docker image prune -a -f --filter "until=168h"';
 
 const composeTarget = {
   id: TARGET_ID,
@@ -287,7 +288,7 @@ describe("deploy preflight", () => {
   });
 });
 
-describe("dangling image prune", () => {
+describe("unused image prune", () => {
   it("prunes after a successful compose deploy and logs the output", async () => {
     await expect(handleDeploy(payload)).resolves.toEqual({
       status: "success",
@@ -295,12 +296,12 @@ describe("dangling image prune", () => {
     const pruneAt = commands.findIndex((c) =>
       c.startsWith("docker image prune")
     );
-    expect(commands[pruneAt]).toBe("docker image prune -f");
+    expect(commands[pruneAt]).toBe(PRUNE_COMMAND);
     expect(pruneAt).toBeGreaterThan(commands.findIndex(isScript));
     expect(outputLines()).toContain("Total reclaimed space: 1.2GB");
     // Only once the deployment is final (and the environment free again).
     const pruneCall = ssh.executeRemoteCommand.mock.calls.findIndex(
-      (c) => c[1] === "docker image prune -f"
+      (c) => c[1] === PRUNE_COMMAND
     );
     const pruneOrder =
       ssh.executeRemoteCommand.mock.invocationCallOrder[pruneCall];
@@ -322,7 +323,7 @@ describe("dangling image prune", () => {
     });
     expect(
       outputLines().some((l) =>
-        l.startsWith("⚠ Could not remove dangling Docker images")
+        l.startsWith("⚠ Could not remove unused Docker images")
       )
     ).toBe(true);
     expect(repo.finishDeployment).toHaveBeenCalledWith(

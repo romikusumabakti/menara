@@ -821,6 +821,28 @@ describe("compare_code: files and patch", () => {
     }
   });
 
+  it("keeps every name of a path that two renames name", async () => {
+    const renames = [
+      entry("notes.txt", { status: "renamed", oldPath: "config/.env" }),
+      entry("docs/notes.txt", { status: "renamed", oldPath: "notes.txt" }),
+    ];
+    for (const all of [renames, [...renames].reverse()]) {
+      bitbucket.getDiffstat.mockImplementation(
+        async (_auth, _repo, _target, opts: { path?: string } = {}) =>
+          opts.path ? [entry("notes.txt", { status: "added" })] : all
+      );
+      bitbucket.getDiff.mockResolvedValue({
+        text: section("notes.txt", "+HOST=acme-2"),
+        truncated: false,
+      });
+      const data = await compare({ ...DEV_TO_UAT, path: "api/notes.txt" });
+      expect(data.files).toMatchObject([
+        { path: "api/notes.txt", withheld: true },
+      ]);
+      expect(data.patch).toBe("");
+    }
+  });
+
   it("withholds added and removed files when the renames cannot all be read", async () => {
     // 500 other files fill the unfiltered list: a rename may be past them.
     const other = Array.from({ length: 499 }, (_, i) => entry(`f${i}`));

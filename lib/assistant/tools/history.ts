@@ -394,13 +394,15 @@ const isHiddenPath = (path: string) =>
  * state, and the patch of the files that may be shown. A file is withheld
  * when a path of its diffstat entry or its diff section is withheld or seed
  * SQL, or when it is one of `closed`; its patch gets the rules of every one of
- * those paths. A file with a combined section is listed as truncated.
+ * those paths. `otherNames` adds names of a path that its entry does not tell.
+ * A file with a combined section is listed as truncated.
  */
 export function buildPatch(
   component: string,
   stat: BitbucketDiffstatEntry[],
   diff: { text: string; truncated: boolean },
-  closed: ReadonlySet<string> = new Set()
+  closed: ReadonlySet<string> = new Set(),
+  otherNames: ReadonlyMap<string, ReadonlySet<string>> = new Map()
 ): { files: CommitFile[]; patch: string; withheld: number } {
   const sections = splitDiff(diff.text);
   // A path can be named twice (renamed away, then added again): the section
@@ -421,17 +423,17 @@ export function buildPatch(
       removed: entry.removed,
     };
     const section = sectionOf(entry.path);
-    const paths = [
+    const named = [
       entry.path,
       ...(entry.oldPath ? [entry.oldPath] : []),
-      ...(section?.paths ?? []),
+      ...(otherNames.get(entry.path) ?? []),
     ];
+    const paths = [...named, ...(section?.paths ?? [])];
     if (closed.has(entry.path) || paths.some(isHiddenPath)) {
       withheld++;
       return { ...file, withheld: true };
     }
     // filterPatch does not read the hunks of a combined diff, so none is shown.
-    const named = [entry.path, ...(entry.oldPath ? [entry.oldPath] : [])];
     if (sections.some((s) => s.combined && named.some((p) => s.paths.has(p)))) {
       return { ...file, truncated: true };
     }

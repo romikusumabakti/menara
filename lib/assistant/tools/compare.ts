@@ -136,37 +136,44 @@ const fullHash = async (
 
 /**
  * The changed files under `path`. Filtered by a path, a rename is only an
- * added or a removed file: its other name, which may be a withheld one, is
- * looked up in the unfiltered list. When that list is cut at its limit, a file
- * whose other name was not found may still have one: it is `unchecked`.
+ * added or a removed file: its other names, any of which may be a withheld
+ * one, are looked up in the unfiltered list. When that list is cut at its
+ * limit, a file without another name there may still have one: it is
+ * `unchecked`.
  */
 async function changedFiles(
   auth: BitbucketAuth,
   repo: string,
   target: { from: string; to: string },
   path: string | undefined
-): Promise<{ stat: BitbucketDiffstatEntry[]; unchecked: Set<string> }> {
+): Promise<{
+  stat: BitbucketDiffstatEntry[];
+  unchecked: Set<string>;
+  otherNames: Map<string, Set<string>>;
+}> {
   const unchecked = new Set<string>();
+  const otherNames = new Map<string, Set<string>>();
   const stat = await getDiffstat(auth, repo, target, path ? { path } : {});
   const halfRename = (e: BitbucketDiffstatEntry) =>
     !e.oldPath && (e.status === "added" || e.status === "removed");
-  if (!path || !stat.some(halfRename)) return { stat, unchecked };
+  if (!path || !stat.some(halfRename)) return { stat, unchecked, otherNames };
   const all = await getDiffstat(auth, repo, target);
-  const otherName = new Map<string, string>();
+  // One path can be the new name of one file and the old name of another.
+  const addName = (of: string, name: string) =>
+    otherNames.set(of, (otherNames.get(of) ?? new Set()).add(name));
   for (const { path: to, oldPath } of all) {
     if (!oldPath) continue;
-    otherName.set(to, oldPath);
-    otherName.set(oldPath, to);
+    addName(to, oldPath);
+    addName(oldPath, to);
   }
-  const named = stat.map((entry) => {
-    if (!halfRename(entry)) return entry;
-    // The other name: for a removed file that is the new one, not the old.
-    const oldPath = otherName.get(entry.path);
-    if (oldPath) return { ...entry, oldPath };
-    if (all.length >= MAX_DIFFSTAT_FILES) unchecked.add(entry.path);
-    return entry;
-  });
-  return { stat: named, unchecked };
+  if (all.length >= MAX_DIFFSTAT_FILES) {
+    for (const entry of stat) {
+      if (halfRename(entry) && !otherNames.has(entry.path)) {
+        unchecked.add(entry.path);
+      }
+    }
+  }
+  return { stat, unchecked, otherNames };
 }
 
 /** What the file list or the patch leaves out, for the model to act on. */
@@ -297,7 +304,7 @@ export async function compareCodeTool(
       ]);
       if (fromHash === toHash) return sameCommit(toHash);
       const target = { from: fromHash, to: toHash };
-      const [{ stat, unchecked }, diff] = await Promise.all([
+      const [{ stat, unchecked, otherNames }, diff] = await Promise.all([
         changedFiles(auth, repo, target, path),
         getDiff(auth, repo, target, path ? { path } : {}),
       ]);
@@ -305,7 +312,8 @@ export async function compareCodeTool(
         component,
         stat.slice(0, MAX_COMMIT_FILES),
         diff,
-        unchecked
+        unchecked,
+        otherNames
       );
       const omittedFiles = stat.length - files.length;
       const notes = [

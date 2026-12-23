@@ -90,9 +90,12 @@ What the design defends against:
   rows are not masked. Don't give the DB client access to an environment
   with real participant data. Repository files are sent too, to MCP clients
   as well as the Assistant's provider: each line with a recognized credential
-  is replaced, and `.env` files, keys, keystores, credential files and data
-  dumps are withheld whole. Hosts and user names in the files are sent. See
-  [Known gaps](#known-gaps) for what the filter can miss.
+  is replaced, and some files are withheld whole, such as `.env` files, keys
+  and `.dump` files
+  ([the full list](docs/agents.md#repository-code)). Everything else in the
+  files is sent, hosts, user names and personal data included: emails, NIK, NPWP,
+  phone and card numbers are replaced in commits and patches, not in files.
+  See [Known gaps](#known-gaps) for what the filters can miss.
 - **An AI agent connected over MCP.** Menara is its own OAuth 2.1
   authorization server for agents ([`docs/mcp.md`](docs/mcp.md)). An agent acts for the
   user who approved it, with that user's live permissions (a role change or
@@ -206,6 +209,9 @@ with least-privilege `permissions`.
   patch holds only the changed lines and a few around them, so a value whose
   key is outside the patch can be missed too. Credentials don't belong in a
   repository: keep them in secret variables, and rotate one you find there.
+- Real participant data doesn't belong in a repository either. A `.sql` or
+  `.csv` file with member records is sent as it is, unless it is one of the
+  withheld kinds, and in a patch names and addresses are not replaced.
 - If the connection drops after `run_command` started, the outcome is
   `unknown`: the command may have run.
 - A password-only session can turn on TOTP or register a passkey for its own

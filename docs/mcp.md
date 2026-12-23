@@ -67,9 +67,9 @@ called (see Scopes and step-up below). Earlier tool names keep working.
 
 ### Repository code
 
-Files and patches reach the client with their credential lines replaced;
-`read_file` counts them in `hiddenLines`. Hosts and user names in the files
-are sent, and detection is best effort. `environment` or `branch` (not both)
+Files and patches reach the client with the credential lines Menara recognizes
+replaced (best effort); `read_file` counts them in `hiddenLines`. Hosts, user
+names and personal data in the files are sent. `environment` or `branch` (not both)
 reads another version of the project's code, at most 4 versions per call. See
 [Repository code](agents.md#repository-code).
 

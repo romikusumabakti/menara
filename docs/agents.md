@@ -281,10 +281,18 @@ The code tools (`list_files`, `search_code`, `read_file`, `list_commits`,
 the MCP client:
 
 - A line with a recognized credential is replaced whole, key included; the
-  rest of the file is sent and line numbers stay right. `.env` files, keys,
-  keystores, credential files, data dumps and files that are not text are
-  withheld whole, and so is a file that cannot be filtered safely.
-- Hosts and user names in the files are sent.
+  rest of the file is sent and line numbers stay right.
+- Withheld whole: `.env` files (not `.env.example`, `.env.sample` or
+  `.env.template`) and `.envrc`; private keys and keystores; anything in a
+  `secrets`, `.git` or `node_modules` folder; files named `credentials…` or
+  `secrets…`, except source code; `.dump`, `.bak` and `.sql.gz` files; seed
+  SQL (a `.sql` file with `seed` in its name, or in a folder whose name starts
+  with it) over 1 MiB, in a patch of any size; any file over 5 MiB; files that
+  are not text; and a file that cannot be filtered safely.
+- Every other file is sent, other `.sql` and `.csv` files included. Hosts and
+  user names in them are sent, and so is personal data: emails, NIK, NPWP,
+  phone and card numbers are replaced in commits and patches, not in files.
+  Keep real participant data out of repositories.
 - Detection is best effort, and a patch shows only the changed lines and a few
   around them, so it can miss a short password whose key is outside the patch
   (see [Known gaps](../SECURITY.md#known-gaps)). Keep credentials out of
@@ -297,7 +305,8 @@ most 4 versions per project, its own included; over MCP the limit applies to
 each call. `compare_code` compares one component between two versions, from
 Bitbucket's diff. Its `note` says what was left out, and `identical` is false
 when only a part was compared (an environment can have several deploy targets
-on different commits). The Assistant's answer lists every version it read
+on different commits), or when nothing differs under the `path` it was given:
+the path may not exist in either version. The Assistant's answer lists every version it read
 under Sources.
 
 ### Variables

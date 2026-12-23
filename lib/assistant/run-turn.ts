@@ -61,6 +61,7 @@ import {
 } from "./system-prompt";
 import { generateConversationTitle } from "./title";
 import {
+  AUDIT_TEXT_CHARS,
   capabilityGaps,
   type ToolContext,
   type ToolExecutor,
@@ -657,7 +658,6 @@ const DRAFT_AUDIT_FIELD = {
   propose_brd_draft: { kind: "brd", field: "title" },
   propose_jira_draft: { kind: "jira", field: "summary" },
 } as const;
-const DRAFT_AUDIT_CHARS = 120;
 
 /**
  * The input stored with a tool call in the audit log. A draft tool's input is
@@ -676,7 +676,7 @@ function auditInput(tool: string, input: unknown): Record<string, unknown> {
     return {
       kind: draft.kind,
       [draft.field]:
-        typeof value === "string" ? value.slice(0, DRAFT_AUDIT_CHARS) : null,
+        typeof value === "string" ? value.slice(0, AUDIT_TEXT_CHARS) : null,
     };
   }
   return record ? (maskWriteOnly(tool, record) as typeof record) : { input };

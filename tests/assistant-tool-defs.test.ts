@@ -52,6 +52,7 @@ const buildTools = (...args: Parameters<typeof buildAllTools>) => {
 };
 
 const {
+  AUDIT_TEXT_CHARS,
   capabilityGaps,
   countSchemaParams,
   executeTool,
@@ -1062,6 +1063,25 @@ describe("reading another version", () => {
       });
     }
     expect(calls).toEqual([]);
+  });
+
+  it("caps the version in the audit, read or refused", async () => {
+    const branch = "b".repeat(5000);
+    const label: VersionLabel = { branch, components: [] };
+    versions.snapshots
+      .mockResolvedValueOnce({ ok: false, error: "Invalid branch name." })
+      .mockResolvedValueOnce({ ok: true, value: UAT_SNAPS, label });
+    for (const ok of [false, true]) {
+      const result = await executeTool(
+        "list_files",
+        { glob: "**", branch },
+        ctx
+      );
+      expect(result).toMatchObject({
+        ok,
+        meta: { version: "b".repeat(AUDIT_TEXT_CHARS) },
+      });
+    }
   });
 
   it("says when the component asked for is not in that version", async () => {

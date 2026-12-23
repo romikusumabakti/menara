@@ -1902,6 +1902,7 @@ describe("filterFile: forms only a file with a credential hides", () => {
     ["a.ts", 'await page.getByLabel("Password").fill("hunter2x");'],
     ["a.ts", 'await page.fill("#password", user.a ?? "hunter2x");'],
     ["a.py", 'requests.get(url, auth=("acme", "hunter2x"))'],
+    ["a.py", "auth = ('acme', 'hunter2x')"],
     ["A.java", 'given().auth().basic("acme", "hunter2x")'],
     ["A.java", 'headers.setBasicAuth("acme", "hunter2x");'],
     ["A.java", 'headers.setBasicAuth(user, "hunter2x");'],
@@ -1916,6 +1917,11 @@ describe("filterFile: forms only a file with a credential hides", () => {
     ["a.sh", "bcp a.b out f -S db -U sa -Phunter2x"],
     ["a.yml", 'test: ["CMD", "valkey-cli", "-a", "hunter2x", "ping"]'],
     ["a.sh", "redis-cli -h db -a hunter2x ping"],
+    [
+      "a.yml",
+      'test: ["CMD", "mysqladmin", "ping", "-h", "db", "-uroot", "-phunter2x"]',
+    ],
+    ["a.yml", "test: ['CMD', 'mariadb-admin', 'ping', '-phunterpass']"],
     ["a.sh", 'echo "hunter2x" | docker login -u ci --password-stdin reg'],
     [
       "a.sh",
@@ -1961,6 +1967,50 @@ describe("filterFile: forms only a file with a credential hides", () => {
       [2],
     ],
     ["a.tf", ['variable "db_password" { default = "hunterpass" }'], [0]],
+    ["a.sh", ["sqlcmd -S db \\", "  -U sa \\", "  -P hunter2x"], [2]],
+    [
+      "a.sh",
+      ["mysqldump -h db \\", "  -u acme \\", "  -phunterword \\", "  acme"],
+      [2],
+    ],
+    ["a.md", ["redis-cli -h db \\", "-a hunterpass \\", "ping"], [1]],
+    [
+      "a.sh",
+      ['echo "hunter2x" | \\', "  docker login -u ci --password-stdin reg"],
+      [0],
+    ],
+    [
+      "a.sh",
+      [`mysql ${"-v \\\n".repeat(40)}`, "  -phunter2x"].join("").split("\n"),
+      [40],
+    ],
+    [
+      "a.ts",
+      [
+        "a = {",
+        "  password:",
+        "    env.DB_PASSWORD ??",
+        '    "hunter2x",',
+        "}",
+      ],
+      [3],
+    ],
+    [
+      "a.ts",
+      ["const password = env.DB_PASSWORD", '  || "hunterpass";', "z"],
+      [1],
+    ],
+    ["a.ts", ["config.setPassword(", '  "hunter2x"', ");"], [1]],
+    [
+      "a.ts",
+      ["  DB_PASSWORD: z", "    .string()", '    .default("hunter2x"),'],
+      [2],
+    ],
+    [
+      "A.kt",
+      ['val password = System.getenv("A")', '    ?: "hunter2x"', "z"],
+      [1],
+    ],
   ])("%s: %j", (path, lines, hidden) => {
     leaks(path, lines, hidden);
   });
@@ -1982,6 +2032,16 @@ describe("filterFile: forms only a file with a credential hides", () => {
     ["a.sh", "echo done | tee log"],
     ["a.yml", "args:\n  - --password\n  - $(DB_PASSWORD)"],
     ["a.yml", "args:\n  - --password\n  - --port"],
+    ["a.yml", 'test: ["CMD", "mysql", "-uroot", "-p$DB_PASSWORD"]'],
+    ["a.yml", 'command: ["mysql", "-p", "-h", "db"]'],
+    ["a.sh", 'sqlcmd -S db \\\n  -U sa \\\n  -P "$SA_PASSWORD"'],
+    ["a.sh", "docker login reg && \\\n  docker run \\\n  -p 8080:80 acme"],
+    ["a.sh", "mysql -h db\ndocker run \\\n  -phunter2x"],
+    ["a.ts", 'a = {\n  password: b,\n  name: "acme-1a",\n}'],
+    ["a.ts", 'setPassword(b);\nlog("acme-1a");'],
+    ["A.java", 'String a = b + "?token=" + token\n  + "&type=a1";'],
+    ["a.ts", 'switch (a) {\n  case TOKEN:\n    b = "acme-1a";\n}'],
+    ["a.ts", 'const token = a\n  .b()\n  .c()\n  .d("acme-1a");'],
     ["a.tf", 'variable "db_host" {\n  default = "db1.example.com"\n}'],
     ["a.tf", 'variable "db_password" {\n  type = string\n}\nx = "a1b2c3"'],
   ])("%s keeps %j", (path, line) => {
@@ -2221,6 +2281,8 @@ describe("filterFile: a hidden value on other lines", () => {
     ["a.yml", ["a: db;hunter2x;x", "password: hunter2x", "a: hunter2"]],
     ["a.yml", ["password: hunter2x", "url: x://db/a?b=c&d=hunter2x&e=f"]],
     ["a.yml", ["password: hunter2x", 'x: ["-a", "hunter2x"]', "y: hunter2 xy"]],
+    ["a.sh", ["password=hunter2x", "7z x -phunter2x a.7z", "x -bhunter2 y"]],
+    ["a.yml", ["password: hunter2x", 'x: ["-Phunter2x"]', "y: '-whunter2x'"]],
     ["a.yml", ["url: x://acme:hunter2x@db/a", "mongo -p hunter2x", "x: db"]],
     ["a.yml", ["password:", "  hunter2x", "x: hunter2x"]],
     ["a.md", ["    c_url -u acme:hunter2x example.com", "- acme / hunter2x"]],
@@ -2298,6 +2360,21 @@ describe("filterFile: a hidden value on other lines", () => {
       1
     ) as string[];
     expect(line).toBe(second);
+  });
+
+  it.each([
+    'password: "Pa$$w0rd1"',
+    "password: Pa$$w0rd1",
+    "password: $$w0rd12",
+    "password: Pa$w0rd1",
+  ])("follows the dollar signs of %s", (line) => {
+    const lines = [line, `x: ${line.replace(/^\S+ |"/g, "")} y`, "x: Pa"];
+    expect(filtered("a.yml", lines)).toEqual(hiding(lines, [0, 1]));
+  });
+
+  it("does not follow a reference with an escaped dollar sign", () => {
+    const lines = ["password: $$DB_PASSWORD_1", "x: $$DB_PASSWORD_1"];
+    expect(filtered("a.yml", lines)[1]).toBe(lines[1]);
   });
 
   it("reads thousands of values in about one pass", () => {

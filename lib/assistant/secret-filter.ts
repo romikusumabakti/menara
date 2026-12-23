@@ -1534,6 +1534,14 @@ function hasRandomWord(line: string, hit: boolean): boolean {
   return false;
 }
 
+/** Commands with a password, which the first group captures. */
+const COMMANDS: readonly RegExp[] = [
+  /\bsshpass\s+-p[ \t]*["']?([^\s"'$][^\s"']{0,200})/,
+  /\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^|;]{0,200}(?:\s|["'](?!-p["']))-p["']?([^\s"'$][^\s"']{0,200})/,
+  /\blogin\b[^|;]{0,200}\s-p[ \t]*["']?([^\s"'$-][^\s"']{0,200})/,
+  /:([^\s:]{1,200})["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd\b/,
+];
+
 /** Credentials that no name announces: a scheme, an address, an option. */
 const SHAPES: readonly RegExp[] = [
   /\b(?:Bearer|Basic)[ \t]+(?=[A-Za-z._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{8,}/i,
@@ -1541,16 +1549,13 @@ const SHAPES: readonly RegExp[] = [
   /:\/\/[^\s:/@"'<>]{1,100}:(?![${<]|\d{1,5}\/)[^\s@"'<>]{2,200}@/,
   /:thin:[\w$]{1,64}\/(?![${<])[^\s@/]{1,200}@/i,
   /\bidentified\s+by\s+["'][^"']/i,
-  /\bsshpass\s+-p[ \t]*["']?[^\s"'$]/,
-  /\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^|;]{0,200}\s-p["']?[^\s"'$]/,
-  /\blogin\b[^|;]{0,200}\s-p[ \t]*["']?[^\s"'$-]/,
-  /:[^\s:]{1,200}["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd\b/,
+  ...COMMANDS,
 ];
 
 /** `-u user:password` of any command, or the user and group of `docker run`. */
 const USER_OPTION =
   /(?:^|\s)-u[ \t]*["']?[A-Za-z_][^\s:"'$]{0,64}:(?!\$)[^\s"']{3}/;
-/** The passwords in commands and calls, which the first group captures. */
+/** Commands whose option may also be given a reference or another option. */
 const VALUE_SHAPES: readonly RegExp[] = [
   /\b(?:sqlcmd|SQLCMD|bcp)\b[^|;]{0,200}[\s"']-P[\\"',\s]{0,6}([^\s"'\\-][^\s"'\\]{0,200})/,
   /\b(?:redis|valkey)-cli\b[^|;]{0,200}[\s"']-a[\\"',\s]{1,6}([^\s"'\\-][^\s"'\\]{0,200})/,
@@ -1558,22 +1563,59 @@ const VALUE_SHAPES: readonly RegExp[] = [
 ];
 /** The user and password of HTTP basic authentication, given to a call. */
 const BASIC_AUTH =
-  /(?:\bauth=|\bbasic|BasicAuth|\bUsernamePassword\w{0,40})\([^(),]{1,100},[ \t]*(?:[bfru]{1,2}(?=["']))?["']([^"']{6,200})["']/;
+  /(?:\bauth[ \t]{0,4}=[ \t]{0,4}|\bbasic|BasicAuth|\bUsernamePassword\w{0,40})\([^(),]{1,100},[ \t]*(?:[bfru]{1,2}(?=["']))?["']([^"']{6,200})["']/;
+
+/** The password in what a shape captured: its last word, not a reference. */
+const passwordIn = (captured: string) =>
+  captured
+    .replace(FILLED_IN, " ")
+    .replace(/%\w|\\\w|["'\\]/g, " ")
+    .split(/\s+/)
+    .findLast((word) => /\w/.test(word) && !word.startsWith("-"));
 
 /** The passwords that a shape on the line gives away. */
 function shapeValues(line: string): string[] {
   const values: string[] = [];
   for (const shape of VALUE_SHAPES) {
-    const words = (shape.exec(line)?.[1] ?? "")
-      .replace(FILLED_IN, " ")
-      .replace(/%\w|\\\w|["'\\]/g, " ")
-      .split(/\s+/);
-    const value = words.findLast((w) => /\w/.test(w) && !w.startsWith("-"));
+    const value = passwordIn(shape.exec(line)?.[1] ?? "");
     if (value) values.push(value);
   }
   const password = BASIC_AUTH.exec(line)?.[1] ?? "";
   if (isCodeSecretValue(password)) values.push(password);
   return values;
+}
+
+const WRAPPED_COMMANDS = [...COMMANDS, ...VALUE_SHAPES].map(
+  (shape) => new RegExp(shape, "dg")
+);
+
+/** The passwords in commands that a `\` continues on the next lines. */
+function hideWrappedCommands(lines: string[], { hide, collect }: Found): void {
+  let command = "";
+  /** Where each line of the command ends in it. */
+  let ends: number[] = [];
+  lines.forEach((line, i) => {
+    const goesOn = endsWithBackslash(line) && i < lines.length - 1;
+    if (!goesOn && ends.length === 0) return;
+    command += `${(goesOn ? line.slice(0, -1) : line).trim()} `;
+    ends.push(command.length);
+    if (goesOn) return;
+    // The shapes end at a `;`, and so at an `&&` between two commands.
+    const text = command.replaceAll("&&", "; ");
+    for (const shape of WRAPPED_COMMANDS) {
+      let n = 0;
+      for (const { 1: captured = "", indices } of text.matchAll(shape)) {
+        const value = passwordIn(captured);
+        if (!value) continue;
+        const end = indices?.[1]?.[1] ?? 0;
+        while ((ends[n] ?? end) < end) n++;
+        hide(i + 1 - ends.length + n);
+        collect(value);
+      }
+    }
+    command = "";
+    ends = [];
+  });
 }
 
 /**
@@ -1715,7 +1757,7 @@ const FALLBACK = /(?:\|\||\?\?|\?:|\bor)[ \t]*[A-Za-z@]{0,2}$/;
 function laterLiterals(
   line: string,
   pieces: Piece[]
-): { value: string; own: boolean }[] {
+): { at: number; value: string; own: boolean }[] {
   let from = line.length;
   for (const a of assignments(line, isStrongKey)) {
     // Also `field("password").fill("…")`, `$("#password").val("…")`.
@@ -1727,7 +1769,7 @@ function laterLiterals(
     from = a.at;
     break;
   }
-  const values: { value: string; own: boolean }[] = [];
+  const values: { at: number; value: string; own: boolean }[] = [];
   // Where the value of an argument like `"DB_PASSWORD", ` may start.
   let next = -1;
   for (const { at, text, string } of pieces) {
@@ -1745,10 +1787,54 @@ function laterLiterals(
       const before = line.slice(Math.max(0, at - 60), at);
       const other = OTHER_NAME.exec(before)?.[1] ?? "value";
       const own = isStrongKey(other) || VALUE_WORD.test(other);
-      values.push({ value, own });
+      values.push({ at, value, own });
     }
   }
   return values;
+}
+
+/** The end of a line whose value stands below: `a ??`, `set(`, `password:`. */
+const GOES_ON =
+  /(?:\|\||\?\??|[=([]|\bor|(?:^|[{,])\s*["'`]?[\w.-]+["'`]?\s*:)$/;
+/**
+ * The start of a line that goes on with the one above: `?? a`, `.b()`. Not a
+ * `+`: `hideJoinedLiterals` follows those.
+ */
+const GOES_ON_ABOVE = /^(?:\|\||\?|:|or\b|\.(?!\.))/;
+/** On how many more lines an expression is read. */
+const MAX_WRAPPED_LINES = 2;
+
+/**
+ * `laterLiterals` of the expression that starts on line `i`, on the lines
+ * below it, as far as it plainly goes on there.
+ */
+function wrappedLiterals(
+  lines: string[],
+  pieces: Piece[][],
+  i: number,
+  starts?: ReadonlySet<number>
+): { line: number; value: string; own: boolean }[] {
+  let text = lines[i] ?? "";
+  let last = i;
+  const begins = [0];
+  const all = [...(pieces[i] ?? [])];
+  while (last < i + MAX_WRAPPED_LINES && last + 1 < lines.length) {
+    const next = lines[last + 1] ?? "";
+    const goesOn =
+      GOES_ON.test((lines[last] ?? "").trim()) ||
+      GOES_ON_ABOVE.test(next.trim());
+    if (!goesOn || starts?.has(last + 1)) break;
+    last++;
+    const begin = text.length + 1;
+    begins.push(begin);
+    text += ` ${next}`;
+    for (const p of pieces[last] ?? []) all.push({ ...p, at: p.at + begin });
+  }
+  if (last === i) return [];
+  return laterLiterals(text, all).flatMap(({ at, value, own }) => {
+    const line = begins.findLastIndex((begin) => begin <= at);
+    return line > 0 ? [{ line: i + line, value, own }] : [];
+  });
 }
 
 const isSecretText = (text: string) =>
@@ -1914,6 +2000,7 @@ function hideStrictly(
     for (const value of valuesAlone(lines[i] ?? "")) found.collect(value);
   };
   const reader = code ? new CodeReader(path) : null;
+  const read: Piece[][] = [];
   lines.forEach((line, i) => {
     // The short last line of a wrapped key, below a full one.
     const wrapped =
@@ -1921,6 +2008,7 @@ function hideStrictly(
       /^\s*[A-Za-z0-9+/]+={0,2}\s*$/.test(line);
     if (starts?.has(i)) reader?.reset();
     const pieces = reader?.read(line);
+    if (pieces) read.push(pieces);
     if (
       pieces ? isStrictCode(line, pieces, hit) : isStrictLine(line, false, true)
     ) {
@@ -1932,6 +2020,13 @@ function hideStrictly(
       if (own) found.collect(value);
     }
   });
+  read.forEach((_pieces, i) => {
+    for (const later of wrappedLiterals(lines, read, i, starts)) {
+      hide(later.line);
+      if (later.own) found.collect(later.value);
+    }
+  });
+  hideWrappedCommands(lines, found);
   if (hit) hideJoinedLiterals(lines, code, true, hideValue, work);
   if (code) return;
   new SplitValues(path, lines, true, hideValue, work).run();
@@ -1951,7 +2046,7 @@ function valuesAlone(line: string): string[] {
 }
 
 const OPTION_PASSWORD =
-  /(?:\s-u[ \t]*["']?[^\s:"']{1,64}:|\s-p[ \t]*["']?|\bidentified by ["'])([^\s"']{6,200})/gi;
+  /(?:\s-u[ \t]*["']?[^\s:"']{1,64}:|[\s"']-p[ \t]*["']?|\bidentified by ["'])([^\s"']{6,200})/gi;
 
 /** The values that a hidden line gives to its secret names. */
 function valuesOnLine(line: string): string[] {
@@ -1987,6 +2082,9 @@ function valuesOnLine(line: string): string[] {
 const NAMED_LIKE =
   /^(?:(?:[Ss][Hh][Aa]|[Bb]ase|[Uu][Tt][Ff]|[Aa][Ee][Ss]|[Oo][Aa]uth)[-_]?\d+(?:mb\d)?$|[A-Z]{2,10}-\d{1,5}$|\w+\(\d|--)/;
 
+/** `Pa$$w0rd1`: a dollar sign within a word, not before `$NAME`. */
+const DOLLAR_IN_WORD = /\w\$\$|[\w$]\$[a-z]/;
+
 /**
  * Whether other lines with this value repeat the credential: at least six
  * characters, letters with a digit or symbol. A plain word (`postgres`) or a
@@ -1995,9 +2093,10 @@ const NAMED_LIKE =
 const isDistinct = (value: string) => {
   // Without what refers to another value: `%NAME%`, `$(command)`, `@Name`.
   const own = value.replace(FILLED_IN, "").replace(/^(?:\$\(|[@{]+)/, "");
+  const literal = DOLLAR_LITERAL.test(value) || DOLLAR_IN_WORD.test(value);
   return (
     value.length <= MAX_REPEATED &&
-    looksLikeCredential(DOLLAR_LITERAL.test(value) ? value : own) &&
+    looksLikeCredential(literal ? value : own) &&
     !isLabel(value) &&
     !VERSION.test(value) &&
     !NAMED_LIKE.test(value)
@@ -2007,6 +2106,9 @@ const isDistinct = (value: string) => {
 const MAX_REPEATED = 1000;
 const PLACES = MAX_REPEATED + 1;
 const WORD = /[\p{L}\p{N}]+/gu;
+
+/** Letters right before a value that are none of it: `\nx`, `-px`. */
+const GLUED = /\\[nrt]|(?<![\w-])-[pPaw]/g;
 
 type Found = { hide: Hide; collect: (value: string) => void };
 
@@ -2044,10 +2146,10 @@ class Findings implements Found {
     for (let i = from; i < lines.length; i++) {
       if (this.lines.has(i)) continue;
       const line = lines[i] ?? "";
+      const apart = line.replace(GLUED, " ");
       if (
         this.holdsValue(line, work) ||
-        (line.includes("\\") &&
-          this.holdsValue(line.replace(/\\[nrt]/g, " "), work))
+        (apart !== line && this.holdsValue(apart, work))
       ) {
         this.hide(i);
       }

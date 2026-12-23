@@ -2,8 +2,12 @@
 import { describe, expect, it } from "vitest";
 import {
   containsSecret,
+  FILTER_VERSION,
   fileKind,
   fileVerdict,
+  filterFile,
+  filterPatch,
+  isSeedSqlPath,
   isWithheldPath,
   REDACTED_LINE,
   redactSecretLines,
@@ -407,5 +411,667 @@ describe("redactSecretLines", () => {
     const result = redactSecretLines(text);
     expect(result.redacted).toBe(0);
     expect(result.text).toBe(text);
+  });
+});
+
+/** The filtered lines, or "withheld". */
+function filtered(path: string, lines: string[]): string[] | "withheld" {
+  const result = filterFile(path, lines.join("\n"));
+  return result.verdict === "withheld" ? "withheld" : result.text.split("\n");
+}
+
+/** `lines` with those at `hidden` (0-based) replaced. */
+const hiding = (lines: string[], hidden: number[]) =>
+  lines.map((line, i) => (hidden.includes(i) ? REDACTED_LINE : line));
+
+// Assembled at run time, so that no scanner reads them as real tokens.
+const RANDOM_40 = ["q7RtZ2mK9xWb", "4LpV8sHd3NcY", "6JgF1aTe5UoQ", "0iXr"].join(
+  ""
+);
+const KEY_BODY = ["MIIEowIBAAKCAQEAu1SU1LfVLPHC", "ozMxH2Mo4lgOEePzNm0t"].join(
+  ""
+);
+const BEGIN_KEY = `-----BEGIN RSA ${"PRIVATE"} KEY-----`;
+const END_KEY = `-----END RSA ${"PRIVATE"} KEY-----`;
+
+describe("filterFile: credential lines per format", () => {
+  it.each<[string, string[], number[]]>([
+    [
+      "config/application.yml",
+      [
+        "spring:",
+        "  datasource:",
+        "    url: jdbc:postgresql://db.example.com:5432/acme",
+        "    username: acme_app",
+        "    password: hunter2hunter2",
+        "  jpa:",
+        "    show-sql: false",
+      ],
+      [4],
+    ],
+    [
+      "config/application.properties",
+      [
+        "server.port=8080",
+        "spring.datasource.password=hunter2hunter2",
+        "spring.datasource.username=acme_app",
+      ],
+      [1],
+    ],
+    [
+      "beans.xml",
+      [
+        "<beans>",
+        '  <property name="username" value="acme_app"/>',
+        '  <property name="password" value="hunter2hunter2"/>',
+        "</beans>",
+      ],
+      [2],
+    ],
+    [
+      "appsettings.json",
+      [
+        "{",
+        '  "host": "db.example.com",',
+        '  "password": "hunter2hunter2",',
+        '  "port": 5432',
+        "}",
+      ],
+      [2],
+    ],
+    [
+      "nginx.conf",
+      [
+        "location /api {",
+        "  proxy_pass https://acme:hunter2hunter2@api.example.com;",
+        "  proxy_read_timeout 60s;",
+        "}",
+      ],
+      [1],
+    ],
+    [
+      "deploy.sh",
+      [
+        "#!/bin/sh",
+        "export DB_PASSWORD=hunter2hunter2",
+        "exec ./run --port 80",
+      ],
+      [1],
+    ],
+    [
+      "build.gradle",
+      [
+        "repositories {",
+        "  maven {",
+        "    url 'https://repo.example.com/maven'",
+        "    credentials { password = 'hunter2hunter2' }",
+        "  }",
+        "}",
+      ],
+      [3],
+    ],
+    [
+      "Jenkinsfile",
+      [
+        "pipeline {",
+        "  environment {",
+        "    API_TOKEN = 'hunter2hunter2'",
+        "    REGION = 'eu-1'",
+        "  }",
+        "}",
+      ],
+      [2],
+    ],
+    [
+      "docs/setup.md",
+      [
+        "# Setup",
+        "",
+        "Sign in with password: hunter2hunter2",
+        "",
+        "Then deploy.",
+      ],
+      [2],
+    ],
+    [
+      ".env.example",
+      ["PORT=3000", "DB_PASSWORD=hunter2hunter2", "DB_USER=acme"],
+      [1],
+    ],
+  ])("%s", (path, lines, hidden) => {
+    expect(filtered(path, lines)).toEqual(hiding(lines, hidden));
+    const result = filterFile(path, lines.join("\n"));
+    expect(result).toMatchObject({ redacted: hidden.length });
+  });
+
+  it("keeps a clean file byte for byte", () => {
+    const text = "a: 1\r\n\r\nb: ${B}\n\n";
+    expect(filterFile("a.yml", text)).toEqual({
+      verdict: "allowed",
+      text,
+      redacted: 0,
+    });
+  });
+
+  it("hides every line of a private key block", () => {
+    const lines = [
+      "# key",
+      BEGIN_KEY,
+      KEY_BODY,
+      KEY_BODY,
+      "Ab3=",
+      END_KEY,
+      "x",
+    ];
+    expect(filtered("notes.txt", lines)).toEqual(
+      hiding(lines, [1, 2, 3, 4, 5])
+    );
+    const cut = lines.slice(0, 4);
+    expect(filtered("notes.txt", cut)).toEqual(hiding(cut, [1, 2, 3]));
+  });
+
+  it("hides a PGP private key block", () => {
+    const lines = [
+      `-----BEGIN PGP ${"PRIVATE"} KEY BLOCK-----`,
+      "",
+      "lQOYBF",
+      `-----END PGP ${"PRIVATE"} KEY BLOCK-----`,
+      "x",
+    ];
+    expect(filtered("notes.txt", lines)).toEqual(hiding(lines, [0, 1, 2, 3]));
+  });
+
+  it("keeps Windows line endings and a missing final newline", () => {
+    expect(
+      filterFile("a.properties", "a=1\r\npassword=hunter2hunter2\r\nb=2")
+    ).toEqual({
+      verdict: "allowed",
+      text: `a=1\r\n${REDACTED_LINE}\r\nb=2`,
+      redacted: 1,
+    });
+    expect(filterFile("a.properties", "a=1\npassword=hunter2hunter2")).toEqual({
+      verdict: "allowed",
+      text: `a=1\n${REDACTED_LINE}`,
+      redacted: 1,
+    });
+  });
+
+  it("reads a minified JSON with a credential as one hidden line", () => {
+    expect(
+      filterFile("a.json", '{"host":"x","password":"hunter2hunter2","port":1}')
+    ).toEqual({ verdict: "allowed", text: REDACTED_LINE, redacted: 1 });
+  });
+
+  it("hides a very long line with a secret-like key unread", () => {
+    const long = `${"a ".repeat(10_001)}password of the day`;
+    expect(filtered("a.txt", ["x", long])).toEqual(["x", REDACTED_LINE]);
+    expect(filtered("a.txt", ["x", "a ".repeat(10_001)])).toHaveLength(2);
+  });
+
+  it("keeps references and hides their literal defaults", () => {
+    const lines = [
+      "password: ${DB_PASSWORD}",
+      "password: ${DB_PASSWORD:changeme}",
+    ];
+    expect(filtered("a.yml", lines)).toEqual(hiding(lines, [1]));
+  });
+
+  it("matches code files with the code rules", () => {
+    const lines = [
+      "const token = request.getToken();",
+      'const password = "hunter2hunter2";',
+      "return login(token, password);",
+    ];
+    expect(filtered("src/a.ts", lines)).toEqual(hiding(lines, [1]));
+    const go = ['password := "hunter2hunter2"', "x := 1"];
+    expect(filtered("a.go", go)).toEqual(hiding(go, [0]));
+  });
+});
+
+describe("filterFile: values on another line than their key", () => {
+  it.each<[string, string, string[], number[]]>([
+    [
+      "block scalar |",
+      "a.yml",
+      ["db:", "  password: |", "    hunter2", "", "    ab", "  port: 1"],
+      [2, 4],
+    ],
+    [
+      "block scalar >-",
+      "a.yml",
+      ["- password: >- # note", "    hunter2", "  port: 1"],
+      [1],
+    ],
+    [
+      "block scalar of references",
+      "a.yml",
+      ["password: |", "  ${{ vars.PW }}", "port: 1"],
+      [],
+    ],
+    ["plain value below", "a.yml", ["password:", "  hunter2", "port: 1"], [1]],
+    [
+      "prose list below",
+      "a.md",
+      ["- the token:", "  - `issuer` is the server", "  - `hunter2`"],
+      [2],
+    ],
+    ["list below", "a.yml", ["token:", "- hunter2", "port: 1"], [1]],
+    [
+      "nested mapping",
+      "a.yml",
+      ["token:", "  ttl: 3600", "  issuer: acme", "port: 1"],
+      [],
+    ],
+    [
+      "nested value",
+      "a.json",
+      ['"password": {', '  "type": "text",', '  "value": "hunter2"', "}"],
+      [2],
+    ],
+    [
+      "quoted value over lines",
+      "a.yml",
+      ['password: "hun', '  ter2"', "port: 1"],
+      [0, 1],
+    ],
+    [
+      "plain value over lines",
+      "a.yml",
+      ["password: hunter2", "  hunter2", "port: 1"],
+      [0, 1],
+    ],
+    [
+      "properties continuation",
+      "a.properties",
+      ["app.password=\\", "  hunter2\\", "  hunter2", "port=1"],
+      [1, 2],
+    ],
+    [
+      "shell option continuation",
+      "run.sh",
+      ["run --password \\", "  hunter2 \\", "  --port 80"],
+      [1],
+    ],
+    [
+      "name then value",
+      "a.yml",
+      [
+        "env:",
+        "  - name: DB_PASSWORD",
+        "    value: hunter2hunter2",
+        "  - name: DB_HOST",
+        "    value: db.example.com",
+      ],
+      [2],
+    ],
+    [
+      "value then name",
+      "a.yml",
+      [
+        "env:",
+        "  - value: db.example.com",
+        "    name: DB_HOST",
+        "  - value: hunter2hunter2",
+        "    name: DB_PASSWORD",
+      ],
+      [3],
+    ],
+    [
+      "name, then something else, then a block value",
+      "a.yml",
+      [
+        "- name: DB_PASSWORD",
+        "  required: true",
+        "  value: |",
+        "    hunter2",
+        "- name: X",
+      ],
+      [3],
+    ],
+    [
+      "name with a reference",
+      "a.yml",
+      [
+        "- name: DB_PASSWORD",
+        "  value: ${DB_PASSWORD}",
+        "- name: API_TOKEN",
+        "  valueFrom:",
+        "    secretKeyRef:",
+      ],
+      [],
+    ],
+    [
+      "JSON pair",
+      "a.json",
+      [
+        "{",
+        '  "name": "DB_PASSWORD",',
+        '  "value": "hunter2hunter2"',
+        "}, {",
+        '  "name": "DB_HOST",',
+        '  "value": "db.example.com"',
+        "}",
+      ],
+      [2],
+    ],
+    [
+      "pair on one line",
+      "a.yml",
+      ["- { name: DB_PASSWORD, value: hunter2 }", "- { name: A, value: b }"],
+      [0],
+    ],
+    [
+      "XML pair",
+      "a.xml",
+      [
+        "<property>",
+        "  <name>db.password</name>",
+        "  <value>hunter2</value>",
+        "</property>",
+      ],
+      [2],
+    ],
+    [
+      "XML element over lines",
+      "a.xml",
+      ["<password>", "  hunter2", "</password>", "<port>1</port>"],
+      [1],
+    ],
+  ])("%s", (_name, path, lines, hidden) => {
+    expect(filtered(path, lines)).toEqual(hiding(lines, hidden));
+  });
+
+  it("does not apply to code files", () => {
+    const lines = ["type A = {", "  password:", "    string;", "}"];
+    expect(filtered("a.ts", lines)).toEqual(lines);
+  });
+});
+
+describe("filterFile: strict pass", () => {
+  const TRIGGER = "password: hunter2hunter2";
+
+  it.each([
+    ["a.yml", "passphrase: correcthorse"],
+    ["a.yml", 'passphrase: "correct horse battery"'],
+    ["a.yml", "signature-key: abcdefgh"],
+    ["a.yml", "credential: abcdefgh"],
+    ["a.yml", "password-salt: abcdefgh"],
+    ["a.yml", "auth: acme:hunter2"],
+    ["a.yml", `anything: ${RANDOM_40}`],
+    ["a.yml", `command: run ${RANDOM_40} now`],
+    ["a.yml", "url: redis://:hunter2@cache.example.com"],
+    ["a.yml", "userpass: abcdefgh"],
+    ["a.md", "**Password:** hunter2"],
+    ["a.md", "| Password | hunter2 |"],
+    ["a.md", "Kata sandi: hunter2"],
+    ["a.md", 'curl -d "{\\"password\\": \\"hunter2\\"}" example.com'],
+    ["a.sh", "login --password hunter2"],
+    ["a.sh", "curl -u acme:hunter2 https://example.com"],
+    ["a.sh", "sshpass -p hunter2 ssh acme@example.com"],
+    ["a.conf", "requirepass hunter2"],
+    ["a.conf", 'proxy_set_header Authorization "Basic YWNtZTpodW50ZXIy";'],
+    ["a.xml", "<password><![CDATA[hunter2]]></password>"],
+    ["a.xml", '<add key="DbPassword" value="hunter2"/>'],
+    ["a.sql", "ALTER USER acme WITH PASSWORD 'hunter2';"],
+    ["a.sql", "CREATE USER acme IDENTIFIED BY 'hunter2';"],
+  ])("%s hides %s next to another credential", (path, line) => {
+    expect(filtered(path, [TRIGGER, line, "z"])).toEqual([
+      REDACTED_LINE,
+      REDACTED_LINE,
+      "z",
+    ]);
+  });
+
+  it.each([
+    ["passphrase: correcthorse"],
+    ["signature-key: abcdefgh"],
+    [`anything: ${RANDOM_40}`],
+  ])("keeps %s in a file without another credential", (line) => {
+    expect(filtered("a.yml", [line, "z"])).toEqual([line, "z"]);
+  });
+
+  it.each([
+    ["package-lock.json", `"integrity": "sha512-${RANDOM_40}${RANDOM_40}=="`],
+    ["a.yml", `image: acme/app@sha256:${"0a1b2c3d".repeat(8)}`],
+    [
+      "a.yml",
+      "class: com.example.acme.membership.config.MultiTenantConnectionProviderImpl",
+    ],
+    [
+      "a.yml",
+      "file: src/main/resources/db/migration/V20260102030405__create_member.sql",
+    ],
+    ["a.yml", "id: 3f2b8c1e-7a4d-4e6f-9b0a-1c2d3e4f5a6b"],
+    ["a.sql", "INSERT INTO role VALUES ('3f2b8c1e7a4d4e6f9b0a1c2d3e4f5a6b');"],
+    ["a.yml", "passphrase: ${KEY_PASSPHRASE}"],
+    ["a.yml", "auth: true"],
+    ["a.yml", "cert: /etc/ssl/acme/server.crt"],
+    ["a.yml", "token-expiration: 3600"],
+    ["a.yml", "passwordEncoder: bcrypt"],
+    ["a.yml", "author: Alice"],
+    ["a.md", "| password | string | yes |"],
+    ["a.md", "The password is sent by email."],
+    ["a.sh", "docker run -u 1000:1000 acme"],
+  ])("%s keeps %s next to another credential", (path, line) => {
+    expect(filtered(path, [TRIGGER, line])).toEqual([REDACTED_LINE, line]);
+  });
+
+  it("hides strict keys whose value is on another line", () => {
+    const lines = [TRIGGER, "passphrase: |", "  correct horse", "port: 1"];
+    expect(filtered("a.yml", lines)).toEqual(hiding(lines, [0, 2]));
+  });
+
+  it("hides the password column of a table", () => {
+    const lines = [
+      TRIGGER,
+      "| User | Password | Role |",
+      "|------|----------|------|",
+      "| acme | `rahasia` | admin |",
+      "| beta | - | viewer |",
+      "",
+      "| User | Role |",
+    ];
+    expect(filtered("a.md", lines)).toEqual(hiding(lines, [0, 3]));
+    const csv = ["user,password", "acme,rahasia", "beta,"];
+    expect(filtered("a.csv", [...csv, `x,${TRIGGER}`])).toEqual(
+      hiding([...csv, "x"], [1, 3])
+    );
+  });
+
+  it("hides the rows of an insert into a password column", () => {
+    const lines = [
+      `-- ${TRIGGER}`,
+      "INSERT INTO app_user (id, password)",
+      "VALUES",
+      "  (1, 'rahasia'),",
+      "  (2, 'rahasia');",
+      "INSERT INTO role (id, name) VALUES (1, 'admin');",
+    ];
+    expect(filtered("a.sql", lines)).toEqual(hiding(lines, [0, 3, 4]));
+  });
+
+  it("only hides literals in code", () => {
+    const lines = [
+      'String password = "hunter2hunter2";',
+      "String salt = config.getSalt();",
+      'config.setPassphrase("hunter2");',
+      'values.put("password", "hunter2");',
+      `String other = "${RANDOM_40}";`,
+      "return repository.findByMemberIdAndPeriodAndStatusOrderByIdDesc(id);",
+    ];
+    expect(filtered("A.java", lines)).toEqual(hiding(lines, [0, 2, 3, 4]));
+  });
+});
+
+describe("filterFile: files that stay closed", () => {
+  it.each([
+    [".env", "A=1"],
+    ["secrets/app.yml", "a: 1"],
+    ["config/credentials.json", "{}"],
+    ["logo.png", "PNG\0"],
+    [
+      "beans.xml",
+      '<bean>\n<property name="password"\n  value="hunter2hunter2"/>\n</bean>',
+    ],
+  ])("withholds %s", (path, content) => {
+    expect(filterFile(path, content)).toEqual({ verdict: "withheld" });
+  });
+
+  it("withholds seed SQL over 1 MiB", () => {
+    const MiB = 1024 * 1024;
+    expect(filterFile("db/seed/a.sql", "x", MiB + 1)).toEqual({
+      verdict: "withheld",
+    });
+    expect(filterFile("db/seed/a.sql", "x", MiB).verdict).toBe("allowed");
+    expect(isSeedSqlPath("db/seed/a.sql")).toBe(true);
+    expect(isSeedSqlPath("db/a.sql")).toBe(false);
+  });
+
+  it("has a version above the unversioned snapshots", () => {
+    expect(FILTER_VERSION).toBe(2);
+  });
+
+  it("stays fast on hostile input", () => {
+    const n = 19_000;
+    const lines = [
+      "password: hunter2hunter2",
+      `password${" ".repeat(n)}x`,
+      "a:".repeat(n / 2),
+      "auth:".repeat(n / 5),
+      'token="'.repeat(n / 7),
+      "a".repeat(n),
+      "mysql ".repeat(n / 6),
+      "://:".repeat(n / 4),
+      "-----BEGIN ".repeat(1000),
+      ...Array.from({ length: 5000 }, () => "- name: DB_PASSWORD"),
+      ...Array.from({ length: 5000 }, (_, i) => `${" ".repeat(i % 40)}token:`),
+      ...Array.from({ length: 5000 }, () => 'token: "x'),
+    ];
+    const start = Date.now();
+    filterFile("a.yml", lines.join("\n"));
+    filterPatch("a.yml", `@@ -1 +1 @@\n+${lines.join("\n+")}`);
+    expect(Date.now() - start).toBeLessThan(3000);
+  });
+});
+
+describe("filterPatch", () => {
+  const patch = (path: string, lines: string[], hidden: number[]) => {
+    const result = filterPatch(path, lines.join("\n"));
+    expect(result.text.split("\n")).toEqual(
+      lines.map((line, i) =>
+        hidden.includes(i)
+          ? `${/^[-+ ]/.test(line) ? line[0] : ""}${REDACTED_LINE}`
+          : line
+      )
+    );
+    expect(result.redacted).toBe(hidden.length);
+  };
+
+  it("hides a credential on both sides and keeps the diff well-formed", () => {
+    patch(
+      "a.yml",
+      [
+        "diff --git a/a.yml b/a.yml",
+        `index ${"0a1b2c3d".repeat(5)}..${"1b2c3d4e".repeat(5)} 100644`,
+        "--- a/a.yml",
+        "+++ b/a.yml",
+        "@@ -1,3 +1,3 @@ spring:",
+        " host: db.example.com",
+        "-password: hunter2hunter2",
+        "+password: hunter3hunter3",
+        " port: 1",
+        "\\ No newline at end of file",
+        "",
+      ],
+      [6, 7]
+    );
+  });
+
+  it("follows each side of the diff on its own", () => {
+    patch(
+      "a.yml",
+      [
+        "@@ -1,3 +1,3 @@",
+        " password: |",
+        "-  hunter2",
+        "+  hunter3",
+        " port: 1",
+      ],
+      [2, 3]
+    );
+    patch(
+      "a.txt",
+      [
+        "@@ -1,4 +1,4 @@",
+        ` ${BEGIN_KEY}`,
+        "-abc",
+        `-${END_KEY}`,
+        "+def",
+        `+${END_KEY}`,
+        " after",
+      ],
+      [1, 2, 3, 4, 5]
+    );
+  });
+
+  it("hides the end of a key block that starts outside the patch", () => {
+    for (const path of ["a.txt", "a.ts"]) {
+      patch(
+        path,
+        ["@@ -9,4 +9,4 @@", ` ${KEY_BODY}`, " Ab3=", ` ${END_KEY}`, "+after"],
+        [1, 2, 3]
+      );
+    }
+    patch("a.txt", ["@@ -9,3 +9,3 @@", ` ${KEY_BODY}`, "+hello world"], [1]);
+  });
+
+  it("hides a credential git repeats after the hunk header", () => {
+    const { text, redacted } = filterPatch(
+      "a.properties",
+      "@@ -9,2 +9,2 @@ db.password=hunter2\n a=1\n+b=2"
+    );
+    expect(text).toBe(`@@ -9,2 +9,2 @@ ${REDACTED_LINE}\n a=1\n+b=2`);
+    expect(redacted).toBe(1);
+  });
+
+  it("runs the strict pass without another credential", () => {
+    patch(
+      "a.yml",
+      ["@@ -1,2 +1,2 @@", "+passphrase: correcthorse", `+a: ${RANDOM_40}`],
+      [1, 2]
+    );
+  });
+
+  it("hides a Spring property split over lines", () => {
+    patch(
+      "a.xml",
+      [
+        "@@ -1,3 +1,3 @@",
+        ' <property name="password"',
+        '+  value="hunter2hunter2"/>',
+        " <a/>",
+      ],
+      [1, 2]
+    );
+  });
+
+  it("matches code paths with the config rules, without the strict pass", () => {
+    patch(
+      "a.ts",
+      [
+        "@@ -1,4 +1,4 @@",
+        "+// password: hunter2",
+        "+const token = getToken();",
+        '+password := "hunter2hunter2"',
+        `+const a = "${RANDOM_40}";`,
+      ],
+      [1, 2, 3]
+    );
+  });
+
+  it("keeps carriage returns", () => {
+    expect(
+      filterPatch("a.yml", "@@ -1 +1 @@\r\n+token: hunter2\r\n").text
+    ).toBe(`@@ -1 +1 @@\r\n+${REDACTED_LINE}\r\n`);
   });
 });

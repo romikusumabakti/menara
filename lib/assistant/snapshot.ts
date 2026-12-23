@@ -41,6 +41,10 @@ const MAX_TOTAL_BYTES = 5 * 1024 ** 3;
 // this long in all, so one hung connection cannot block its cache key forever.
 const IDLE_TIMEOUT_MS = 60_000;
 const TOTAL_TIMEOUT_MS = 10 * 60_000;
+// Filtering is synchronous and a hostile file can take seconds: past this in
+// all, the rest of an archive is withheld. A repository of 6,000 files takes
+// about 11 s.
+const FILTER_BUDGET_MS = 3 * 60_000;
 const STALE_TEMP_MS = 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -48,6 +52,9 @@ const READY = ".ready";
 const USED = ".used";
 const WITHHELD = ".withheld.json";
 const REDACTED = ".redacted.json";
+/** A marker is the filter's version; this is one of a cut-off snapshot. */
+const CURRENT = String(FILTER_VERSION);
+const PARTIAL = `${CURRENT} partial`;
 const RESERVED = new Set([READY, USED, WITHHELD, REDACTED]);
 const REPO_PATTERN = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const SHA_PATTERN = /^[0-9a-f]{7,64}$/;
@@ -69,7 +76,12 @@ export class SnapshotUnavailableError extends Error {
   }
 }
 
-export type SnapshotTimeouts = { idleMs?: number; totalMs?: number };
+export type SnapshotTimeouts = {
+  idleMs?: number;
+  totalMs?: number;
+  /** Filter time of one archive. */
+  filterMs?: number;
+};
 
 export type SnapshotDeps = {
   timeouts?: SnapshotTimeouts;
@@ -93,16 +105,14 @@ const isMissing = (error: unknown) =>
   (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
 
 /**
- * Whether a ready snapshot was written by today's filter rules; false without
- * a marker. Any other read error is thrown: it says nothing about the version.
+ * The marker of a ready snapshot; null without one. Any other read error is
+ * thrown: it says nothing about the version.
  */
-async function isCurrent(dir: string): Promise<boolean> {
+async function readMarker(dir: string): Promise<string | null> {
   try {
-    return (
-      (await readFile(join(dir, READY), "utf8")) === String(FILTER_VERSION)
-    );
+    return await readFile(join(dir, READY), "utf8");
   } catch (error) {
-    if (isMissing(error)) return false;
+    if (isMissing(error)) return null;
     throw error;
   }
 }
@@ -168,11 +178,21 @@ function filterEntry(rel: string, content: Buffer): FilteredFile {
   return refused ? { verdict: "withheld" } : filtered;
 }
 
+/** Lets timers, requests and other I/O run. */
+const yieldToOthers = () => new Promise<void>((r) => setImmediate(r));
+
 async function extractArchive(
   body: ReadableStream<Uint8Array>,
   dir: string,
   timeouts: SnapshotTimeouts = {}
-): Promise<{ withheld: string[]; redacted: Record<string, number> }> {
+): Promise<{
+  withheld: string[];
+  redacted: Record<string, number>;
+  /** Files withheld unread, because the filter's time was used up. */
+  unfiltered: number;
+}> {
+  let filterMs = timeouts.filterMs ?? FILTER_BUDGET_MS;
+  let unfiltered = 0;
   const withheld: string[] = [];
   const redacted = new Map<string, number>();
   const extract = tar.extract();
@@ -223,10 +243,19 @@ async function extractArchive(
         entry.resume();
         continue;
       }
+      if (filterMs <= 0) {
+        withheld.push(rel);
+        unfiltered++;
+        entry.resume();
+        continue;
+      }
       const chunks: Buffer[] = [];
       for await (const chunk of entry) chunks.push(chunk as Buffer);
       const content = Buffer.concat(chunks);
+      const started = performance.now();
       const filtered = filterEntry(rel, content);
+      filterMs -= performance.now() - started;
+      await yieldToOthers();
       if (filtered.verdict === "withheld") {
         withheld.push(rel);
         continue;
@@ -254,6 +283,7 @@ async function extractArchive(
   return {
     withheld: withheld.sort(),
     redacted: Object.fromEntries(redacted),
+    unfiltered,
   };
 }
 
@@ -270,11 +300,20 @@ async function build(
   await mkdir(temp, { recursive: true });
   try {
     const body = await downloadArchive(auth, repoFullName, sha, fetchImpl);
-    const { withheld, redacted } = await extractArchive(body, temp, timeouts);
+    const { withheld, redacted, unfiltered } = await extractArchive(
+      body,
+      temp,
+      timeouts
+    );
+    if (unfiltered > 0) {
+      console.error(
+        `[assistant] filtering ${repoFullName}@${sha} took too long: ${unfiltered} files withheld`
+      );
+    }
     await writeFile(join(temp, WITHHELD), JSON.stringify(withheld));
     await writeFile(join(temp, REDACTED), JSON.stringify(redacted));
     await writeFile(join(temp, USED), "");
-    await writeFile(join(temp, READY), String(FILTER_VERSION));
+    await writeFile(join(temp, READY), unfiltered > 0 ? PARTIAL : CURRENT);
     // Replaces a snapshot of another filter version or a crashed leftover.
     await rm(dir, { recursive: true, force: true });
     await rename(temp, dir);
@@ -360,7 +399,8 @@ export async function branchHead(
  * filter version) and returns its directory. Withheld files (secrets) are never
  * written; their paths are listed in `<dir>/.withheld.json`. Other files are
  * written with their credential lines replaced; `<dir>/.redacted.json` counts
- * those lines per path.
+ * those lines per path. A snapshot cut off by FILTER_BUDGET_MS serves the
+ * callers that waited for it; the next call builds it again.
  */
 export async function ensureSnapshot(
   source: AssistantSource,
@@ -382,7 +422,7 @@ export async function ensureSnapshot(
   if (!pending) {
     pending = (async () => {
       // A marker that cannot be read is no reason to serve the snapshot.
-      if (await isCurrent(dir).catch(() => false)) {
+      if ((await readMarker(dir).catch(() => null)) === CURRENT) {
         const cached = {
           dir,
           commitSha: sha,
@@ -478,10 +518,12 @@ export async function evictSnapshots(
       }
       return;
     }
-    const current = await isCurrent(dir);
+    const marker = await readMarker(dir);
     // Checked after the last await, so a rebuild that started is left alone.
     if (inFlight.has(dir)) return;
-    if (!current || now.getTime() - usedAt > RETENTION_DAYS * DAY_MS) {
+    // An answer may still be reading a partial one.
+    const known = marker === CURRENT || marker === PARTIAL;
+    if (!known || now.getTime() - usedAt > RETENTION_DAYS * DAY_MS) {
       await rm(dir, { recursive: true, force: true });
       removed++;
       return;

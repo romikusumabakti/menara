@@ -433,6 +433,65 @@ describe("filtered snapshots", () => {
   });
 });
 
+describe("filter time", () => {
+  const actual = vi.mocked(filterFile).getMockImplementation();
+  afterEach(() => {
+    if (actual) vi.mocked(filterFile).mockImplementation(actual);
+  });
+  const text = (name: string) => ({
+    name: `repo-abc/${name}`,
+    content: `note: ${name}\n`,
+  });
+
+  it("lets other work run between two files", async () => {
+    archive = await makeArchive([text("a.yml"), text("b.yml")]);
+    const events: string[] = [];
+    vi.mocked(filterFile).mockImplementation((path) => {
+      events.push(path);
+      setImmediate(() => events.push("other work"));
+      // Withheld: no write to disk that would let it run anyway.
+      return { verdict: "withheld" };
+    });
+    await ensureSnapshot(source(), deps());
+    expect(events.slice(0, 3)).toEqual(["a.yml", "other work", "b.yml"]);
+  });
+
+  it("withholds the files left when the archive's budget is used up, and filters them again next time", async () => {
+    const names = ["a.yml", "slow.yml", "c.yml", "d.yml"];
+    archive = await makeArchive(names.map(text));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let slow = true;
+    vi.mocked(filterFile).mockImplementation((path, content, size) => {
+      const until = performance.now() + (slow && path === "slow.yml" ? 60 : 0);
+      while (performance.now() < until);
+      return actual?.(path, content, size) ?? { verdict: "withheld" };
+    });
+    const short = { ...deps(), timeouts: { filterMs: 50 } };
+    try {
+      const cut = await ensureSnapshot(source(), short);
+      expect(await json(cut.dir, ".withheld.json")).toEqual(["c.yml", "d.yml"]);
+      expect(cut.withheld).toBe(2);
+      expect(existsSync(join(cut.dir, "slow.yml"))).toBe(true);
+      expect(existsSync(join(cut.dir, "c.yml"))).toBe(false);
+      expect(log).toHaveBeenCalledOnce();
+      expect(String(log.mock.calls[0]?.[0])).toContain("2 files withheld");
+      // The answer that opened it still reads it: a sweep leaves it alone.
+      expect(await evictSnapshots(new Date(), { root })).toBe(0);
+      expect(existsSync(join(cut.dir, "slow.yml"))).toBe(true);
+
+      slow = false;
+      const whole = await ensureSnapshot(source(), short);
+      expect(archiveCalls).toHaveLength(2);
+      expect(whole.withheld).toBe(0);
+      expect(existsSync(join(whole.dir, "c.yml"))).toBe(true);
+      await ensureSnapshot(source(), short);
+      expect(archiveCalls).toHaveLength(2);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
 describe("files the filter cannot finish", () => {
   it("withholds a file on which the filter fails, and logs only its path", async () => {
     archive = await makeArchive([

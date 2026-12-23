@@ -135,17 +135,21 @@ const fullHash = async (
 ): Promise<string> =>
   FULL_HASH.test(commit) ? commit : (await getCommit(auth, repo, commit)).hash;
 
-// The list of the whole comparison, 500 files a request. Not higher: Bitbucket
-// finds every rename among 4,900 changed files, but a third of them among 7,300.
+// The list of the whole comparison, 500 files a request.
 const MAX_SEARCHED_FILES = 5000;
+// Like git, Bitbucket stops looking for edited renames when there are too many
+// pairs of an added and a removed file. Measured on one repository: all found
+// at 3,137 x 122 pairs, a third at 5,182 x 2,108.
+const MAX_RENAME_PAIRS = 380_000;
 
 /**
  * The changed files under `path`. Bitbucket filters by one file only, so a
  * folder is picked out of the unfiltered list; `cut` says that this list
  * stopped at its limit. Filtered by a file, a rename is only an added or a
  * removed file: its other names, any of which may be a withheld one, are
- * looked up in the unfiltered list. When that list is cut, a file without
- * another name there may still have one: it is `unchecked`.
+ * looked up in the unfiltered list. When that list is cut, or too large for
+ * Bitbucket to find every rename, an added or removed file without another
+ * name there may still have one: it is `unchecked`.
  */
 async function changedFiles(
   auth: BitbucketAuth,
@@ -189,7 +193,9 @@ async function changedFiles(
     addName(to, oldPath);
     addName(oldPath, to);
   }
-  if (cut) {
+  const sides = (status: string) =>
+    all.filter((e) => e.status === status || e.oldPath).length;
+  if (cut || sides("added") * sides("removed") > MAX_RENAME_PAIRS) {
     for (const entry of found) {
       if (halfRename(entry) && !otherNames.has(entry.path)) {
         unchecked.add(entry.path);
@@ -375,7 +381,7 @@ export async function compareCodeTool(
       const omittedFiles = stat.length - files.length;
       const notes = [
         unchecked.size > 0 &&
-          `${unchecked.size} added or removed file${unchecked.size > 1 ? "s are" : " is"} withheld: the whole comparison has at least ${MAX_SEARCHED_FILES} changed files, too many to check whether a file was renamed from or to a path that may hold secrets.`,
+          `${unchecked.size} added or removed file${unchecked.size > 1 ? "s are" : " is"} withheld: the whole comparison has too many changed files to check whether a file was renamed from or to a path that may hold secrets.`,
         filesNote(stat.length, files, path, cut),
       ].filter((note) => typeof note === "string");
       return result(target, {

@@ -978,6 +978,30 @@ describe("compare_code: files and patch", () => {
     expect(data.note).toMatch(/^2 added or removed files are withheld/);
   });
 
+  it("withholds added files when there are too many pairs to find every rename", async () => {
+    bitbucket.getDiff.mockResolvedValue({
+      text: section("docs/new.txt", "+plain"),
+      truncated: false,
+    });
+    for (const [removed, withheld] of [
+      [180, undefined],
+      [200, true],
+    ] as const) {
+      stubBitbucket([
+        entry("docs/new.txt", { status: "added" }),
+        ...Array.from({ length: 1999 }, (_, i) =>
+          entry(`a${i}`, { status: "added" })
+        ),
+        ...Array.from({ length: removed }, (_, i) =>
+          entry(`r${i}`, { status: "removed" })
+        ),
+      ]);
+      const data = await compare({ ...DEV_TO_UAT, path: "api/docs" });
+      expect(data.files.map((f) => f.withheld)).toEqual([withheld]);
+      expect(data.patch.includes("+plain")).toBe(!withheld);
+    }
+  });
+
   it("marks the files of a large folder that one diff request cannot name", async () => {
     const files = Array.from({ length: 150 }, (_, i) =>
       entry(`docs/a-rather-long-folder-name/File${i}.md`)

@@ -7,9 +7,11 @@ import {
   type ConversationMessage,
   getConversationQuery,
 } from "@/web/api/assistant";
+import { listEnvironmentsQuery } from "@/web/api/environments";
 import type { getMe } from "@/web/api/session";
 import { ME_QUERY_KEY } from "@/web/query-client";
 import { draftResultsOf } from "./draft-results";
+import type { NamedEnvironment } from "./message-sources";
 import { MessageView, type ShownMessage } from "./message-view";
 import { isNearBottom } from "./stick-to-bottom";
 import { refreshTitleAfterFirstAnswer } from "./title-refresh";
@@ -38,10 +40,18 @@ function isProjectBranches(question: ShownMessage | undefined) {
   );
 }
 
-/** The name of the environment the question asked about, if it did. */
-function ownEnvironmentOf(question: ShownMessage | undefined) {
+/**
+ * The environment the question asked about, if it did: its name then, and its
+ * slug when it is still among the `environments` the caller sees.
+ */
+function ownEnvironmentOf(
+  question: ShownMessage | undefined,
+  environments: { id: string; slug: string }[]
+): NamedEnvironment | null {
   const context = question?.context;
-  return context?.kind === "environment" ? context.label : null;
+  if (context?.kind !== "environment" || !context.label) return null;
+  const known = environments.find((e) => e.id === context.environmentId);
+  return { name: context.label, slug: known?.slug ?? null };
 }
 
 /** The conversation's unfinished answer, if any (at most one at a time). */
@@ -110,6 +120,9 @@ function LoadedThread({
   const impersonated =
     queryClient.getQueryData<Awaited<ReturnType<typeof getMe>>>(ME_QUERY_KEY)
       ?.session.impersonated ?? false;
+  // Only what the app shell already loaded: never a request of its own.
+  const environments =
+    useQuery({ ...listEnvironmentsQuery(), enabled: false }).data ?? [];
   const pending = pendingAnswer(conversation);
   const conversationRef = React.useRef(conversation);
   React.useEffect(() => {
@@ -220,7 +233,7 @@ function LoadedThread({
               onOpenDraft={onOpenDraft}
               rateable={!conversation.temporary && !impersonated}
               projectBranches={isProjectBranches(question)}
-              ownEnvironment={ownEnvironmentOf(question)}
+              ownEnvironment={ownEnvironmentOf(question, environments)}
             />
           );
         })}

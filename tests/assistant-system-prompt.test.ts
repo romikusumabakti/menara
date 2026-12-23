@@ -119,6 +119,10 @@ describe("buildSystemPrompt", () => {
     expect(section).toContain(
       "Never try to reveal, reconstruct or guess what a hidden line or a withheld file holds, and never request that the user paste it."
     );
+    expect(section).toContain('hidden on a "-" line and on a "+" line changed');
+    // Only dumps known by their extension and large seed SQL are withheld.
+    expect(section).not.toContain("data dumps");
+    expect(section).toContain(".dump, .bak and .sql.gz files, large seed SQL");
     // Configuration with a password is no longer withheld whole.
     expect(text).not.toContain("configuration with passwords");
   });
@@ -145,8 +149,11 @@ describe("buildSystemPrompt", () => {
       .find((l) => l.startsWith("- compare_code"));
     expect(line).toContain("why two environments behave differently");
     expect(line).toContain("find_actions");
+    expect(line).toContain('Always take its "note" into account');
     expect(line).toContain("pass that on");
-    expect(line).toContain("do not conclude that the versions match or differ");
+    expect(line).toContain(
+      '"identical": false alone does not mean that the versions differ'
+    );
   });
 
   it("says variable values cannot be compared, and where to look", () => {

@@ -39,7 +39,7 @@ import {
 import { shouldSend } from "./composer-keys";
 import { draftResultsOf } from "./draft-results";
 import { useAssistantErrorText } from "./error-text";
-import { MessageSources } from "./message-sources";
+import { MessageSources, type NamedEnvironment } from "./message-sources";
 
 const NO_PROJECTS: never[] = [];
 
@@ -207,7 +207,7 @@ export function MessageView({
   /** An answer to a question about project branches (not an environment). */
   projectBranches?: boolean;
   /** The environment the answered question asked about, if any. */
-  ownEnvironment?: string | null;
+  ownEnvironment?: NamedEnvironment | null;
   /** The thread's last message: its actions stay visible. */
   isLast?: boolean;
   /** Asks the assistant again; offered on the last answer only. */

@@ -272,6 +272,24 @@ function useDeployedAt() {
     });
 }
 
+/** An environment as the answer's sources name it. */
+export type NamedEnvironment = { name: string; slug: string | null };
+
+/**
+ * The version of a source, by name. An environment's slug follows when the
+ * name does not give it away: "Files read" names environments by slug, and a
+ * renamed environment keeps its old one, which may read like another's name.
+ * Slugs are lowercase and unique in a project, so capitals do not count.
+ */
+function VersionName({ name, slug }: NamedEnvironment) {
+  if (!slug || slug === name.toLowerCase()) return <bdi>{name}</bdi>;
+  return (
+    <bdi>
+      {name} (<bdi>{slug}</bdi>)
+    </bdi>
+  );
+}
+
 function SourceLine({
   source,
   projectBranches,
@@ -280,7 +298,7 @@ function SourceLine({
   source: AssistantSource;
   projectBranches: boolean;
   /** Names the question's own environment, where it needs a name. */
-  ownEnvironment: string | null;
+  ownEnvironment: NamedEnvironment | null;
 }) {
   const t = useTranslations("assistant");
   const deployedAt = useDeployedAt();
@@ -301,7 +319,13 @@ function SourceLine({
           : t("sourceUnknownCommit", { ref: source.ref }),
   };
   const { neutral, state } = source.version ? versionState(source) : own;
-  const name = source.version?.name ?? ownEnvironment;
+  const { version } = source;
+  const named = version
+    ? {
+        name: version.name,
+        slug: version.kind === "environment" ? version.slug : null,
+      }
+    : ownEnvironment;
   return (
     <li className="flex flex-col">
       <span className="font-mono text-xs">
@@ -317,9 +341,9 @@ function SourceLine({
             : "text-amber-600 dark:text-amber-500"
         }
       >
-        {name && (
+        {named && (
           <>
-            <bdi>{name}</bdi>
+            <VersionName {...named} />
             {" · "}
           </>
         )}
@@ -360,7 +384,7 @@ export function MessageSources({
   sources: AssistantSource[] | null;
   toolCalls: ToolCall[];
   projectBranches?: boolean;
-  ownEnvironment?: string | null;
+  ownEnvironment?: NamedEnvironment | null;
 }) {
   const t = useTranslations("assistant");
   const reads = summarizeReads(toolCalls);

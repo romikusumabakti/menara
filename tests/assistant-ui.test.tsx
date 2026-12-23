@@ -937,13 +937,38 @@ describe("sources", () => {
         ],
         [
           "acme/membership @ bbbbbbb",
-          expect.stringMatching(/^ACME UAT · deployed .*2026/),
+          expect.stringMatching(/^ACME UAT \(uat\) · deployed .*2026/),
         ],
         [
           "acme/membership @ aaaaaaa",
           `release/a · ${t.sourceVersionBranchHead}`,
         ],
       ]);
+    });
+
+    it("shows an environment's slug when its name does not give it away", async () => {
+      const env = (slug: string, name: string) => ({
+        ...uat,
+        version: { kind: "environment" as const, slug, name },
+      });
+      // Renamed: "Files read" says `uat` for the old one, `uat-2` for the new.
+      const shown = await rows([
+        env("uat", "UAT Old"),
+        env("uat-2", "UAT"),
+        env("dev", "Dev"),
+        env("2026-qa", "\u0627\u062e\u062a\u0628\u0627\u0631"),
+      ]);
+      expect(shown.map((row) => row[1]?.split(" · ")[0])).toEqual([
+        "UAT Old (uat)",
+        "UAT (uat-2)",
+        // Slugs are lowercase: only its capitals differ.
+        "Dev",
+        "\u0627\u062e\u062a\u0628\u0627\u0631 (2026-qa)",
+      ]);
+      // The slug is isolated from the name, and both from the state.
+      expect(
+        [...document.querySelectorAll("li bdi > bdi")].map((b) => b.textContent)
+      ).toEqual(["uat", "uat-2", "2026-qa"]);
     });
 
     it("shows a branch as neutral, never as not deployed, in an environment's answer too", async () => {
@@ -963,8 +988,8 @@ describe("sources", () => {
         })
       ).map((row) => row[1]);
       expect(states).toEqual([
-        `ACME UAT · ${t.sourceUnknownCommit.replace("{ref}", "main")}`,
-        `ACME UAT · ${t.sourceNotDeployed.replace("{ref}", "main")}`,
+        `ACME UAT (uat) · ${t.sourceUnknownCommit.replace("{ref}", "main")}`,
+        `ACME UAT (uat) · ${t.sourceNotDeployed.replace("{ref}", "main")}`,
       ]);
       expect(document.querySelectorAll("li .text-amber-600")).toHaveLength(2);
     });
@@ -974,7 +999,7 @@ describe("sources", () => {
         { ...uat, commitSha: null },
         { ...release, commitSha: null },
       ]);
-      expect(environment?.[1]).toBe(`ACME UAT · ${t.sourceUnread}`);
+      expect(environment?.[1]).toBe(`ACME UAT (uat) · ${t.sourceUnread}`);
       expect(branch?.[1]).toBe(`release/a · ${t.sourceUnread}`);
     });
 
@@ -996,15 +1021,23 @@ describe("sources", () => {
 
     it("names the question's own environment only next to another version", async () => {
       const { version: _version, ...own } = uat;
-      const [first] = await rows([own, release], { ownEnvironment: "Dev 1" });
+      const [first] = await rows([own, release], {
+        ownEnvironment: { name: "Dev 1", slug: null },
+      });
       expect(first?.[1]).toMatch(/^Dev 1 · deployed /);
       act(() => root.unmount());
       container.remove();
-      const [alone] = await rows([own], { ownEnvironment: "Dev 1" });
+      const [alone] = await rows([own], {
+        ownEnvironment: { name: "Dev 1", slug: null },
+      });
       expect(alone?.[1]).toMatch(/^deployed /);
     });
 
-    it("gets the question's environment from the thread", async () => {
+    it("gets the question's environment from the thread, its slug from the loaded list", async () => {
+      queryClient.setQueryData(
+        ["environments", "listEnvironments", []],
+        [{ id: ENV_ID, projectId: "p1", name: "UAT", slug: "uat", kind: "dev" }]
+      );
       const { version: _version, ...own } = uat;
       const base = {
         status: "done",
@@ -1025,7 +1058,7 @@ describe("sources", () => {
             role: "user",
             content: "Q",
             sources: null,
-            context: contextOf("user", ENV_ID, "Dev 1"),
+            context: contextOf("user", ENV_ID, "UAT Old"),
           },
           {
             ...base,
@@ -1039,7 +1072,7 @@ describe("sources", () => {
       });
       await render(<ChatThread conversationId="c1" />);
       await act(async () => button(t.sources)?.click());
-      expect(text()).toContain("Dev 1 · deployed ");
+      expect(text()).toContain("UAT Old (uat) · deployed ");
       expect(text()).toContain(`release/a · ${t.sourceVersionBranchHead}`);
     });
 

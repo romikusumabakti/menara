@@ -336,7 +336,7 @@ describe("withheld files listed in .withheld.json", () => {
       expect(r, path).toEqual({
         ok: false,
         error:
-          "File withheld: it may contain credentials (not sent to the assistant).",
+          "File withheld: it may contain credentials or could not be checked (not sent to the assistant).",
         meta: { withheld: 1 },
       });
     }

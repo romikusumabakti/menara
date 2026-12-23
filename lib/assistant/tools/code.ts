@@ -87,7 +87,7 @@ export const MAX_REGEX_LENGTH = 200;
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 export const WITHHELD_FILE_ERROR =
-  "File withheld: it may contain credentials (not sent to the assistant).";
+  "File withheld: it may contain credentials or could not be checked (not sent to the assistant).";
 
 /** Snapshot bookkeeping files at each snapshot root; never shown. */
 const WITHHELD_LIST = ".withheld.json";

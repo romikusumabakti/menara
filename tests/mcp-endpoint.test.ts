@@ -10,7 +10,15 @@ import {
   type JWK,
   SignJWT,
 } from "jose";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
 import { MCP_RESOURCE } from "@/lib/mcp/config";
 
@@ -698,6 +706,12 @@ describe("MCP endpoint authentication", () => {
   });
 
   it("429 with Retry-After over the per-minute quota", async () => {
+    // The quota's window is a clock minute: the clock stands still, so the
+    // calls cannot cross into the next one.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const counts = useFakeValkey();
     const bearer = await token();
     for (let i = 0; i < 120; i++) {

@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  REDACTED_LINE,
+  redactSecretLines,
+} from "@/lib/assistant/secret-filter";
 import type { AssistantSource } from "@/lib/assistant/sources";
 import type { ProjectVersions } from "@/lib/assistant/versions";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
@@ -23,8 +27,13 @@ const { createDataTurn } = await import("@/lib/assistant/tools/data");
 const { unknownProjectError } = await import(
   "@/lib/assistant/tools/data-shared"
 );
-const { buildPatch, splitDiff, MAX_FILE_PATCH_BYTES, MAX_PATCH_BYTES } =
-  await import("@/lib/assistant/tools/history");
+const {
+  buildPatch,
+  splitDiff,
+  MAX_FILE_PATCH_BYTES,
+  MAX_PATCH_BYTES,
+  MESSAGE_WITHHELD,
+} = await import("@/lib/assistant/tools/history");
 
 const AUTH = { username: "acme-bot", token: "tok-not-real" };
 const RUNNING = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -481,6 +490,71 @@ describe("get_commit", () => {
     expect(listedText).toContain("Rotate the mail relay");
     expect(listedText).not.toContain("hunter2hunter2");
     expect(listedText).not.toContain("example.com");
+  });
+
+  // Assembled, so that no secret scanner takes them for real ones.
+  const jwt = [
+    `ey${"JhbGciOiJIUzI1NiJ9"}`,
+    `ey${"JzdWIiOiJhY21lIn0"}`,
+    "acme-invented-signature-1",
+  ].join(".");
+  const value = ["Zq7", "invented", "41"].join("-");
+  const both = async (message: string): Promise<string[]> => {
+    stubCommit({ message, files: [], diff: "" });
+    bitbucket.listCommits.mockResolvedValue([commit(OLDER, message)]);
+    const one = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING },
+      pinned([branchSource])
+    );
+    const list = await executeTool(
+      "list_commits",
+      { component: null, path: null, limit: null },
+      pinned([branchSource])
+    );
+    if (!(one.ok && list.ok)) throw new Error("a commit tool failed");
+    const { commits } = list.data as { commits: { message: string }[] };
+    return [
+      (one.data as { message: string }).message,
+      commits[0]?.message ?? "",
+    ];
+  };
+
+  it.each([
+    ["a JWT", `Call it with ${jwt}`, jwt],
+    ["a curl password", `curl -u admin:${value} https://example.com`, value],
+    ["a value below its key", `password:\n  ${value}`, value],
+    ["a repeated value", `password: ${value}\nand ${value} for BETA`, value],
+  ])("hides %s in a message, as in a file", async (_what, text, secret) => {
+    for (const shown of await both(`Fix the login\n\n${text}\n\nCloses it`)) {
+      expect(shown).not.toContain(secret);
+      expect(shown).toContain(REDACTED_LINE);
+      expect(shown).toMatch(/^Fix the login\n[\s\S]*\nCloses it$/);
+    }
+  });
+
+  it("says that a message is withheld when the filter refuses it", async () => {
+    expect(await both("Fix\0 the login")).toEqual([
+      MESSAGE_WITHHELD,
+      MESSAGE_WITHHELD,
+    ]);
+  });
+
+  it("still hides every line that the plain line rules hide", async () => {
+    const dashes = "-".repeat(5);
+    const message = [
+      "Rotate the key",
+      `${dashes}BEGIN RSA PRIVATE KEY${dashes}`,
+      "first",
+      // Not the END of that block for the plain rules.
+      `${dashes}END PGP PRIVATE KEY BLOCK${dashes}`,
+      "second",
+    ].join("\n");
+    expect(redactSecretLines(message).text).not.toContain("second");
+    for (const shown of await both(message)) {
+      expect(shown).toContain("Rotate the key");
+      expect(shown).not.toMatch(/first|second/);
+    }
   });
 
   it("caps a large patch per file and in total", async () => {

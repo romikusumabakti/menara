@@ -10,9 +10,11 @@ import {
 import { CiProviderError } from "@/lib/ci/types";
 import { redactPii } from "../pii-filter";
 import {
+  filterFile,
   filterPatch,
   isSeedSqlPath,
   isWithheldPath,
+  REDACTED_LINE,
   redactSecretLines,
 } from "../secret-filter";
 import { SnapshotUnavailableError, sourceAuth } from "../snapshot";
@@ -22,12 +24,12 @@ import type { ToolResult } from "./code";
 /**
  * Read-only commit history of a component's repository, straight from
  * Bitbucket (list_commits, get_commit). Everything returned may reach the
- * model provider and the user, so: author names and messages pass the secret
- * and PII filters, files on a withheld path (isWithheldPath) and seed SQL of
- * any size, on either side of a rename, are listed without content, every
- * other file's patch passes filterPatch, the PII filter and the size caps
- * below, and a Bitbucket failure becomes a short tool error without the
- * response body.
+ * model provider and the user, so: messages pass the file filter as plain
+ * text, messages and author names pass the PII filter, files on a withheld
+ * path (isWithheldPath) and seed SQL of any size, on either side of a rename,
+ * are listed without content, every other file's patch passes filterPatch, the
+ * PII filter and the size caps below, and a Bitbucket failure becomes a short
+ * tool error without the response body.
  */
 
 export const DEFAULT_COMMITS = 15;
@@ -58,10 +60,27 @@ export function fail(error: string, meta: CommitMeta = {}): ToolResult<never> {
   return { ok: false, error, meta };
 }
 
+/** In place of a message that hiding lines does not make safe to show. */
+export const MESSAGE_WITHHELD =
+  "[commit message withheld: it may hold credentials]";
+
+/**
+ * A commit message without its credential lines: filtered as a text file, and
+ * without any line that `redactSecretLines` alone hides.
+ */
+function hideSecrets(message: string): string {
+  const filtered = filterFile("message.txt", message);
+  if (filtered.verdict === "withheld") return MESSAGE_WITHHELD;
+  const shown = new Set(redactSecretLines(message).text.split("\n"));
+  return filtered.text
+    .split("\n")
+    .map((line) => (shown.has(line) ? line : REDACTED_LINE))
+    .join("\n");
+}
+
 /** Secrets first (whole lines), then personal identifiers, then the cap. */
-function filterText(text: string, maxChars: number): string {
-  const secretsOut = redactSecretLines(text.slice(0, MAX_FILTER_CHARS)).text;
-  const clean = redactPii(secretsOut).text;
+function filterMessage(text: string, maxChars: number): string {
+  const clean = redactPii(hideSecrets(text.slice(0, MAX_FILTER_CHARS))).text;
   return clean.length > maxChars || text.length > MAX_FILTER_CHARS
     ? `${clean.slice(0, maxChars)}…`
     : clean;
@@ -207,7 +226,7 @@ export async function listCommitsTool(
             short: c.hash.slice(0, SHORT_HASH),
             date: c.date,
             author: authorOf(c),
-            message: filterText(c.message, MAX_LIST_MESSAGE_CHARS),
+            message: filterMessage(c.message, MAX_LIST_MESSAGE_CHARS),
             ...(running && c.hash === running
               ? { running: true as const }
               : {}),
@@ -493,7 +512,7 @@ export async function getCommitTool(
           hash: commit.hash,
           date: commit.date,
           author: authorOf(commit),
-          message: filterText(commit.message, MAX_COMMIT_MESSAGE_CHARS),
+          message: filterMessage(commit.message, MAX_COMMIT_MESSAGE_CHARS),
           files,
           ...(omittedFiles > 0 ? { omittedFiles } : {}),
           patch,

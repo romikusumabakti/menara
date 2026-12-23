@@ -702,14 +702,22 @@ describe("evictSnapshots", () => {
         3,
         1000
       );
+      const recent = await fakeSnapshot(
+        "beta__widgets",
+        "3".repeat(40),
+        1,
+        1000
+      );
       for (const dir of stuck) await chmod(dir, 0o500);
       try {
-        expect(await evictSnapshots(new Date(), { root, maxBytes: 500 })).toBe(
+        // Over by two: the stuck one counts as the first of them.
+        expect(await evictSnapshots(new Date(), { root, maxBytes: 1500 })).toBe(
           2
         );
         expect(stuck.every(existsSync)).toBe(true);
         expect(existsSync(old)).toBe(false);
         expect(existsSync(large)).toBe(false);
+        expect(existsSync(recent)).toBe(true);
       } finally {
         for (const dir of stuck) await chmod(dir, 0o700);
         log.mockRestore();

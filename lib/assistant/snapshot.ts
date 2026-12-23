@@ -451,7 +451,8 @@ async function sweepOne(
 
 /**
  * Removes snapshots of another filter version and those not used for 14 days,
- * then the least recently used until the cache fits in 5 GiB. Also clears
+ * then the least recently used until the cache fits in 5 GiB (one that cannot
+ * be removed counts as removed, so no other goes in its place). Also clears
  * abandoned partial downloads. Returns the number of snapshots removed.
  */
 export async function evictSnapshots(
@@ -507,9 +508,9 @@ export async function evictSnapshots(
   let total = items.reduce((sum, i) => sum + i.size, 0);
   for (const item of items.sort((a, b) => a.usedAt - b.usedAt)) {
     if (total <= maxBytes) break;
+    total -= item.size;
     await sweepOne(item.dir, async () => {
       await rm(item.dir, { recursive: true, force: true });
-      total -= item.size;
       removed++;
     });
   }

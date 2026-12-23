@@ -350,17 +350,21 @@ const isBaseKey: KeyTest = (name) => BASE_KEY_END.test(name);
 
 /** Work allowed per character of the input: see `Work`. */
 const WORK_FACTOR = 32;
+/** How deep values may nest: each level is a call within a call. */
+const MAX_NESTING = 100;
 
 class OutOfWork extends Error {}
 
 /**
  * What following values over lines may cost for one input: the characters it
  * reads again, in proportion to the input's length. It counts characters and
- * not time, so the same input always gives the same result. Real files stay
+ * not time, so the same input always gives the same result. How deep the
+ * values nest is limited too, so the stack cannot overflow. Real files stay
  * far below it; hostile ones end here, and the filters then fail closed.
  */
 class Work {
   private left: number;
+  private depth = 0;
 
   constructor(length: number) {
     this.left = WORK_FACTOR * (length + 1000);
@@ -369,6 +373,13 @@ class Work {
   spend(characters: number): void {
     this.left -= characters + 1;
     if (this.left < 0) throw new OutOfWork();
+  }
+
+  /** Runs one level of following nested values. */
+  nest(follow: () => void): void {
+    if (++this.depth > MAX_NESTING) throw new OutOfWork();
+    follow();
+    this.depth--;
   }
 }
 
@@ -672,8 +683,9 @@ class SplitValues {
     }
     const plain = value.startsWith("#") ? "" : bareValue(value);
     if (BLOCK_SCALAR.test(plain)) this.followBlock(i);
-    else if (/^[[{\s]*$/.test(plain)) this.followChildren(i, plain);
-    else if (this.yaml && op === ":" && !/^[[{]/.test(plain)) {
+    else if (/^[[{\s]*$/.test(plain)) {
+      this.work.nest(() => this.followChildren(i, plain));
+    } else if (this.yaml && op === ":" && !/^[[{]/.test(plain)) {
       this.followPlain(i);
     }
   }
@@ -750,7 +762,9 @@ class SplitValues {
       const kind = this.childKind(j);
       if (kind === "value") this.hideEntry(j);
       else if (kind === "secret") this.hide(j);
-      else if (kind === "brace") this.followChildren(j, "{");
+      else if (kind === "brace") {
+        this.work.nest(() => this.followChildren(j, "{"));
+      }
     }
   }
 
@@ -860,7 +874,8 @@ class SplitValues {
     if (!m) return false;
     if (this.valuesDone.has(i)) return true;
     this.valuesDone.add(i);
-    this.followContent(i, m.index + m[0].length, m[1] ?? "");
+    const at = m.index + m[0].length;
+    this.work.nest(() => this.followContent(i, at, m[1] ?? ""));
     return true;
   }
 

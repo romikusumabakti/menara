@@ -1406,6 +1406,34 @@ describe("filterFile: files that stay closed", () => {
     expect(new Set(rest)).toEqual(new Set([`+${REDACTED_LINE}`]));
     expect(rest).toHaveLength(5000);
   });
+
+  const steps = (count: number, text: string) =>
+    Array.from({ length: count }, (_, i) => " ".repeat(i + 1) + text);
+
+  it.each([
+    ["a.xml", ["<password>", ...Array(50_000).fill("<value>")]],
+    ["a.yml", ["password:", ...steps(150, "{")]],
+    ["a.yml", ["password:", ...steps(150, "value:")]],
+  ])("fails closed on values nested too deep in %s", (path, lines) => {
+    expect(filterFile(path, lines.join("\n"))).toEqual({
+      verdict: "withheld",
+    });
+    const patch = ["@@ -1 +1 @@", ...lines.map((line) => `+${line}`)];
+    const [, ...rest] = filterPatch(path, patch.join("\n")).text.split("\n");
+    expect(new Set(rest)).toEqual(new Set([`+${REDACTED_LINE}`]));
+  });
+
+  it.each([
+    ["a.xml", ["<password>", ...Array(40).fill("<value>"), "hunter2"]],
+    ["a.yml", ["password:", ...steps(40, "{"), `${" ".repeat(50)}hunter2`]],
+    [
+      "a.yml",
+      ["password:", ...steps(40, "value:"), `${" ".repeat(50)}hunter2`],
+    ],
+  ])("hides a value nested below the limit in %s", (path, lines) => {
+    expect(filtered(path, lines)).toEqual(hiding(lines, [41]));
+    expectHiddenEverywhere(path, lines, [41]);
+  });
 });
 
 describe("filterPatch", () => {

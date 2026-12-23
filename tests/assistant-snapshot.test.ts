@@ -456,16 +456,34 @@ describe("filter time", () => {
     expect(events.slice(0, 3)).toEqual(["a.yml", "other work", "b.yml"]);
   });
 
-  it("withholds the files left when the archive's budget is used up, and filters them again next time", async () => {
+  /** Slows the real filter down by `ms(path)` of synchronous work. */
+  const slowBy = (ms: (path: string) => number) =>
+    vi.mocked(filterFile).mockImplementation((path, content, size) => {
+      const until = performance.now() + ms(path);
+      while (performance.now() < until);
+      return actual?.(path, content, size) ?? { verdict: "withheld" };
+    });
+
+  it("does not take filtering for a stalled download", async () => {
+    const names = Array.from({ length: 6 }, (_, i) => `f${i}.yml`);
+    // More text than the streams buffer, from an archive received at once.
+    const content = "note: acme\n".repeat(50_000);
+    archive = await makeArchive(
+      names.map((name) => ({ name: `repo-abc/${name}`, content }))
+    );
+    slowBy(() => 80);
+    const idle = { ...deps(), timeouts: { idleMs: 200 } };
+    const out = await ensureSnapshot(source(), idle);
+    expect(out.withheld).toBe(0);
+    expect(existsSync(join(out.dir, "f5.yml"))).toBe(true);
+  });
+
+  it("withholds the files left when the archive's budget is used up, and filters them again after an hour", async () => {
     const names = ["a.yml", "slow.yml", "c.yml", "d.yml"];
     archive = await makeArchive(names.map(text));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     let slow = true;
-    vi.mocked(filterFile).mockImplementation((path, content, size) => {
-      const until = performance.now() + (slow && path === "slow.yml" ? 60 : 0);
-      while (performance.now() < until);
-      return actual?.(path, content, size) ?? { verdict: "withheld" };
-    });
+    slowBy((path) => (slow && path === "slow.yml" ? 60 : 0));
     const short = { ...deps(), timeouts: { filterMs: 50 } };
     try {
       const cut = await ensureSnapshot(source(), short);
@@ -480,10 +498,19 @@ describe("filter time", () => {
       expect(existsSync(join(cut.dir, "slow.yml"))).toBe(true);
 
       slow = false;
+      const age = async (minutes: number) => {
+        const at = new Date(Date.now() - minutes * 60_000);
+        await utimes(join(cut.dir, ".ready"), at, at);
+      };
+      await age(59);
+      expect(await ensureSnapshot(source(), short)).toEqual(cut);
+      expect(archiveCalls).toHaveLength(1);
+      await age(61);
       const whole = await ensureSnapshot(source(), short);
       expect(archiveCalls).toHaveLength(2);
       expect(whole.withheld).toBe(0);
       expect(existsSync(join(whole.dir, "c.yml"))).toBe(true);
+      await age(61);
       await ensureSnapshot(source(), short);
       expect(archiveCalls).toHaveLength(2);
     } finally {

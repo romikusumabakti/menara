@@ -45,6 +45,9 @@ const TOTAL_TIMEOUT_MS = 10 * 60_000;
 // all, the rest of an archive is withheld. A repository of 6,000 files takes
 // about 11 s.
 const FILTER_BUDGET_MS = 3 * 60_000;
+// A partial snapshot is served this long, so that not every call pays for its
+// download and filtering again.
+const PARTIAL_MS = 60 * 60_000;
 const STALE_TEMP_MS = 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -115,6 +118,13 @@ async function readMarker(dir: string): Promise<string | null> {
     if (isMissing(error)) return null;
     throw error;
   }
+}
+
+/** Whether a snapshot can be served; a partial one only for PARTIAL_MS. */
+async function isServable(dir: string): Promise<boolean> {
+  const marker = await readMarker(dir);
+  if (marker !== PARTIAL) return marker === CURRENT;
+  return Date.now() - (await stat(join(dir, READY))).mtimeMs < PARTIAL_MS;
 }
 
 async function readWithheld(dir: string): Promise<string[]> {
@@ -199,7 +209,7 @@ async function extractArchive(
   const controller = new AbortController();
   const expire = (what: string) =>
     controller.abort(new Error(`Snapshot download timed out (${what})`));
-  let idle = setTimeout(
+  const idle = setTimeout(
     () => expire("idle"),
     timeouts.idleMs ?? IDLE_TIMEOUT_MS
   );
@@ -209,11 +219,7 @@ async function extractArchive(
   );
   const watchdog = new Transform({
     transform(chunk, _encoding, callback) {
-      clearTimeout(idle);
-      idle = setTimeout(
-        () => expire("idle"),
-        timeouts.idleMs ?? IDLE_TIMEOUT_MS
-      );
+      idle.refresh();
       callback(null, chunk);
     },
   });
@@ -255,6 +261,8 @@ async function extractArchive(
       const started = performance.now();
       const filtered = filterEntry(rel, content);
       filterMs -= performance.now() - started;
+      // No data arrived meanwhile, but the download did not stall.
+      idle.refresh();
       await yieldToOthers();
       if (filtered.verdict === "withheld") {
         withheld.push(rel);
@@ -399,8 +407,8 @@ export async function branchHead(
  * filter version) and returns its directory. Withheld files (secrets) are never
  * written; their paths are listed in `<dir>/.withheld.json`. Other files are
  * written with their credential lines replaced; `<dir>/.redacted.json` counts
- * those lines per path. A snapshot cut off by FILTER_BUDGET_MS serves the
- * callers that waited for it; the next call builds it again.
+ * those lines per path. A snapshot cut off by FILTER_BUDGET_MS is
+ * built again by the first call after PARTIAL_MS.
  */
 export async function ensureSnapshot(
   source: AssistantSource,
@@ -422,7 +430,7 @@ export async function ensureSnapshot(
   if (!pending) {
     pending = (async () => {
       // A marker that cannot be read is no reason to serve the snapshot.
-      if ((await readMarker(dir).catch(() => null)) === CURRENT) {
+      if (await isServable(dir).catch(() => false)) {
         const cached = {
           dir,
           commitSha: sha,

@@ -274,6 +274,34 @@ agent receives (logs, files, run logs, SQL results, issue attachments) passes
 the secret-line filter; service logs, commits and issue attachments also
 pass the personal-data filter.
 
+### Repository code
+
+The code tools (`list_files`, `search_code`, `read_file`, `list_commits`,
+`get_commit`, `compare_code`) send repository content to the model provider or
+the MCP client:
+
+- A line with a recognized credential is replaced whole, key included; the
+  rest of the file is sent and line numbers stay right. `.env` files, keys,
+  keystores, credential files, data dumps and files that are not text are
+  withheld whole, and so is a file that cannot be filtered safely.
+- Hosts and user names in the files are sent.
+- Detection is best effort, and a patch shows only the changed lines and a few
+  around them, so it can miss a short password whose key is outside the patch
+  (see [Known gaps](../SECURITY.md#known-gaps)). Keep credentials out of
+  repositories, and rotate one you find there.
+
+`list_files`, `search_code`, `read_file` and `list_commits` read another
+version of the project's code when given an `environment` (the commits it
+runs) or a `branch` (its head), never both. One question opens the files of at
+most 4 versions per project, its own included; over MCP the limit applies to
+each call. `compare_code` compares one component between two versions, from
+Bitbucket's diff. Its `note` says what was left out, and `identical` is false
+when only a part was compared (an environment can have several deploy targets
+on different commits). The Assistant's answer lists every version it read
+under Sources.
+
+### Variables
+
 Environment variables (`variables:write`): `list_variables` answers names,
 kinds, escrow flags and who changed each when; `set_variable`,
 `regenerate_variable`, `apply_variable_templates` and `set_env_file_managed`

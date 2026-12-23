@@ -88,7 +88,11 @@ What the design defends against:
   Assistant uses: credential lines are filtered out and log lines have
   emails, NIK, NPWP, phone and card numbers replaced, best effort; query
   rows are not masked. Don't give the DB client access to an environment
-  with real participant data.
+  with real participant data. Repository files are sent too, to MCP clients
+  as well as the Assistant's provider: each line with a recognized credential
+  is replaced, and `.env` files, keys, keystores, credential files and data
+  dumps are withheld whole. Hosts and user names in the files are sent. See
+  [Known gaps](#known-gaps) for what the filter can miss.
 - **An AI agent connected over MCP.** Menara is its own OAuth 2.1
   authorization server for agents ([`docs/mcp.md`](docs/mcp.md)). An agent acts for the
   user who approved it, with that user's live permissions (a role change or
@@ -196,6 +200,12 @@ with least-privilege `permissions`.
   to a withheld file is not resolved, so an agent allowed to read files
   could read it through the link's name. Reads of strong-guarded areas still
   need a strong-read grant.
+- Finding credentials in repository files, patches and logs is best effort.
+  Short, human-chosen or purely alphabetic values without a telling key,
+  unusual syntax, and values on another line than their key can be missed. A
+  patch holds only the changed lines and a few around them, so a value whose
+  key is outside the patch can be missed too. Credentials don't belong in a
+  repository: keep them in secret variables, and rotate one you find there.
 - If the connection drops after `run_command` started, the outcome is
   `unknown`: the command may have run.
 - A password-only session can turn on TOTP or register a passkey for its own

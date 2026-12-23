@@ -443,6 +443,8 @@ export function buildPatch(
       // Past the diff's own 2 MiB cut: named, no patch.
       return diff.truncated ? { ...file, truncated: true } : file;
     }
+    // Past the total cap: named, no patch, and so not filtered either.
+    if (full) return { ...file, truncated: true };
     let truncated = section === cutSection;
     // The diff's own cut can end inside a secret, too short for the filters
     // to recognize: that last, incomplete line is dropped.
@@ -457,8 +459,7 @@ export function buildPatch(
       truncated = true;
     }
     const size = Buffer.byteLength(text);
-    if (full || total + size > MAX_PATCH_BYTES) {
-      // Past the total cap: named, no patch (and so are the files after it).
+    if (total + size > MAX_PATCH_BYTES) {
       full = true;
       return { ...file, truncated: true };
     }

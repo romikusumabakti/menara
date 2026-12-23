@@ -21,6 +21,19 @@ vi.mock("@/lib/ci/forges/bitbucket", async (importOriginal) => ({
   ...bitbucket,
 }));
 vi.mock("@/server/services/ci-connections", () => credentials);
+/** The files whose patch was filtered, in order. */
+const filteredPaths = vi.hoisted((): string[] => []);
+vi.mock("@/lib/assistant/secret-filter", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/assistant/secret-filter")>();
+  return {
+    ...actual,
+    filterPatch: (...args: Parameters<typeof actual.filterPatch>) => {
+      filteredPaths.push([args[0]].flat()[0] ?? "");
+      return actual.filterPatch(...args);
+    },
+  };
+});
 
 const { executeTool } = await import("@/lib/assistant/tool-defs");
 const { createDataTurn } = await import("@/lib/assistant/tools/data");
@@ -674,6 +687,42 @@ describe("buildPatch", () => {
       expect(patch, `${from} -> ${to}`).toContain("name: DB_PASSWORD");
       expect(patch, `${from} -> ${to}`).not.toContain("acme-new-pass");
     }
+  });
+});
+
+describe("buildPatch: past the total cap", () => {
+  it("names the files left without filtering them, withheld ones as such", () => {
+    const big = `+${"ordinary text ".repeat(70)}\n`.repeat(5).trimEnd();
+    const count = Math.ceil(MAX_PATCH_BYTES / Buffer.byteLength(big)) + 3;
+    const paths = Array.from({ length: count }, (_, i) => `f${i}.txt`);
+    const last = [...paths, ".env", "z.txt"];
+    filteredPaths.length = 0;
+    const { files, patch, withheld } = buildPatch(
+      "c",
+      [...last.map((path) => stat(path)), stat("mode.sh")],
+      {
+        text: last
+          .map((path) => section(path, path === "z.txt" ? "+z" : big))
+          .join(""),
+        truncated: false,
+      }
+    );
+    const shown = files.filter((f) => !(f.truncated || f.withheld));
+    // The file that passed the cap is the last one filtered; "mode.sh" has no
+    // patch to leave out.
+    expect(shown.map((f) => f.path)).toEqual([
+      ...paths.slice(0, shown.length - 1).map((path) => `c/${path}`),
+      "c/mode.sh",
+    ]);
+    expect(filteredPaths).toEqual(paths.slice(0, shown.length));
+    expect(shown.length).toBeLessThan(count);
+    expect(files.slice(-3)).toEqual([
+      expect.objectContaining({ path: "c/.env", withheld: true }),
+      expect.objectContaining({ path: "c/z.txt", truncated: true }),
+      expect.not.objectContaining({ truncated: true }),
+    ]);
+    expect(withheld).toBe(1);
+    expect(Buffer.byteLength(patch)).toBeLessThanOrEqual(MAX_PATCH_BYTES);
   });
 });
 

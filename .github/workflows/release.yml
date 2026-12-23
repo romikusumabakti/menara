@@ -75,7 +75,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          if ! printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?'; then
+          if ! grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?' <<< "$TAG"; then
             echo "::error::$TAG is not vX.Y.Z or vX.Y.Z-beta.N"
             exit 1
           fi

@@ -1590,7 +1590,12 @@ describe("filterPatch", () => {
       // Numbered, so that a line of the filtered text is known by its number.
       const text = lines.map((line, i) => `${line} #${i}#`).join("\n");
       const today = redactSecretLines(text).text;
-      for (const path of ["a.ts", "a.yml"]) {
+      for (const path of [
+        "a.ts",
+        "a.yml",
+        ["a.yml", "a.csv"],
+        ["a.ts", "a.md"],
+      ]) {
         const now = filterPatch(path, text).text.split("\n");
         const shown = now.flatMap((line, i) =>
           line.includes(REDACTED_LINE) || today.includes(`#${i}#`) ? [] : [i]
@@ -1598,6 +1603,49 @@ describe("filterPatch", () => {
         expect(shown, `${path}\n${text}`).toEqual([]);
       }
     }
+  });
+
+  it("reads the header of a CSV column when the hunk starts at line 1", () => {
+    patch(
+      "u.csv",
+      ["@@ -0,0 +1,3 @@", "+user,password", "+bob,hunterlong", "+amy,summer"],
+      [2, 3]
+    );
+    patch(
+      "u.csv",
+      ["@@ -1,2 +1,2 @@", " user,password", "-bob,hunterlong", "+bob,summer"],
+      [2, 3]
+    );
+  });
+
+  it("hides what any of several paths hides", () => {
+    const lines = [
+      "@@ -1,2 +1,2 @@",
+      " password: opening",
+      "+    acmecontinued",
+    ];
+    for (const paths of [
+      ["a.md", "a.yml"],
+      ["a.yml", "a.md"],
+    ]) {
+      const { text, redacted } = filterPatch(paths, lines.join("\n"));
+      expect(text).not.toContain("acmecontinued");
+      expect(redacted).toBe(2);
+    }
+  });
+
+  it("fails closed when one of several paths takes too much work", () => {
+    const lines = [
+      "password:",
+      ...Array(150)
+        .fill(0)
+        .map((_, i) => `${" ".repeat(i + 1)}value:`),
+    ];
+    const patchText = ["@@ -1 +1 @@", ...lines.map((l) => `+${l}`)].join("\n");
+    const [, ...rest] = filterPatch(["a.ts", "a.yml"], patchText).text.split(
+      "\n"
+    );
+    expect(new Set(rest)).toEqual(new Set([`+${REDACTED_LINE}`]));
   });
 
   it("keeps carriage returns", () => {

@@ -817,3 +817,21 @@ describe("bitbucket history reads", () => {
     expect(m.calls).toHaveLength(1);
   });
 });
+
+describe("bitbucket diffstat paths", () => {
+  it("keeps the old path of a rename only", async () => {
+    const value = (from: string, to: string) => ({
+      status: "renamed",
+      lines_added: 1,
+      lines_removed: 1,
+      old: { path: from },
+      new: { path: to },
+    });
+    const m = sequenceFetch([
+      json({ values: [value("a.yml", "b.yml"), value("c.yml", "c.yml")] }),
+    ]);
+    const out = await getDiffstat(AUTH, REPO, "abc1234def", {}, m.impl);
+    expect(out.map((e) => e.oldPath)).toEqual(["a.yml", undefined]);
+    expect(out[1]).not.toHaveProperty("oldPath");
+  });
+});

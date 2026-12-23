@@ -22,9 +22,8 @@ const { createDataTurn } = await import("@/lib/assistant/tools/data");
 const { unknownProjectError } = await import(
   "@/lib/assistant/tools/data-shared"
 );
-const { buildPatch, MAX_FILE_PATCH_BYTES, MAX_PATCH_BYTES } = await import(
-  "@/lib/assistant/tools/history"
-);
+const { buildPatch, splitDiff, MAX_FILE_PATCH_BYTES, MAX_PATCH_BYTES } =
+  await import("@/lib/assistant/tools/history");
 
 const AUTH = { username: "acme-bot", token: "tok-not-real" };
 const RUNNING = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -564,5 +563,120 @@ describe("buildPatch", () => {
       expect(patch, `${from} -> ${to}`).toContain("name: DB_PASSWORD");
       expect(patch, `${from} -> ${to}`).not.toContain("acme-new-pass");
     }
+  });
+});
+
+/** A path as git writes it: C-quoted with octal bytes when not plain ASCII. */
+const gitPath = (side: string, path: string) =>
+  /^[\x20-\x7e]*$/.test(path)
+    ? side + path
+    : `"${side}${[...Buffer.from(path)]
+        .map((b) => (b > 126 ? `\\${b.toString(8)}` : String.fromCharCode(b)))
+        .join("")}"`;
+
+const renamed = (from: string, to: string, body: string) =>
+  `diff --git ${gitPath("a/", from)} ${gitPath("b/", to)}\nsimilarity index 60%\nrename from ${gitPath("", from)}\nrename to ${gitPath("", to)}\n--- ${gitPath("a/", from)}\n+++ ${gitPath("b/", to)}\n@@ -1,9 +1,9 @@\n${body}\n`;
+
+const stat = (path: string, extra: { oldPath?: string } = {}) => ({
+  path,
+  status: "renamed",
+  added: 1,
+  removed: 1,
+  ...extra,
+});
+
+const run = (text: string, ...entries: ReturnType<typeof stat>[]) =>
+  buildPatch("c", entries, { text, truncated: false });
+
+describe("buildPatch: renames and paths", () => {
+  const plain =
+    " db:\n-  password: opening\n-    acmecontinued\n+  password: opening2\n+    acmecont2";
+  const props =
+    " a=1\n-db.password=acme one\\\n-  acmetail two\n+db.password=acme \\\n+  acmetail2 three";
+  const xml =
+    " <config>\n-  <password>\n-    acmepw\n+  <password>\n+    acmenew";
+  const table = " | user | password |\n |---|---|\n+| amy | acmesummer |";
+
+  it.each([
+    ["app.yml", "app.md", plain, ["acmecontinued", "acmecont2"]],
+    ["app.yml", "app.json", plain, ["acmecontinued", "acmecont2"]],
+    ["app.yml", "app.conf", plain, ["acmecontinued", "acmecont2"]],
+    ["app.yml", "app.properties", plain, ["acmecontinued", "acmecont2"]],
+    ["app.properties", "app.yml", props, ["acmetail two", "acmetail2"]],
+    ["app.properties", "app.txt", props, ["acmetail two", "acmetail2"]],
+    ["app.xml", "app.md", xml, ["acmepw", "acmenew"]],
+    ["u.md", "u.csv", table, ["acmesummer"]],
+  ])("applies the rules of both %s and %s", (one, other, body, secrets) => {
+    for (const [from, to] of [
+      [one, other],
+      [other, one],
+    ] as const) {
+      const { patch } = run(renamed(from, to, body), stat(to));
+      expect(patch).toContain("@@");
+      for (const secret of secrets) {
+        expect(patch, `${from} -> ${to}`).not.toContain(secret);
+      }
+    }
+  });
+
+  it.each(["credentials-é.json", ".env.é", "id_rsa_é"])(
+    "withholds a rename from %s, which git quotes",
+    (from) => {
+      const result = run(
+        renamed(from, "notes.md", " a\n+Zq visible"),
+        stat("notes.md")
+      );
+      expect(result.files[0]?.withheld).toBe(true);
+      expect(result.patch).toBe("");
+    }
+  );
+
+  it.each(["config/.env", "db/seed/users.sql"])(
+    "withholds by the diffstat's old path %s",
+    (oldPath) => {
+      for (const text of [section("notes.md", "+Zq visible"), ""]) {
+        const result = run(text, stat("notes.md", { oldPath }));
+        expect(result.files[0]?.withheld).toBe(true);
+        expect(result.patch).toBe("");
+      }
+    }
+  );
+
+  it("shows the patch of a file whose path git quotes", () => {
+    const text = `diff --git ${gitPath("a/", "café.yml")} ${gitPath("b/", "café.yml")}\n--- ${gitPath("a/", "café.yml")}\n+++ ${gitPath("b/", "café.yml")}\n@@ -1 +1 @@\n+v: 2\n`;
+    expect(run(text, stat("café.yml")).patch).toContain("+v: 2");
+  });
+
+  it("gives a reused path the section of its new file", () => {
+    const text =
+      renamed("a.yml", "b.yml", " k: 1\n+old: moved") +
+      "diff --git a/a.yml b/a.yml\nnew file mode 100644\n--- /dev/null\n+++ b/a.yml\n@@ -0,0 +1 @@\n+brand: new\n";
+    const { patch } = run(text, stat("b.yml"), stat("a.yml"));
+    expect(patch).toContain("+brand: new");
+    expect(patch.split("rename from")).toHaveLength(2);
+  });
+
+  it.each(["cc", "combined"])("splits off a diff --%s section", (kind) => {
+    const text = `${section("a.yml", "+v: 2")}diff --${kind} .env\nindex 1,2..3\n--- a/.env\n+++ b/.env\n@@@ -1,1 -1,1 +1,1 @@@\n++GREETING hi there\n`;
+    expect(splitDiff(text).map((s) => [...s.paths])).toEqual([
+      ["a.yml"],
+      [".env"],
+    ]);
+    const result = run(text, stat("a.yml"), stat(".env"));
+    expect(result.patch).not.toContain("GREETING");
+    expect(result.files[1]?.withheld).toBe(true);
+  });
+
+  it("reads git's C escapes in a header", () => {
+    const paths = (header: string) => [
+      ...(splitDiff(`${header}\nold mode 100644\n`)[0]?.paths ?? []),
+    ];
+    expect(paths('diff --git "a/q\\"x\\t\\\\y" "b/q\\"x\\t\\\\y"')).toEqual([
+      'q"x\t\\y',
+    ]);
+    expect(paths('diff --git a/old name.yml "b/\\303\\251 b/x.yml"')).toEqual([
+      "old name.yml",
+      "é b/x.yml",
+    ]);
   });
 });

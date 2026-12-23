@@ -10,7 +10,6 @@ import {
 import { CiProviderError } from "@/lib/ci/types";
 import { redactPii } from "../pii-filter";
 import {
-  fileKind,
   filterPatch,
   isSeedSqlPath,
   isWithheldPath,
@@ -216,22 +215,60 @@ export async function listCommitsTool(
   );
 }
 
-/** One file's section of a unified diff and every path it names. */
-type DiffSection = { text: string; paths: Set<string> };
+/** One file's section of a unified diff, every path it names and its new one. */
+type DiffSection = {
+  text: string;
+  paths: Set<string>;
+  target: string | undefined;
+};
 
-/** `a/x` / `b/x` → `x`; a C-quoted git path is unquoted first. */
-function diffPath(raw: string): string | null {
-  let path = raw.replace(/\t.*$/, "").trim();
-  if (path.startsWith('"') && path.endsWith('"') && path.length >= 2) {
-    try {
-      path = JSON.parse(path) as string;
-    } catch {
-      path = path.slice(1, -1);
-    }
+const C_ESCAPES: Record<string, number> = {
+  a: 7,
+  b: 8,
+  t: 9,
+  n: 10,
+  v: 11,
+  f: 12,
+  r: 13,
+};
+
+/**
+ * A path as git writes it. In a C-quoted one an octal escape is one byte of
+ * the UTF-8 name, so `\303\251` is "é".
+ */
+function unquotePath(raw: string): string {
+  if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"')) return raw;
+  const bytes: Buffer[] = [];
+  for (const [, octal, letter, plain] of raw
+    .slice(1, -1)
+    .matchAll(/\\([0-7]{1,3})|\\(.)|([^\\]+)/g)) {
+    if (octal) bytes.push(Buffer.from([Number.parseInt(octal, 8)]));
+    else if (letter) {
+      const code = C_ESCAPES[letter];
+      bytes.push(Buffer.from(code === undefined ? letter : [code]));
+    } else bytes.push(Buffer.from(plain ?? ""));
   }
-  if (path === "/dev/null" || path === "") return null;
-  return path.replace(/^[ab]\//, "");
+  return Buffer.concat(bytes).toString("utf8");
 }
+
+/** A named path, null for /dev/null. */
+function namedPath(raw: string): string | null {
+  const path = unquotePath(raw.replace(/\t.*$/, "").trim());
+  return path === "/dev/null" || path === "" ? null : path;
+}
+
+/** `a/x` / `b/x` → `x`. */
+function diffPath(raw: string): string | null {
+  return namedPath(raw)?.replace(/^[ab]\//, "") ?? null;
+}
+
+const QUOTED = String.raw`"(?:[^"\\]|\\.)*"`;
+// Git quotes a name with a `"`, so a quoted side tells where the other ends.
+const HEADER_SIDES = [
+  new RegExp(`^(${QUOTED}) (.+)$`),
+  new RegExp(`^(.+) (${QUOTED})$`),
+  /^(\S+) (\S+)$/,
+];
 
 /** The paths of a `diff --git a/<old> b/<new>` header line. */
 function headerPaths(rest: string): string[] {
@@ -241,20 +278,27 @@ function headerPaths(rest: string): string[] {
     const left = rest.slice(2, half);
     if (rest.slice(half) === ` b/${left}`) return [left];
   }
-  const quoted = rest.match(
-    /^("(?:[^"\\]|\\.)*"|\S+) ("(?:[^"\\]|\\.)*"|\S+)$/
-  );
+  const sides = HEADER_SIDES.map((re) => re.exec(rest)).find(Boolean);
   const sep = rest.lastIndexOf(" b/");
-  const parts = quoted
-    ? [quoted[1] ?? "", quoted[2] ?? ""]
+  const parts = sides
+    ? [sides[1] ?? "", sides[2] ?? ""]
     : sep > 0
       ? [rest.slice(0, sep), rest.slice(sep + 1)]
       : [rest];
   return parts.map(diffPath).filter((p): p is string => p !== null);
 }
 
-const PATH_LINES =
-  /^(?:--- |\+\+\+ |rename from |rename to |copy from |copy to )(.*)$/;
+/** A section of any kind: a `diff --cc` one has a single, unprefixed path. */
+function startSection(header: string): DiffSection {
+  const git = "diff --git ";
+  const combined = /^diff --(?:cc|combined) (.*)$/.exec(header);
+  const paths = header.startsWith(git)
+    ? headerPaths(header.slice(git.length))
+    : [namedPath(combined?.[1] ?? "")].filter((p): p is string => p !== null);
+  return { text: "", paths: new Set(paths), target: paths.at(-1) };
+}
+
+const PATH_LINES = /^(---|\+\+\+|(?:rename|copy) (?:from|to)) (.*)$/;
 
 /** Splits a unified diff into per-file sections; text before the first is dropped. */
 export function splitDiff(text: string): DiffSection[] {
@@ -264,20 +308,23 @@ export function splitDiff(text: string): DiffSection[] {
   const lines = text.split("\n");
   if (lines.at(-1) === "") lines.pop();
   for (const line of lines) {
-    if (line.startsWith("diff --git ")) {
-      current = {
-        text: "",
-        paths: new Set(headerPaths(line.slice("diff --git ".length))),
-      };
+    // A hunk body line starts with "+", "-", " " or "\", never with this.
+    if (line.startsWith("diff --")) {
+      current = startSection(line);
       sections.push(current);
       inHeader = true;
     } else if (current && inHeader) {
       if (line.startsWith("@@")) {
         inHeader = false;
       } else {
-        const named = PATH_LINES.exec(line);
-        const path = named ? diffPath(named[1] ?? "") : null;
-        if (path) current.paths.add(path);
+        const [, kind = "", raw = ""] = PATH_LINES.exec(line) ?? [];
+        // Only the --- and +++ lines carry the a/ and b/ prefixes.
+        const path =
+          kind === "---" || kind === "+++" ? diffPath(raw) : namedPath(raw);
+        if (path) {
+          current.paths.add(path);
+          if (kind === "+++" || kind.endsWith(" to")) current.target = path;
+        }
       }
     }
     if (current) current.text += `${line}\n`;
@@ -315,8 +362,8 @@ const isHiddenPath = (path: string) =>
 /**
  * The file list (from the diffstat) with each file's withheld/truncated
  * state, and the patch of the files that may be shown. A file is withheld
- * when its diffstat path or any path its diff section names is withheld or
- * seed SQL; its patch gets the non-code rules when any of them is not code.
+ * when a path of its diffstat entry or its diff section is withheld or seed
+ * SQL; its patch gets the rules of every one of those paths.
  */
 export function buildPatch(
   component: string,
@@ -324,7 +371,11 @@ export function buildPatch(
   diff: { text: string; truncated: boolean }
 ): { files: CommitFile[]; patch: string; withheld: number } {
   const sections = splitDiff(diff.text);
-  const sectionOf = (path: string) => sections.find((s) => s.paths.has(path));
+  // A path can be named twice (renamed away, then added again): the section
+  // that leads to it comes first.
+  const sectionOf = (path: string) =>
+    sections.find((s) => s.target === path) ??
+    sections.find((s) => s.paths.has(path));
   const cutSection = diff.truncated ? sections.at(-1) : undefined;
   const patch: string[] = [];
   let total = 0;
@@ -338,7 +389,11 @@ export function buildPatch(
       removed: entry.removed,
     };
     const section = sectionOf(entry.path);
-    const paths = [entry.path, ...(section?.paths ?? [])];
+    const paths = [
+      entry.path,
+      ...(entry.oldPath ? [entry.oldPath] : []),
+      ...(section?.paths ?? []),
+    ];
     if (paths.some(isHiddenPath)) {
       withheld++;
       return { ...file, withheld: true };
@@ -353,9 +408,7 @@ export function buildPatch(
     const whole = truncated
       ? section.text.slice(0, section.text.lastIndexOf("\n") + 1)
       : section.text;
-    const rulesPath =
-      paths.find((path) => fileKind(path) !== "code") ?? entry.path;
-    let text = redactPii(filterPatch(rulesPath, whole).text).text;
+    let text = redactPii(filterPatch(paths, whole).text).text;
     if (Buffer.byteLength(text) > MAX_FILE_PATCH_BYTES) {
       const note = truncatedNote(entry.path);
       text =

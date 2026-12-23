@@ -488,6 +488,8 @@ export type BitbucketCommit = {
 
 export type BitbucketDiffstatEntry = {
   path: string;
+  /** The path before the change, only when it differs (a rename). */
+  oldPath?: string;
   status: string;
   added: number;
   removed: number;
@@ -594,7 +596,7 @@ type DiffstatListing = {
 const DIFFSTAT_PAGE_LENGTH = 100;
 const MAX_DIFFSTAT_FILES = 500;
 
-/** One commit, or what `to` has that `from` does not and the reverse. */
+/** One commit, or the changes that turn `from` into `to`. */
 export type DiffTarget = string | { from: string; to: string };
 
 /** The `spec` of /diff and /diffstat, and the query parameters it needs. */
@@ -649,8 +651,12 @@ export async function getDiffstat(
     for (const value of listing.values ?? []) {
       const path = value.new?.path ?? value.old?.path;
       if (typeof path !== "string" || path === "") continue;
+      const old = value.old?.path;
       files.push({
         path,
+        ...(typeof old === "string" && old !== "" && old !== path
+          ? { oldPath: old }
+          : {}),
         status: typeof value.status === "string" ? value.status : "unknown",
         added: Number(value.lines_added) || 0,
         removed: Number(value.lines_removed) || 0,

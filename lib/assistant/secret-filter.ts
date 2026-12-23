@@ -1299,7 +1299,8 @@ const HUNK_HEADER = /^(@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)(?: (.*))?$/;
 
 /**
  * One file's section of a unified diff, with its credential lines replaced;
- * the leading `+`, `-` or space and the hunk headers stay. The old and the
+ * several paths (the names of a renamed file) hide what any of them hides,
+ * each judged on the original patch with its own work budget. The leading `+`, `-` or space and the hunk headers stay. The old and the
  * new side are each read as a text of their own, so a changed value is found
  * below an unchanged key.
  *
@@ -1319,10 +1320,9 @@ const HUNK_HEADER = /^(@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)(?: (.*))?$/;
  * value whose key is outside the patch is found only by its shape.
  */
 export function filterPatch(
-  path: string,
+  paths: string | readonly string[],
   patch: string
 ): { text: string; redacted: number } {
-  const code = fileKind(path) === "code";
   const raw = patch.split("\n");
   const hidden = new Set<number>();
   for (const [first, last] of secretRuns(raw)) {
@@ -1349,18 +1349,25 @@ export function filterPatch(
       if (!line.startsWith("-")) add(after, text, i);
     }
   });
-  try {
-    const work = new Work(patch.length);
-    for (const { lines, at } of [before, after]) {
-      const hide: Hide = (n) => hidden.add(at[n] ?? -1);
-      hideRecognized(lines, true, hide);
-      if (code) continue;
-      new SplitValues(path, lines, isBaseKey, hide, work).run();
-      hideStrictly(path, lines, code, hide, work);
+  for (const path of new Set(typeof paths === "string" ? [paths] : paths)) {
+    const code = fileKind(path) === "code";
+    try {
+      const work = new Work(patch.length);
+      for (const { lines, at } of [before, after]) {
+        // Without the empty hunk headings on top, a CSV header is line one.
+        let top = 0;
+        while (top < lines.length && lines[top] === "") top++;
+        const text = lines.slice(top);
+        const hide: Hide = (n) => hidden.add(at[top + n] ?? -1);
+        hideRecognized(text, true, hide);
+        if (code) continue;
+        new SplitValues(path, text, isBaseKey, hide, work).run();
+        hideStrictly(path, text, code, hide, work);
+      }
+    } catch (error) {
+      if (!(error instanceof OutOfWork)) throw error;
+      for (const { at } of [before, after]) for (const i of at) hidden.add(i);
     }
-  } catch (error) {
-    if (!(error instanceof OutOfWork)) throw error;
-    for (const { at } of [before, after]) for (const i of at) hidden.add(i);
   }
   let redacted = 0;
   const text = raw.map((line, i) => {

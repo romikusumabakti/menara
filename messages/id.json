@@ -5156,6 +5156,7 @@
       "read_knowledge": "Dokumen pengetahuan",
       "list_commits": "Riwayat commit",
       "get_commit": "Commit",
+      "compare_code": "Perbandingan kode",
       "propose_brd_draft": "Draf BRD",
       "propose_jira_draft": "Draf tiket Jira",
       "read_upload": "Unggahan",
@@ -6097,7 +6098,8 @@
       "list": "Daftar file repository"
     },
     "code": {
-      "search": "Cari kode"
+      "search": "Cari kode",
+      "compare": "Bandingkan dua versi komponen"
     },
     "file": {
       "read": "Baca file repository"
@@ -6209,7 +6211,8 @@
       "list": "Daftar file sumber yang disematkan"
     },
     "pinnedCode": {
-      "search": "Cari di sumber yang disematkan"
+      "search": "Cari di sumber yang disematkan",
+      "compare": "Bandingkan dua versi sumber yang disematkan"
     },
     "pinnedFile": {
       "read": "Baca file sumber yang disematkan"

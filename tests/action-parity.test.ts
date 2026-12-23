@@ -409,6 +409,7 @@ const NOT_DATA_SOURCES = new Set([
   "read_file",
   "list_commits",
   "get_commit",
+  "compare_code",
   "get_issue",
   "list_issues",
   "search_knowledge",

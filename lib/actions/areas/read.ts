@@ -99,6 +99,12 @@ const READ_TOOLS: Record<string, ReadSpec> = {
     permission: PROJECT_READ,
     outputFilter: COMMIT_TEXT,
   },
+  compare_code: {
+    id: "code.compare",
+    area: "read",
+    permission: PROJECT_READ,
+    outputFilter: COMMIT_TEXT,
+  },
   list_environments: {
     id: "environments.list",
     area: "environments",

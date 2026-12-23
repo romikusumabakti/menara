@@ -296,6 +296,28 @@ describe("find_actions", () => {
     expect(await findActions(actions, "zzzz qqqq")).toEqual([]);
   });
 
+  it("finds compare_code in both contexts, and it is not always on", async () => {
+    expect(ALWAYS_ON_ACTIONS).not.toContain("compare_code");
+    for (const [mode, id] of [
+      ["auto", "code.compare"],
+      ["pinned", "pinnedCode.compare"],
+    ] as const) {
+      for (const query of [
+        "compare environments",
+        "difference between two branches",
+      ]) {
+        const found = await findActions(
+          assistantActions(scopeAs("qa"), mode),
+          query
+        );
+        expect(
+          found.find((a) => a.tool === "compare_code")?.id,
+          `${mode}: ${query}`
+        ).toBe(id);
+      }
+    }
+  });
+
   it("tells the turn which tools it found", async () => {
     const found: string[] = [];
     const built = buildAssistantTools(ctxFor("admin"), noRecord, {

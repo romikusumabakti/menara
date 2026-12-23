@@ -5156,6 +5156,7 @@
       "read_knowledge": "Documento de conocimiento",
       "list_commits": "Historial de commits",
       "get_commit": "Commit",
+      "compare_code": "Comparación de código",
       "propose_brd_draft": "Borrador de BRD",
       "propose_jira_draft": "Borrador de ticket de Jira",
       "read_upload": "Archivo subido",
@@ -6097,7 +6098,8 @@
       "list": "Listar archivos del repositorio"
     },
     "code": {
-      "search": "Buscar en el código"
+      "search": "Buscar en el código",
+      "compare": "Comparar dos versiones de un componente"
     },
     "file": {
       "read": "Leer un archivo del repositorio"
@@ -6209,7 +6211,8 @@
       "list": "Listar archivos de las fuentes fijadas"
     },
     "pinnedCode": {
-      "search": "Buscar en las fuentes fijadas"
+      "search": "Buscar en las fuentes fijadas",
+      "compare": "Comparar dos versiones de una fuente fijada"
     },
     "pinnedFile": {
       "read": "Leer un archivo de las fuentes fijadas"

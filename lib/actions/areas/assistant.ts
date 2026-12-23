@@ -73,7 +73,11 @@ const PINNED_TOOLS: Record<string, `${string}.${string}`> = {
   read_file: "pinnedFile.read",
   list_commits: "pinnedCommits.list",
   get_commit: "pinnedCommit.get",
+  compare_code: "pinnedCode.compare",
 };
+
+/** The pinned tools that return commit text. */
+const COMMIT_TOOLS = new Set(["list_commits", "get_commit", "compare_code"]);
 
 /**
  * A pinned-context code or commit tool: the automatic tool's name and core,
@@ -90,9 +94,7 @@ function pinnedAction(entry: CatalogEntry): AnyActionDefinition {
     permission: PROJECT_READ,
     channels: ["assistant"],
     channelReason: PINNED_REASON,
-    ...(entry.name === "list_commits" || entry.name === "get_commit"
-      ? { outputFilter: COMMIT_TEXT }
-      : {}),
+    ...(COMMIT_TOOLS.has(entry.name) && { outputFilter: COMMIT_TEXT }),
   });
   return {
     ...action,

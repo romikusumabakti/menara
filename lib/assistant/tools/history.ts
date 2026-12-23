@@ -54,7 +54,7 @@ type CommitMeta = {
   withheld?: number;
 };
 
-function fail(error: string, meta: CommitMeta = {}): ToolResult<never> {
+export function fail(error: string, meta: CommitMeta = {}): ToolResult<never> {
   return { ok: false, error, meta };
 }
 
@@ -74,11 +74,11 @@ const authorOf = (commit: BitbucketCommit) => redactPii(commit.authorName).text;
  * component-prefixed path (as the code tools return paths) or a component
  * key. Without either, only a single-component context has an answer.
  */
-function pickSource(
-  sources: AssistantSource[],
+export function pickComponent<T extends { componentKey: string }>(
+  sources: T[],
   component: string | null,
   path: string | null
-): { source: AssistantSource; rel: string } | { error: string } {
+): { source: T; rel: string } | { error: string } {
   const keys = sources.map((s) => s.componentKey).join(", ");
   if (sources.length === 0) {
     return { error: "No component with a source repository to read." };
@@ -142,7 +142,7 @@ function forgeError(error: unknown, what: string): string | null {
   return null;
 }
 
-async function withAuth<T>(
+export async function withAuth<T>(
   source: AssistantSource,
   what: string,
   meta: CommitMeta,
@@ -172,7 +172,7 @@ export async function listCommitsTool(
 ): Promise<
   ToolResult<{ component: string; revision: string; commits: ListedCommit[] }>
 > {
-  const picked = pickSource(sources, opts.component, opts.path);
+  const picked = pickComponent(sources, opts.component, opts.path);
   if ("error" in picked) return fail(picked.error);
   const { source, rel } = picked;
   const component = source.componentKey;
@@ -452,7 +452,7 @@ export async function getCommitTool(
       "Invalid sha: give 7 to 40 lowercase hexadecimal characters of a commit hash."
     );
   }
-  const picked = pickSource(sources, opts.component, null);
+  const picked = pickComponent(sources, opts.component, null);
   if ("error" in picked) return fail(picked.error);
   const { source } = picked;
   const component = source.componentKey;

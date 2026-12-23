@@ -108,7 +108,9 @@ export function componentUnavailable(
   }
   const where = label.environment
     ? `environment ${label.environment}`
-    : `branch "${label.branch}"`;
+    : label.branch
+      ? `branch "${label.branch}"`
+      : "the question's own version";
   return `Component "${component}" could not be read in ${where}: ${first.unavailable}.`;
 }
 
@@ -301,8 +303,9 @@ type Resolved = ({ ok: true } & Named) | { ok: false; error: string };
  * The versions of one project for one question (or one MCP call). Each is
  * resolved, and its snapshots opened, once however many calls name it. One
  * none of whose components could be read is tried again by the next call; a
- * component that failed beside others stays unavailable. `onUsed` receives the sources of every version
- * used, for the answer's list, and a read waits for it.
+ * component that failed beside others stays unavailable. `onUsed` receives the
+ * sources of every version used, for the answer's list, and a read waits for
+ * it.
  */
 export function projectVersions(
   project: { id: string; key: string },

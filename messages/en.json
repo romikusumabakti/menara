@@ -5156,6 +5156,7 @@
       "read_knowledge": "Knowledge document",
       "list_commits": "Commit history",
       "get_commit": "Commit",
+      "compare_code": "Code comparison",
       "propose_brd_draft": "Draft BRD",
       "propose_jira_draft": "Draft Jira ticket",
       "read_upload": "Upload",
@@ -6097,7 +6098,8 @@
       "list": "List repository files"
     },
     "code": {
-      "search": "Search code"
+      "search": "Search code",
+      "compare": "Compare two versions of a component"
     },
     "file": {
       "read": "Read a repository file"
@@ -6209,7 +6211,8 @@
       "list": "List files of the pinned sources"
     },
     "pinnedCode": {
-      "search": "Search the pinned sources"
+      "search": "Search the pinned sources",
+      "compare": "Compare two versions of a pinned source"
     },
     "pinnedFile": {
       "read": "Read a file of the pinned sources"

@@ -517,6 +517,9 @@ const NEW_ADMIN_TOOLS = [
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
+/** Reads added to the Assistant's catalog (tests/assistant-compare-tool). */
+const NEW_CATALOG_TOOLS = ["compare_code"];
+
 /** The pinned-context reads, registered as Assistant-only variants. */
 const PINNED_VARIANTS = [
   "list_files",
@@ -524,6 +527,7 @@ const PINNED_VARIANTS = [
   "read_file",
   "list_commits",
   "get_commit",
+  "compare_code",
 ];
 
 describe("the existing agent tools as actions", () => {
@@ -539,7 +543,7 @@ describe("the existing agent tools as actions", () => {
     // The 45, the new DB client, database, deploy, environment, issue, run,
     // clock, knowledge, variable, people, project, server, Proxmox, tunnel, file,
     // command, setup, provisioning, service catalog and admin tools, and the
-    // pinned-context variants of five Assistant reads.
+    // pinned-context variants of six Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
         NEW_DB_CLIENT_TOOLS.length +
@@ -558,6 +562,7 @@ describe("the existing agent tools as actions", () => {
         NEW_FILE_TOOLS.length +
         NEW_SETUP_CATALOG_TOOLS.length +
         NEW_ADMIN_TOOLS.length +
+        NEW_CATALOG_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -756,7 +761,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_TUNNEL_TOOLS.includes(a.mcpName) &&
           !NEW_FILE_TOOLS.includes(a.mcpName) &&
           !NEW_SETUP_CATALOG_TOOLS.includes(a.mcpName) &&
-          !NEW_ADMIN_TOOLS.includes(a.mcpName)
+          !NEW_ADMIN_TOOLS.includes(a.mcpName) &&
+          !NEW_CATALOG_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

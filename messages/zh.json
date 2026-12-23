@@ -5156,6 +5156,7 @@
       "read_knowledge": "知识文档",
       "list_commits": "提交历史",
       "get_commit": "提交",
+      "compare_code": "代码对比",
       "propose_brd_draft": "BRD 草稿",
       "propose_jira_draft": "Jira 工单草稿",
       "read_upload": "上传文件",
@@ -6097,7 +6098,8 @@
       "list": "列出仓库文件"
     },
     "code": {
-      "search": "搜索代码"
+      "search": "搜索代码",
+      "compare": "比较组件的两个版本"
     },
     "file": {
       "read": "读取仓库文件"
@@ -6209,7 +6211,8 @@
       "list": "列出固定来源的文件"
     },
     "pinnedCode": {
-      "search": "搜索固定来源"
+      "search": "搜索固定来源",
+      "compare": "比较固定来源的两个版本"
     },
     "pinnedFile": {
       "read": "读取固定来源的文件"

@@ -598,7 +598,7 @@ type DiffstatListing = {
 };
 
 const DIFFSTAT_PAGE_LENGTH = 100;
-const MAX_DIFFSTAT_FILES = 500;
+export const MAX_DIFFSTAT_FILES = 500;
 
 /** One commit, or the changes that turn `from` into `to`. */
 export type DiffTarget = string | { from: string; to: string };

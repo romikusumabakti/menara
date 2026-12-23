@@ -57,6 +57,9 @@ export type ToolMeta = {
   version?: string;
   /** get_commit: the commit read (audit). */
   commit?: string;
+  /** compare_code: the two commits compared (audit). */
+  from?: string;
+  to?: string;
   /** list_commits: how many commits were returned. */
   commits?: number;
 };

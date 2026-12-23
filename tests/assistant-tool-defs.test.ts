@@ -194,6 +194,8 @@ const pick = (wire: Record<string, unknown>, names: string[]) =>
 const CODE_TOOLS = ["list_files", "search_code", "read_file"] as const;
 /** The commit tools, after the Stage 2 tools in both modes. */
 const HISTORY_TOOLS = ["list_commits", "get_commit"];
+/** Found with find_actions, so built after the always-on tools. */
+const FOUND_TOOLS = ["compare_code"];
 const DRAFT_TOOLS = ["propose_brd_draft", "propose_jira_draft"];
 
 type JsonSchema = {
@@ -386,6 +388,7 @@ describe("buildTools", () => {
     const NEWER_TOOLS = [
       "list_commits",
       "get_commit",
+      "compare_code",
       "propose_brd_draft",
       "propose_jira_draft",
     ];
@@ -448,6 +451,7 @@ describe("buildTools", () => {
       ...DRAFT_TOOLS,
       "read_upload",
       ...ALWAYS_DATA_TOOLS,
+      ...FOUND_TOOLS,
     ]);
     // Explicit: strict tools need the empty required list.
     expect(auto.list_projects?.schema).toEqual({
@@ -456,7 +460,7 @@ describe("buildTools", () => {
       required: [],
       additionalProperties: false,
     });
-    for (const name of [...CODE_TOOLS, ...HISTORY_TOOLS]) {
+    for (const name of [...CODE_TOOLS, ...HISTORY_TOOLS, ...FOUND_TOOLS]) {
       const schema = auto[name]?.schema as JsonSchema;
       const base = pinned[name]?.schema as JsonSchema;
       expect(schema.properties?.project, name).toEqual({
@@ -488,10 +492,12 @@ describe("buildTools", () => {
       ...DRAFT_TOOLS,
       "read_upload",
       ...ALWAYS_DATA_TOOLS,
+      ...FOUND_TOOLS,
     ]);
     expect(TOOL_NAMES).toEqual([
       ...STAGE2_TOOLS,
       ...HISTORY_TOOLS,
+      ...FOUND_TOOLS,
       ...DRAFT_TOOLS,
     ]);
   });
@@ -517,6 +523,15 @@ describe("buildTools", () => {
       );
       expect(String(wire.get_commit?.description)).toContain("withheld");
     }
+  });
+
+  it("sends compare_code and its schema in both contexts", async () => {
+    const pinned = await wireOf(buildTools(ctx, noRecord));
+    const auto = await wireOf(buildTools(autoCtx, noRecord));
+    expect({
+      pinned: pick(pinned, FOUND_TOOLS),
+      auto: pick(auto, FOUND_TOOLS),
+    }).toMatchSnapshot();
   });
 
   it("states the 15 MiB PDF cap of read_attachment", () => {

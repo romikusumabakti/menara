@@ -1,0 +1,686 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { REDACTED_LINE } from "@/lib/assistant/secret-filter";
+import {
+  type Snapshot,
+  SnapshotUnavailableError,
+} from "@/lib/assistant/snapshot";
+import type { AssistantSource } from "@/lib/assistant/sources";
+import {
+  MAX_VERSIONS,
+  projectVersions,
+  type VersionOptions,
+} from "@/lib/assistant/versions";
+import type { AssistantViewer } from "@/lib/assistant/viewer";
+import { CiProviderError } from "@/lib/ci/types";
+
+// compare_code through executeTool, over the real version resolution
+// (lib/assistant/versions) and patch filter; only Bitbucket, the credentials
+// and the environments are stand-ins.
+
+const bitbucket = vi.hoisted(() => ({
+  getCommit: vi.fn(),
+  getDiffstat: vi.fn(),
+  getDiff: vi.fn(),
+}));
+const credentials = vi.hoisted(() => ({ getForgeCredentials: vi.fn() }));
+
+vi.mock("@/lib/ci/forges/bitbucket", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ci/forges/bitbucket")>()),
+  ...bitbucket,
+}));
+vi.mock("@/server/services/ci-connections", () => credentials);
+
+const { executeTool } = await import("@/lib/assistant/tool-defs");
+const { createDataTurn } = await import("@/lib/assistant/tools/data");
+const { MAX_FILE_PATCH_BYTES } = await import("@/lib/assistant/tools/history");
+
+const AUTH = { username: "acme-bot", token: "tok-not-real" };
+const sha = (c: string) => c.repeat(40);
+const DEV = sha("a");
+const UAT = sha("b");
+const HEAD = sha("c");
+
+const viewer: AssistantViewer = {
+  userId: "u",
+  orgRole: "engineer",
+  projectIds: ["p-acme"],
+  canManageKnowledge: false,
+  scope: {
+    userId: "u",
+    orgRole: "engineer",
+    projectRoles: {},
+    seesAllProjects: false,
+  },
+};
+
+const API: AssistantSource = {
+  componentKey: "api",
+  repoFullName: "acme/api",
+  ciConnectionId: "conn-1",
+  commitSha: null,
+  ref: "main",
+  deployed: false,
+  deployedAt: null,
+};
+const WEB: AssistantSource = {
+  ...API,
+  componentKey: "web",
+  repoFullName: "acme/web",
+};
+const running = (source: AssistantSource, commit: string): AssistantSource => ({
+  ...source,
+  commitSha: commit,
+  ref: commit,
+  deployed: true,
+  deployedAt: "2026-12-01T00:00:00.000Z",
+});
+
+const ENVIRONMENTS: Record<string, AssistantSource[]> = {
+  dev: [running(API, DEV)],
+  uat: [running(API, UAT), running(WEB, UAT)],
+  twin: [running(API, DEV)],
+  // Deployed, its commit unknown.
+  legacy: [{ ...API, ref: "release", deployed: true }],
+  fresh: [{ ...API, ref: "release" }],
+  // Its build recorded a short hash.
+  short: [running(API, DEV.slice(0, 12))],
+  moved: [{ ...running(API, UAT), repoFullName: "acme/api-next" }],
+};
+
+const branchHead = vi.fn(async (source: AssistantSource) => {
+  if (source.ref === "nowhere") {
+    throw new SnapshotUnavailableError("branch-not-found");
+  }
+  if (source.ref === "api-only" && source.componentKey !== "api") {
+    throw new SnapshotUnavailableError("branch-not-found");
+  }
+  if (source.ref === "broken" && source.componentKey === "api") {
+    throw new SnapshotUnavailableError("no-credentials");
+  }
+  return HEAD;
+});
+const ensureSnapshot = vi.fn(
+  async (source: AssistantSource): Promise<Snapshot> => ({
+    dir: "/cache",
+    commitSha: source.commitSha ?? HEAD,
+    withheld: 0,
+  })
+);
+
+function setup(
+  opts: VersionOptions = { ownKind: "branches" },
+  own: AssistantSource[] = [API, WEB]
+) {
+  const used: AssistantSource[] = [];
+  const versions = projectVersions(
+    { id: "p-acme", key: "ACME" },
+    async () => own,
+    {
+      loadEnvironments: async () =>
+        Object.keys(ENVIRONMENTS).map((slug) => ({
+          id: slug,
+          slug,
+          name: slug,
+        })),
+      resolveSources: async (id) => ENVIRONMENTS[id] ?? [],
+      resolveProjectSources: async () => [API, WEB],
+      branchHead,
+      ensureSnapshot,
+    },
+    async (sources) => {
+      used.push(...sources);
+    },
+    opts
+  );
+  const shared = {
+    viewer,
+    attachments: [],
+    uploads: [],
+    nativeFiles: false,
+    data: createDataTurn(viewer, { projects: async () => [], cores: {} }),
+  };
+  const pinned = {
+    ...shared,
+    mode: "pinned" as const,
+    snaps: [],
+    sources: own,
+    versions,
+  };
+  const auto = {
+    ...shared,
+    mode: "auto" as const,
+    snapshotsFor: async () => ({ error: "unknown_project" }) as const,
+    sourcesFor: async () => ({ error: "unknown_project" }) as const,
+    versionsFor: (key: string) =>
+      key === "ACME" ? versions : ({ error: "unknown_project" } as const),
+    listProjects: async () => [],
+  };
+  return { versions, used, pinned, auto };
+}
+
+type Side = {
+  environment?: string;
+  branch?: string;
+  commit: string;
+  state: string;
+};
+type Compared = {
+  component: string;
+  from: Side;
+  to: Side;
+  identical: boolean;
+  files: { path: string; withheld?: true; truncated?: true }[];
+  omittedFiles?: number;
+  note?: string;
+  patch: string;
+};
+
+async function compare(
+  input: Record<string, unknown>,
+  { pinned } = setup()
+): Promise<Compared> {
+  const result = await executeTool("compare_code", input, pinned);
+  if (!result.ok) throw new Error(result.error);
+  return result.data as Compared;
+}
+
+async function refusal(
+  input: Record<string, unknown>,
+  { pinned } = setup()
+): Promise<string> {
+  const result = await executeTool("compare_code", input, pinned);
+  if (result.ok) throw new Error("not refused");
+  return result.error;
+}
+
+/** One file's section of a unified diff. */
+const section = (path: string, body: string, from = path) =>
+  `diff --git a/${from} b/${path}\nindex 1111111..2222222 100644\n--- a/${from}\n+++ b/${path}\n@@ -1,1 +1,1 @@\n${body}\n`;
+const entry = (path: string, over: Record<string, unknown> = {}) => ({
+  path,
+  status: "modified",
+  added: 1,
+  removed: 1,
+  ...over,
+});
+function stubDiff(files: object[], text: string, truncated = false) {
+  bitbucket.getDiffstat.mockResolvedValue(files);
+  bitbucket.getDiff.mockResolvedValue({ text, truncated });
+}
+const APP_DIFF = section("src/App.java", "-int a = 1;\n+int a = 2;");
+
+beforeEach(() => {
+  for (const fn of Object.values(bitbucket)) fn.mockReset();
+  branchHead.mockClear();
+  ensureSnapshot.mockClear();
+  credentials.getForgeCredentials.mockReset();
+  credentials.getForgeCredentials.mockResolvedValue({
+    forge: "bitbucket",
+    auth: AUTH,
+  });
+  stubDiff([entry("src/App.java")], APP_DIFF);
+});
+
+const DEV_TO_UAT = {
+  component: "api",
+  from_environment: "dev",
+  to_environment: "uat",
+};
+
+describe("compare_code: the two sides", () => {
+  it("compares two environments at the commits they run", async () => {
+    expect(await compare(DEV_TO_UAT)).toEqual({
+      component: "api",
+      from: { environment: "dev", commit: DEV, state: "deployed" },
+      to: { environment: "uat", commit: UAT, state: "deployed" },
+      identical: false,
+      files: [
+        { path: "api/src/App.java", status: "modified", added: 1, removed: 1 },
+      ],
+      patch: APP_DIFF,
+    });
+    const target = { from: DEV, to: UAT };
+    expect(bitbucket.getDiffstat).toHaveBeenCalledExactlyOnceWith(
+      AUTH,
+      "acme/api",
+      target,
+      {}
+    );
+    expect(bitbucket.getDiff).toHaveBeenCalledExactlyOnceWith(
+      AUTH,
+      "acme/api",
+      target,
+      {}
+    );
+    expect(bitbucket.getCommit).not.toHaveBeenCalled();
+  });
+
+  it("compares an environment with a branch", async () => {
+    const data = await compare({
+      component: "api",
+      from_environment: "uat",
+      to_branch: "feature/x",
+    });
+    expect(data.from).toEqual({
+      environment: "uat",
+      commit: UAT,
+      state: "deployed",
+    });
+    expect(data.to).toEqual({
+      branch: "feature/x",
+      commit: HEAD,
+      state: "branch head",
+    });
+  });
+
+  it("reads the question's own version for an empty side", async () => {
+    const branches = await compare({
+      component: "api",
+      from_environment: " ",
+      from_branch: null,
+      to_environment: "uat",
+    });
+    // The project's branches: the side names the one read.
+    expect(branches.from).toEqual({
+      branch: "main",
+      commit: HEAD,
+      state: "branch head",
+    });
+    const own = [running(API, DEV)];
+    const data = await compare(
+      { to_environment: "uat", component: "api" },
+      setup(
+        {
+          ownKind: "environment",
+          ownEnvironmentId: "dev",
+          opened: {
+            prompt: own,
+            snaps: [{ componentKey: "api", dir: "/own", commitSha: DEV }],
+          },
+        },
+        own
+      )
+    );
+    expect(data.from).toEqual({ commit: DEV, state: "deployed" });
+  });
+
+  it("refuses a call that names no side, before reading anything", async () => {
+    const context = setup();
+    expect(
+      await refusal(
+        { component: "api", from_branch: null, to_environment: "" },
+        context
+      )
+    ).toMatch(/^Name at least one side/);
+    expect(context.used).toEqual([]);
+    expect(branchHead).not.toHaveBeenCalled();
+  });
+
+  it("answers identical without a request when both sides are at one commit", async () => {
+    const data = await compare({
+      component: "api",
+      from_environment: "dev",
+      to_environment: "twin",
+      path: "api/src",
+    });
+    expect(data).toEqual({
+      component: "api",
+      from: { environment: "dev", commit: DEV, state: "deployed" },
+      to: { environment: "twin", commit: DEV, state: "deployed" },
+      identical: true,
+      files: [],
+      patch: "",
+    });
+    for (const fn of Object.values(bitbucket)) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+    expect(credentials.getForgeCredentials).not.toHaveBeenCalled();
+  });
+
+  it("resolves a short hash first, so the same commit is still identical", async () => {
+    bitbucket.getCommit.mockResolvedValue({ hash: DEV });
+    const data = await compare({
+      component: "api",
+      from_environment: "short",
+      to_environment: "dev",
+    });
+    expect(data).toMatchObject({ identical: true, from: { commit: DEV } });
+    expect(bitbucket.getCommit).toHaveBeenCalledExactlyOnceWith(
+      AUTH,
+      "acme/api",
+      DEV.slice(0, 12)
+    );
+    expect(bitbucket.getDiff).not.toHaveBeenCalled();
+  });
+
+  it("says when a side's commit is unknown and which branch head was read", async () => {
+    const data = await compare({
+      component: "api",
+      from_environment: "legacy",
+      to_environment: "fresh",
+    });
+    expect(data.from).toEqual({
+      environment: "legacy",
+      commit: HEAD,
+      state: 'commit unknown: read the head of branch "release"',
+    });
+    expect(data.to.state).toBe(
+      'never deployed: read the head of branch "release"'
+    );
+  });
+
+  it("names the side a component is missing on", async () => {
+    // The environment does not have it.
+    expect(
+      await refusal({
+        component: "web",
+        from_environment: "dev",
+        to_environment: "uat",
+      })
+    ).toBe('from: component "web" is not in this version. It has: api.');
+    // Its repository does not have the branch.
+    expect(
+      await refusal({
+        component: "web",
+        from_environment: "uat",
+        to_branch: "api-only",
+      })
+    ).toMatch(/^to: Branch "api-only" of component "web" was not found/);
+    // It could not be read.
+    expect(
+      await refusal({
+        component: "api",
+        from_branch: "broken",
+        to_environment: "uat",
+      })
+    ).toBe(
+      'from: Component "api" could not be read in branch "broken": no-credentials.'
+    );
+    expect(bitbucket.getDiff).not.toHaveBeenCalled();
+  });
+
+  it("names the question's own version when the component failed there", async () => {
+    const prompt = [
+      { ...running(API, DEV), unavailableReason: "no-connection" },
+      running(WEB, DEV),
+    ];
+    const context = setup({
+      ownKind: "environment",
+      ownEnvironmentId: "dev",
+      opened: {
+        prompt,
+        snaps: [{ componentKey: "web", dir: "/own", commitSha: DEV }],
+      },
+    });
+    expect(
+      await refusal({ component: "api", to_environment: "uat" }, context)
+    ).toBe(
+      'from: Component "api" could not be read in the question\'s own version: no-connection.'
+    );
+  });
+
+  it("relays why a side cannot be resolved, naming the side", async () => {
+    expect(
+      await refusal({ from_environment: "dev", to_environment: "beta-prod" })
+    ).toMatch(/^to: Unknown environment for project ACME\. Its environments: /);
+    expect(
+      await refusal({ from_environment: "dev", from_branch: "main" })
+    ).toBe("from: Give environment or branch, not both.");
+    expect(await refusal({ from_environment: "dev", to_branch: "../x" })).toBe(
+      "to: Invalid branch name."
+    );
+  });
+
+  it("asks for the component when there are several, and refuses an unknown one", async () => {
+    const sides = { from_environment: "dev", to_environment: "uat" };
+    expect(await refusal(sides)).toMatch(/^Several components.*api, web\.$/);
+    expect(await refusal({ ...sides, component: "jobs" })).toBe(
+      'Unknown component "jobs". Components: api, web.'
+    );
+    // One on both sides needs no name.
+    const data = await compare({
+      from_environment: "dev",
+      to_environment: "legacy",
+    });
+    expect(data.component).toBe("api");
+  });
+
+  it("does not compare across repositories", async () => {
+    expect(
+      await refusal({
+        component: "api",
+        from_environment: "dev",
+        to_environment: "moved",
+      })
+    ).toMatch(/different repositories/);
+    expect(bitbucket.getDiff).not.toHaveBeenCalled();
+  });
+
+  it("opens no snapshot and takes no slot, and lists both versions as used", async () => {
+    const context = setup();
+    await compare({ component: "api", to_environment: "uat" }, context);
+    await compare(DEV_TO_UAT, context);
+    expect(ensureSnapshot).not.toHaveBeenCalled();
+    expect(
+      context.used
+        .filter((s) => s.componentKey === "api")
+        .map((s) => [s.version?.kind, s.commitSha, s.opened])
+    ).toEqual(
+      expect.arrayContaining([
+        [undefined, HEAD, undefined],
+        ["environment", UAT, undefined],
+        ["environment", DEV, undefined],
+      ])
+    );
+    for (let i = 0; i < MAX_VERSIONS; i++) {
+      const branch = `b${i}`;
+      expect((await context.versions.snapshots({ branch })).ok, branch).toBe(
+        true
+      );
+    }
+    // The limit is reached, and comparing still works.
+    expect((await context.versions.snapshots({ branch: "b9" })).ok).toBe(false);
+    await compare({ component: "api", to_branch: "b9" }, context);
+  });
+});
+
+describe("compare_code: the project", () => {
+  it("refuses a project the user cannot see as get_commit does", async () => {
+    const { auto, used } = setup();
+    const refused = await executeTool(
+      "compare_code",
+      { ...DEV_TO_UAT, project: "beta" },
+      auto
+    );
+    expect(refused).toEqual(
+      await executeTool("get_commit", { project: "beta", sha: DEV }, auto)
+    );
+    expect(refused).toEqual({
+      ok: false,
+      error: "Unknown project BETA. Call list_projects.",
+      meta: { project: "BETA" },
+    });
+    expect(used).toEqual([]);
+  });
+
+  it("compares in the named project and records it with both commits", async () => {
+    const { auto } = setup();
+    const result = await executeTool(
+      "compare_code",
+      { ...DEV_TO_UAT, project: "acme" },
+      auto
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      meta: {
+        project: "ACME",
+        component: "api",
+        from: DEV,
+        to: UAT,
+        withheld: 0,
+      },
+    });
+  });
+
+  it("takes the project in the automatic context only", async () => {
+    const { auto, pinned } = setup();
+    for (const [input, context] of [
+      [DEV_TO_UAT, auto],
+      [{ ...DEV_TO_UAT, project: "ACME" }, pinned],
+    ] as const) {
+      expect(await executeTool("compare_code", input, context)).toMatchObject({
+        ok: false,
+        error: expect.stringMatching(/^invalid input for compare_code/),
+      });
+    }
+  });
+});
+
+describe("compare_code: files and patch", () => {
+  it("passes path to both requests without its component prefix", async () => {
+    await compare({
+      from_environment: "dev",
+      to_environment: "uat",
+      path: "api/src/App.java",
+    });
+    for (const fn of [bitbucket.getDiffstat, bitbucket.getDiff]) {
+      expect(fn).toHaveBeenCalledExactlyOnceWith(
+        AUTH,
+        "acme/api",
+        { from: DEV, to: UAT },
+        { path: "src/App.java" }
+      );
+    }
+  });
+
+  it("refuses a path outside the component, and never sends one that climbs", async () => {
+    expect(await refusal({ ...DEV_TO_UAT, path: "web/src" })).toMatch(
+      /must start with the component key "api"/
+    );
+    expect(await refusal({ ...DEV_TO_UAT, path: "api/../web" })).toBe(
+      "Invalid path."
+    );
+    expect(bitbucket.getDiffstat).not.toHaveBeenCalled();
+  });
+
+  it("counts the files over 200 and says to pass path", async () => {
+    stubDiff(
+      Array.from({ length: 205 }, (_, i) => entry(`src/F${i}.java`)),
+      APP_DIFF
+    );
+    const data = await compare(DEV_TO_UAT);
+    expect(data.files).toHaveLength(200);
+    expect(data.omittedFiles).toBe(5);
+    expect(data.note).toMatch(/Pass path/);
+    expect(data.note).not.toMatch(/incomplete/);
+  });
+
+  it("says the list is incomplete at the 500-file limit", async () => {
+    stubDiff(
+      Array.from({ length: 500 }, (_, i) => entry(`src/F${i}.java`)),
+      APP_DIFF
+    );
+    const data = await compare(DEV_TO_UAT);
+    expect(data.omittedFiles).toBe(300);
+    expect(data.note).toMatch(/500.*incomplete.*Pass path/);
+  });
+
+  it("marks a patch cut at the cap and says to pass path", async () => {
+    const long = `+${"x = 1; ".repeat(3000)}`;
+    stubDiff(
+      [entry("src/A.java"), entry("src/B.java")],
+      section("src/A.java", `+a\n${long}`) + section("src/B.java", "+b")
+    );
+    const data = await compare(DEV_TO_UAT);
+    expect(data.files.map((f) => f.truncated)).toEqual([true, undefined]);
+    expect(data.note).toMatch(/Pass path/);
+    expect(Buffer.byteLength(data.patch)).toBeLessThan(
+      MAX_FILE_PATCH_BYTES + 500
+    );
+  });
+
+  it("does not call two commits with nothing under path identical", async () => {
+    stubDiff([], "");
+    const none = await compare({ ...DEV_TO_UAT, path: "api/sources" });
+    expect(none).toMatchObject({ identical: false, files: [] });
+    expect(none.note).toMatch(/under this path/);
+    // Two commits with the same tree.
+    expect(await compare(DEV_TO_UAT)).toMatchObject({
+      identical: true,
+      files: [],
+    });
+  });
+
+  it("hides a changed credential on both sides", async () => {
+    stubDiff(
+      [entry("config/app.yml"), entry("src/Mail.java")],
+      section(
+        "config/app.yml",
+        " url: https://example.com\n-password: acme-old-pass\n+password: acme-new-pass"
+      ) +
+        section(
+          "src/Mail.java",
+          '-String apiKey = "acme-old-key-1234";\n+String apiKey = "acme-new-key-1234";'
+        )
+    );
+    const { patch } = await compare(DEV_TO_UAT);
+    expect(patch).toContain("url: https://example.com");
+    expect(patch).not.toMatch(/acme-(old|new)/);
+    // The old and the new line of both files.
+    expect(patch.split(REDACTED_LINE)).toHaveLength(5);
+  });
+
+  it("withholds a file with a closed path on either side of a rename", async () => {
+    stubDiff(
+      [
+        entry("notes.txt", { status: "renamed", oldPath: "config/.env" }),
+        entry("secrets/plain.txt", { status: "renamed", oldPath: "plain.txt" }),
+      ],
+      section("notes.txt", "-HOST=acme-1\n+HOST=acme-2", "config/.env") +
+        section("secrets/plain.txt", "-acme-3\n+acme-4", "plain.txt")
+    );
+    const data = await compare(DEV_TO_UAT);
+    expect(data.files.map((f) => f.withheld)).toEqual([true, true]);
+    expect(data.patch).toBe("");
+  });
+
+  it("keeps a renamed file closed when path hides its other name", async () => {
+    // Filtered by path, a rename is only an added (or a removed) file.
+    for (const [status, path, renamed] of [
+      ["added", "notes.txt", { path: "notes.txt", oldPath: "config/.env" }],
+      ["removed", "notes.txt", { path: "config/.env", oldPath: "notes.txt" }],
+    ] as const) {
+      bitbucket.getDiffstat.mockReset();
+      bitbucket.getDiffstat.mockImplementation(
+        async (_auth, _repo, _target, opts: { path?: string } = {}) =>
+          opts.path
+            ? [entry(path, { status })]
+            : [entry("src/App.java"), { ...entry(""), status, ...renamed }]
+      );
+      bitbucket.getDiff.mockResolvedValue({
+        text: section(path, "+HOST=acme-2"),
+        truncated: false,
+      });
+      const data = await compare({ ...DEV_TO_UAT, path: "api/notes.txt" });
+      expect(data.files, status).toEqual([
+        {
+          path: "api/notes.txt",
+          status,
+          added: 1,
+          removed: 1,
+          withheld: true,
+        },
+      ]);
+      expect(data.patch, status).toBe("");
+    }
+  });
+
+  it("turns a Bitbucket failure into a short error", async () => {
+    bitbucket.getDiff.mockRejectedValue(
+      new CiProviderError("GET failed: body text", 404)
+    );
+    expect(await refusal(DEV_TO_UAT)).toBe(
+      "Comparison of api: not found on Bitbucket."
+    );
+  });
+});

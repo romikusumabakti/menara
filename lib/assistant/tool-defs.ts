@@ -35,6 +35,7 @@ import {
   searchCode,
   type ToolResult,
 } from "./tools/code";
+import { compareCodeTool } from "./tools/compare";
 import {
   type AttachmentContent,
   readAttachmentTool,
@@ -58,6 +59,7 @@ import {
   DEFAULT_COMMITS,
   getCommitTool,
   listCommitsTool,
+  MAX_COMMIT_FILES,
   MAX_COMMITS,
   MAX_FILE_PATCH_BYTES,
   MAX_LIST_MESSAGE_CHARS,
@@ -103,6 +105,20 @@ const versionInput = {
     "Name of a branch of the project's component repositories, to read its head; null for the default source. Give at most one of environment and branch."
   ),
 };
+
+/** One side of compare_code: which version it names. */
+const sideInput = (side: "from" | "to") => ({
+  [`${side}_environment`]: nullable(
+    z.string(),
+    `The "${side}" side: slug of an environment of the same project, from list_environments (the "uat" of "ACME/uat"), at the commit it runs. Give at most one of ${side}_environment and ${side}_branch; both null for the default source.`
+  ),
+  [`${side}_branch`]: nullable(
+    z.string(),
+    `The "${side}" side: name of a branch of the component's repository, at its head. Give at most one of ${side}_environment and ${side}_branch; both null for the default source.`
+  ),
+});
+
+const COMPARE_RESULT = `The diff is between the two trees: "added" files and "+" lines are only in "to", "removed" files and "-" lines only in "from". Returns the commit and state of each side ("commit unknown" and "never deployed" mean the head of a branch was read, which may differ from what runs), "identical", the changed files with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. At most ${MAX_COMMIT_FILES} files ("omittedFiles" counts the rest) and ${MAX_FILE_PATCH_BYTES / 1024} KiB of patch per file, ${MAX_PATCH_BYTES / 1024} KiB in all; files past a cap are marked "truncated". Past a cap, call again with path. Environment variables set in Menara are not compared (list_variables).`;
 
 /**
  * What the model sees in a pinned context (a project's branches or an
@@ -222,6 +238,21 @@ const DEFINITIONS = {
       ),
     }),
   },
+  compare_code: {
+    description: `Compare the code of one component between two versions of the project: two environments, two branches, an environment and a branch, or either of them and the question's own source. Use it for why two environments behave differently, or what one branch has that another does not. ${COMPARE_RESULT}`,
+    inputSchema: z.strictObject({
+      component: nullable(
+        z.string(),
+        "Component key; null when path starts with it or there is only one component."
+      ),
+      ...sideInput("from"),
+      ...sideInput("to"),
+      path: nullable(
+        z.string(),
+        'Only differences in this component-prefixed file or folder (e.g. "backend/src/main/resources"); null for the whole component.'
+      ),
+    }),
+  },
   propose_brd_draft: {
     description: `Save a BRD chapter draft for the user to review in the draft pane. Call it only when the user asks for a BRD section or requirement draft, never unprompted, and only after you have read what the draft rests on. The input is the whole draft; the result is only its id. Write in Indonesian from what the conversation established; mark anything unconfirmed as "Perlu konfirmasi BA"; keep file paths, identifiers, field names and Jira keys verbatim. Sections, in this order, leaving out one the conversation gives no basis for: ${BRD_SECTION_HEADINGS.join("; ")} (replace <entity> with the record the module manages). Limits: title at most ${BRD_TITLE_MAX} characters, at most ${BRD_SECTIONS_MAX} sections, heading at most ${BRD_HEADING_MAX}, body (Markdown) at most ${BRD_BODY_MAX} characters.`,
     inputSchema: z.strictObject({
@@ -313,6 +344,13 @@ const AUTO_DEFINITIONS = {
     inputSchema: z.strictObject({
       project,
       ...DEFINITIONS.get_commit.inputSchema.shape,
+    }),
+  },
+  compare_code: {
+    description: `Compare the code of one component between two versions of one project (the project given by key): two environments, two branches, an environment and a branch, or either of them and the project's branches. Use it for why two environments behave differently, or what one branch has that another does not. ${COMPARE_RESULT}`,
+    inputSchema: z.strictObject({
+      project,
+      ...DEFINITIONS.compare_code.inputSchema.shape,
     }),
   },
   propose_brd_draft: DEFINITIONS.propose_brd_draft,
@@ -436,6 +474,7 @@ const AUTO_ONLY = new Set<string>([
   "read_file",
   "list_commits",
   "get_commit",
+  "compare_code",
 ]);
 
 /** The pinned context's variants of the AUTO_ONLY tools (no project key). */
@@ -445,6 +484,7 @@ const PINNED_VARIANTS = [
   "read_file",
   "list_commits",
   "get_commit",
+  "compare_code",
 ] as const;
 
 /** Chat-only tools the MCP server never offers. */
@@ -456,8 +496,9 @@ const MCP_EXCLUDED = new Set<string>([
 
 /**
  * The auto-mode tools offered to a viewer, for the MCP server: the same
- * names, order and descriptions as buildTools, with executeTool's own
- * validation schemas as inputs (not the strict model-facing ones). Left out:
+ * names, order (but for compare_code, which is not always on) and
+ * descriptions as buildTools, with executeTool's own validation schemas as
+ * inputs (not the strict model-facing ones). Left out:
  * read_upload (no chat), read_attachment (its core reads only attachments
  * ticked on a chat message, so it can never succeed without one) and the
  * draft tools (they write to a chat).
@@ -600,6 +641,7 @@ function jsonSchemaOf(schema: FlexibleSchema<unknown>): unknown {
 const STRICT_LAST = new Set<string>([
   "list_commits",
   "get_commit",
+  "compare_code",
   "propose_brd_draft",
   "propose_jira_draft",
 ]);
@@ -690,6 +732,14 @@ const INPUTS = {
     component: z.string().nullish(),
     sha: z.string(),
   }),
+  compare_code: z.strictObject({
+    component: z.string().nullish(),
+    from_environment: z.string().nullish(),
+    from_branch: z.string().nullish(),
+    to_environment: z.string().nullish(),
+    to_branch: z.string().nullish(),
+    path: z.string().nullish(),
+  }),
   // The stored shapes: the limits and trimming are checked here, not in the
   // strict model-facing schema.
   propose_brd_draft: brdDraftSchema,
@@ -709,6 +759,7 @@ const AUTO_INPUTS = {
   read_knowledge: INPUTS.read_knowledge,
   list_commits: INPUTS.list_commits.extend({ project: z.string() }),
   get_commit: INPUTS.get_commit.extend({ project: z.string() }),
+  compare_code: INPUTS.compare_code.extend({ project: z.string() }),
   propose_brd_draft: INPUTS.propose_brd_draft,
   propose_jira_draft: INPUTS.propose_jira_draft,
   read_upload: INPUTS.read_upload,
@@ -1047,6 +1098,34 @@ async function runHistory(
   return project ? { ...result, meta: { ...result.meta, project } } : result;
 }
 
+/** Two versions of the pinned project, or (automatic) of the one named. */
+async function runCompare(
+  data: unknown,
+  ctx: ToolContext
+): Promise<ToolResult<unknown>> {
+  const { project: given, ...i } = data as z.infer<
+    typeof INPUTS.compare_code
+  > & { project?: string };
+  const project = ctx.mode === "auto" ? projectKeyOf(given) : undefined;
+  const versions =
+    ctx.mode === "auto" ? ctx.versionsFor(project ?? "") : ctx.versions;
+  const meta = project === undefined ? {} : { project };
+  if ("error" in versions) {
+    return {
+      ok: false,
+      error: unknownProjectError(project ?? "", "auto"),
+      meta,
+    };
+  }
+  const result = await compareCodeTool(versions, {
+    component: i.component ?? null,
+    from: { environment: i.from_environment, branch: i.from_branch },
+    to: { environment: i.to_environment, branch: i.to_branch },
+    path: i.path ?? null,
+  });
+  return { ...result, meta: { ...result.meta, ...meta } };
+}
+
 async function run(
   name: Exclude<ToolName, DataToolName>,
   data: unknown,
@@ -1107,6 +1186,8 @@ async function run(
     }
     case "get_commit":
       return runHistory(name, data, ctx);
+    case "compare_code":
+      return runCompare(data, ctx);
     case "propose_brd_draft":
       return proposeDraftTool(ctx, "brd", data as Record<string, unknown>);
     case "propose_jira_draft":

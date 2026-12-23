@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  ALWAYS_ON_ACTIONS,
   assistantActions,
   buildTools as buildAllTools,
 } from "@/lib/assistant/action-tools";
@@ -67,7 +68,14 @@ describe("autoToolCatalog", () => {
             "propose_jira_draft",
           ].includes(name)
       );
-      expect(catalogNames(viewer)).toEqual(offered);
+      // buildTools sends a tool found with find_actions after the others.
+      const names = catalogNames(viewer);
+      const found = names.filter((name) => !ALWAYS_ON_ACTIONS.includes(name));
+      expect(found).toEqual(["compare_code"]);
+      expect([
+        ...names.filter((name) => !found.includes(name)),
+        ...found,
+      ]).toEqual(offered);
     }
   );
 

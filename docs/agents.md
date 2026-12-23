@@ -287,8 +287,9 @@ the MCP client:
   `secrets`, `.git` or `node_modules` folder; files named `credentials…` or
   `secrets…`, except source code; `.dump`, `.bak` and `.sql.gz` files; seed
   SQL (a `.sql` file with `seed` in its name, or in a folder whose name starts
-  with it) over 1 MiB, in a patch of any size; any file over 5 MiB; files that
-  are not text; and a file that cannot be filtered safely.
+  with it) over 1 MiB, in a patch of any size; any file over 5 MiB (its
+  changed lines can still appear, filtered, in a patch); files that are not
+  text; and a file that cannot be filtered safely.
 - Every other file is sent, other `.sql` and `.csv` files included. Hosts and
   user names in them are sent, and so is personal data: emails, NIK, NPWP,
   phone and card numbers are replaced in commits and patches, not in files.

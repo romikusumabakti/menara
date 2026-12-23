@@ -1170,6 +1170,291 @@ describe("filterFile: values on another line than their key", () => {
   });
 });
 
+describe("filterFile: credentials in code and commands", () => {
+  // Assembled at run time, so that no scanner reads them as real tokens.
+  const JWT = [
+    ["ey", "JhY21lIjoiYWNtZSJ9"],
+    ["ey", "JzdWIiOiJodW50ZXIyIn0"],
+    ["Zm9v", "YmFyLWh1bnRlcjI_eA"],
+  ]
+    .map((part) => part.join(""))
+    .join(".");
+  const [JWT_HEAD, JWT_BODY] = JWT.split(".");
+  const command = (text: string) => text.replaceAll("c_url", "curl");
+  const VALUE = '@Value("${app.security.secret_key:';
+
+  /** Hides exactly `hidden` in a clean file, and at least them elsewhere. */
+  const hides = (path: string, lines: string[], hidden: number[]) => {
+    expect(filtered(path, lines)).toEqual(hiding(lines, hidden));
+    expectHiddenEverywhere(path, lines, hidden);
+  };
+
+  it.each([
+    ["A.java", `  private static final String SAMPLE = "${JWT}";`],
+    ["a.sql", `INSERT INTO setting VALUES (1, '${JWT}');`],
+    ["a.sql", `  (2, 'note', '${JWT}'),`],
+    ["a.md", `Use ${JWT}.`],
+    ["a.ts", `const a = "x\\n${JWT}";`],
+    ["a.min.js", `${"a.b;".repeat(6000)}"${JWT}"`],
+  ])("hides a complete JWT in %s (%#)", (path, line) => {
+    hides(path, ["-- a", line, "-- b"], [1]);
+  });
+
+  it.each([
+    `String prefix = "${JWT_HEAD}";`,
+    `String start = "${JWT_HEAD}.${JWT_BODY}";`,
+    `String sample = "${JWT_HEAD}.${JWT_BODY}.signature";`,
+    `String sample = "${JWT_HEAD}...";`,
+    "return keyJoin.eyJoin.toString(eyJ.eyJ);",
+  ])("keeps what is no complete JWT: %#", (line) => {
+    expect(filtered("A.java", [line])).toEqual([line]);
+    expect(filtered("a.sql", [line])).toEqual([line]);
+    const patch = `@@ -1 +1 @@\n+${line}`;
+    expect(filterPatch("A.java", patch).text).toBe(patch);
+  });
+
+  it.each<[string, string[], number[]]>([
+    ["one line", [`${VALUE}hunter2}")`, "private String a;"], [0]],
+    ["a short word", ['@Value("${db.password:sa}")', "String a;"], [0]],
+    ["an encoder prefix", ['@Value("${db.password:{noop}hunter2}")'], [0]],
+    ["a nested default", ['@Value("${db.password:${PW:hunter2}}")'], [0]],
+    ["text after a reference", ['@Value("${db.password:${PW}hunter2}")'], [0]],
+    ["a SpEL literal", ["@Value(\"${db.password:#{'hunter2'}}\")"], [0]],
+    ["an indexed name", ['@Value("${db[0].password:hunter2}")'], [0]],
+    [
+      "joined strings",
+      [
+        `  ${VALUE}AbChunter2\\n" +`,
+        '         " dEfhunter2\\n" +',
+        '         " gHihunter2=}")',
+        "  private String key;",
+      ],
+      [0, 1, 2],
+    ],
+    [
+      "joined strings that start empty",
+      [`${VALUE}" +`, '  "hunter2}")', "private String key;"],
+      [0, 1],
+    ],
+    [
+      "joined strings in a comment",
+      [`// ${VALUE}hunter2" +`, '//   "hunter2}")', "// String key;"],
+      [0, 1],
+    ],
+  ])("hides a Spring default: %s", (_name, lines, hidden) => {
+    hides("A.java", lines, hidden);
+    expectHiddenEverywhere("a.md", lines, hidden);
+  });
+
+  it.each([
+    '@Value("${db.password}")',
+    '@Value("${db.password:}")',
+    "@Value(\"${db.password:''}\")",
+    '@Value("${db.password:${OTHER}}")',
+    '@Value("${db.password:${OTHER:}}")',
+    '@Value("${token.ttl:3600}")',
+    '@Value("${app.secret-name:acme}")',
+  ])("keeps %s", (line) => {
+    const lines = [line, 'String a = "b" +', '  "c";'];
+    expect(filtered("A.java", lines)).toEqual(lines);
+    expect(filtered("A.java", ['secret = "hunter2x";', ...lines])).toEqual([
+      REDACTED_LINE,
+      ...lines,
+    ]);
+    const patch = `@@ -1 +1 @@\n+${lines.join("\n+")}`;
+    expect(filterPatch("A.java", patch).text).toBe(patch);
+  });
+
+  it("keeps the message of a variable that must be set", () => {
+    const lines = ["DB_PASSWORD: ${DB_PASSWORD:?set it in .env}"];
+    expect(filtered("a.yml", lines)).toEqual(lines);
+    expect(filtered("a.ts", lines)).toEqual(lines);
+  });
+
+  it("keeps a SpEL default that is no literal", () => {
+    const lines = ['@Value("${db.password:#{null}}")'];
+    expect(filtered("A.java", lines)).toEqual(lines);
+  });
+
+  it.each<[string, string[], number[]]>([
+    [
+      "trailing plus",
+      ['secret = "hunter2" +', '  "hunter2" + "x" +', '  "hunter2";', "a();"],
+      [0, 1, 2],
+    ],
+    [
+      "leading plus",
+      ['String token = "hunter2"', '  + "hunter2"', '  + "x";', '"y" + z;'],
+      [0, 1, 2],
+    ],
+    [
+      "comments and empty lines between",
+      ['secret: "hunter2" + // a', "", "  // b", '  "hunter2" /* c */', "}"],
+      [0, 3],
+    ],
+    [
+      "text after a quote",
+      ['secret = "hunter2x\'s own" +', '  "hunter2";', "a();"],
+      [0, 1],
+    ],
+    ["empty start", ['password = "" +', '  "hunter2";', "a();"], [0, 1]],
+    [
+      "escaped quote",
+      ['password = "hunter2\\"" +', "  'hunter2\\'' +", '  "x");', '"y"'],
+      [0, 1, 2],
+    ],
+  ])("follows a joined literal: %s", (_name, lines, hidden) => {
+    hides("a.ts", lines, hidden);
+    expectHiddenEverywhere("a.md", lines, hidden);
+  });
+
+  it("follows a joined literal of the strict pass", () => {
+    const lines = [
+      'password = "hunter2hunter2";',
+      'config.setPassphrase("hunter2" +',
+      '  "abc");',
+      'String salt = "hunter2" +',
+      '  "abc";',
+      '"abc";',
+    ];
+    expect(filtered("A.java", lines)).toEqual(hiding(lines, [0, 1, 2, 3, 4]));
+  });
+
+  it("stops where no string is joined", () => {
+    for (const lines of [
+      ['secret = "hunter2x";', '"next" + a'],
+      ['secret = "hunter2x" + a +', '  "next";'],
+      ['secret = "hunter2x" +', "  next +", '  "last";'],
+      ['login(secret = "hunter2x", "a" +', '  "next");'],
+    ]) {
+      expect(filtered("a.ts", lines)).toEqual(hiding(lines, [0]));
+    }
+    const prose = ['String password = "Enter the password " +', '  "again";'];
+    expect(filtered("A.java", prose)).toEqual(prose);
+    const sql = ['"SELECT token," +', '  "name, password=" +', '  "x"'];
+    expect(filtered("A.java", sql)).toEqual(sql);
+  });
+
+  it("keeps Windows line endings in joined literals", () => {
+    expect(
+      filterFile("A.java", 'secret = "hunter2" +\r\n  "abc";\r\nx\r\n')
+    ).toEqual({
+      verdict: "allowed",
+      text: `${REDACTED_LINE}\r\n${REDACTED_LINE}\r\nx\r\n`,
+      redacted: 2,
+    });
+  });
+
+  it.each([
+    "c_url -u acme:hunter2 https://example.com",
+    "c_url -uacme:hunter2 https://example.com",
+    "c_url -X POST -sSu acme:hunter2 https://example.com",
+    "c_url https://example.com -u 'acme:hunter2'",
+    'c_url -u"acme:hunter2" https://example.com',
+    'c_url -u "acme:hunter2 x" https://example.com',
+    'c_url -u acme:"hunter2" https://example.com',
+    'c_url -u "acme":"hunter2" https://example.com',
+    "c_url --user acme:hunter2 https://example.com",
+    "c_url --user=acme:hunter2 https://example.com",
+    'c_url --user "acme:hunter2" https://example.com',
+    'c_url -u "$USER:hunter2" https://example.com',
+    'c_url -u "${USER:-acme}:hunter2" https://example.com',
+    'c_url -u "acme:${PASS:-hunter2}" https://example.com',
+    "c_url -u :hunter2 https://example.com",
+    "c_url -u '<user>:hunter2' https://example.com",
+    "Run `c_url -u acme:hunter2 https://example.com` once.",
+    '"check": "c_url -u \\"acme:hunter2\\" https://example.com",',
+  ])("hides the password in %s", (text) => {
+    const line = command(text);
+    for (const path of ["a.sh", "a.md", "a.ts"]) {
+      hides(path, ["# a", line, "b"], [1]);
+    }
+  });
+
+  it("finds the option on a later line of the command", () => {
+    const lines = [
+      command("c_url -s \\"),
+      "  -X POST \\",
+      "  -u acme:hunter2 \\",
+      "  https://example.com",
+    ];
+    for (const path of ["a.sh", "a.md", "a.ts"]) {
+      expect(filtered(path, lines)).toEqual(hiding(lines, [2]));
+      expectHiddenEverywhere(path, lines, [2]);
+      const next = [...lines.slice(0, 2), "  url", "run -u acme:staff x"];
+      expect(filtered(path, next)).toEqual(next);
+    }
+  });
+
+  it.each([
+    'c_url -u "$USER:$PASS" https://example.com',
+    "c_url -u $USER:$PASS https://example.com",
+    'c_url -u "${USER}:${PASS}" https://example.com',
+    'c_url -u "${USER:-acme}:${PASS}" https://example.com',
+    'c_url -u "${{ vars.USER }}:${{ vars.PASS }}" https://example.com',
+    'c_url -u "$USER":"$PASS" https://example.com',
+    'c_url -u "acme:$(cat /run/pw)" https://example.com',
+    'c_url -u "acme:$(getpw)" https://example.com',
+    'c_url -u "acme:${PASS:?missing}" https://example.com',
+    "c_url -u %USER%:%PASS% https://example.com",
+    'format("c_url -u %s:%s %s", user, pass, url)',
+    'sh "c_url -u \\$USER:\\$PASS https://example.com"',
+    "(c_url -u $USER:$PASS)",
+    "c_url https://example.com -u <user>:<password>",
+    'c_url -u "<user>:<password>" https://example.com',
+    "c_url --user '<your user>:<your password>' https://example.com",
+    "c_url -u {{user}}:{{password}} https://example.com",
+    "c_url -u acme https://example.com",
+    "c_url -u acme: https://example.com",
+    "c_url -u : --negotiate https://example.com",
+    "c_url -H Output:json --url https://example.com:8080/a",
+    "c_url --user-agent acme:v1 https://example.com",
+    "sudo -u acme c_url https://example.com:8080/a",
+    "docker run -u acme:staff c_url",
+  ])("keeps the command %s", (text) => {
+    const line = command(text);
+    // Outside prose, `<password>` is read as an XML element.
+    const paths = line.includes("<password>") ? [] : ["a.sh"];
+    for (const path of [...paths, "a.md", "a.ts"]) {
+      expect(filtered(path, [line])).toEqual([line]);
+    }
+    const patch = `@@ -1 +1 @@\n+${line}`;
+    expect(filterPatch("a.ts", patch).text).toBe(patch);
+  });
+
+  it("leaves the rules of the other callers alone", () => {
+    for (const line of [JWT, command("c_url -u acme:hunter2 example.com")]) {
+      expect(containsSecret(line)).toBe(false);
+      expect(redactSecretLines(line).redacted).toBe(0);
+    }
+  });
+
+  it.each([
+    ["eyJ", 100_000],
+    ["eyJaaaaa.", 100_000],
+    ["${token:", 60_000],
+    ['"${token:', 60_000],
+    ['token="a"+', 60_000],
+    ['token="\\a', 60_000],
+    ["c_url -u ", 60_000],
+    ['c_url -u "', 60_000],
+    ["c_url <{${$(", 60_000],
+    ['token = "abcdef" +\n', 60_000],
+    ['"x" + token = "abcdef" +\n', 60_000],
+    ["c_url -u a \\\n", 60_000],
+  ])(
+    "reads %j repeated in about one pass",
+    (piece, count) => {
+      const text = command(piece).repeat(count);
+      const start = Date.now();
+      filterFile("a.ts", text);
+      filterPatch("a.ts", `@@ -1 +1 @@\n+${text.replaceAll("\n", "\n+")}`);
+      expect(Date.now() - start).toBeLessThan(15_000);
+    },
+    60_000
+  );
+});
+
 describe("filterFile: strict pass", () => {
   const TRIGGER = "password: hunter2hunter2";
 

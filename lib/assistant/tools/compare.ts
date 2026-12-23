@@ -1,6 +1,7 @@
 import {
   type BitbucketAuth,
   type BitbucketDiffstatEntry,
+  diffPathsThatFit,
   getCommit,
   getDiff,
   getDiffstat,
@@ -134,12 +135,17 @@ const fullHash = async (
 ): Promise<string> =>
   FULL_HASH.test(commit) ? commit : (await getCommit(auth, repo, commit)).hash;
 
+// The list of the whole comparison, 500 files a request. Not higher: Bitbucket
+// finds every rename among 4,900 changed files, but a third of them among 7,300.
+const MAX_SEARCHED_FILES = 5000;
+
 /**
- * The changed files under `path`. Filtered by a path, a rename is only an
- * added or a removed file: its other names, any of which may be a withheld
- * one, are looked up in the unfiltered list. When that list is cut at its
- * limit, a file without another name there may still have one: it is
- * `unchecked`.
+ * The changed files under `path`. Bitbucket filters by one file only, so a
+ * folder is picked out of the unfiltered list; `cut` says that this list
+ * stopped at its limit. Filtered by a file, a rename is only an added or a
+ * removed file: its other names, any of which may be a withheld one, are
+ * looked up in the unfiltered list. When that list is cut, a file without
+ * another name there may still have one: it is `unchecked`.
  */
 async function changedFiles(
   auth: BitbucketAuth,
@@ -150,14 +156,31 @@ async function changedFiles(
   stat: BitbucketDiffstatEntry[];
   unchecked: Set<string>;
   otherNames: Map<string, Set<string>>;
+  cut: boolean;
 }> {
   const unchecked = new Set<string>();
   const otherNames = new Map<string, Set<string>>();
   const stat = await getDiffstat(auth, repo, target, path ? { path } : {});
   const halfRename = (e: BitbucketDiffstatEntry) =>
     !e.oldPath && (e.status === "added" || e.status === "removed");
-  if (!path || !stat.some(halfRename)) return { stat, unchecked, otherNames };
-  const all = await getDiffstat(auth, repo, target);
+  if (!path) {
+    const cut = stat.length >= MAX_DIFFSTAT_FILES;
+    return { stat, unchecked, otherNames, cut };
+  }
+  if (stat.length > 0 && !stat.some(halfRename)) {
+    return { stat, unchecked, otherNames, cut: false };
+  }
+  const all = await getDiffstat(auth, repo, target, {
+    limit: MAX_SEARCHED_FILES,
+  });
+  const cut = all.length >= MAX_SEARCHED_FILES;
+  const folder = `${path.replace(/\/+$/, "")}/`;
+  const isFile = stat.length > 0;
+  const found = isFile
+    ? stat
+    : all.filter(
+        (e) => e.path.startsWith(folder) || e.oldPath?.startsWith(folder)
+      );
   // One path can be the new name of one file and the old name of another.
   const addName = (of: string, name: string) =>
     otherNames.set(of, (otherNames.get(of) ?? new Set()).add(name));
@@ -166,26 +189,45 @@ async function changedFiles(
     addName(to, oldPath);
     addName(oldPath, to);
   }
-  if (all.length >= MAX_DIFFSTAT_FILES) {
-    for (const entry of stat) {
+  if (cut) {
+    for (const entry of found) {
       if (halfRename(entry) && !otherNames.has(entry.path)) {
         unchecked.add(entry.path);
       }
     }
   }
-  return { stat, unchecked, otherNames };
+  return { stat: found, unchecked, otherNames, cut: cut && !isFile };
+}
+
+/** The patch of these files: of the first `asked`, as many as fit a request. */
+async function diffOf(
+  auth: BitbucketAuth,
+  repo: string,
+  target: { from: string; to: string },
+  stat: BitbucketDiffstatEntry[]
+): Promise<{ text: string; truncated: boolean; asked: number }> {
+  const names = stat.map((e) => (e.oldPath ? [e.path, e.oldPath] : [e.path]));
+  const asked = diffPathsThatFit(names);
+  // Without a path, Bitbucket would answer with the whole comparison.
+  if (asked === 0) return { text: "", truncated: false, asked };
+  const paths = names.slice(0, asked).flat();
+  return { ...(await getDiff(auth, repo, target, { paths })), asked };
 }
 
 /** What the file list or the patch leaves out, for the model to act on. */
 function filesNote(
   found: number,
   files: CommitFile[],
-  path: string | undefined
+  path: string | undefined,
+  cut: boolean
 ): string | undefined {
+  if (cut && path) {
+    return `Only the first ${MAX_SEARCHED_FILES} changed files of the whole comparison were searched. If the path is a file, it does not differ; if it is a folder, its list may be incomplete: pass the path of one file in it.`;
+  }
   if (found === 0 && path) {
     return "Nothing differs under this path, or neither version has it.";
   }
-  if (found >= MAX_DIFFSTAT_FILES) {
+  if (cut) {
     return `Only the first ${MAX_DIFFSTAT_FILES} changed files were read, so the list may be incomplete. Pass path to compare one folder or file.`;
   }
   // One file cut at its cap: a path cannot narrow it further.
@@ -304,22 +346,37 @@ export async function compareCodeTool(
       ]);
       if (fromHash === toHash) return sameCommit(toHash);
       const target = { from: fromHash, to: toHash };
-      const [{ stat, unchecked, otherNames }, diff] = await Promise.all([
-        changedFiles(auth, repo, target, path),
-        getDiff(auth, repo, target, path ? { path } : {}),
+      const changes = changedFiles(auth, repo, target, path);
+      const [{ stat, unchecked, otherNames, cut }, diff] = await Promise.all([
+        changes,
+        path
+          ? changes.then((c) => diffOf(auth, repo, target, c.stat))
+          : getDiff(auth, repo, target).then((d) => ({
+              ...d,
+              asked: Infinity,
+            })),
       ]);
-      const { files, patch, withheld } = buildPatch(
+      const {
+        files: listed,
+        patch,
+        withheld,
+      } = buildPatch(
         component,
         stat.slice(0, MAX_COMMIT_FILES),
         diff,
         unchecked,
         otherNames
       );
+      const files = listed.map((file, i) =>
+        i < diff.asked || file.withheld
+          ? file
+          : { ...file, truncated: true as const }
+      );
       const omittedFiles = stat.length - files.length;
       const notes = [
         unchecked.size > 0 &&
-          `${unchecked.size} added or removed file${unchecked.size > 1 ? "s are" : " is"} withheld: the whole comparison has at least ${MAX_DIFFSTAT_FILES} changed files, too many to check whether a file was renamed from or to a path that may hold secrets.`,
-        filesNote(stat.length, files, path),
+          `${unchecked.size} added or removed file${unchecked.size > 1 ? "s are" : " is"} withheld: the whole comparison has at least ${MAX_SEARCHED_FILES} changed files, too many to check whether a file was renamed from or to a path that may hold secrets.`,
+        filesNote(stat.length, files, path, cut),
       ].filter((note) => typeof note === "string");
       return result(target, {
         // Two commits can hold the same files; an unknown path has none.

@@ -597,16 +597,35 @@ type DiffstatListing = {
   next?: string;
 };
 
-const DIFFSTAT_PAGE_LENGTH = 100;
+const DIFFSTAT_PAGE_LENGTH = 500;
 export const MAX_DIFFSTAT_FILES = 500;
 
 /** One commit, or the changes that turn `from` into `to`. */
 export type DiffTarget = string | { from: string; to: string };
 
-/** The `spec` of /diff and /diffstat, and the query parameters it needs. */
+// Bitbucket refuses a request line over 4,094 characters; the rest is for the
+// repository and the two hashes.
+const MAX_DIFF_PATHS_CHARS = 3500;
+
+const pathParam = (path: string) => `path=${encodeURIComponent(path)}`;
+
+/** How many of these groups of paths one diff request can name, from the first. */
+export function diffPathsThatFit(groups: string[][]): number {
+  let chars = 0;
+  const over = groups.findIndex((paths) => {
+    for (const path of paths) chars += pathParam(path).length + 1;
+    return chars > MAX_DIFF_PATHS_CHARS;
+  });
+  return over === -1 ? groups.length : over;
+}
+
+/**
+ * The `spec` of /diff and /diffstat, and the query parameters it needs. A path
+ * names one file: for a folder Bitbucket answers 200 with nothing.
+ */
 function diffSpec(
   target: DiffTarget,
-  path: string | undefined
+  paths: string[]
 ): { spec: string; query: string[] } {
   const query: string[] = [];
   let spec: string;
@@ -622,27 +641,28 @@ function diffSpec(
     spec = `${target.to}..${target.from}`;
     query.push("topic=false");
   }
-  if (path) {
+  for (const path of paths) {
     assertReadPath(path);
-    query.push(`path=${encodeURIComponent(path)}`);
+    query.push(pathParam(path));
   }
   return { spec, query };
 }
 
-/** Per-file changes of a diff, following `next` links, at most 500 files. */
+/** Per-file changes of a diff, following `next` links, at most `limit` files. */
 export async function getDiffstat(
   auth: BitbucketAuth,
   repoFullName: string,
   target: DiffTarget,
-  opts: { path?: string } = {},
+  opts: { path?: string; limit?: number } = {},
   fetchImpl: typeof fetch = fetch
 ): Promise<BitbucketDiffstatEntry[]> {
   assertRepo(repoFullName);
-  const { spec, query } = diffSpec(target, opts.path);
+  const { spec, query } = diffSpec(target, opts.path ? [opts.path] : []);
+  const limit = opts.limit ?? MAX_DIFFSTAT_FILES;
   const prefix = `${API}/${repoFullName}`;
   let suffix = `/diffstat/${spec}?${[`pagelen=${DIFFSTAT_PAGE_LENGTH}`, ...query].join("&")}`;
   const files: BitbucketDiffstatEntry[] = [];
-  while (files.length < MAX_DIFFSTAT_FILES) {
+  while (files.length < limit) {
     const res = await request(
       auth,
       "GET",
@@ -676,7 +696,7 @@ export async function getDiffstat(
     }
     suffix = listing.next.slice(prefix.length);
   }
-  return files.slice(0, MAX_DIFFSTAT_FILES);
+  return files.slice(0, limit);
 }
 
 const MAX_DIFF_BYTES = 2 * 1024 * 1024;
@@ -691,11 +711,11 @@ export async function getDiff(
   auth: BitbucketAuth,
   repoFullName: string,
   target: DiffTarget,
-  opts: { path?: string } = {},
+  opts: { paths?: string[] } = {},
   fetchImpl: typeof fetch = fetch
 ): Promise<{ text: string; truncated: boolean }> {
   assertRepo(repoFullName);
-  const { spec, query } = diffSpec(target, opts.path);
+  const { spec, query } = diffSpec(target, opts.paths ?? []);
   const prefix = `${API}/${repoFullName}/`;
   const label = `Bitbucket GET ${repoFullName}/diff/${spec}`;
   const headers = {

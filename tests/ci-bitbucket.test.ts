@@ -3,6 +3,7 @@ import {
   BranchLimitError,
   branchExists,
   commitFile,
+  diffPathsThatFit,
   downloadArchive,
   FILE_TOO_LARGE,
   getBranchHead,
@@ -684,7 +685,7 @@ describe("bitbucket history reads", () => {
     ]);
     const out = await getDiffstat(AUTH, REPO, "abc1234def", {}, m.impl);
     expect(m.calls.map((c) => c.url)).toEqual([
-      `${PREFIX}/diffstat/abc1234def?pagelen=100`,
+      `${PREFIX}/diffstat/abc1234def?pagelen=500`,
       `${PREFIX}/diffstat/abc1234def?page=2`,
     ]);
     expect(out).toEqual([
@@ -701,6 +702,45 @@ describe("bitbucket history reads", () => {
     const capped = await getDiffstat(AUTH, REPO, "abc1234def", {}, m2.impl);
     expect(capped).toHaveLength(500);
     expect(m2.calls).toHaveLength(5);
+
+    const m3 = sequenceFetch([json({ values: big }), json({ values: big })]);
+    const opts = { limit: 30 };
+    const few = await getDiffstat(AUTH, REPO, "abc1234def", opts, m3.impl);
+    expect(few).toHaveLength(30);
+    expect(m3.calls).toHaveLength(1);
+
+    const m4 = sequenceFetch(
+      Array.from({ length: 7 }, () =>
+        json({ values: big, next: `${PREFIX}/diffstat/abc1234def?page=n` })
+      )
+    );
+    const more = await getDiffstat(
+      AUTH,
+      REPO,
+      "abc1234def",
+      { limit: 700 },
+      m4.impl
+    );
+    expect(more).toHaveLength(700);
+  });
+
+  it("diffPathsThatFit keeps the request line under Bitbucket's 4,094 characters", () => {
+    const groups = Array.from({ length: 200 }, (_, i) => [
+      `src/main/java/com/example/a folder/File${i}.java`,
+      `src/main/java/com/example/b/File${i}.java`,
+    ]);
+    const fit = diffPathsThatFit(groups);
+    const line = (n: number) =>
+      groups
+        .slice(0, n)
+        .flat()
+        .map((p) => `path=${encodeURIComponent(p)}`)
+        .join("&").length;
+    expect(line(fit)).toBeLessThanOrEqual(3500);
+    expect(line(fit + 1)).toBeGreaterThan(3400);
+    expect(diffPathsThatFit(groups.slice(0, 3))).toBe(3);
+    expect(diffPathsThatFit([])).toBe(0);
+    expect(diffPathsThatFit([["x".repeat(4000)]])).toBe(0);
   });
 
   it("getDiffstat refuses a next link outside the API", async () => {
@@ -766,40 +806,40 @@ describe("bitbucket history reads", () => {
     await getDiffstat(AUTH, REPO, RANGE, {}, m.impl);
     await getDiff(AUTH, REPO, RANGE, {}, m.impl);
     expect(m.calls.map((c) => c.url)).toEqual([
-      `${PREFIX}/diffstat/${SPEC}?pagelen=100&topic=false`,
+      `${PREFIX}/diffstat/${SPEC}?pagelen=500&topic=false`,
       `${PREFIX}/diff/${SPEC}?topic=false`,
     ]);
   });
 
-  it("getDiffstat and getDiff filter both calls to one path", async () => {
+  it("getDiffstat and getDiff filter by path, the diff by several", async () => {
     const m = sequenceFetch([
       json({ values: [] }),
       new Response("", { status: 200 }),
     ]);
-    const opts = { path: "src/a b+c.ts" };
-    await getDiffstat(AUTH, REPO, RANGE, opts, m.impl);
-    await getDiff(AUTH, REPO, RANGE, opts, m.impl);
+    const path = "src/a b+c.ts";
+    await getDiffstat(AUTH, REPO, RANGE, { path }, m.impl);
+    await getDiff(AUTH, REPO, RANGE, { paths: [path, "b.ts"] }, m.impl);
     expect(m.calls.map((c) => c.url)).toEqual([
-      `${PREFIX}/diffstat/${SPEC}?pagelen=100&topic=false&path=src%2Fa%20b%2Bc.ts`,
-      `${PREFIX}/diff/${SPEC}?topic=false&path=src%2Fa%20b%2Bc.ts`,
+      `${PREFIX}/diffstat/${SPEC}?pagelen=500&topic=false&path=src%2Fa%20b%2Bc.ts`,
+      `${PREFIX}/diff/${SPEC}?topic=false&path=src%2Fa%20b%2Bc.ts&path=b.ts`,
     ]);
   });
 
   it("getDiffstat and getDiff refuse a bad hash or path before any request", async () => {
     const m = sequenceFetch([]);
     const bad = [
-      [{ from: "main", to: "fed4321cba" }, {}],
-      [{ from: "abc1234def", to: "fed4321cba..0" }, {}],
-      [RANGE, { path: "../x" }],
-      [RANGE, { path: "/etc/x" }],
+      [{ from: "main", to: "fed4321cba" }, undefined],
+      [{ from: "abc1234def", to: "fed4321cba..0" }, undefined],
+      [RANGE, "../x"],
+      [RANGE, "/etc/x"],
     ] as const;
-    for (const [target, opts] of bad) {
+    for (const [target, path] of bad) {
       await expect(
-        getDiffstat(AUTH, REPO, target, opts, m.impl)
+        getDiffstat(AUTH, REPO, target, { path }, m.impl)
       ).rejects.toThrow("Invalid");
-      await expect(getDiff(AUTH, REPO, target, opts, m.impl)).rejects.toThrow(
-        "Invalid"
-      );
+      await expect(
+        getDiff(AUTH, REPO, target, { paths: path ? [path] : [] }, m.impl)
+      ).rejects.toThrow("Invalid");
     }
     expect(m.calls).toHaveLength(0);
   });

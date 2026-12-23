@@ -227,6 +227,17 @@ function stubDiff(files: object[], text: string, truncated = false) {
   bitbucket.getDiffstat.mockResolvedValue(files);
   bitbucket.getDiff.mockResolvedValue({ text, truncated });
 }
+/** Like Bitbucket: filtered, the list holds that file or, for a folder, nothing. */
+function stubBitbucket(all: object[], filtered: object[] = []) {
+  bitbucket.getDiffstat.mockImplementation(
+    async (
+      _auth,
+      _repo,
+      _target,
+      opts: { path?: string; limit?: number } = {}
+    ) => (opts.path ? filtered : all.slice(0, opts.limit ?? 500))
+  );
+}
 const APP_DIFF = section("src/App.java", "-int a = 1;\n+int a = 2;");
 
 beforeEach(() => {
@@ -271,8 +282,7 @@ describe("compare_code: the two sides", () => {
     expect(bitbucket.getDiff).toHaveBeenCalledExactlyOnceWith(
       AUTH,
       "acme/api",
-      target,
-      {}
+      target
     );
     expect(bitbucket.getCommit).not.toHaveBeenCalled();
   });
@@ -689,12 +699,15 @@ describe("compare_code: files and patch", () => {
       to_environment: "uat",
       path: "api/src/App.java",
     });
-    for (const fn of [bitbucket.getDiffstat, bitbucket.getDiff]) {
+    for (const [fn, opts] of [
+      [bitbucket.getDiffstat, { path: "src/App.java" }],
+      [bitbucket.getDiff, { paths: ["src/App.java"] }],
+    ] as const) {
       expect(fn).toHaveBeenCalledExactlyOnceWith(
         AUTH,
         "acme/api",
         { from: DEV, to: UAT },
-        { path: "src/App.java" }
+        opts
       );
     }
   });
@@ -843,51 +856,147 @@ describe("compare_code: files and patch", () => {
     }
   });
 
-  it("withholds added and removed files when the renames cannot all be read", async () => {
-    // 500 other files fill the unfiltered list: a rename may be past them.
-    const other = Array.from({ length: 499 }, (_, i) => entry(`f${i}`));
+  it("withholds an added or removed file when the renames cannot all be read", async () => {
+    // 5,000 other files fill the unfiltered list: a rename may be past them.
+    const other = Array.from({ length: 4999 }, (_, i) => entry(`f${i}`));
     const known = entry("docs/new.txt", {
       status: "renamed",
       oldPath: "old/new.txt",
     });
-    bitbucket.getDiffstat.mockImplementation(
-      async (_auth, _repo, _target, opts: { path?: string } = {}) =>
-        opts.path
-          ? [
-              entry("docs/notes.txt", { status: "added" }),
-              entry("docs/gone.txt", { status: "removed" }),
-              entry("docs/new.txt", { status: "added" }),
-              entry("docs/App.java"),
-            ]
-          : [...other, known]
-    );
+    for (const [name, status, withheld] of [
+      ["notes.txt", "added", true],
+      ["gone.txt", "removed", true],
+      ["new.txt", "added", undefined],
+      ["App.java", "modified", undefined],
+    ] as const) {
+      stubBitbucket([...other, known], [entry(`docs/${name}`, { status })]);
+      bitbucket.getDiff.mockResolvedValue({
+        text: section(`docs/${name}`, "+plain"),
+        truncated: false,
+      });
+      const data = await compare({ ...DEV_TO_UAT, path: `api/docs/${name}` });
+      expect(
+        data.files.map((f) => f.withheld),
+        name
+      ).toEqual([withheld]);
+      expect(data.patch.includes("+plain"), name).toBe(!withheld);
+      expect(
+        data.note?.startsWith("1 added or removed file is withheld") ?? false,
+        name
+      ).toBe(withheld === true);
+    }
+  });
+
+  it("finds a folder in the whole comparison, since Bitbucket filters by file only", async () => {
+    stubBitbucket([
+      entry("docs/a.md"),
+      entry("docs-old/b.md"),
+      entry("lib/moved.md", { status: "renamed", oldPath: "docs/moved.md" }),
+      entry("docs/env.txt", { status: "renamed", oldPath: "config/.env" }),
+      entry("src/App.java"),
+    ]);
     bitbucket.getDiff.mockResolvedValue({
       text:
-        section("docs/notes.txt", "+HOST=acme-2") +
-        section("docs/gone.txt", "-HOST=acme-3") +
-        section("docs/new.txt", "+plain") +
-        section("docs/App.java", "-int a = 1;\n+int a = 2;"),
+        section("docs/a.md", "-one\n+two") +
+        section("lib/moved.md", "-three\n+four", "docs/moved.md") +
+        section("docs/env.txt", "-HOST=acme-1\n+HOST=acme-2", "config/.env"),
       truncated: false,
     });
-    const { pinned } = setup();
-    const result = await executeTool(
-      "compare_code",
-      { ...DEV_TO_UAT, path: "api/docs" },
-      pinned
+    for (const path of ["api/docs", "api/docs/"]) {
+      const data = await compare({ ...DEV_TO_UAT, path });
+      expect(data.files.map((f) => [f.path, f.withheld])).toEqual([
+        ["api/docs/a.md", undefined],
+        ["api/lib/moved.md", undefined],
+        ["api/docs/env.txt", true],
+      ]);
+      expect(data.patch).toContain("+two");
+      expect(data.patch).toContain("+four");
+      expect(data.patch).not.toContain("HOST");
+      expect(data.note).toBeUndefined();
+    }
+    expect(bitbucket.getDiff).toHaveBeenLastCalledWith(
+      AUTH,
+      "acme/api",
+      { from: DEV, to: UAT },
+      {
+        paths: [
+          "docs/a.md",
+          "lib/moved.md",
+          "docs/moved.md",
+          "docs/env.txt",
+          "config/.env",
+        ],
+      }
     );
-    if (!result.ok) throw new Error(result.error);
-    const data = result.data as Compared;
-    expect(data.files.map((f) => [f.path, f.withheld])).toEqual([
-      ["api/docs/notes.txt", true],
-      ["api/docs/gone.txt", true],
-      ["api/docs/new.txt", undefined],
-      ["api/docs/App.java", undefined],
+  });
+
+  it("asks no patch for a folder without changes, and says when its list may be cut", async () => {
+    stubBitbucket([entry("src/App.java")]);
+    const none = await compare({ ...DEV_TO_UAT, path: "api/docs" });
+    expect(none).toMatchObject({ identical: false, files: [], patch: "" });
+    expect(none.note).toMatch(/^Nothing differs under this path/);
+
+    // One past the limit: the last file is not reached.
+    stubBitbucket([
+      ...Array.from({ length: 5000 }, (_, i) => entry(`f${i}`)),
+      entry("docs/a.md"),
     ]);
+    const cut = await compare({ ...DEV_TO_UAT, path: "api/docs" });
+    expect(cut.files).toEqual([]);
+    expect(cut.note).toMatch(/5000.*does not differ.*incomplete/);
+    expect(cut.note).not.toMatch(/Nothing differs/);
+    expect(bitbucket.getDiff).not.toHaveBeenCalled();
+  });
+
+  it("finds a folder past the 500 files of one page", async () => {
+    stubBitbucket([
+      ...Array.from({ length: 600 }, (_, i) => entry(`a${i}`)),
+      entry("docs/a.md"),
+    ]);
+    const data = await compare({ ...DEV_TO_UAT, path: "api/docs" });
+    expect(data.files.map((f) => f.path)).toEqual(["api/docs/a.md"]);
+  });
+
+  it("withholds a folder's added and removed files when the list is cut", async () => {
+    stubBitbucket([
+      entry("docs/new.txt", { status: "added" }),
+      entry("docs/gone.txt", { status: "removed" }),
+      entry("docs/App.java"),
+      ...Array.from({ length: 5000 }, (_, i) => entry(`f${i}`)),
+    ]);
+    bitbucket.getDiff.mockResolvedValue({
+      text:
+        section("docs/new.txt", "+HOST=acme-1") +
+        section("docs/gone.txt", "-HOST=acme-2") +
+        section("docs/App.java", "+plain"),
+      truncated: false,
+    });
+    const data = await compare({ ...DEV_TO_UAT, path: "api/docs" });
+    expect(data.files.map((f) => f.withheld)).toEqual([true, true, undefined]);
     expect(data.patch).toContain("+plain");
-    expect(data.patch).toContain("+int a = 2;");
     expect(data.patch).not.toContain("HOST");
     expect(data.note).toMatch(/^2 added or removed files are withheld/);
-    expect(result.meta).toMatchObject({ withheld: 2 });
+  });
+
+  it("marks the files of a large folder that one diff request cannot name", async () => {
+    const files = Array.from({ length: 150 }, (_, i) =>
+      entry(`docs/a-rather-long-folder-name/File${i}.md`)
+    );
+    stubBitbucket(files);
+    bitbucket.getDiff.mockImplementation(
+      async (_auth, _repo, _target, opts: { paths: string[] }) => ({
+        text: opts.paths.map((p) => section(p, "+x")).join(""),
+        truncated: false,
+      })
+    );
+    const data = await compare({ ...DEV_TO_UAT, path: "api/docs" });
+    const asked = bitbucket.getDiff.mock.calls[0]?.[3].paths.length;
+    expect(asked).toBeGreaterThan(40);
+    expect(asked).toBeLessThan(150);
+    expect(data.files.map((f) => f.truncated === true)).toEqual(
+      files.map((_, i) => i >= asked)
+    );
+    expect(data.note).toMatch(/Pass path/);
   });
 
   it("turns a Bitbucket failure into a short error", async () => {

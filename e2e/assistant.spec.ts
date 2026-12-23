@@ -584,12 +584,14 @@ test.describe("an answer that read two versions", () => {
   const RUN = Math.random().toString(36).slice(2, 6);
   const COMPONENT = `compass-${RUN}`;
   const PATH = `${COMPONENT}/src/app.ts`;
-  const OWN = { name: `Compass QA ${RUN}`, sha: "a1".repeat(20) };
+  // Different lengths, so the range read tells which version a file is from.
+  const OWN = { name: `Compass QA ${RUN}`, sha: "a1".repeat(20), lines: 2 };
   const OTHER = {
     created: `Compass UAT ${RUN}`,
     // Renamed after it was made, so its slug no longer gives the name away.
     name: `Compass Trial ${RUN}`,
     sha: "b2".repeat(20),
+    lines: 5,
   };
   let otherSlug = "";
   let sql: ReturnType<typeof postgres> | undefined;
@@ -633,7 +635,12 @@ test.describe("an answer that read two versions", () => {
          ${`${COMPONENT}-deploy`}, 'e2e-not-a-secret')`;
 
     /** An environment that runs `sha`, whose snapshot is already cached. */
-    const deployed = async (name: string, port: number, sha: string) => {
+    const deployed = async (
+      name: string,
+      port: number,
+      sha: string,
+      lines: number
+    ) => {
       const created = await request.post(
         "/api/environments/create-environment",
         {
@@ -683,7 +690,7 @@ test.describe("an answer that read two versions", () => {
       await mkdir(join(dir, "src"), { recursive: true });
       await writeFile(
         join(dir, "src/app.ts"),
-        `export const port = ${port};\n`
+        `export const port = ${port};\n`.repeat(lines)
       );
       await writeFile(join(dir, ".withheld.json"), "[]");
       await writeFile(join(dir, ".redacted.json"), "{}");
@@ -691,8 +698,8 @@ test.describe("an answer that read two versions", () => {
       await writeFile(join(dir, ".ready"), String(FILTER_VERSION));
       return { id, slug };
     };
-    await deployed(OWN.name, 8080, OWN.sha);
-    const other = await deployed(OTHER.created, 8081, OTHER.sha);
+    await deployed(OWN.name, 8080, OWN.sha, OWN.lines);
+    const other = await deployed(OTHER.created, 8081, OTHER.sha, OTHER.lines);
     otherSlug = other.slug;
     await db`update environments set name = ${OTHER.name} where id = ${other.id}`;
   });
@@ -741,7 +748,10 @@ test.describe("an answer that read two versions", () => {
       const files = shown.getByRole("listitem").filter({ hasText: PATH });
       await expect(files).toHaveCount(2);
       expect((await files.allTextContents()).sort()).toEqual(
-        [`${PATH}:1-1`, `${otherSlug}: ${PATH}:1-1`].sort()
+        [
+          `${PATH}:1-${OWN.lines}`,
+          `${otherSlug}: ${PATH}:1-${OTHER.lines}`,
+        ].sort()
       );
       return { other, otherFile: files.filter({ hasText: `${otherSlug}: ` }) };
     };
@@ -752,7 +762,11 @@ test.describe("an answer that read two versions", () => {
     const { other, otherFile } = await check(
       await openSources(page, "المصادر")
     );
-    await expectLeftToRight(otherFile, [`${otherSlug}:`, PATH, ":1-1"]);
+    await expectLeftToRight(otherFile, [
+      `${otherSlug}:`,
+      PATH,
+      `:1-${OTHER.lines}`,
+    ]);
     // The name and its slug keep their order, and the state follows them on
     // the left, as Arabic reads.
     await expectLeftToRight(other, ["نُشر", OTHER.name, otherSlug]);
@@ -768,6 +782,7 @@ test.describe("an answer that read two versions", () => {
       const CHAT = "0193a000-0000-7000-8000-0000000000d1";
       // Starts with a digit: without isolation, right-to-left text moves it.
       const branches = ["2.4-hotfix", "release/a"] as const;
+      const ranges = [":1-9", ":1-4"] as const;
       const at = new Date(Date.now() - 60_000).toISOString();
       const message = {
         status: "done",
@@ -818,12 +833,12 @@ test.describe("an answer that read two versions", () => {
                   version: { kind: "branch", name },
                   opened: true,
                 })),
-                toolCalls: branches.map((version) => ({
+                toolCalls: branches.map((version, i) => ({
                   tool: "read_file",
                   meta: {
                     version,
                     paths: ["backend/src/app.ts"],
-                    ranges: ["backend/src/app.ts:1-9"],
+                    ranges: [`backend/src/app.ts${ranges[i]}`],
                   },
                 })),
               },
@@ -835,6 +850,7 @@ test.describe("an answer that read two versions", () => {
       const shown = await openSources(page, sources);
       for (const [i, name] of branches.entries()) {
         const sha = `${i + 1}`.repeat(7);
+        const range = ranges[i] ?? "";
         const code = shown
           .getByRole("listitem")
           .filter({ hasText: `@ ${sha}` });
@@ -844,10 +860,10 @@ test.describe("an answer that read two versions", () => {
         const file = shown
           .getByRole("listitem")
           .filter({ hasText: `${name}: ` });
-        await expect(file).toHaveText(`${name}: backend/src/app.ts:1-9`);
+        await expect(file).toHaveText(`${name}: backend/src/app.ts${range}`);
         // In two pieces, so a moved half of the branch's name shows.
         const [head, tail] = [name.slice(0, 3), name.slice(3)];
-        await expectLeftToRight(file, [head, `${tail}:`, "backend/", ":1-9"]);
+        await expectLeftToRight(file, [head, `${tail}:`, "backend/", range]);
         await expectLeftToRight(
           code,
           locale === "en" ? [name, branchHead] : [branchHead, name]

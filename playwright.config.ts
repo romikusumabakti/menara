@@ -7,7 +7,8 @@ const port = Number(process.env.E2E_PORT ?? 3000);
 const origin = `http://localhost:${port}`;
 
 // The Assistant's source snapshots of the run. assistant.spec.ts puts its own
-// here, so no answer downloads a repository.
+// here, so no answer downloads a repository. A reused server must have been
+// started with the same ASSISTANT_CACHE_DIR, or it would not find them.
 export const ASSISTANT_CACHE = "test-results/assistant-cache";
 
 export default defineConfig({

@@ -332,7 +332,8 @@ describe.skipIf(!enabled)(
         expect(activity).toMatchObject({
           actorId: user.id,
           entityId: created.issueId,
-          data: { key: "KMEM-3", jiraKey: "KST-901" },
+          // The Jira key when there is one (lib/issue-key).
+          data: { key: "KST-901", jiraKey: "KST-901" },
         });
 
         const detail = await store.loadConversationDetail(conversationId);

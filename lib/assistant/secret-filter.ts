@@ -339,7 +339,10 @@ const MAX_MATCHED_LINE = 20_000;
 const MAX_VALUE_LINES = 50;
 /** How far apart the `name` and `value` of one item may be. */
 const MAX_PAIR_LINES = 20;
+/** How far an `INSERT` without its `;` goes on in prose. */
 const MAX_INSERT_LINES = 500;
+/** More lines than a real file has: only an attack on the server's time. */
+const MAX_LINES = 300_000;
 
 type KeyTest = (name: string) => boolean;
 type Hide = (line: number) => void;
@@ -429,16 +432,32 @@ function isSecretLine(line: string, configRules: boolean): boolean {
  */
 const JWT = /\.(?<=eyJ[\w-]{5,}\.)eyJ[\w-]{5,}\.[\w-]{10,}/;
 
+/** Tokens of public services by their shape, and T-SQL's `PASSWORD = N'…'`. */
+const ANYWHERE: readonly RegExp[] = [
+  JWT,
+  ...[
+    "hooks\\.slack\\.com/services/\\w{8,}/\\w{8,}/",
+    "discord(?:app)?\\.com/api/(?:v\\d{1,2}/)?webhooks/\\d{15,}/",
+    "\\bglpat-",
+    "\\bsk_live_",
+    "\\bnpm_(?=\\w{36})",
+    "\\bSG\\.[\\w-]{16,}\\.",
+    "\\bGOCSPX-",
+    // Not `XXXXXXXX`, which stands for a token.
+  ].map((prefix) => new RegExp(`${prefix}(?!(\\w)\\1{7})[\\w-]{20,}`)),
+  /\bwith\s+password\s*=\s*N'{1,3}(?!\$[({]|\{\{|<)[^'\s]/i,
+];
+
 /** What a command or a template fills in, also as `<user>` or `{user}`. */
 const FILLED_IN =
   /\$?\{\{[^{}]*\}\}|\$?\{[^{}]*\}|\$\([^()]*\)|<[^<>]*>|\[[\w \t-]*\]|\$(?:env:)?\w+|%\w+%|%s\b/g;
 /** The user and password of `-u user:password`, also `-su…` or `--user=…`. */
 const CURL_USER =
-  /\s(?:-[\d#BGIJLMNORSVZafgijklnpqsv]{0,20}u[ \t]*|--user(?:=|[ \t]+))\\?(["'][^"'`:]*["']?|[^\s"'`:]*):\\?["']?([^\s"'`\\]+)/g;
+  /\s(?:-[\d#BGIJLMNORSVZafgijklnpqsv]{0,20}u[ \t]*|--user(?:=|[ \t]+))\\?(["'`][^"'`:]*["']?|[^\s"'`:]*):\\?["']?([^\s"'`\\]+)/g;
 /** A user no command would hold: `<user>` and `[user]` are cut to these. */
-const PLACEHOLDER_USER = /^["']?(?:<>|\[\]|user|username)\\?["']?$/i;
+const PLACEHOLDER_USER = /^["'`]?(?:<>|\[\]|user|username)\\?["']?$/i;
 /** What starts, quotes or ends a command; an `&amp;` ends none. */
-const COMMAND_TOKEN = /\bcurl\b|\\?["']|\\.|&#?\w{1,8};|[|;]|&&/g;
+const COMMAND_TOKEN = /\bcurl\b|\\?["']|`|\\.|&#?\w{1,8};|[|;]|&&/g;
 
 function hasCurlPassword(command: string): boolean {
   for (const [, user = "", password = ""] of command.matchAll(CURL_USER)) {
@@ -453,12 +472,15 @@ function hasCurlPassword(command: string): boolean {
   return false;
 }
 
-/** JWTs, and passwords in a `curl` command, which `\` continues below. */
+/** `ANYWHERE`, and passwords in a `curl` command, which `\` continues below. */
 function hideShapes(lines: string[], hide: Hide): void {
   let inCurl = false;
   let quote = "";
+  // A quote of its own, unless it closes one that stands before the command.
+  let backtick = false;
+  let enclosed = false;
   lines.forEach((line, i) => {
-    if (JWT.test(line)) hide(i);
+    if (ANYWHERE.some((shape) => shape.test(line))) hide(i);
     const first = inCurl ? 0 : line.search(/\bcurl\b/);
     if (first < 0) return;
     // Only `${PASS:-default}` holds a literal; `${PASS:?message}` does not.
@@ -480,11 +502,21 @@ function hideShapes(lines: string[], hide: Hide): void {
         if (inCurl) continue;
         inCurl = true;
         quote = "";
+        backtick = false;
+        enclosed = line.slice(0, first).split("`").length % 2 === 0;
         from = index;
       } else if (/["']$/.test(token)) {
         if (quote === "") quote = token;
         else if (quote === token) quote = "";
-      } else if (inCurl && quote === "" && /^(?:[|;]|&&)$/.test(token)) {
+      } else if (token === "`") {
+        if (enclosed) enclosed = false;
+        else if (quote === "") backtick = !backtick;
+      } else if (
+        inCurl &&
+        quote === "" &&
+        !backtick &&
+        /^(?:[|;]|&&)$/.test(token)
+      ) {
         check(index);
         inCurl = false;
       }
@@ -507,10 +539,13 @@ const MAX_SKIPPED_LINES = 5;
 const TYPE_ARGUMENTS = "[\\w$.[\\], |?]{0,100}";
 const TYPE = `[A-Za-z_$][\\w$.]{0,60}(?:<${TYPE_ARGUMENTS}(?:<${TYPE_ARGUMENTS}>${TYPE_ARGUMENTS})?>|\\[[\\w$., |]{0,60}\\]){0,3}\\??`;
 /** From a name to its value: `: string | null = `, and ` string = ` in Go. */
-const TYPED = new RegExp(
-  `(?:\\??[ \\t]{0,4}:[ \\t]{0,20}${TYPE}(?:[ \\t]{0,4}\\|[ \\t]{0,4}${TYPE}){0,3}|[ \\t]{1,20}string)[ \\t]{0,20}=(?![=>])[ \\t]*`,
-  "y"
-);
+const DECLARED = `(?:\\??[ \\t]{0,4}:[ \\t]{0,20}${TYPE}(?:[ \\t]{0,4}\\|[ \\t]{0,4}${TYPE}){0,3}|[ \\t]{1,20}string)[ \\t]{0,20}`;
+const TYPED = new RegExp(`${DECLARED}=(?![=>])[ \\t]*`, "y");
+/** A name with its type, and its value on the next line. */
+const TYPED_ABOVE = new RegExp(`${DECLARED}$`, "y");
+const VALUE_BELOW = /^[ \t]*=(?![=>])[ \t]*(?=["'])/;
+/** `if token: kind = "x"`: a statement after a condition, not a type. */
+const CONDITION = /(?:^|[;{}])[ \t]*(?:case|if|elif|while)\b[^;:{}]*$/;
 
 /** Past the spaces and comments at `at`; `open` when one goes on below. */
 function skipComments(
@@ -641,7 +676,7 @@ function defaultLiteral(text: string): { secret: boolean; closed: boolean } {
  * - The default of a `${app.password:default}`.
  * - A string that a key starts and `+` continues on the next lines.
  * - In `code`, a string after a type (`password: string = "…"`) or one `(`,
- *   and one on a line below its key.
+ *   and one on a line below its key or its type.
  */
 function hideJoinedLiterals(
   lines: string[],
@@ -682,6 +717,22 @@ function hideJoinedLiterals(
     const { first } = below;
     return first && (first.ends || first.closes) ? { ...below, first } : null;
   };
+  /** `= "…"` on the line below a name; in clean files, only after a type. */
+  const followDeclaration = (i: number, end: number, before: string) => {
+    const line = lines[i] ?? "";
+    const next = lines[i + 1] ?? "";
+    const bare = strict && skip(SPACE, line, end) === line.length;
+    TYPED_ABOVE.lastIndex = end;
+    if (CONDITION.test(before) || !(bare || TYPED_ABOVE.test(line))) return;
+    work.spend(next.length);
+    const from = VALUE_BELOW.exec(next)?.[0].length ?? 0;
+    const first = stringPieces(next, from, work);
+    if (!first) return;
+    const { text, at } = followJoin(lines, i + 1, first, work);
+    if ([first.first.slice(1, -1), text].some(isCodeSecretValue)) {
+      for (const j of [i + 1, ...at]) hide(j);
+    }
+  };
   const follow = (i: number, a: Assignment) => {
     const line = lines[i] ?? "";
     const before = line.slice(Math.max(0, a.start - 200), a.start);
@@ -692,8 +743,9 @@ function hideJoinedLiterals(
     }
     const end = a.start + a.name.length;
     const typeEnd =
-      code && !/\bcase[ \t]+$/.test(before) ? skip(TYPED, line, end) : end;
+      code && !CONDITION.test(before) ? skip(TYPED, line, end) : end;
     const typed = typeEnd > end;
+    if (code && strong && !typed) followDeclaration(i, end, before);
     const assigned = typed || /^(?::=?|=)$/.test(a.op);
     // Not `case TOKEN:`, `ok ? token :` or `def f(token):`.
     const entry =
@@ -868,6 +920,7 @@ type Assignment = {
 
 const CLOSERS = /["'`*)\]\\]*[ \t]*/y;
 const OPERATOR = /:=|=>|={1,3}|!=|[:>(,|]|(?:is|adalah)\b/y;
+const ASSIGN_IF_UNSET = /(?:\|\||\?\?)=(?=[ \t"'`])/y;
 const SPACE = /[ \t]*/y;
 
 function skip(re: RegExp, line: string, at: number): number {
@@ -881,7 +934,9 @@ function* assignments(line: string, isKey: KeyTest): Generator<Assignment> {
     const name = m[0];
     if (!isKey(name)) continue;
     const from = skip(CLOSERS, line, m.index + name.length);
-    const to = skip(OPERATOR, line, from);
+    let to = from;
+    if (isStrongKey(name)) to = skip(ASSIGN_IF_UNSET, line, from);
+    if (to === from || name.startsWith("-")) to = skip(OPERATOR, line, from);
     const at = skip(SPACE, line, to);
     yield { name, start: m.index, op: line.slice(from, to), at };
   }
@@ -894,8 +949,11 @@ type Span = { from: number; to: number };
 const NO_SPAN: Span = { from: 0, to: 0 };
 const within = (i: number, span: Span) => i > span.from && i < span.to;
 
-/** Hides the value lines of the names `isKey` accepts, in files not code. */
+const PROSE = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
+
+/** Hides the value lines of secret names, in files that are not code. */
 class SplitValues {
+  private readonly isKey: KeyTest;
   private readonly yaml: boolean;
   private readonly properties: boolean;
   /** Text in which `<password>` is more likely a placeholder than a tag. */
@@ -915,13 +973,14 @@ class SplitValues {
   constructor(
     path: string,
     private readonly lines: string[],
-    private readonly isKey: KeyTest,
+    private readonly strict: boolean,
     private readonly hide: Hide,
     private readonly work: Work
   ) {
+    this.isKey = strict ? isStrongKey : isBaseKey;
     this.yaml = /\.ya?ml(?:\.|$)/i.test(path);
     this.properties = /\.properties(?:\.|$)/i.test(path);
-    this.prose = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i.test(path);
+    this.prose = PROSE.test(path);
     this.indents = lines.map(indentOf);
     this.columns = lines.map(columnOf);
     this.nexts = new Array(lines.length);
@@ -937,6 +996,7 @@ class SplitValues {
       const line = this.line(i);
       if (line.length > MAX_MATCHED_LINE) continue;
       this.followNames(i);
+      if (this.strict) this.variableBlock(i);
       this.pairOnLine(i);
       this.namedTag(i);
       this.pairAcrossLines(i);
@@ -1116,6 +1176,15 @@ class SplitValues {
     const value = bareValue(tail);
     if (isLiteral(value) && !BLOCK_SCALAR.test(value)) this.hide(i);
     this.follow(i, ":", line.length - tail.length);
+  }
+
+  /** The `default` of a Terraform `variable "db_password" {`. */
+  private variableBlock(i: number): void {
+    const line = this.line(i);
+    const m = /^\s*variable\s+"([\w-]+)"\s*(?=\{)/.exec(line);
+    if (!(m && this.isKey(m[1] ?? ""))) return;
+    if (hasLiteral(VALUE_ON_LINE, line, isConfigSecretValue)) this.hide(i);
+    this.follow(i, ":", m[0].length);
   }
 
   /** `{ name: DB_PASSWORD, value: x }`, `<add key="…" value="…"/>`. */
@@ -1305,7 +1374,12 @@ const SETTING_NAME =
 const PASS_DIRECTIVE = /^(?:proxy|fastcgi|uwsgi|scgi|grpc|memcached)_pass$/i;
 const LONG_LINE_KEY = /pass|secret|token|credential|salt|signature|auth|cert/i;
 
+/** A part of every name below, so that ordinary words are done at once. */
+const KEY_PART =
+  /pass|pw|pin|sandi|secret|cred|token|salt|key|sig|auth|cert|bearer|otp/i;
+
 function keyStrength(name: string): "strong" | "weak" | null {
+  if (!KEY_PART.test(name)) return null;
   if (isBaseKey(name)) return "strong";
   if (PASS_DIRECTIVE.test(name)) return null;
   const parts = name
@@ -1342,7 +1416,9 @@ const looksLikeCredential = (value: string) =>
   !TYPE_WORDS.test(value) &&
   !/^(?:https?:\/\/|\/|\.{1,2}\/|~\/|classpath:|file:)/i.test(value);
 
-const VALUE_OPENERS = /(?:\*\*)?[ \t]*(?:<!\[CDATA\[)?/y;
+/** Also what stands before a quote: `N'…'`, `rb"…"`, `@"…"`, `"""…"""`. */
+const VALUE_OPENERS =
+  /(?:\*\*)?[ \t]*(?:<!\[CDATA\[)?(?:(?:[BbEeFfNnRrUu]{1,2}|[@$]{1,2})(?=["']))?(?:""(?=")|''(?='))?/y;
 const QUOTED = /\\?(?:"([^"]*)"|'([^']*)'|`([^`]*)`)/y;
 // Bounded: every name in one long word would else read on to its end.
 const BARE = /\\?["'`]?([^\s"'`<>,;)|]{1,200})/y;
@@ -1366,12 +1442,21 @@ function valueAt(
 /** `1.14.2`, `v2.5.1.RELEASE`, also after an artifact's name. */
 const VERSION = /^(?:[\w.-]+:)?v?\d+\.\d+[\w.-]*$/;
 
+/** `$uper5ecret!`: with a symbol no name or path has, it is no reference. */
+const DOLLAR_LITERAL = /^\$[A-Za-z_][^\s$<>(){}[\]/=]*[!#%^*](?!=)/;
+
 /** Whether what follows a strict name is a credential. */
 function isStrictValue(line: string, a: Assignment, code: boolean): boolean {
   const found = valueAt(line, a.at);
   if (!found || (code && !found.quoted)) return false;
   const { value, quoted } = found;
-  if (isPlaceholder(value) && !isConfigSecretValue(value)) return false;
+  if (
+    isPlaceholder(value) &&
+    !isConfigSecretValue(value) &&
+    !DOLLAR_LITERAL.test(value)
+  ) {
+    return false;
+  }
   if (value.startsWith("ENC(") || TYPE_WORDS.test(value)) return false;
   if (isLabel(value)) return false;
   // The column type of `password varchar(255)`, cut at its bracket.
@@ -1409,8 +1494,10 @@ function charClass(code: number): 0 | 1 | 2 | 3 {
  * Whether a long word looks generated: its letters, digits and cases change
  * far more often than in a name, a path or a class. Changes across a
  * separator do not count, so dates and versions in a path stay readable.
+ * Without `names`, neither letters alone nor a name in camel case with one
+ * number in it (`Db12MemberTransferTest`) is random.
  */
-function isRandomWord(word: string): boolean {
+function isRandomWord(word: string, names = true): boolean {
   let digits = 0;
   let cases = 0;
   let previous = 0;
@@ -1422,17 +1509,27 @@ function isRandomWord(word: string): boolean {
     }
     previous = current;
   }
+  const changes = (digits + cases) / word.length;
   return (
     digits / word.length >= 0.25 ||
-    (digits >= 2 && (digits + cases) / word.length >= 0.35) ||
-    cases / word.length >= 0.5
+    (digits >= (names ? 2 : 3) && changes >= 0.35) ||
+    (digits >= 2 && changes >= 0.45) ||
+    (names && cases / word.length >= 0.5)
   );
 }
 
-function hasRandomWord(line: string): boolean {
+/** Also public: the hash in the address of a Python package. */
+const PACKAGE_PATH = /\/packages\/[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{60}\//;
+
+function hasRandomWord(line: string, hit: boolean): boolean {
   const rest = line.replace(INTEGRITY, " ").replace(UUID, " ");
-  for (const m of rest.matchAll(LONG_WORD)) {
-    if (isRandomWord(m[0])) return true;
+  for (const [word] of rest.matchAll(LONG_WORD)) {
+    if (isRandomWord(word, hit)) return true;
+    // The path around one random part hides how often it changes.
+    if (!word.includes("/") || PACKAGE_PATH.test(word)) continue;
+    for (const part of word.split(/[/.=~]+/)) {
+      if (part.length >= 20 && isRandomWord(part, false)) return true;
+    }
   }
   return false;
 }
@@ -1444,33 +1541,235 @@ const SHAPES: readonly RegExp[] = [
   /:\/\/[^\s:/@"'<>]{1,100}:(?![${<]|\d{1,5}\/)[^\s@"'<>]{2,200}@/,
   /:thin:[\w$]{1,64}\/(?![${<])[^\s@/]{1,200}@/i,
   /\bidentified\s+by\s+["'][^"']/i,
-  /(?:^|\s)-u[ \t]*["']?[A-Za-z_][^\s:"'$]{0,64}:(?!\$)[^\s"']{3}/,
   /\bsshpass\s+-p[ \t]*["']?[^\s"'$]/,
   /\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^|;]{0,200}\s-p["']?[^\s"'$]/,
   /\blogin\b[^|;]{0,200}\s-p[ \t]*["']?[^\s"'$-]/,
   /:[^\s:]{1,200}["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd\b/,
 ];
 
-function isStrictLine(line: string, codeFile: boolean): boolean {
+/** `-u user:password` of any command, or the user and group of `docker run`. */
+const USER_OPTION =
+  /(?:^|\s)-u[ \t]*["']?[A-Za-z_][^\s:"'$]{0,64}:(?!\$)[^\s"']{3}/;
+/** The passwords in commands and calls, which the first group captures. */
+const VALUE_SHAPES: readonly RegExp[] = [
+  /\b(?:sqlcmd|SQLCMD|bcp)\b[^|;]{0,200}[\s"']-P[\\"',\s]{0,6}([^\s"'\\-][^\s"'\\]{0,200})/,
+  /\b(?:redis|valkey)-cli\b[^|;]{0,200}[\s"']-a[\\"',\s]{1,6}([^\s"'\\-][^\s"'\\]{0,200})/,
+  /\b(?:echo|printf)\s([^|]{0,400}[^|\s])\s*\|[^|]{0,200}\blogin\b[^|]{0,200}--password-stdin/,
+];
+/** The user and password of HTTP basic authentication, given to a call. */
+const BASIC_AUTH =
+  /(?:\bauth=|\bbasic|BasicAuth|\bUsernamePassword\w{0,40})\([^(),]{1,100},[ \t]*(?:[bfru]{1,2}(?=["']))?["']([^"']{6,200})["']/;
+
+/** The passwords that a shape on the line gives away. */
+function shapeValues(line: string): string[] {
+  const values: string[] = [];
+  for (const shape of VALUE_SHAPES) {
+    const words = (shape.exec(line)?.[1] ?? "")
+      .replace(FILLED_IN, " ")
+      .replace(/%\w|\\\w|["'\\]/g, " ")
+      .split(/\s+/);
+    const value = words.findLast((w) => /\w/.test(w) && !w.startsWith("-"));
+    if (value) values.push(value);
+  }
+  const password = BASIC_AUTH.exec(line)?.[1] ?? "";
+  if (isCodeSecretValue(password)) values.push(password);
+  return values;
+}
+
+/**
+ * Without a `hit` elsewhere in the text, `-u acme:staff` and long names in
+ * camel case are left alone.
+ */
+function isStrictLine(line: string, code: boolean, hit: boolean): boolean {
   if (line.length > MAX_MATCHED_LINE) {
-    return LONG_LINE_KEY.test(line) || hasRandomWord(line);
+    return LONG_LINE_KEY.test(line) || hasRandomWord(line, hit);
   }
-  if (SHAPES.some((shape) => shape.test(line)) || hasRandomWord(line)) {
-    return true;
-  }
-  // A comment holds plain text, also in code.
-  const code = codeFile && !/^\s*(?:\/\/|\/?\*|#)/.test(line);
+  return (
+    SHAPES.some((shape) => shape.test(line)) ||
+    (hit && USER_OPTION.test(line)) ||
+    shapeValues(line).length > 0 ||
+    hasRandomWord(line, hit) ||
+    hasStrictValue(line, code)
+  );
+}
+
+function hasStrictValue(line: string, code: boolean): boolean {
   for (const a of assignments(line, isStrictKey)) {
     if (isStrictValue(line, a, code)) return true;
   }
   return false;
 }
 
+// Code: the text in its strings and comments
+
+/** The text of a string or a comment, or of its part on one line. */
+type Piece = { at: number; text: string; string: boolean };
+
+/** A comment holds plain text, also below a start that is not in a patch. */
+const COMMENT_LINE = /^\s*(?:\/\/|\/?\*|#)/;
+const REGEX_LITERAL = /\/(?:[^/\\[]|\\.|\[(?:[^\]\\]|\\.){0,60}\]){1,100}\//y;
+
+/**
+ * Reads the strings and comments of a code file line by line, with those that
+ * go on over lines: block comments, `"""` and backticks. It knows no language
+ * well: where it is wrong, a line is read as code or as text too much.
+ */
+class CodeReader {
+  /** What closes the string or comment that is open, or "". */
+  private open = "";
+  private readonly hashes: boolean;
+  private readonly backticks: boolean;
+
+  constructor(path: string) {
+    this.hashes = /\.(?:py|rb|php)$/i.test(path);
+    this.backticks = /\.(?:[mc]?[jt]sx?|vue|go)$/i.test(path);
+  }
+
+  /** A hunk of a patch starts: what was open above it is not known. */
+  reset(): void {
+    this.open = "";
+  }
+
+  read(line: string): Piece[] {
+    // Such a line is hidden for any name in it.
+    if (line.length > MAX_MATCHED_LINE) return [];
+    const pieces: Piece[] = [];
+    let at = this.open ? this.take(line, 0, 0, this.open, pieces) : 0;
+    const mark = /["'`#/]/g;
+    while (at < line.length) {
+      mark.lastIndex = at;
+      at = mark.exec(line)?.index ?? line.length;
+      const char = line[at] ?? "";
+      if (char === "") break;
+      if (char === "#" || char === "/") at = this.comment(line, at, pieces);
+      else {
+        const triple = char.repeat(3);
+        const quote =
+          !this.backticks && line.startsWith(triple, at) ? triple : char;
+        at = this.take(line, at, at + quote.length, quote, pieces);
+      }
+    }
+    return pieces;
+  }
+
+  /** Adds the comment at `at`, if there is one. Where to go on. */
+  private comment(line: string, at: number, pieces: Piece[]): number {
+    if (line.startsWith("/*", at)) {
+      return this.take(line, at, at + 2, "*/", pieces);
+    }
+    const hash = line[at] === "#";
+    if (hash ? this.hashes : line.startsWith("//", at)) {
+      pieces.push({ at, text: line.slice(at + 1), string: false });
+      return line.length;
+    }
+    // A quote in a regular expression opens no string.
+    if (
+      !hash &&
+      this.backticks &&
+      /(?:^|[(,=:[!&|?{;])\s*$/.test(line.slice(Math.max(0, at - 20), at))
+    ) {
+      return Math.max(at + 1, skip(REGEX_LITERAL, line, at));
+    }
+    return at + 1;
+  }
+
+  /** Adds the text from `from` to `close`, or to the end. Where to go on. */
+  private take(
+    line: string,
+    at: number,
+    from: number,
+    close: string,
+    pieces: Piece[]
+  ): number {
+    let end = line.indexOf(close, from);
+    while (
+      end > from &&
+      close !== "*/" &&
+      endsWithBackslash(line.slice(Math.max(from, end - 20), end))
+    ) {
+      end = line.indexOf(close, end + 1);
+    }
+    const goesOn =
+      close.length > 1 || (close === "`" && this.backticks) ? close : "";
+    this.open = end < 0 ? goesOn : "";
+    const text = line.slice(from, end < 0 ? line.length : end);
+    pieces.push({ at, text, string: close !== "*/" });
+    return end < 0 ? line.length : end + close.length;
+  }
+}
+
+/** Assignments and calls, not a comparison or a word in a sentence. */
+const GIVES = /^(?::=?|=>?|\|\|=|\?\?=|[(,])$/;
+/** `email: "…"`: the string belongs to that name, except after a `?`. */
+const OTHER_NAME = /^[^?]*(?<![\w.-])([\w.-]+)["']?[ \t]*[:=][ \t]*$/;
+const NEXT_ARGUMENT = /[ \t]*,[ \t]*/y;
+/** What takes the string after it when nothing else is set. */
+const FALLBACK = /(?:\|\||\?\?|\?:|\bor)[ \t]*[A-Za-z@]{0,2}$/;
+
+/**
+ * The strings that a line of code gives to a secret name, whatever stands
+ * between: `password = env.X || "…"`, `password = new String("…")`. A plain
+ * word is one only as a fallback, or as the default of a setting with a
+ * secret name: in `token = getToken(user, "refresh")` it is ordinary.
+ */
+function laterLiterals(
+  line: string,
+  pieces: Piece[]
+): { value: string; own: boolean }[] {
+  let from = line.length;
+  for (const a of assignments(line, isStrongKey)) {
+    // Also `field("password").fill("…")`, `$("#password").val("…")`.
+    const argument =
+      a.op === "" &&
+      /["'`][#.]?$/.test(line.slice(Math.max(0, a.start - 2), a.start)) &&
+      /["'`]/.test(line[a.start + a.name.length] ?? "");
+    if (!(argument || GIVES.test(a.op))) continue;
+    from = a.at;
+    break;
+  }
+  const values: { value: string; own: boolean }[] = [];
+  // Where the value of an argument like `"DB_PASSWORD", ` may start.
+  let next = -1;
+  for (const { at, text, string } of pieces) {
+    if (!string || at < from) continue;
+    const value = text.replace(/\$\{[^{}]*\}/g, "");
+    const fallback =
+      at === next || FALLBACK.test(line.slice(Math.max(0, at - 20), at));
+    const comma = isStrongKey(text) ? at + text.length + 2 : line.length;
+    next = skip(NEXT_ARGUMENT, line, comma);
+    if (next === comma) next = -1;
+    if (
+      isCodeSecretValue(value) &&
+      (looksLikeCredential(value) || (fallback && !/[/:]/.test(value)))
+    ) {
+      const before = line.slice(Math.max(0, at - 60), at);
+      const other = OTHER_NAME.exec(before)?.[1] ?? "value";
+      const own = isStrongKey(other) || VALUE_WORD.test(other);
+      values.push({ value, own });
+    }
+  }
+  return values;
+}
+
+const isSecretText = (text: string) =>
+  containsSecret(text, "config") || hasStrictValue(text, false);
+/** What is filled in: `= :token`, `= {token}`, `${PASS:?message}`. */
+const FILLED_IN_TEXT =
+  /([=:][ \t]*)(?::[A-Za-z_]\w*|\{[A-Za-z_.]*\})|:\?[^{}"]{0,200}\}/g;
+
+/** The strict pass on a line of code, with its strings and comments. */
+function isStrictCode(line: string, pieces: Piece[], hit: boolean): boolean {
+  if (isStrictLine(line, !COMMENT_LINE.test(line), hit)) return true;
+  return pieces.some(({ text }) =>
+    isSecretText(text.replace(FILLED_IN_TEXT, "$1$$"))
+  );
+}
+
 /** The rows under a column that names a secret (Markdown tables, CSV). */
 function hideSecretColumns(
   path: string,
   lines: string[],
-  hide: Hide,
+  { hide, collect }: Found,
   work: Work
 ): void {
   const csv = /\.csv$/i.test(path);
@@ -1491,39 +1790,97 @@ function hideSecretColumns(
     } else if (columns.length > 0) {
       work.spend(columns.length);
       const cells = cellsOf(line);
-      const secret = columns.some((n) => {
+      for (const n of columns) {
         const cell = cells[n] ?? "";
-        return isConfigSecretValue(cell) && !TYPE_WORDS.test(cell);
-      });
-      if (secret) hide(i);
-    }
-  }
-}
-
-/** The rows of an `INSERT` whose table or columns name a secret. */
-function hideInsertedSecrets(lines: string[], hide: Hide): void {
-  for (let i = 0; i < lines.length; i++) {
-    if (!/\binsert\s+into\b/i.test(lines[i] ?? "")) continue;
-    let secret = false;
-    let values = false;
-    const limit = Math.min(lines.length, i + MAX_INSERT_LINES);
-    for (; i < limit; i++) {
-      const line = lines[i] ?? "";
-      if (!values) {
-        const at = line.search(/\b(?:values|select)\b/i);
-        values = at >= 0;
-        const head = values ? line.slice(0, at) : line;
-        if (!assignments(head, isStrongKey).next().done) secret = true;
+        if (!isConfigSecretValue(cell) || TYPE_WORDS.test(cell)) continue;
+        hide(i);
+        collect(cell);
       }
-      if (values && secret && line.includes("'")) hide(i);
-      if (line.trimEnd().endsWith(";")) break;
     }
   }
 }
 
-/** `Password:`, then the value alone on the next line, also in a code fence. */
+/** What the rows of an `INSERT` start after. */
+const ROWS = /\b(?:values|select)\b/i;
+/** One value of a row, without a comma or bracket in a string counting. */
+const CELL = /\bN?'[^']*(?:''[^']*)*'|'[^']*(?:''[^']*)*'|[^\s,()';][^,()';]*/g;
+
+/**
+ * The rows of an `INSERT` whose table or columns name a secret, through the
+ * `;` that ends it. Without one, statements run into each other, and the rows
+ * of all later ones are hidden too. In prose, which may only mention a
+ * statement, that is what starts like a row, except close below the first.
+ */
+function hideInsertedSecrets(
+  path: string,
+  lines: string[],
+  { hide, collect }: Found
+): void {
+  const prose = PROSE.test(path);
+  let inside = false;
+  let first = 0;
+  let secret = false;
+  let values = false;
+  let hiding = false;
+  /** Whether the first `INSERT` since a `;` names the secret, once known. */
+  let own: boolean | undefined;
+  let columns: string[] = [];
+  lines.forEach((line, i) => {
+    const far = prose && inside && i - first >= MAX_INSERT_LINES;
+    const start = line.search(/\binsert\s+into\b/i);
+    if (start >= 0) {
+      if (!inside || far) {
+        first = i;
+        secret = false;
+        hiding = false;
+        own = undefined;
+      }
+      inside = true;
+      values = false;
+      columns = [];
+    }
+    if (!inside) return;
+    let from = Math.max(0, start);
+    if (!values) {
+      const above = line.slice(0, from);
+      const at = line.slice(from).search(ROWS);
+      const head = at < 0 ? line.slice(from) : line.slice(from, from + at);
+      values = at >= 0 || ROWS.test(above);
+      if (!assignments(above + head, isStrongKey).next().done) secret = true;
+      const names = head.slice(head.indexOf("(") + 1).split(/[\s,()]+/);
+      columns.push(...names.filter((name) => name !== "").slice(0, 500));
+      from = at < 0 ? line.length : from + at + "values".length;
+    }
+    hiding ||= values && secret;
+    if (values) own ??= secret;
+    const rowsOnly = prose && (far || !own);
+    if (hiding && line.includes("'") && (!rowsOnly || /^\s*[(,']/.test(line))) {
+      hide(i);
+      const cells = line.slice(from).match(CELL) ?? [];
+      const complete = cells.length % columns.length === 0;
+      cells.forEach((cell, n) => {
+        if (complete && isStrongKey(columns[n % columns.length] ?? "")) {
+          collect(cell.replace(/^N?'|'$/g, ""));
+        }
+      });
+    }
+    if (line.trimEnd().endsWith(";")) inside = false;
+  });
+}
+
+/**
+ * `Password:`, then the value alone on the next line, also in a code fence;
+ * and the option `--password` as an item of a list, then the value as the next.
+ */
 function hideValuesBelow(lines: string[], hide: Hide): void {
   lines.forEach((line, i) => {
+    const option =
+      /^\s*(?:- +)?["']?(-{1,2}\w[\w-]*)["']?,?\s*$/.exec(line)?.[1] ?? "";
+    if (/^\s*(?:- |["'])/.test(line) && isStrongKey(option)) {
+      const next = lines[i + 1] ?? "";
+      const value = bareValue(next.trim().replace(/^-[ \t]+/, ""));
+      if (isConfigSecretValue(value) && !/^(?:-|\$\()/.test(value)) hide(i + 1);
+    }
     const name = /([\w.-]+)["'`*]{0,4}:\*{0,2}$/.exec(
       line.trimEnd().slice(-200)
     );
@@ -1537,27 +1894,180 @@ function hideValuesBelow(lines: string[], hide: Hide): void {
   });
 }
 
-/** The strict pass on a whole text; `code` files hold no split values. */
+/**
+ * The strict pass on a whole text; `code` files hold no split values. A text
+ * starts anew at the lines in `starts`, as the hunks of a patch do; `hit` is
+ * false for a patch of code in which steps 1 and 2 found nothing.
+ */
 function hideStrictly(
   path: string,
   lines: string[],
   code: boolean,
-  hide: Hide,
-  work: Work
+  found: Found,
+  work: Work,
+  hit = true,
+  starts?: ReadonlySet<number>
 ): void {
+  const { hide } = found;
+  const hideValue: Hide = (i) => {
+    hide(i);
+    for (const value of valuesAlone(lines[i] ?? "")) found.collect(value);
+  };
+  const reader = code ? new CodeReader(path) : null;
   lines.forEach((line, i) => {
     // The short last line of a wrapped key, below a full one.
     const wrapped =
       /^\s*[A-Za-z0-9+/]{48,}\s*$/.test(lines[i - 1] ?? "") &&
       /^\s*[A-Za-z0-9+/]+={0,2}\s*$/.test(line);
-    if (wrapped || isStrictLine(line, code)) hide(i);
+    if (starts?.has(i)) reader?.reset();
+    const pieces = reader?.read(line);
+    if (
+      pieces ? isStrictCode(line, pieces, hit) : isStrictLine(line, false, true)
+    ) {
+      hide(i);
+    }
+    if (wrapped) hide(i);
+    for (const { value, own } of laterLiterals(line, pieces ?? [])) {
+      hide(i);
+      if (own) found.collect(value);
+    }
   });
-  hideJoinedLiterals(lines, code, true, hide, work);
+  if (hit) hideJoinedLiterals(lines, code, true, hideValue, work);
   if (code) return;
-  new SplitValues(path, lines, isStrongKey, hide, work).run();
-  hideSecretColumns(path, lines, hide, work);
-  hideInsertedSecrets(lines, hide);
-  hideValuesBelow(lines, hide);
+  new SplitValues(path, lines, true, hideValue, work).run();
+  hideSecretColumns(path, lines, found, work);
+  hideInsertedSecrets(path, lines, found);
+  hideValuesBelow(lines, hideValue);
+}
+
+// --- Step 4: a hidden value on other lines ---
+
+/** The value on a line without its key: `- x`, `value: x`, `<value>x</value>`. */
+function valuesAlone(line: string): string[] {
+  const text = line.slice(keyColumnOf(line));
+  const entry = ENTRY.exec(text)?.[2];
+  const element = /(?:>|\[CDATA\[)([^<>]+?)(?:\]\]>)?<\//.exec(text)?.[1];
+  return [text, entry ?? "", element ?? ""].map(bareValue);
+}
+
+const OPTION_PASSWORD =
+  /(?:\s-u[ \t]*["']?[^\s:"']{1,64}:|\s-p[ \t]*["']?|\bidentified by ["'])([^\s"']{6,200})/gi;
+
+/** The values that a hidden line gives to its secret names. */
+function valuesOnLine(line: string): string[] {
+  const values = shapeValues(line);
+  for (const [, password = ""] of line.matchAll(OPTION_PASSWORD)) {
+    values.push(password);
+  }
+  for (const [, password = ""] of line.matchAll(URL_CREDENTIALS)) {
+    values.push(password);
+  }
+  for (const a of assignments(line, isStrongKey)) {
+    const found = valueAt(line, a.at);
+    // Not a word near the name: `the token (ACME-12)`, `| password | … |`.
+    const directive = a.op === "" && a.start === skip(SPACE, line, 0);
+    const given =
+      /^(?::=?|=>?|>|\|\|=|\?\?=)$/.test(a.op) ||
+      a.name.startsWith("-") ||
+      directive ||
+      (found?.quoted && a.op !== "|");
+    if (!(found && given)) continue;
+    const { value } = found;
+    // `${DB_PASSWORD:-x}` as it stands after its name, and `x&next=y`.
+    const end = value.includes("{") ? value : value.replace(/\}.*$/, "");
+    values.push(value, end.replace(/^-/, ""), value.replace(/&.*$/, ""));
+  }
+  return values;
+}
+
+/**
+ * Names that other lines give as well: of algorithms and encodings, a ticket
+ * (`ACME-12`), a column type cut at its bracket, a CSS variable.
+ */
+const NAMED_LIKE =
+  /^(?:(?:[Ss][Hh][Aa]|[Bb]ase|[Uu][Tt][Ff]|[Aa][Ee][Ss]|[Oo][Aa]uth)[-_]?\d+(?:mb\d)?$|[A-Z]{2,10}-\d{1,5}$|\w+\(\d|--)/;
+
+/**
+ * Whether other lines with this value repeat the credential: at least six
+ * characters, letters with a digit or symbol. A plain word (`postgres`) or a
+ * number is as likely something else.
+ */
+const isDistinct = (value: string) => {
+  // Without what refers to another value: `%NAME%`, `$(command)`, `@Name`.
+  const own = value.replace(FILLED_IN, "").replace(/^(?:\$\(|[@{]+)/, "");
+  return (
+    value.length <= MAX_REPEATED &&
+    looksLikeCredential(DOLLAR_LITERAL.test(value) ? value : own) &&
+    !isLabel(value) &&
+    !VERSION.test(value) &&
+    !NAMED_LIKE.test(value)
+  );
+};
+
+const MAX_REPEATED = 1000;
+const PLACES = MAX_REPEATED + 1;
+const WORD = /[\p{L}\p{N}]+/gu;
+
+type Found = { hide: Hide; collect: (value: string) => void };
+
+/** What the filters found in one text. */
+class Findings implements Found {
+  readonly lines = new Set<number>();
+  /**
+   * The collected values by their first word, then by where it stands in them
+   * and their length, so that a line is compared with the few it can hold and
+   * not with every one.
+   */
+  private readonly values = new Map<string, Map<number, Set<string>>>();
+
+  readonly hide: Hide = (i) => {
+    this.lines.add(i);
+  };
+
+  readonly collect = (value: string): void => {
+    if (!isDistinct(value)) return;
+    const [word = ""] = value.match(WORD) ?? [];
+    const place = value.indexOf(word) * PLACES + value.length;
+    const places = this.values.get(word) ?? new Map<number, Set<string>>();
+    this.values.set(word, places);
+    places.set(place, (places.get(place) ?? new Set()).add(value));
+  };
+
+  /** Hides every line that holds a value of a hidden line as a whole word. */
+  hideRepeated(lines: string[], from: number, work: Work): void {
+    for (const i of this.lines) {
+      const line = lines[i] ?? "";
+      work.spend(line.length);
+      for (const value of valuesOnLine(line)) this.collect(value);
+    }
+    if (this.values.size === 0) return;
+    for (let i = from; i < lines.length; i++) {
+      if (this.lines.has(i)) continue;
+      const line = lines[i] ?? "";
+      if (
+        this.holdsValue(line, work) ||
+        (line.includes("\\") &&
+          this.holdsValue(line.replace(/\\[nrt]/g, " "), work))
+      ) {
+        this.hide(i);
+      }
+    }
+  }
+
+  private holdsValue(line: string, work: Work): boolean {
+    for (const { 0: word, index } of line.matchAll(WORD)) {
+      for (const [place, values] of this.values.get(word) ?? []) {
+        const at = index - Math.floor(place / PLACES);
+        const end = at + (place % PLACES);
+        work.spend(end - at);
+        if (at < 0 || !values.has(line.slice(at, end))) continue;
+        // It ends with a symbol, or where a word ends.
+        const inWord = `${line[end - 1]}${line[end] ?? ""}`.match(WORD)?.[0];
+        if (inWord?.length !== 2) return true;
+      }
+    }
+    return false;
+  }
 }
 
 // --- The filters ---
@@ -1568,20 +2078,39 @@ const withoutReturn = (line: string) =>
 const redactedLine = (line: string) =>
   line.endsWith("\r") ? `${REDACTED_LINE}\r` : REDACTED_LINE;
 
+/** What separates like a space, and what takes no space at all. */
+const SPACE_LIKE = /[\r\u0085\u00a0\u2000-\u200a\u2028\u2029\u202f\u3000]/g;
+const ZERO_WIDTH = /[\0\u00ad\u200b-\u200f\u2060\ufeff]/g;
+const plain = (line: string) =>
+  line.replace(SPACE_LIKE, " ").replace(ZERO_WIDTH, "");
+
+/**
+ * The texts to search for the lines of one: itself and, when it holds unusual
+ * separators (a lone `\r`, a no-break space, zero-width characters), a copy
+ * with ordinary ones. Both, so that the copy never shows more. Without a NUL
+ * too: text in UTF-16 may stand below 8 KiB that `isBinary` reads.
+ */
+function readings(lines: string[]): string[][] {
+  const copy = lines.map(plain);
+  return copy.some((line, i) => line !== lines[i]) ? [lines, copy] : [lines];
+}
+
 /**
  * What a repository file becomes before it is stored: its text with every
  * credential line replaced by REDACTED_LINE, or "withheld". The number of
  * lines never changes, so line numbers match the repository.
  *
  * 1. The lines the present rules recognize: the code rules for code files,
- *    those and the config rules for every other file. In both also JWTs,
- *    `curl -u` passwords, `${password:default}`, and joined strings; in
- *    code also strings after a type or on a line below their key.
+ *    those and the config rules for every other file. In both also JWTs, the
+ *    tokens of public services, `curl -u` passwords, T-SQL's
+ *    `PASSWORD = N'…'`, `${password:default}`, and joined strings; in code
+ *    also strings after a type or on a line below their key.
  * 2. Not in code: values on another line than their secret-like name.
  * 3. Only when 1 or 2 hid something: the strict pass, with more names and
- *    long random words.
- * 4. A result that `fileVerdict` still refuses is withheld whole, and so is
- *    a file on which these steps run out of work.
+ *    long random words; in code also the text in strings and comments.
+ * 4. Every other line that repeats a value hidden for a strong name.
+ * 5. A result that `fileVerdict` still refuses is withheld whole, and so is
+ *    a file on which these steps run out of work, or with too many lines.
  *
  * Detection is best effort: a credential that no name, shape or randomness
  * gives away stays.
@@ -1600,18 +2129,28 @@ export function filterFile(
   }
   const code = fileKind(path) === "code";
   const raw = content.split("\n");
-  const lines = raw.map(withoutReturn);
-  const hidden = new Set<number>();
-  const hide: Hide = (i) => hidden.add(i);
+  if (raw.length > MAX_LINES) return { verdict: "withheld" };
+  const found = new Findings();
   try {
-    const work = new Work(content.length);
-    hideRecognized(lines, code, !code, hide, work);
-    if (!code) new SplitValues(path, lines, isBaseKey, hide, work).run();
-    if (hidden.size > 0) hideStrictly(path, lines, code, hide, work);
+    const texts = readings(raw.map(withoutReturn)).map((lines) => ({
+      lines,
+      work: new Work(content.length),
+    }));
+    for (const { lines, work } of texts) {
+      hideRecognized(lines, code, !code, found.hide, work);
+      if (!code) new SplitValues(path, lines, false, found.hide, work).run();
+    }
+    if (found.lines.size > 0) {
+      for (const { lines, work } of texts) {
+        hideStrictly(path, lines, code, found, work);
+      }
+      for (const { lines, work } of texts) found.hideRepeated(lines, 0, work);
+    }
   } catch (error) {
     if (error instanceof OutOfWork) return { verdict: "withheld" };
     throw error;
   }
+  const hidden = found.lines;
   const text = raw
     .map((line, i) => (hidden.has(i) ? redactedLine(line) : line))
     .join("\n");
@@ -1622,80 +2161,136 @@ export function filterFile(
 
 const HUNK_HEADER = /^(@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)(?: (.*))?$/;
 
+/** One side of a patch: its lines, where they stand, and where hunks start. */
+class Side {
+  readonly lines: string[] = [];
+  readonly at: number[] = [];
+  readonly starts = new Set<number>();
+
+  add(text: string, i: number): void {
+    this.lines.push(text);
+    this.at.push(i);
+  }
+
+  addHeading(text: string, i: number): void {
+    this.add(text, i);
+    this.starts.add(this.lines.length);
+  }
+
+  /** Without the empty headings on top, so a CSV header is line one. */
+  trim(): void {
+    const first = this.lines.findIndex((line) => line !== "");
+    const top = first < 0 ? this.lines.length : first;
+    this.lines.splice(0, top);
+    this.at.splice(0, top);
+    const starts = [...this.starts].map((i) => i - top);
+    this.starts.clear();
+    for (const i of starts) this.starts.add(i);
+  }
+}
+
 /**
  * One file's section of a unified diff, with its credential lines replaced;
  * several paths (the names of a renamed file) hide what any of them hides,
- * each judged on the original patch with its own work budget. The leading `+`, `-` or space and the hunk headers stay. The old and the
- * new side are each read as a text of their own, so a changed value is found
- * below an unchanged key.
+ * each judged on the original patch with its own work budget. The leading
+ * `+`, `-` or space and the hunk headers stay. The old and the new side are
+ * each read as a text of their own, so a changed value is found below an
+ * unchanged key.
  *
- * - Paths that are not code: steps 1 to 3 of `filterFile`, the strict pass
- *   always, because a patch cannot show whether the rest of its file holds a
- *   credential.
- * - Code paths: step 1 only, but with the config rules next to the code
- *   rules, unlike `filterFile`.
+ * - Steps 1 to 3 of `filterFile`, the strict pass always, because a patch
+ *   cannot show whether the rest of its file holds a credential.
+ * - Code paths: with the config rules next to the code rules, unlike
+ *   `filterFile`.
+ * - Step 4 on the whole patch: a value hidden on one side is hidden on both.
  *
  * On every path, each line that `redactSecretLines` hides in the patch as
  * plain text is hidden too, so a patch never shows more than with it. A
  * private key whose END is not in the patch therefore hides the rest of the
  * patch, on both sides and in later hunks.
  *
- * A patch on which these steps run out of work has every line of its hunks
- * hidden. Otherwise it withholds nothing: paths and seed SQL are the caller's to check. A
- * value whose key is outside the patch is found only by its shape.
+ * A patch on which these steps run out of work, or with too many lines, has
+ * every line of its hunks hidden. Otherwise it withholds nothing: paths and
+ * seed SQL are the caller's to check. A value whose key is outside the patch
+ * is found only by its shape.
  */
 export function filterPatch(
   paths: string | readonly string[],
   patch: string
 ): { text: string; redacted: number } {
   const raw = patch.split("\n");
-  const hidden = new Set<number>();
+  const firstHunk = Math.max(
+    0,
+    raw.findIndex((line) => line.startsWith("@@"))
+  );
+  const found = new Findings();
+  if (raw.length > MAX_LINES) {
+    for (let i = firstHunk; i < raw.length; i++) found.hide(i);
+    return redactPatch(raw, found.lines);
+  }
   for (const [first, last] of secretRuns(raw)) {
-    for (let i = first; i <= last; i++) hidden.add(i);
+    for (let i = first; i <= last; i++) found.hide(i);
   }
   // Also outside the hunks read below, as in a combined diff.
-  hideShapes(raw.map(withoutReturn), (i) => hidden.add(i));
-  const before = { lines: [] as string[], at: [] as number[] };
-  const after = { lines: [] as string[], at: [] as number[] };
-  const add = (side: typeof before, text: string, i: number) => {
-    side.lines.push(text);
-    side.at.push(i);
-  };
+  const whole = readings(raw.map(withoutReturn));
+  for (const lines of whole) hideShapes(lines, found.hide);
+  const before = new Side();
+  const after = new Side();
+  const inHunks: number[] = [];
   let inHunk = false;
   raw.forEach((rawLine, i) => {
     const line = withoutReturn(rawLine);
     const header = HUNK_HEADER.exec(line);
     if (header) {
       inHunk = true;
+      inHunks.push(i);
       // Git repeats a line of the file here, which may be the credential.
-      add(before, header[2] ?? "", i);
-      add(after, header[2] ?? "", i);
+      before.addHeading(header[2] ?? "", i);
+      after.addHeading(header[2] ?? "", i);
     } else if (inHunk && line !== "\\ No newline at end of file") {
+      inHunks.push(i);
       const text = /^[-+ ]/.test(line) ? line.slice(1) : line;
-      if (!line.startsWith("+")) add(before, text, i);
-      if (!line.startsWith("-")) add(after, text, i);
+      if (!line.startsWith("+")) before.add(text, i);
+      if (!line.startsWith("-")) after.add(text, i);
     }
   });
-  for (const path of new Set(typeof paths === "string" ? [paths] : paths)) {
-    const code = fileKind(path) === "code";
-    try {
-      const work = new Work(patch.length);
-      for (const { lines, at } of [before, after]) {
-        // Without the empty hunk headings on top, a CSV header is line one.
-        let top = 0;
-        while (top < lines.length && lines[top] === "") top++;
-        const text = lines.slice(top);
-        const hide: Hide = (n) => hidden.add(at[top + n] ?? -1);
+  before.trim();
+  after.trim();
+  try {
+    for (const path of new Set(typeof paths === "string" ? [paths] : paths)) {
+      const code = fileKind(path) === "code";
+      const work = new Work(patch.length * whole.length);
+      const texts = [before, after].flatMap(({ lines, at, starts }) =>
+        readings(lines).map((text) => ({
+          text,
+          starts,
+          hide: (n: number) => found.hide(at[n] ?? -1),
+        }))
+      );
+      for (const { text, hide } of texts) {
         hideRecognized(text, code, true, hide, work);
-        if (code) continue;
-        new SplitValues(path, text, isBaseKey, hide, work).run();
-        hideStrictly(path, text, code, hide, work);
+        if (!code) new SplitValues(path, text, false, hide, work).run();
       }
-    } catch (error) {
-      if (!(error instanceof OutOfWork)) throw error;
-      for (const { at } of [before, after]) for (const i of at) hidden.add(i);
+      const hit = !code || found.lines.size > 0;
+      for (const { text, starts, hide } of texts) {
+        const { collect } = found;
+        hideStrictly(path, text, code, { hide, collect }, work, hit, starts);
+      }
     }
+    for (const lines of whole) {
+      const texts = lines.map((line) => line.replace(/^[-+ ]/, ""));
+      found.hideRepeated(texts, firstHunk, new Work(patch.length));
+    }
+  } catch (error) {
+    if (!(error instanceof OutOfWork)) throw error;
+    for (const i of inHunks) found.hide(i);
   }
+  return redactPatch(raw, found.lines);
+}
+
+function redactPatch(
+  raw: string[],
+  hidden: ReadonlySet<number>
+): { text: string; redacted: number } {
   let redacted = 0;
   const text = raw.map((line, i) => {
     if (!hidden.has(i)) return line;

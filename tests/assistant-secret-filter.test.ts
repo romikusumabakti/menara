@@ -1206,11 +1206,14 @@ describe("filterFile: credentials in code and commands", () => {
     `String sample = "${JWT_HEAD}.${JWT_BODY}.signature";`,
     `String sample = "${JWT_HEAD}...";`,
     "return keyJoin.eyJoin.toString(eyJ.eyJ);",
-  ])("keeps what is no complete JWT: %#", (line) => {
+  ])("keeps what is no complete JWT in a file: %#", (line) => {
     expect(filtered("A.java", [line])).toEqual([line]);
     expect(filtered("a.sql", [line])).toEqual([line]);
-    const patch = `@@ -1 +1 @@\n+${line}`;
-    expect(filterPatch("A.java", patch).text).toBe(patch);
+    // Patches hide long random words, as the parts of a JWT are.
+    const shown = line.includes(JWT_HEAD ?? "") ? REDACTED_LINE : line;
+    expect(filterPatch("A.java", `@@ -1 +1 @@\n+${line}`).text).toBe(
+      `@@ -1 +1 @@\n+${shown}`
+    );
   });
 
   it.each<[string, string[], number[]]>([
@@ -1793,6 +1796,535 @@ describe("filterFile: strict pass", () => {
   });
 });
 
+// Every form a security review found readable next to another credential.
+describe("filterFile: forms only a file with a credential hides", () => {
+  const trigger = (path: string) =>
+    fileKind(path) === "code" ? 'password = "zz9zz9zz9";' : HIT;
+  const patchOf = (path: string, lines: string[]) =>
+    filterPatch(path, ["@@ -1,9 +1,9 @@", ...lines].join("\n"))
+      .text.split("\n")
+      .slice(1);
+  const numbered = (hidden: number[], lines: string[]) =>
+    lines.flatMap((line, i) => (hidden.includes(i) ? [`${i}: ${line}`] : []));
+  const shown = (lines: string[], text: string[]) =>
+    lines.flatMap((line, i) =>
+      text[i]?.endsWith(REDACTED_LINE) ? [] : [`${i}: ${line}`]
+    );
+
+  /** Hidden next to a credential and in patches, and readable without one. */
+  const leaks = (path: string, lines: string[], hidden: number[]) => {
+    expect(filtered(path, lines), "clean file").toEqual(lines);
+    const hit = filtered(path, [trigger(path), "", ...lines]).slice(2);
+    expect(shown(lines, hit as string[]), "next to a hit").toEqual(
+      shown(lines, hiding(lines, hidden))
+    );
+    const readable = (text: string[]) =>
+      shown(lines, text).filter((line) =>
+        numbered(hidden, lines).includes(line)
+      );
+    const added = patchOf(
+      path,
+      lines.map((line) => `+${line}`)
+    );
+    expect(readable(added), "added patch").toEqual([]);
+    for (const i of hidden) {
+      const at = lines.slice(0, i).length;
+      const changed = lines.flatMap((line, n) =>
+        n === i ? [`-${line}`, `+${line}`] : [` ${line}`]
+      );
+      const text = patchOf(path, changed).slice(at, at + 2);
+      expect(text, "changed patch").toEqual([
+        `-${REDACTED_LINE}`,
+        `+${REDACTED_LINE}`,
+      ]);
+    }
+  };
+
+  /** Readable in a clean file, next to a credential, and in a patch. */
+  const reads = (path: string, line: string, inPatch = true) => {
+    const lines = line.split("\n");
+    expect(filtered(path, lines), "clean file").toEqual(lines);
+    const hit = [trigger(path), "", ...lines];
+    expect(filtered(path, hit), "next to a hit").toEqual(hiding(hit, [0]));
+    if (!inPatch) return;
+    const added = lines.map((text) => `+${text}`);
+    expect(patchOf(path, added), "patch").toEqual(added);
+  };
+
+  it.each([
+    ["a.ts", 'const db = { password: process.env.DB_PASSWORD || "hunter2x" };'],
+    ["a.ts", 'const db = { password: process.env.DB_PASSWORD ?? "hunter2x" };'],
+    [
+      "a.ts",
+      'const db = { password: process.env.DB_PASSWORD || "hunterpass" };',
+    ],
+    ["a.ts", 'process.env.JWT_SECRET ||= "hunter2x";'],
+    ["a.ts", 'process.env.JWT_SECRET ??= "hunterpass";'],
+    [
+      "a.ts",
+      'const dsn = "sqlserver://db:1433;user=sa;password=hunter2x;a=b";',
+    ],
+    [
+      "a.ts",
+      'await add({ email: "a@b.c", password: await hash("hunter2x") });',
+    ],
+    ["a.ts", "foo(); // password: hunter2x"],
+    ["a.ts", "foo(); /* password: hunter2x */ bar();"],
+    [
+      "A.java",
+      'static final String URL = "jdbc:mysql://db/a?user=b&password=hunter2x";',
+    ],
+    [
+      "A.java",
+      '@TestPropertySource(properties = {"spring.datasource.password=hunter2x"})',
+    ],
+    ["A.java", 'String password = env != null ? env : "hunter2x";'],
+    ["A.java", 'String password = new String("hunter2x");'],
+    [
+      "A.java",
+      'String password = Objects.requireNonNullElse(env, "hunter2x");',
+    ],
+    ["A.java", 'registry.add("spring.datasource.password", () -> "hunter2x");'],
+    ["A.kt", 'val password = System.getenv("DB_PASSWORD") ?: "hunter2x"'],
+    ["A.kt", 'val password = """hunter2x"""'],
+    ["a.cs", 'var c = "Server=db;User Id=sa;Password=hunter2x;";'],
+    ["a.cs", 'var password = @"hunter2x";'],
+    ["a.go", 'password := []byte("hunter2x")'],
+    ["a.go", 'dsn := "host=db user=app password=hunter2x"'],
+    ["a.go", "passphrase := `hunter2x`"],
+    ["a.py", 'SECRET_KEY = b"hunter2x"'],
+    ["a.py", 'SECRET_KEY = rb"hunterpass"'],
+    ["a.py", "DB_PASSWORD = f'hunter2x'"],
+    ["a.py", 'DB_PASSWORD = os.getenv("DB_PASSWORD", "hunterpass")'],
+    ["a.py", 'DB_PASSWORD = os.environ.get("DB_PASSWORD") or "hunter2x"'],
+    ["a.py", 'connect("host=db user=app password=hunter2x dbname=x")'],
+    ["a.php", "'password' => env('DB_PASSWORD', 'hunterpass'),"],
+    ["a.ts", 'await page.getByLabel("Password").fill("hunter2x");'],
+    ["a.ts", 'await page.fill("#password", user.a ?? "hunter2x");'],
+    ["a.py", 'requests.get(url, auth=("acme", "hunter2x"))'],
+    ["A.java", 'given().auth().basic("acme", "hunter2x")'],
+    ["A.java", 'headers.setBasicAuth("acme", "hunter2x");'],
+    ["A.java", 'headers.setBasicAuth(user, "hunter2x");'],
+    ["A.java", 'new UsernamePasswordCredentials("acme", "hunter2x");'],
+    ["a.yml", "password: $uper5ecret!"],
+    ["a.sql", "UPDATE account SET passphrase = N'hunter2x';"],
+    [
+      "a.yml",
+      'test: ["CMD-SHELL", "/opt/bin/sqlcmd -C -S db -U sa -P hunter2x -Q \'x\'"]',
+    ],
+    ["a.sh", 'sqlcmd -S db -U sa -P "hunter2x"'],
+    ["a.sh", "bcp a.b out f -S db -U sa -Phunter2x"],
+    ["a.yml", 'test: ["CMD", "valkey-cli", "-a", "hunter2x", "ping"]'],
+    ["a.sh", "redis-cli -h db -a hunter2x ping"],
+    ["a.sh", 'echo "hunter2x" | docker login -u ci --password-stdin reg'],
+    [
+      "a.sh",
+      "printf '%s' hunterpass | sudo docker login --password-stdin -u ci",
+    ],
+  ])("%s: %s", (path, line) => {
+    leaks(path, [line, "z = 1"], [0]);
+  });
+
+  it.each<[string, string[], number[]]>([
+    [
+      "A.java",
+      ['String y = """', "  spring:", "    passphrase: hunterpass", '  """;'],
+      [2],
+    ],
+    ["a.ts", ["const s = `", "app.passphrase=hunterpass", "`;"], [1]],
+    ["a.py", ['"""', "passphrase: hunterpass", '"""'], [1]],
+    ["a.ts", ["/*", "  passphrase: hunterpass", "*/"], [1]],
+    [
+      "a.ts",
+      [
+        "const re = /[`'\"]/;",
+        "const s = `",
+        "app.passphrase=hunterpass",
+        "`;",
+      ],
+      [2],
+    ],
+    ["a.yml", ["args:", "  - --password", "  - hunterpass", "  - --port"], [2]],
+    [
+      "a.json",
+      ["[", '  "--db-password",', '  "hunterpass",', '  "x"', "]"],
+      [2],
+    ],
+    [
+      "a.tf",
+      [
+        'variable "db_password" {',
+        "  type    = string",
+        '  default = "hunterpass"',
+        "}",
+      ],
+      [2],
+    ],
+    ["a.tf", ['variable "db_password" { default = "hunterpass" }'], [0]],
+  ])("%s: %j", (path, lines, hidden) => {
+    leaks(path, lines, hidden);
+  });
+
+  it.each([
+    ["A.java", 'props.put("mail.password", "hunterpass");'],
+    ["A.java", 'throw new Error("The password must have 8 characters");'],
+    ["a.ts", 'type={showPassword ? "text" : "password"}'],
+    ["a.ts", "const s = `Bearer ${token}`;"],
+    ["a.ts", 'if (token === null) throw new Error("e1-missing");'],
+    ["a.yml", "password: $DB_PASSWORD"],
+    ["a.yml", "password: $DB_HOST/$DB_NAME"],
+    ["a.yml", 'command: sqlcmd -S db -U sa -P "$SA_PASSWORD"'],
+    ["a.yml", 'test: ["CMD", "valkey-cli", "-a", "${CACHE_PASSWORD}", "ping"]'],
+    [
+      "a.sh",
+      'echo "$REGISTRY_TOKEN" | docker login -u ci --password-stdin reg',
+    ],
+    ["a.sh", "echo done | tee log"],
+    ["a.yml", "args:\n  - --password\n  - $(DB_PASSWORD)"],
+    ["a.yml", "args:\n  - --password\n  - --port"],
+    ["a.tf", 'variable "db_host" {\n  default = "db1.example.com"\n}'],
+    ["a.tf", 'variable "db_password" {\n  type = string\n}\nx = "a1b2c3"'],
+  ])("%s keeps %j", (path, line) => {
+    reads(path, line);
+  });
+
+  it.each([
+    ["A.java", 'query("select a from b where token = :token and pw = ?1");'],
+    ["a.py", 'if token: kind = "refresh"'],
+    ["a.ts", "const a = { password: `${user}-${name}` };"],
+    ["a.ts", 'const secret = process.env.SECRET ?? "";'],
+    ["A.java", 'String token = getToken(user, "refresh");'],
+    ["A.java", "String token = request.getToken();"],
+    ["a.py", 'elif a and token: kind = "refresh"'],
+    ["a.py", 'while token: kind = "refresh"'],
+    ["A.java", 'case PASSWORD, TOKEN: type = "refresh";'],
+  ])("%s keeps the code %s in a file", (path, line) => {
+    // The config rules read what follows a name as a value in patches.
+    reads(path, line, false);
+  });
+
+  it("hides a value on the line below its type", () => {
+    for (const [path, ...lines] of [
+      ["a.ts", "const password: string", '  = "hunter2x";', "z"],
+      ["a.ts", "const token: string | null", "  = 'hunterpass' +", '  "x";'],
+      ["A.kt", "val password: String?", '    = "hunterpass"', "z"],
+    ] as [string, ...string[]][]) {
+      const hidden = lines.flatMap((line, i) => (/["']/.test(line) ? [i] : []));
+      expect(filtered(path, lines)).toEqual(hiding(lines, hidden));
+      expectHiddenEverywhere(path, lines, hidden);
+    }
+    const java = ["String password", '    = "hunter2x";'];
+    expect(filtered("A.java", java)).toEqual(java);
+    expect(filtered("A.java", [...java, 'token = "zz9zz9zz9";'])).toEqual([
+      "String password",
+      REDACTED_LINE,
+      REDACTED_LINE,
+    ]);
+    const kept = ["const token: string", '  == "abcdef";'];
+    expect(filtered("a.ts", kept)).toEqual(kept);
+  });
+
+  it("reads a backtick as a quote in a command", () => {
+    const command = (text: string) =>
+      text.replaceAll("c_url", ["cu", "rl"].join(""));
+    for (const text of [
+      "c_url -H `a;b` -u acme:hunter2 https://example.com",
+      "c_url -u `acme:hunter2` https://example.com",
+      "Run `c_url -H 'a' x` or `c_url -u acme:hunter2 x`",
+    ]) {
+      const lines = ["a", command(text)];
+      expect(filtered("a.md", lines)).toEqual(hiding(lines, [1]));
+      expectHiddenEverywhere("a.md", lines, [1]);
+    }
+    for (const text of [
+      "Run `c_url https://example.com`; `docker run -u acme:staff x`",
+      "c_url -u acme:`cat /run/pw` https://example.com",
+    ]) {
+      const lines = [command(text)];
+      expect(filtered("a.md", lines)).toEqual(lines);
+    }
+  });
+
+  it("hides T-SQL passwords without another credential", () => {
+    const lines = [
+      "CREATE LOGIN acme WITH PASSWORD = N'hunter2x';",
+      "ALTER LOGIN sa WITH PASSWORD=N'hunterpass';",
+    ];
+    expect(filtered("a.sql", lines)).toEqual(hiding(lines, [0, 1]));
+    for (const value of [
+      "$(PASSWORD)",
+      "${PASSWORD}",
+      "<password>",
+      "' + @a",
+    ]) {
+      const line = `CREATE LOGIN beta WITH PASSWORD = N'${value}';`;
+      expect(filtered("a.sql", [line])).toEqual([line]);
+    }
+    expectHiddenEverywhere("a.sql", lines, [0, 1]);
+    const code = `run("${lines[0]}")`;
+    expect(filtered("a.py", [code])).toEqual([REDACTED_LINE]);
+  });
+
+  const word = (length: number) => RANDOM_40.slice(0, length);
+  const digits = "1234567890".repeat(2);
+  it.each([
+    [
+      "Slack",
+      ["https://hooks.slack", ".com/services/T02AB3CDE/B04FG5HIJ/"],
+      24,
+    ],
+    ["Discord", ["https://discord", `.com/api/web`, `hooks/${digits}/`], 40],
+    ["GitLab", ["gl", "pat-"], 20],
+    ["Stripe", ["sk_", "live_"], 24],
+    ["npm", ["np", "m_"], 36],
+    ["Google", ["GOC", "SPX-"], 28],
+  ])("hides a %s token in any file", (_name, prefix, length) => {
+    const line = `a = "${prefix.join("")}${word(length)}"`;
+    for (const path of ["a.yml", "a.md", "a.ts"]) {
+      expect(filtered(path, ["a", line])).toEqual(["a", REDACTED_LINE]);
+      expectHiddenEverywhere(path, ["a", line], [1]);
+    }
+    // A placeholder, as in the documentation of a service.
+    const sample = `a = "${prefix.join("")}${"X".repeat(length)}"`;
+    expect(filtered("a.md", [sample])).toEqual([sample]);
+  });
+
+  it("hides a SendGrid key in any file", () => {
+    const line = ["key ", "S", "G.", word(22), ".", word(40), "abc"].join("");
+    expect(filtered("a.md", [line])).toEqual([REDACTED_LINE]);
+    expectHiddenEverywhere("a.md", [line], [0]);
+  });
+
+  it("finds a token at the end of a long path", () => {
+    const url = "https://intranet.example.com/integration/callback/notify/";
+    leaks("a.yml", [`url: ${url}${word(24)}`, "z: 1"], [0]);
+    leaks("a.ts", [`const url = "${url}${word(24)}";`, "z"], [0]);
+    reads("a.yml", `url: ${url}member-contribution-report/2026-01-31/v2`);
+  });
+
+  it("hides the rows of a long insert", () => {
+    const rows = Array.from({ length: 700 }, (_, i) => `('u${i}', 'abcdef'),`);
+    const lines = [
+      `-- ${HIT}`,
+      "INSERT INTO role (name) VALUES ('a')",
+      "GO",
+      "INSERT INTO account (name, password) VALUES",
+      ...rows,
+      "('z', 'abcdef');",
+      "INSERT INTO role (name) VALUES ('b');",
+    ];
+    const hidden = Array.from({ length: 701 }, (_, i) => i + 4);
+    expect(filtered("a.sql", lines)).toEqual(hiding(lines, [0, ...hidden]));
+    expectHiddenEverywhere("a.sql", lines, hidden);
+  });
+
+  it.each([
+    ["\r", "password:\r  hunter2x\rb: 2"],
+    ["\u00a0", "password:\u00a0hunter2x"],
+    ["\u2028", "password:\u2028hunter2x"],
+    ["\u200b", "password\u200b: hunter2x"],
+    ["\u200b in the name", "pass\u200bword: hunter2x"],
+  ])("reads past the separator %j", (_name, line) => {
+    const text = `a: 1\r\n${line}\r\nb: 2`;
+    for (const path of ["a.yml", "a.md"]) {
+      expect(filterFile(path, text)).toEqual({
+        verdict: "allowed",
+        text: `a: 1\r\n${REDACTED_LINE}\r\nb: 2`,
+        redacted: 1,
+      });
+      expect(filterPatch(path, `@@ -1 +1 @@\n+${line}\r\n b`).text).toBe(
+        `@@ -1 +1 @@\n+${REDACTED_LINE}\r\n b`
+      );
+    }
+    const clean = "a:\u00a01\r\u200bb\u2028c\r\n";
+    expect(filterFile("a.yml", clean)).toMatchObject({ text: clean });
+  });
+
+  it("reads past a NUL far into a file", () => {
+    const wide = [..."password: hunter2x"].map((c) => `${c}\0`).join("");
+    const text = `#${"x".repeat(9000)}\n${wide}\n\0b\0`;
+    expect(filterFile("a.yml", text)).toMatchObject({
+      text: `#${"x".repeat(9000)}\n${REDACTED_LINE}\n\0b\0`,
+    });
+    expect(filterFile("a.yml", wide)).toEqual({ verdict: "withheld" });
+  });
+
+  it("reads each hunk of a code patch anew", () => {
+    const patch = [
+      "@@ -1,2 +1,2 @@",
+      " const a = `",
+      "+const secret = 'zz9zz9zz9';",
+      "@@ -20,3 +20,4 @@",
+      " const b = `",
+      "+app.passphrase=hunterpass",
+      " `;",
+    ];
+    const { text } = filterPatch("a.ts", patch.join("\n"));
+    expect(text.split("\n")).toEqual(
+      patch.map((line) => (line.startsWith("+") ? `+${REDACTED_LINE}` : line))
+    );
+  });
+
+  it("hides long random words in patches of code", () => {
+    const lines = ["const a = 1;", `const b = "${RANDOM_40}";`, KEY_BODY];
+    expect(filtered("a.ts", lines)).toEqual(lines);
+    expect(
+      patchOf(
+        "a.ts",
+        lines.map((line) => ` ${line}`)
+      )
+    ).toEqual([" const a = 1;", ` ${REDACTED_LINE}`, ` ${REDACTED_LINE}`]);
+  });
+
+  it("closes a text with too many lines", () => {
+    const text = `password: hunter2x${"\n".repeat(300_001)}`;
+    expect(filterFile("a.yml", text)).toEqual({ verdict: "withheld" });
+    expect(filterFile("a.yml", text.slice(0, 200_000))).toMatchObject({
+      verdict: "allowed",
+    });
+    const patch = `@@ -1 +1 @@\n${"+\n".repeat(300_001)}+x`;
+    expect(filterPatch("a.yml", patch).text).toMatch(
+      `+${REDACTED_LINE}\n+${REDACTED_LINE}`
+    );
+  });
+});
+
+describe("filterFile: a hidden value on other lines", () => {
+  const patchOf = (path: string, lines: string[]) =>
+    filterPatch(path, ["@@ -1,9 +1,9 @@", ...lines].join("\n"))
+      .text.split("\n")
+      .slice(1);
+
+  /** The lines with hunter2x are hidden, and no other. */
+  const repeats = (path: string, lines: string[]) => {
+    const hidden = lines.flatMap((line, i) =>
+      line.includes("hunter2x") ? [i] : []
+    );
+    const hit = fileKind(path) === "code" ? 'password = "zz9zz9zz9";' : HIT;
+    expect(filtered(path, [...lines, "", hit])).toEqual(
+      hiding([...lines, "", hit], [...hidden, lines.length + 1])
+    );
+    // The value on one side of a patch, and what repeats it on the other.
+    for (const [first, rest] of ["-+", "+-", " +"]) {
+      const sign = (i: number) => (i === hidden[0] ? first : rest) ?? "";
+      const patch = lines.map(
+        (line, i) => (hidden.includes(i) ? sign(i) : " ") + line
+      );
+      const text = patchOf(path, patch);
+      const left = hidden.filter((i) => !text[i]?.endsWith(REDACTED_LINE));
+      expect(left, `patch ${first}${rest}`).toEqual([]);
+    }
+  };
+
+  it.each<[string, string[]]>([
+    ["a.yml", ["password: hunter2x", "note: login with hunter2x now", "a: b"]],
+    ["a.yml", ["a: db;hunter2x;x", "password: hunter2x", "a: hunter2"]],
+    ["a.yml", ["password: hunter2x", "url: x://db/a?b=c&d=hunter2x&e=f"]],
+    ["a.yml", ["password: hunter2x", 'x: ["-a", "hunter2x"]', "y: hunter2 xy"]],
+    ["a.yml", ["url: x://acme:hunter2x@db/a", "mongo -p hunter2x", "x: db"]],
+    ["a.yml", ["password:", "  hunter2x", "x: hunter2x"]],
+    ["a.md", ["    c_url -u acme:hunter2x example.com", "- acme / hunter2x"]],
+    ["a.sh", ["mysql -u acme -phunter2x db", "app -c acme/hunter2x@db"]],
+    ["a.yml", ["- name: DB_PASSWORD", "  value: hunter2x", "x: a/hunter2x/b"]],
+    ["a.yml", ["password: ${DB_PASSWORD:hunter2x}", "x: hunter2x"]],
+    ["a.yml", ["x: a?password=hunter2x&b=c", "x: hunter2x"]],
+    ["a.xml", ["<password>hunter2x</password>", "<a>hunter2x</a>", "<b/>"]],
+    ["a.xml", ["<password>", "  hunter2x", "</password>", "<a>hunter2x</a>"]],
+    ["a.sql", ["ALTER USER a WITH PASSWORD = N'hunter2x';", "-- hunter2x"]],
+    [
+      "a.md",
+      [
+        "password: `hunter2x`",
+        "- Login: acme / hunter2x",
+        "Sign in with the default password (`hunter2x`).",
+        "sqlplus acme/hunter2x@db",
+        "The password is sent by email.",
+      ],
+    ],
+    [
+      "a.md",
+      ["| User | Password |", "|---|---|", "| acme | hunter2x |", "x hunter2x"],
+    ],
+    [
+      "a.sql",
+      [
+        "INSERT INTO account (id, name, password)",
+        "VALUES (1, 'acme1a', 'hunter2x');",
+        "-- hunter2x",
+        "-- acme1a",
+      ],
+    ],
+    ["a.ts", ['const password = "hunter2x";', 'login("acme1a", "hunter2x");']],
+    [
+      "a.ts",
+      [
+        'a = { password: env.A || "hunter2x", mail: "acme1a@example.com" };',
+        'login("acme1a@example.com");',
+        'const s = "a\\nhunter2x\\n";',
+      ],
+    ],
+  ])("%s: %j", (path, lines) => {
+    repeats(
+      path,
+      lines.map((line) => line.replace("c_url", "curl"))
+    );
+  });
+
+  it("hides a value with symbols, and only as a whole token", () => {
+    const value = "%h.u+n(t)2*x!";
+    const lines = [
+      `password: "${value}"`,
+      `x: a=${value};b`,
+      `x: ${value.slice(0, -1)}`,
+      "x: %h.u+n(t)2*",
+      "x: hun",
+    ];
+    expect(filtered("a.yml", lines)).toEqual(hiding(lines, [0, 1]));
+  });
+
+  it.each([
+    ["password: admin", "user: admin"],
+    ["password: postgres", "image: postgres:18"],
+    ["password: changeme", "note: changeme"],
+    ["password: hunt2", "x: hunt2"],
+    ["password: secret_key", "x: secret_key"],
+    ["password: ${DB_PASSWORD}", "x: ${DB_PASSWORD}"],
+    ["password: 123456", "x: 123456"],
+    ["password: hunter2x", "x: hunter2xy"],
+    ["password: hunter2x", "x: ahunter2x"],
+    ["password: hunter2x", "x: hunter 2x"],
+  ])("does not follow %s to %s", (first, second) => {
+    const [, line] = filtered("a.yml", [`# ${HIT}\n${first}`, second]).slice(
+      1
+    ) as string[];
+    expect(line).toBe(second);
+  });
+
+  it("reads thousands of values in about one pass", () => {
+    const values = Array.from({ length: 20_000 }, (_, i) => `hunter${i}x`);
+    const text = [
+      ...values.map((value) => `password: ${value}`),
+      ...values.map((value) => `x: a ${value} b`),
+      ...values.map((value) => `x: a ${value}y b`),
+    ];
+    const start = Date.now();
+    const result = filterFile("a.yml", text.join("\n"));
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect(result).toMatchObject({ verdict: "allowed", redacted: 40_000 });
+  }, 30_000);
+
+  it("fails closed when values share their start in many lengths", () => {
+    const value = (length: number) => `a1${"!b".repeat(length)}`;
+    const lines = [
+      ...Array.from({ length: 1500 }, (_, i) => `password: ${value(i + 3)}`),
+      ...Array(100).fill(`x: ${"a1!".repeat(6000)}`),
+    ];
+    const start = Date.now();
+    expect(filterFile("a.yml", lines.join("\n")).verdict).toBe("withheld");
+    expect(Date.now() - start).toBeLessThan(10_000);
+  }, 30_000);
+});
+
 describe("filterFile: files that stay closed", () => {
   it.each([
     [".env", "A=1"],
@@ -1987,7 +2519,7 @@ describe("filterPatch", () => {
     expect(redacted).toBe(1);
   });
 
-  it("matches code paths with the config rules, without the strict pass", () => {
+  it("matches code paths with the config rules and long random words", () => {
     patch(
       "a.ts",
       [
@@ -1997,7 +2529,7 @@ describe("filterPatch", () => {
         '+password := "hunter2hunter2"',
         `+const a = "${RANDOM_40}";`,
       ],
-      [1, 2, 3]
+      [1, 2, 3, 4]
     );
   });
 

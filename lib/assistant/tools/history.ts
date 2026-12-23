@@ -224,6 +224,8 @@ type DiffSection = {
   text: string;
   paths: Set<string>;
   target: string | undefined;
+  /** A `diff --cc` or `diff --combined` one, whose hunks have several old sides. */
+  combined: boolean;
 };
 
 const C_ESCAPES: Record<string, number> = {
@@ -299,7 +301,12 @@ function startSection(header: string): DiffSection {
   const paths = header.startsWith(git)
     ? headerPaths(header.slice(git.length))
     : [namedPath(combined?.[1] ?? "")].filter((p): p is string => p !== null);
-  return { text: "", paths: new Set(paths), target: paths.at(-1) };
+  return {
+    text: "",
+    paths: new Set(paths),
+    target: paths.at(-1),
+    combined: combined !== null,
+  };
 }
 
 const PATH_LINES = /^(---|\+\+\+|(?:rename|copy) (?:from|to)) (.*)$/;
@@ -368,7 +375,7 @@ const isHiddenPath = (path: string) =>
  * state, and the patch of the files that may be shown. A file is withheld
  * when a path of its diffstat entry or its diff section is withheld or seed
  * SQL, or when it is one of `closed`; its patch gets the rules of every one of
- * those paths.
+ * those paths. A file with a combined section is listed as truncated.
  */
 export function buildPatch(
   component: string,
@@ -403,6 +410,11 @@ export function buildPatch(
     if (closed.has(entry.path) || paths.some(isHiddenPath)) {
       withheld++;
       return { ...file, withheld: true };
+    }
+    // filterPatch does not read the hunks of a combined diff, so none is shown.
+    const named = [entry.path, ...(entry.oldPath ? [entry.oldPath] : [])];
+    if (sections.some((s) => s.combined && named.some((p) => s.paths.has(p)))) {
+      return { ...file, truncated: true };
     }
     if (!section) {
       // Past the diff's own 2 MiB cut: named, no patch.

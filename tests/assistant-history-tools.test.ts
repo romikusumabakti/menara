@@ -702,6 +702,32 @@ describe("buildPatch: renames and paths", () => {
     expect(result.files[1]?.withheld).toBe(true);
   });
 
+  it.each(["cc", "combined"])(
+    "lists the file of a diff --%s section as having no patch shown",
+    (kind) => {
+      const combined = (path: string) =>
+        `diff --${kind} ${path}\nindex 1,2..3\n--- a/${path}\n+++ b/${path}\n@@@ -1,1 -1,1 +1,2 @@@\n++GREETING hi there\n`;
+      const { files, patch, withheld } = run(
+        section("a.yml", "+v: 2") + combined("b.yml") + combined("new.yml"),
+        stat("a.yml"),
+        stat("b.yml"),
+        // Named by its old path only.
+        stat("moved.yml", { oldPath: "new.yml" })
+      );
+      expect(patch).toContain("+v: 2");
+      expect(patch).not.toContain("GREETING");
+      expect(files.map((f) => f.truncated)).toEqual([undefined, true, true]);
+      expect(withheld).toBe(0);
+    }
+  );
+
+  it("shows no patch of a file that also has a combined section", () => {
+    const text = `${section("a.yml", "+v: 2")}diff --cc a.yml\n@@@ -1 -1 +1 @@@\n++GREETING\n`;
+    const { files, patch } = run(text, stat("a.yml"));
+    expect(patch).toBe("");
+    expect(files[0]?.truncated).toBe(true);
+  });
+
   it("reads git's C escapes in a header", () => {
     const paths = (header: string) => [
       ...(splitDiff(`${header}\nold mode 100644\n`)[0]?.paths ?? []),

@@ -66,11 +66,11 @@ export const MESSAGE_WITHHELD =
 
 /**
  * A commit message without its credential lines: filtered as a text file, and
- * without any line that `redactSecretLines` alone hides.
+ * without any line that `redactSecretLines` alone hides. Null when withheld.
  */
-function hideSecrets(message: string): string {
+function hideSecrets(message: string): string | null {
   const filtered = filterFile("message.txt", message);
-  if (filtered.verdict === "withheld") return MESSAGE_WITHHELD;
+  if (filtered.verdict === "withheld") return null;
   const shown = new Set(redactSecretLines(message).text.split("\n"));
   return filtered.text
     .split("\n")
@@ -80,7 +80,9 @@ function hideSecrets(message: string): string {
 
 /** Secrets first (whole lines), then personal identifiers, then the cap. */
 function filterMessage(text: string, maxChars: number): string {
-  const clean = redactPii(hideSecrets(text.slice(0, MAX_FILTER_CHARS))).text;
+  const secretsOut = hideSecrets(text.slice(0, MAX_FILTER_CHARS));
+  if (secretsOut === null) return MESSAGE_WITHHELD;
+  const clean = redactPii(secretsOut).text;
   return clean.length > maxChars || text.length > MAX_FILTER_CHARS
     ? `${clean.slice(0, maxChars)}…`
     : clean;

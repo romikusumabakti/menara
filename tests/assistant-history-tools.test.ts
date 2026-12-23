@@ -534,10 +534,12 @@ describe("get_commit", () => {
   });
 
   it("says that a message is withheld when the filter refuses it", async () => {
-    expect(await both("Fix\0 the login")).toEqual([
-      MESSAGE_WITHHELD,
-      MESSAGE_WITHHELD,
-    ]);
+    for (const rest of ["", " again".repeat(4000)]) {
+      expect(await both(`Fix\0 the login${rest}`)).toEqual([
+        MESSAGE_WITHHELD,
+        MESSAGE_WITHHELD,
+      ]);
+    }
   });
 
   it("still hides every line that the plain line rules hide", async () => {

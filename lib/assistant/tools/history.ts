@@ -9,7 +9,13 @@ import {
 } from "@/lib/ci/forges/bitbucket";
 import { CiProviderError } from "@/lib/ci/types";
 import { redactPii } from "../pii-filter";
-import { isWithheldPath, redactSecretLines } from "../secret-filter";
+import {
+  fileKind,
+  filterPatch,
+  isSeedSqlPath,
+  isWithheldPath,
+  redactSecretLines,
+} from "../secret-filter";
 import { SnapshotUnavailableError, sourceAuth } from "../snapshot";
 import type { AssistantSource } from "../sources";
 import type { ToolResult } from "./code";
@@ -18,10 +24,11 @@ import type { ToolResult } from "./code";
  * Read-only commit history of a component's repository, straight from
  * Bitbucket (list_commits, get_commit). Everything returned may reach the
  * model provider and the user, so: author names and messages pass the secret
- * and PII filters, files on a withheld path (isWithheldPath, on either side
- * of a rename) are listed without content, every other file's patch passes
- * the same filters and the size caps below, and a Bitbucket failure becomes
- * a short tool error without the response body.
+ * and PII filters, files on a withheld path (isWithheldPath) and seed SQL of
+ * any size, on either side of a rename, are listed without content, every
+ * other file's patch passes filterPatch, the PII filter and the size caps
+ * below, and a Bitbucket failure becomes a short tool error without the
+ * response body.
  */
 
 export const DEFAULT_COMMITS = 15;
@@ -301,12 +308,17 @@ export type CommitFile = {
 
 const truncatedNote = (path: string) => `[… patch of ${path} truncated]\n`;
 
+// A patch does not show a file's size, so seed SQL is never shown.
+const isHiddenPath = (path: string) =>
+  isWithheldPath(path) || isSeedSqlPath(path);
+
 /**
  * The file list (from the diffstat) with each file's withheld/truncated
  * state, and the patch of the files that may be shown. A file is withheld
- * when its diffstat path or any path its diff section names is withheld.
+ * when its diffstat path or any path its diff section names is withheld or
+ * seed SQL; its patch gets the non-code rules when any of them is not code.
  */
-function buildPatch(
+export function buildPatch(
   component: string,
   stat: BitbucketDiffstatEntry[],
   diff: { text: string; truncated: boolean }
@@ -326,10 +338,8 @@ function buildPatch(
       removed: entry.removed,
     };
     const section = sectionOf(entry.path);
-    if (
-      isWithheldPath(entry.path) ||
-      (section && [...section.paths].some(isWithheldPath))
-    ) {
+    const paths = [entry.path, ...(section?.paths ?? [])];
+    if (paths.some(isHiddenPath)) {
       withheld++;
       return { ...file, withheld: true };
     }
@@ -343,7 +353,9 @@ function buildPatch(
     const whole = truncated
       ? section.text.slice(0, section.text.lastIndexOf("\n") + 1)
       : section.text;
-    let text = redactPii(redactSecretLines(whole).text).text;
+    const rulesPath =
+      paths.find((path) => fileKind(path) !== "code") ?? entry.path;
+    let text = redactPii(filterPatch(rulesPath, whole).text).text;
     if (Buffer.byteLength(text) > MAX_FILE_PATCH_BYTES) {
       const note = truncatedNote(entry.path);
       text =

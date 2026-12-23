@@ -22,7 +22,7 @@ const { createDataTurn } = await import("@/lib/assistant/tools/data");
 const { unknownProjectError } = await import(
   "@/lib/assistant/tools/data-shared"
 );
-const { MAX_FILE_PATCH_BYTES, MAX_PATCH_BYTES } = await import(
+const { buildPatch, MAX_FILE_PATCH_BYTES, MAX_PATCH_BYTES } = await import(
   "@/lib/assistant/tools/history"
 );
 
@@ -323,6 +323,52 @@ describe("get_commit", () => {
     expect(result.meta).toMatchObject({ withheld: 2, commit: RUNNING });
   });
 
+  it("hides a value that sits on another line than its key", async () => {
+    stubCommit({
+      files: [{ path: "deploy/app.yml" }],
+      diff: section(
+        "deploy/app.yml",
+        " - name: DB_PASSWORD\n-  value: acme-old-pass\n+  value: acme-new-pass"
+      ),
+    });
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING },
+      pinned([branchSource])
+    );
+    if (!result.ok) throw new Error(result.error);
+    const { patch } = result.data as { patch: string };
+    expect(patch).toContain("name: DB_PASSWORD");
+    expect(patch).not.toContain("acme-old-pass");
+    expect(patch).not.toContain("acme-new-pass");
+  });
+
+  it("withholds seed SQL whatever its size, also as a rename source", async () => {
+    stubCommit({
+      files: [{ path: "db/seed/users.sql" }, { path: "db/moved.sql" }],
+      diff:
+        section("db/seed/users.sql", "+INSERT INTO t VALUES ('ACME');") +
+        section(
+          "db/moved.sql",
+          "+INSERT INTO t VALUES ('BETA');",
+          "db/seed/beta.sql"
+        ),
+    });
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING },
+      pinned([branchSource])
+    );
+    if (!result.ok) throw new Error(result.error);
+    const data = result.data as {
+      files: { withheld?: true }[];
+      patch: string;
+    };
+    expect(data.files.map((f) => f.withheld)).toEqual([true, true]);
+    expect(data.patch).toBe("");
+    expect(result.meta).toMatchObject({ withheld: 2 });
+  });
+
   it("lists at most 200 files, in diffstat order, and says how many were left out", async () => {
     const paths = Array.from({ length: 205 }, (_, i) => `src/F${i}.java`);
     stubCommit({
@@ -494,5 +540,29 @@ describe("get_commit", () => {
     );
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toContain("not found");
+  });
+});
+
+describe("buildPatch", () => {
+  const entry = (path: string) => ({
+    path,
+    status: "renamed",
+    added: 1,
+    removed: 1,
+  });
+  const body = " - name: DB_PASSWORD\n+  value: acme-new-pass";
+
+  it("applies the non-code rules when either side of a rename is not code", () => {
+    for (const [from, to] of [
+      ["deploy/app.yml", "src/app.ts"],
+      ["src/app.ts", "deploy/app.yml"],
+    ] as const) {
+      const { patch } = buildPatch("backend", [entry(to)], {
+        text: section(to, body, from),
+        truncated: false,
+      });
+      expect(patch, `${from} -> ${to}`).toContain("name: DB_PASSWORD");
+      expect(patch, `${from} -> ${to}`).not.toContain("acme-new-pass");
+    }
   });
 });

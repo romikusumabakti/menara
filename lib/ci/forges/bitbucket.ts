@@ -594,17 +594,47 @@ type DiffstatListing = {
 const DIFFSTAT_PAGE_LENGTH = 100;
 const MAX_DIFFSTAT_FILES = 500;
 
-/** Per-file changes of a commit, following `next` links, at most 500 files. */
+/** One commit, or what `to` has that `from` does not and the reverse. */
+export type DiffTarget = string | { from: string; to: string };
+
+/** The `spec` of /diff and /diffstat, and the query parameters it needs. */
+function diffSpec(
+  target: DiffTarget,
+  path: string | undefined
+): { spec: string; query: string[] } {
+  const query: string[] = [];
+  let spec: string;
+  if (typeof target === "string") {
+    assertSha(target);
+    spec = target;
+  } else {
+    assertSha(target.from);
+    assertSha(target.to);
+    // Bitbucket reads a spec destination first: "from A to B" is B..A. Without
+    // topic=false it diffs against the merge base and silently misses what
+    // only `from` changed.
+    spec = `${target.to}..${target.from}`;
+    query.push("topic=false");
+  }
+  if (path) {
+    assertReadPath(path);
+    query.push(`path=${encodeURIComponent(path)}`);
+  }
+  return { spec, query };
+}
+
+/** Per-file changes of a diff, following `next` links, at most 500 files. */
 export async function getDiffstat(
   auth: BitbucketAuth,
   repoFullName: string,
-  sha: string,
+  target: DiffTarget,
+  opts: { path?: string } = {},
   fetchImpl: typeof fetch = fetch
 ): Promise<BitbucketDiffstatEntry[]> {
   assertRepo(repoFullName);
-  assertSha(sha);
+  const { spec, query } = diffSpec(target, opts.path);
   const prefix = `${API}/${repoFullName}`;
-  let suffix = `/diffstat/${sha}?pagelen=${DIFFSTAT_PAGE_LENGTH}`;
+  let suffix = `/diffstat/${spec}?${[`pagelen=${DIFFSTAT_PAGE_LENGTH}`, ...query].join("&")}`;
   const files: BitbucketDiffstatEntry[] = [];
   while (files.length < MAX_DIFFSTAT_FILES) {
     const res = await request(
@@ -643,24 +673,26 @@ const MAX_DIFF_BYTES = 2 * 1024 * 1024;
 const MAX_DIFF_REDIRECTS = 3;
 
 /**
- * The unified diff of a commit as text, at most 2 MiB (`truncated` marks a
- * cut). Bitbucket redirects /diff/{sha} to a spec URL; that redirect is
- * followed only inside the Bitbucket API, so the credentials never leave it.
+ * A unified diff as text, at most 2 MiB (`truncated` marks a cut). Bitbucket
+ * redirects /diff/{sha} to a spec URL; a redirect is followed only inside the
+ * Bitbucket API, so the credentials never leave it.
  */
 export async function getDiff(
   auth: BitbucketAuth,
   repoFullName: string,
-  sha: string,
+  target: DiffTarget,
+  opts: { path?: string } = {},
   fetchImpl: typeof fetch = fetch
 ): Promise<{ text: string; truncated: boolean }> {
   assertRepo(repoFullName);
-  assertSha(sha);
+  const { spec, query } = diffSpec(target, opts.path);
   const prefix = `${API}/${repoFullName}/`;
-  const label = `Bitbucket GET ${repoFullName}/diff/${sha}`;
+  const label = `Bitbucket GET ${repoFullName}/diff/${spec}`;
   const headers = {
     Authorization: `Basic ${Buffer.from(`${auth.username}:${auth.token}`).toString("base64")}`,
   };
-  let url = `${API}/${repoFullName}/diff/${sha}`;
+  const search = query.length > 0 ? `?${query.join("&")}` : "";
+  let url = `${API}/${repoFullName}/diff/${spec}${search}`;
   for (let hop = 0; hop <= MAX_DIFF_REDIRECTS; hop++) {
     let res: Response;
     try {

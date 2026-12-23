@@ -682,7 +682,7 @@ describe("bitbucket history reads", () => {
       }),
       json({ values: [entry(3)] }),
     ]);
-    const out = await getDiffstat(AUTH, REPO, "abc1234def", m.impl);
+    const out = await getDiffstat(AUTH, REPO, "abc1234def", {}, m.impl);
     expect(m.calls.map((c) => c.url)).toEqual([
       `${PREFIX}/diffstat/abc1234def?pagelen=100`,
       `${PREFIX}/diffstat/abc1234def?page=2`,
@@ -698,7 +698,7 @@ describe("bitbucket history reads", () => {
       json({ values: big, next: `${PREFIX}/diffstat/abc1234def?page=n` })
     );
     const m2 = sequenceFetch(pages);
-    const capped = await getDiffstat(AUTH, REPO, "abc1234def", m2.impl);
+    const capped = await getDiffstat(AUTH, REPO, "abc1234def", {}, m2.impl);
     expect(capped).toHaveLength(500);
     expect(m2.calls).toHaveLength(5);
   });
@@ -708,7 +708,7 @@ describe("bitbucket history reads", () => {
       json({ values: [], next: "https://evil.example.com/x" }),
     ]);
     await expect(
-      getDiffstat(AUTH, REPO, "abc1234def", m.impl)
+      getDiffstat(AUTH, REPO, "abc1234def", {}, m.impl)
     ).rejects.toBeInstanceOf(CiProviderError);
   });
 
@@ -720,7 +720,7 @@ describe("bitbucket history reads", () => {
       }),
       new Response("diff --git a/x b/x\n", { status: 200 }),
     ]);
-    const out = await getDiff(AUTH, REPO, "abc1234def", m.impl);
+    const out = await getDiff(AUTH, REPO, "abc1234def", {}, m.impl);
     expect(out).toEqual({ text: "diff --git a/x b/x\n", truncated: false });
     expect(m.calls[0]?.url).toBe(`${PREFIX}/diff/abc1234def`);
     expect(new Headers(m.calls[1]?.init.headers).get("authorization")).toBe(
@@ -736,7 +736,7 @@ describe("bitbucket history reads", () => {
       }),
     ]);
     await expect(
-      getDiff(AUTH, REPO, "abc1234def", m.impl)
+      getDiff(AUTH, REPO, "abc1234def", {}, m.impl)
     ).rejects.toBeInstanceOf(CiProviderError);
     expect(m.calls).toHaveLength(1);
   });
@@ -749,8 +749,71 @@ describe("bitbucket history reads", () => {
       },
     });
     const m = sequenceFetch([new Response(body, { status: 200 })]);
-    const out = await getDiff(AUTH, REPO, "abc1234def", m.impl);
+    const out = await getDiff(AUTH, REPO, "abc1234def", {}, m.impl);
     expect(out.truncated).toBe(true);
     expect(out.text.length).toBe(2 * 1024 * 1024);
+  });
+
+  const RANGE = { from: "abc1234def", to: "fed4321cba" };
+  // "From A to B" is the spec B..A, two trees (topic=false).
+  const SPEC = "fed4321cba..abc1234def";
+
+  it("getDiffstat and getDiff compare two commits, destination first", async () => {
+    const m = sequenceFetch([
+      json({ values: [] }),
+      new Response("diff --git a/x b/x\n", { status: 200 }),
+    ]);
+    await getDiffstat(AUTH, REPO, RANGE, {}, m.impl);
+    await getDiff(AUTH, REPO, RANGE, {}, m.impl);
+    expect(m.calls.map((c) => c.url)).toEqual([
+      `${PREFIX}/diffstat/${SPEC}?pagelen=100&topic=false`,
+      `${PREFIX}/diff/${SPEC}?topic=false`,
+    ]);
+  });
+
+  it("getDiffstat and getDiff filter both calls to one path", async () => {
+    const m = sequenceFetch([
+      json({ values: [] }),
+      new Response("", { status: 200 }),
+    ]);
+    const opts = { path: "src/a b+c.ts" };
+    await getDiffstat(AUTH, REPO, RANGE, opts, m.impl);
+    await getDiff(AUTH, REPO, RANGE, opts, m.impl);
+    expect(m.calls.map((c) => c.url)).toEqual([
+      `${PREFIX}/diffstat/${SPEC}?pagelen=100&topic=false&path=src%2Fa%20b%2Bc.ts`,
+      `${PREFIX}/diff/${SPEC}?topic=false&path=src%2Fa%20b%2Bc.ts`,
+    ]);
+  });
+
+  it("getDiffstat and getDiff refuse a bad hash or path before any request", async () => {
+    const m = sequenceFetch([]);
+    const bad = [
+      [{ from: "main", to: "fed4321cba" }, {}],
+      [{ from: "abc1234def", to: "fed4321cba..0" }, {}],
+      [RANGE, { path: "../x" }],
+      [RANGE, { path: "/etc/x" }],
+    ] as const;
+    for (const [target, opts] of bad) {
+      await expect(
+        getDiffstat(AUTH, REPO, target, opts, m.impl)
+      ).rejects.toThrow("Invalid");
+      await expect(getDiff(AUTH, REPO, target, opts, m.impl)).rejects.toThrow(
+        "Invalid"
+      );
+    }
+    expect(m.calls).toHaveLength(0);
+  });
+
+  it("getDiff of two commits refuses a redirect outside the API", async () => {
+    const m = sequenceFetch([
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://evil.example.com/d" },
+      }),
+    ]);
+    await expect(getDiff(AUTH, REPO, RANGE, {}, m.impl)).rejects.toBeInstanceOf(
+      CiProviderError
+    );
+    expect(m.calls).toHaveLength(1);
   });
 });

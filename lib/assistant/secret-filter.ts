@@ -1793,50 +1793,6 @@ function laterLiterals(
   return values;
 }
 
-/** The end of a line whose value stands below: `a ??`, `set(`, `password:`. */
-const GOES_ON =
-  /(?:\|\||\?\??|[=([]|\bor|(?:^|[{,])\s*["'`]?[\w.-]+["'`]?\s*:)$/;
-/**
- * The start of a line that goes on with the one above: `?? a`, `.b()`. Not a
- * `+`: `hideJoinedLiterals` follows those.
- */
-const GOES_ON_ABOVE = /^(?:\|\||\?|:|or\b|\.(?!\.))/;
-/** On how many more lines an expression is read. */
-const MAX_WRAPPED_LINES = 2;
-
-/**
- * `laterLiterals` of the expression that starts on line `i`, on the lines
- * below it, as far as it plainly goes on there.
- */
-function wrappedLiterals(
-  lines: string[],
-  pieces: Piece[][],
-  i: number,
-  starts?: ReadonlySet<number>
-): { line: number; value: string; own: boolean }[] {
-  let text = lines[i] ?? "";
-  let last = i;
-  const begins = [0];
-  const all = [...(pieces[i] ?? [])];
-  while (last < i + MAX_WRAPPED_LINES && last + 1 < lines.length) {
-    const next = lines[last + 1] ?? "";
-    const goesOn =
-      GOES_ON.test((lines[last] ?? "").trim()) ||
-      GOES_ON_ABOVE.test(next.trim());
-    if (!goesOn || starts?.has(last + 1)) break;
-    last++;
-    const begin = text.length + 1;
-    begins.push(begin);
-    text += ` ${next}`;
-    for (const p of pieces[last] ?? []) all.push({ ...p, at: p.at + begin });
-  }
-  if (last === i) return [];
-  return laterLiterals(text, all).flatMap(({ at, value, own }) => {
-    const line = begins.findLastIndex((begin) => begin <= at);
-    return line > 0 ? [{ line: i + line, value, own }] : [];
-  });
-}
-
 const isSecretText = (text: string) =>
   containsSecret(text, "config") || hasStrictValue(text, false);
 /** What is filled in: `= :token`, `= {token}`, `${PASS:?message}`. */
@@ -2000,7 +1956,6 @@ function hideStrictly(
     for (const value of valuesAlone(lines[i] ?? "")) found.collect(value);
   };
   const reader = code ? new CodeReader(path) : null;
-  const read: Piece[][] = [];
   lines.forEach((line, i) => {
     // The short last line of a wrapped key, below a full one.
     const wrapped =
@@ -2008,7 +1963,6 @@ function hideStrictly(
       /^\s*[A-Za-z0-9+/]+={0,2}\s*$/.test(line);
     if (starts?.has(i)) reader?.reset();
     const pieces = reader?.read(line);
-    if (pieces) read.push(pieces);
     if (
       pieces ? isStrictCode(line, pieces, hit) : isStrictLine(line, false, true)
     ) {
@@ -2018,12 +1972,6 @@ function hideStrictly(
     for (const { value, own } of laterLiterals(line, pieces ?? [])) {
       hide(i);
       if (own) found.collect(value);
-    }
-  });
-  read.forEach((_pieces, i) => {
-    for (const later of wrappedLiterals(lines, read, i, starts)) {
-      hide(later.line);
-      if (later.own) found.collect(later.value);
     }
   });
   hideWrappedCommands(lines, found);

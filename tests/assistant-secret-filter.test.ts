@@ -1984,33 +1984,6 @@ describe("filterFile: forms only a file with a credential hides", () => {
       [`mysql ${"-v \\\n".repeat(40)}`, "  -phunter2x"].join("").split("\n"),
       [40],
     ],
-    [
-      "a.ts",
-      [
-        "a = {",
-        "  password:",
-        "    env.DB_PASSWORD ??",
-        '    "hunter2x",',
-        "}",
-      ],
-      [3],
-    ],
-    [
-      "a.ts",
-      ["const password = env.DB_PASSWORD", '  || "hunterpass";', "z"],
-      [1],
-    ],
-    ["a.ts", ["config.setPassword(", '  "hunter2x"', ");"], [1]],
-    [
-      "a.ts",
-      ["  DB_PASSWORD: z", "    .string()", '    .default("hunter2x"),'],
-      [2],
-    ],
-    [
-      "A.kt",
-      ['val password = System.getenv("A")', '    ?: "hunter2x"', "z"],
-      [1],
-    ],
   ])("%s: %j", (path, lines, hidden) => {
     leaks(path, lines, hidden);
   });

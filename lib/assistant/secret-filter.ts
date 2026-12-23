@@ -395,30 +395,47 @@ function hideRecognized(
 
 // --- Step 2: values on another line than their key ---
 
-const NAME_WORDS = /^(?:name|key|id|variable|property)$/i;
-const VALUE_WORDS = /^(?:value|string|default|defaultValue|example)$/i;
+/** `name`, `param-name`, `ParameterKey`; `value`, `env-entry-value`. */
+const NAME_WORD = /(?:name|key|^id|^variable|^property)$/i;
+const VALUE_WORD = /(?:value|^string|^default|^example)$/i;
 /** `key: value` or `key=value`; base64 padding (`YWJj==`) is not an entry. */
 const ENTRY =
   /^["']?([\w.$-]+)["']?[ \t]*(?::(?=[ \t"']|$)|=(?=[^=\s]|[ \t]+\S))[ \t]*(.*)$/;
-const XML_ENTRY = /^<([\w.:-]+)>([^<]*)/;
+const NAME_ELEMENT = /<[\w.:-]*(?:name|key)(?:\s[^<>]*)?>\s*([\w.$/-]+)\s*<\//i;
+const VALUE_ELEMENT = /<([\w.:-]*value|string)(?:\s[^<>]*)?>/i;
+const NAME_ATTRIBUTE =
+  /(?<![\w.:-])[\w.:-]*(?:name|key)\s*=\s*["']([^"'<>]*)["']/gi;
 /** Text that goes on after a quoted word. */
 const QUOTED_PROSE = /^(?:"[^"]*"|'[^']*'|`[^`]*`)[ \t]*[^\s,;#]/;
 const BLOCK_SCALAR = /^[|>][-+\d]*$/;
 const NAME_ON_LINE =
-  /\b(?:name|key)["'\\]{0,2}[ \t]*[:=>][ \t]*["'\\]{0,2}([\w.-]+)/gi;
+  /(?<![\w.-])[\w.-]*(?:name|key)["'\\]{0,2}[ \t]*[:=>][ \t]*["'\\]{0,2}([\w.-]+)/gi;
 const VALUE_ON_LINE =
-  /\b(?:value|default|defaultValue)["'\\]{0,2}[ \t]*[:=>][ \t]*(?:"([^"]*)"|'([^']*)'|([^\s"'<,}]+))/gi;
+  /(?<![\w.-])(?:[\w.-]*value|default)["'\\]{0,2}[ \t]*[:=>][ \t]*(?:"([^"]*)"|'([^']*)'|([^\s"'<,}]+))/gi;
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 
-/** The column of a line's first key, past the dashes of list items. */
+/** The column of a line's first key, past list dashes and open braces. */
 function columnOf(line: string): number {
   let at = indentOf(line);
-  while (line.startsWith("- ", at)) {
-    at += 2;
+  while (
+    line.startsWith("- ", at) ||
+    line[at] === "[" ||
+    // Not a template's `{{` or `{%`.
+    (line[at] === "{" && !/[{%]/.test(line[at + 1] ?? ""))
+  ) {
+    at++;
     while (line[at] === " ") at++;
   }
   return at;
+}
+
+/** Where an open tag ends: its `>` outside quotes, or -1. */
+function tagEnd(text: string): number {
+  for (const m of text.matchAll(/"[^"]*"|'[^']*'|>/g)) {
+    if (m[0] === ">") return m.index;
+  }
+  return -1;
 }
 
 /** A value without its quotes, or without its trailing comment and comma. */
@@ -447,6 +464,10 @@ const isLiteral = (value: string) =>
   !/^(?:true|false|null|~)$/i.test(value) &&
   !/^[[{<]/.test(value) &&
   !value.startsWith("ENC(");
+
+/** A word that names the secret, as a form's label does. */
+const isLabel = (value: string) =>
+  LABEL_WORDS.has(value.toLowerCase().replace(/[_-]/g, ""));
 
 function endsWithBackslash(line: string): boolean {
   let count = 0;
@@ -489,6 +510,16 @@ function* assignments(line: string, isKey: KeyTest): Generator<Assignment> {
 class SplitValues {
   private readonly yaml: boolean;
   private readonly properties: boolean;
+  /** Per line: its indentation, and the next line that is not blank. */
+  private readonly indents: number[];
+  private readonly nexts: number[];
+  /** Lines before these were already hidden by a value that started above. */
+  private backslashEnd = 0;
+  private blockEnd = 0;
+  private plainEnd = 0;
+  /** What a line is as a child of a key, once it was asked for. */
+  private readonly children = new Map<number, "value" | "secret" | "other">();
+  private readonly entriesDone = new Set<number>();
 
   constructor(
     path: string,
@@ -498,17 +529,24 @@ class SplitValues {
   ) {
     this.yaml = /\.ya?ml(?:\.|$)/i.test(path);
     this.properties = /\.properties(?:\.|$)/i.test(path);
+    this.indents = lines.map(indentOf);
+    this.nexts = new Array(lines.length);
+    let next = lines.length;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      this.nexts[i] = next;
+      if (this.indents[i] !== lines[i]?.length) next = i;
+    }
   }
 
   run(): void {
     for (let i = 0; i < this.lines.length; i++) {
       const line = this.line(i);
       if (line.length > MAX_MATCHED_LINE) continue;
-      let last: Assignment | undefined;
-      for (const a of assignments(line, this.isKey)) last = a;
-      if (last) this.followAssignment(i, last);
+      this.followNames(i);
       this.pairOnLine(i);
-      this.pairAcrossLines(i);
+      this.namedTag(i);
+      if (line.includes("<")) this.pairOfElements(i);
+      this.pairOfEntries(i);
     }
   }
 
@@ -516,14 +554,32 @@ class SplitValues {
     return this.lines[i] ?? "";
   }
 
-  private followAssignment(i: number, a: Assignment): void {
-    const option = a.op === "" && a.name.startsWith("-");
-    // `>` counts for an element (`<password>`), not for an attribute's tag.
-    const element =
-      a.op === ">" && /[<:]/.test(this.line(i)[a.start - 1] ?? "");
-    if (option || element || /^(?::=?|=)$/.test(a.op)) {
-      this.follow(i, a.op, a.at);
+  /** Follows the last assignment of the line, and the last before a comment. */
+  private followNames(i: number): void {
+    const line = this.line(i);
+    const comment = line.search(/[ \t]#/);
+    let last: Assignment | undefined;
+    let beforeComment: Assignment | undefined;
+    for (const a of assignments(line, this.isKey)) {
+      const tag = /<(?:[\w.-]{1,40}:)?$/.test(
+        line.slice(Math.max(0, a.start - 42), a.start)
+      );
+      if (tag) {
+        // `<password>`, not a `<password>` that stands for a value in prose.
+        if (a.op !== ">" || a.at >= line.trimEnd().length) {
+          this.followTag(i, a.start + a.name.length, a.name);
+        }
+        continue;
+      }
+      const option = a.op === "" && a.name.startsWith("-");
+      if (!(option || /^(?::=?|=)$/.test(a.op))) continue;
+      last = a;
+      if (a.start < comment) beforeComment = a;
     }
+    if (beforeComment && beforeComment !== last) {
+      this.follow(i, beforeComment.op, beforeComment.at);
+    }
+    if (last) this.follow(i, last.op, last.at);
   }
 
   /** Hides what continues below line `i`, whose secret value starts at `at`. */
@@ -547,8 +603,7 @@ class SplitValues {
       return;
     }
     const plain = value.startsWith("#") ? "" : bareValue(value);
-    if (op === ">" && plain === "") this.followElement(i);
-    else if (BLOCK_SCALAR.test(plain)) this.followBlock(i);
+    if (BLOCK_SCALAR.test(plain)) this.followBlock(i);
     else if (/^[[{]?$/.test(plain)) this.followChildren(i, plain);
     else if (this.yaml && op === ":" && !/^[[{]/.test(plain)) {
       this.followPlain(i);
@@ -559,11 +614,12 @@ class SplitValues {
     // Elsewhere than in .properties, ` \` ends one argument of a command.
     const ends = (text: string) =>
       !(endsWithBackslash(text) && (this.properties || !/[ \t]/.test(text)));
-    if (ends(tail)) return;
-    for (let j = i + 1; j < this.lines.length; j++) {
-      this.hide(j);
-      if (ends(this.line(j).trim())) return;
-    }
+    // Inside a continuation, this one ends where that one does.
+    if (i < this.backslashEnd || ends(tail)) return;
+    let j = i + 1;
+    while (j < this.lines.length - 1 && !ends(this.line(j).trim())) j++;
+    for (let k = i + 1; k <= j && k < this.lines.length; k++) this.hide(k);
+    this.backslashEnd = j;
   }
 
   private followQuote(i: number, quote: string, startsHere: boolean): void {
@@ -576,73 +632,80 @@ class SplitValues {
     for (let j = i + 1; j <= end && j < this.lines.length; j++) this.hide(j);
   }
 
-  private followElement(i: number): void {
-    const limit = Math.min(this.lines.length, i + 1 + MAX_VALUE_LINES);
-    for (let j = i + 1; j < limit; j++) {
-      const text = this.line(j).trim();
-      if (text.startsWith("<") && !text.startsWith("<![CDATA[")) return;
-      const close = text.indexOf("</");
-      const value = close < 0 ? text : text.slice(0, close);
-      if (value !== "" && !isReference(value)) this.hide(j);
-      if (close >= 0) return;
-    }
-  }
-
   /** The lines below `i` that are indented deeper than its key. */
   private *deeper(i: number, items = false): Generator<number> {
     const column = columnOf(this.line(i));
-    for (let j = i + 1; j < this.lines.length; j++) {
-      const line = this.line(j);
-      if (line.trim() === "") continue;
-      const indent = indentOf(line);
-      const item = items && indent === column && line.startsWith("- ", indent);
+    for (let j = this.nexts[i] ?? 0; j < this.lines.length; ) {
+      const indent = this.indents[j] ?? 0;
+      const item =
+        items && indent === column && this.line(j).startsWith("- ", indent);
       if (indent <= column && !item) return;
       yield j;
+      j = this.nexts[j] ?? this.lines.length;
     }
   }
 
   private followBlock(i: number): void {
+    // A key inside a block scalar has nothing below it that is not hidden.
+    if (i < this.blockEnd) return;
     for (const j of this.deeper(i)) {
       if (!isReference(this.line(j).trim())) this.hide(j);
+      this.blockEnd = j + 1;
     }
   }
 
   private followPlain(i: number): void {
+    if (i < this.blockEnd || i < this.plainEnd) return;
     for (const j of this.deeper(i)) {
       const text = this.line(j).trim();
       if (!(text.startsWith("#") || ENTRY.test(text))) this.hide(j);
+      this.plainEnd = j + 1;
     }
   }
 
   /** The value on the next line, a list of values, or a nested `value:`. */
   private followChildren(i: number, opener: string): void {
+    if (i < this.blockEnd) return;
     let first = -1;
     for (const j of this.deeper(i, opener === "")) {
+      // A key deeper than the first child is not a child of this one.
+      if (first >= 0 && (this.indents[j] ?? 0) > first) continue;
       const line = this.line(j);
       const column = columnOf(line);
-      if (first < 0) first = column;
-      if (column !== first) continue;
-      const text = line.slice(column);
-      const entry = ENTRY.exec(text);
-      if (entry) {
-        if (VALUE_WORDS.test(entry[1] ?? "")) this.hideEntry(j);
-      } else if (!(/^[[\]{}<#]/.test(text) || QUOTED_PROSE.test(text))) {
-        if (isConfigSecretValue(bareValue(text))) this.hide(j);
+      if (first < 0) {
+        // Neither a comment nor a brace alone says where the children are.
+        if (line[column] === undefined || line[column] === "#") continue;
+        first = column;
       }
+      if (column !== first) continue;
+      const kind = this.childKind(j);
+      if (kind === "value") this.hideEntry(j);
+      else if (kind === "secret") this.hide(j);
     }
+  }
+
+  private childKind(i: number): "value" | "secret" | "other" {
+    const known = this.children.get(i);
+    if (known) return known;
+    const line = this.line(i);
+    const text = line.slice(columnOf(line));
+    const entry = ENTRY.exec(text);
+    let kind: "value" | "secret" | "other" = "other";
+    if (entry) {
+      if (VALUE_WORD.test(entry[1] ?? "")) kind = "value";
+    } else if (!(/^[[\]{}<#]/.test(text) || QUOTED_PROSE.test(text))) {
+      if (isConfigSecretValue(bareValue(text))) kind = "secret";
+    }
+    this.children.set(i, kind);
+    return kind;
   }
 
   /** Line `i` is the `value` entry that belongs to a secret name. */
   private hideEntry(i: number): void {
+    if (this.entriesDone.has(i)) return;
+    this.entriesDone.add(i);
     const line = this.line(i);
-    const text = line.slice(columnOf(line));
-    const xml = XML_ENTRY.exec(text);
-    if (xml) {
-      if (isLiteral((xml[2] ?? "").trim())) this.hide(i);
-      else if (!text.includes("</")) this.followElement(i);
-      return;
-    }
-    const tail = ENTRY.exec(text)?.[2] ?? "";
+    const tail = ENTRY.exec(line.slice(columnOf(line)))?.[2] ?? "";
     const value = bareValue(tail);
     if (isLiteral(value) && !BLOCK_SCALAR.test(value)) this.hide(i);
     this.follow(i, ":", line.length - tail.length);
@@ -660,23 +723,21 @@ class SplitValues {
     }
   }
 
-  /** The word and the text of a `name: x` or `<name>x</name>` line. */
-  private entryAt(i: number): { word: string; text: string } | null {
+  /** `name: DB_PASSWORD` with its `value: x` above or below. */
+  private pairOfEntries(i: number): void {
     const line = this.line(i);
-    if (line.length > MAX_MATCHED_LINE) return null;
-    const text = line.slice(columnOf(line));
-    const m = (text.startsWith("<") ? XML_ENTRY : ENTRY).exec(text);
-    return m ? { word: m[1] ?? "", text: m[2] ?? "" } : null;
-  }
-
-  private pairAcrossLines(i: number): void {
-    const entry = this.entryAt(i);
-    if (!(entry && NAME_WORDS.test(entry.word))) return;
-    if (!this.isKey(bareValue(entry.text))) return;
-    const column = columnOf(this.line(i));
+    let column = columnOf(line);
+    const entry = ENTRY.exec(line.slice(column));
+    if (!(entry && NAME_WORD.test(entry[1] ?? ""))) return;
+    if (!this.isKey(bareValue(entry[2] ?? ""))) return;
+    const indent = this.indents[i] ?? 0;
+    // After a brace on its line, the others stand where the next one does.
+    if (/[[{]/.test(line.slice(indent, column))) {
+      column = columnOf(this.line(this.nexts[i] ?? 0));
+    }
     this.siblings(i, 1, column);
-    // A dash on the name's own line starts the item: nothing is above it.
-    if (indentOf(this.line(i)) === column) this.siblings(i, -1, column);
+    // A dash or brace on the name's own line starts the item.
+    if (indent === column) this.siblings(i, -1, column);
   }
 
   private siblings(from: number, step: 1 | -1, column: number): void {
@@ -684,16 +745,108 @@ class SplitValues {
       const i = from + n * step;
       const line = this.lines[i];
       if (line === undefined) return;
-      if (line.trim() === "") continue;
-      const sameColumn = columnOf(line) === column;
-      // Less indented: outside the item, or the dash line that starts it.
-      const edge = indentOf(line) < column;
-      if (edge && (step === 1 || !sameColumn)) return;
-      if (/^\s*(?:[}\]]|<\/)/.test(line)) return;
-      if (sameColumn && VALUE_WORDS.test(this.entryAt(i)?.word ?? "")) {
-        this.hideEntry(i);
+      const indent = this.indents[i] ?? 0;
+      if (indent === line.length) continue;
+      const at = columnOf(line);
+      // Less indented: outside the item, or the line that starts it.
+      const edge = indent < column;
+      const brace = /[[{]/.test(line.slice(indent, at));
+      if (edge && (step === 1 || !(at === column || brace))) return;
+      if (/^[}\]]/.test(line.slice(indent, indent + 1))) return;
+      if (at === column || (edge && brace)) {
+        if (VALUE_WORD.test(ENTRY.exec(line.slice(at))?.[1] ?? "")) {
+          this.hideEntry(i);
+        }
       }
       if (edge) return;
+    }
+  }
+
+  /** `<name>DB_PASSWORD</name>` with its `<value>x</value>` above or below. */
+  private pairOfElements(i: number): void {
+    const nameOf = (line: string) => NAME_ELEMENT.exec(line)?.[1];
+    if (!this.isKey(nameOf(this.line(i)) ?? "")) return;
+    for (const step of [1, -1]) {
+      for (let n = 1; n <= MAX_PAIR_LINES; n++) {
+        const j = i + n * step;
+        const line = this.lines[j];
+        if (line === undefined || line.length > MAX_MATCHED_LINE) break;
+        if (line.startsWith("</", this.indents[j]) || nameOf(line)) break;
+        // Values follow their name as a rule; above is only the other order.
+        if (this.hideValueElement(j)) return;
+      }
+    }
+  }
+
+  /** Hides the text of a `<value>` element on line `i`, if there is one. */
+  private hideValueElement(i: number): boolean {
+    const line = this.line(i);
+    const m = VALUE_ELEMENT.exec(line);
+    if (!m) return false;
+    this.followContent(i, m.index + m[0].length, m[1] ?? "");
+    return true;
+  }
+
+  /** A tag, maybe over several lines, with `name="DB_PASSWORD"` in it. */
+  private namedTag(i: number): void {
+    const line = this.line(i);
+    let at = -1;
+    for (const m of line.matchAll(NAME_ATTRIBUTE)) {
+      if (this.isKey(m[1] ?? "")) at = m.index;
+    }
+    if (at < 0) return;
+    for (let n = 0; n <= MAX_PAIR_LINES && i - n >= 0; n++) {
+      const before = n === 0 ? line.slice(0, at) : this.line(i - n);
+      const open = before.lastIndexOf("<");
+      if (before.lastIndexOf(">") > open) return;
+      const tag = /^<([\w.:-]+)/.exec(before.slice(open, open + 200))?.[1];
+      if (open >= 0) {
+        if (tag) this.followTag(i - n, open + 1 + tag.length, tag);
+        return;
+      }
+    }
+  }
+
+  /** Hides `value` attributes from `at` in an open tag on, then its content. */
+  private followTag(i: number, at: number, tag: string): void {
+    const limit = Math.min(this.lines.length, i + MAX_VALUE_LINES);
+    for (let j = i; j < limit; j++) {
+      const from = j === i ? at : 0;
+      const line = this.line(j);
+      if (line.length > MAX_MATCHED_LINE) return;
+      const rest = line.slice(from);
+      const end = tagEnd(rest);
+      const attributes = end < 0 ? rest : rest.slice(0, end);
+      if (hasLiteral(VALUE_ON_LINE, attributes, isConfigSecretValue)) {
+        this.hide(j);
+      }
+      if (end < 0) continue;
+      if (rest[end - 1] !== "/") this.followContent(j, from + end + 1, tag);
+      return;
+    }
+  }
+
+  /** Hides the text of the element `tag`, whose content starts at `at`. */
+  private followContent(i: number, at: number, tag: string): void {
+    const close = `</${tag}`;
+    const limit = Math.min(this.lines.length, i + 1 + MAX_VALUE_LINES);
+    let end = i;
+    while (end < limit && !this.line(end).includes(close, end === i ? at : 0)) {
+      end++;
+    }
+    // Never closed: a placeholder, or a patch that ends inside the element.
+    if (end === limit) end = this.nexts[i] ?? i;
+    for (let j = i; j <= end && j < this.lines.length; j++) {
+      const line = this.line(j);
+      const text = line.slice(j === i ? at : 0).trim();
+      const cdata = text.startsWith("<![CDATA[");
+      if (text.startsWith("<") && !cdata) {
+        // Only a `<value>` child holds the secret, not a `<description>`.
+        if (j > i) this.hideValueElement(j);
+        continue;
+      }
+      const value = (cdata ? text.slice(9) : text).split("<", 1)[0] ?? "";
+      if (isLiteral(value.trim()) && !isLabel(value.trim())) this.hide(j);
     }
   }
 }
@@ -713,10 +866,16 @@ const WEAK_WORDS = words(
 const KEY_QUALIFIERS = words(
   "signature signing sign encryption encrypt cipher crypto aes des rsa hmac jwt license master shared hash auth ssh session cookie storage account"
 );
+/** Last words of a setting about a secret (`token-uri`), not the secret. */
+const SETTING_NAME =
+  /(?:host|uri|url|version|algorithm|validity|expiration|type|name)$/i;
+/** Nginx directives, whose value is an address. */
+const PASS_DIRECTIVE = /^(?:proxy|fastcgi|uwsgi|scgi|grpc|memcached)_pass$/i;
 const LONG_LINE_KEY = /pass|secret|token|credential|salt|signature|auth|cert/i;
 
 function keyStrength(name: string): "strong" | "weak" | null {
   if (isBaseKey(name)) return "strong";
+  if (PASS_DIRECTIVE.test(name)) return null;
   const parts = name
     .replace(/([a-z\d])([A-Z])/g, "$1_$2")
     .toLowerCase()
@@ -772,6 +931,9 @@ function valueAt(
   return value ? { value, quoted: false } : null;
 }
 
+/** `1.14.2`, `v2.5.1.RELEASE`, also after an artifact's name. */
+const VERSION = /^(?:[\w.-]+:)?v?\d+\.\d+[\w.-]*$/;
+
 /** Whether what follows a strict name is a credential. */
 function isStrictValue(line: string, a: Assignment, code: boolean): boolean {
   const found = valueAt(line, a.at);
@@ -779,9 +941,15 @@ function isStrictValue(line: string, a: Assignment, code: boolean): boolean {
   const { value, quoted } = found;
   if (isPlaceholder(value) && !isConfigSecretValue(value)) return false;
   if (value.startsWith("ENC(") || TYPE_WORDS.test(value)) return false;
-  if (LABEL_WORDS.has(value.toLowerCase().replace(/[_-]/g, ""))) return false;
+  if (isLabel(value)) return false;
+  // The column type of `password varchar(255)`, cut at its bracket.
+  if (a.op === "" && /^\w+\(\d+$/.test(value)) return false;
+  const strong = isStrongKey(a.name);
+  // An address may still hold a password (`acme:hunter2@example.com`).
+  const setting = SETTING_NAME.test(a.name) && !value.includes("@");
+  if (!strong && (setting || VERSION.test(value))) return false;
   if (looksLikeCredential(value)) return true;
-  if (!isStrongKey(a.name)) return false;
+  if (!strong) return false;
   if (value.length < (code || /^\d+$/.test(value) ? 4 : 3)) return false;
   // Prose, except in a passphrase.
   if (/\s/.test(value)) return /phrase$/i.test(a.name);
@@ -840,7 +1008,7 @@ function hasRandomWord(line: string): boolean {
 /** Credentials that no name announces: a scheme, an address, an option. */
 const SHAPES: readonly RegExp[] = [
   /\b(?:Bearer|Basic)[ \t]+(?=[A-Za-z._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{8,}/i,
-  /:\/\/:(?![${<])[^\s@/]{2,200}@/,
+  /:\/\/[^\s:/@"'<>]{0,100}:(?![${<]|\d{1,5}\/)[^\s@"'<>]{2,200}@/,
   /:thin:[\w$]{1,64}\/(?![${<])[^\s@/]{1,200}@/i,
   /\bidentified\s+by\s+["'][^"']/i,
   /(?:^|\s)-u[ \t]*["']?[A-Za-z_][^\s:"'$]{0,64}:(?!\$)[^\s"']{3}/,
@@ -1004,25 +1172,6 @@ export function filterFile(
 
 const HUNK_HEADER = /^(@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)(?: (.*))?$/;
 
-/** Hides every line of a Spring `<property>` that is split over lines. */
-function hideSplitProperties(lines: string[], hide: Hide): void {
-  const text = lines.join("\n");
-  for (const re of [XML_PROPERTY_NAME_FIRST, XML_PROPERTY_VALUE_FIRST]) {
-    let line = 0;
-    let at = 0;
-    const lineOf = (offset: number) => {
-      for (; at < offset; at++) if (text[at] === "\n") line++;
-      return line;
-    };
-    for (const m of text.matchAll(re)) {
-      if (!isConfigSecretValue(m[1] ?? "")) continue;
-      const first = lineOf(m.index);
-      const last = lineOf(m.index + m[0].length);
-      for (let i = first; i <= last; i++) hide(i);
-    }
-  }
-}
-
 /**
  * One file's section of a unified diff, with its credential lines replaced;
  * the leading `+`, `-` or space and the hunk headers stay. The old and the
@@ -1072,7 +1221,6 @@ export function filterPatch(
   for (const { lines, at } of [before, after]) {
     const hide: Hide = (n) => hidden.add(at[n] ?? -1);
     hideRecognized(lines, true, hide);
-    hideSplitProperties(lines, hide);
     if (code) continue;
     new SplitValues(path, lines, isBaseKey, hide).run();
     hideStrictly(path, lines, code, hide);

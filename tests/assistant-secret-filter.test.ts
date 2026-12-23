@@ -428,6 +428,9 @@ const hiding = (lines: string[], hidden: number[]) =>
 const RANDOM_40 = ["q7RtZ2mK9xWb", "4LpV8sHd3NcY", "6JgF1aTe5UoQ", "0iXr"].join(
   ""
 );
+/** `line` repeated, each time one column deeper. */
+const nested = (line: string, levels: number) =>
+  Array.from({ length: levels }, (_, i) => " ".repeat(i) + line).join("\n");
 const KEY_BODY = ["MIIEowIBAAKCAQEAu1SU1LfVLPHC", "ozMxH2Mo4lgOEePzNm0t"].join(
   ""
 );
@@ -772,6 +775,176 @@ describe("filterFile: values on another line than their key", () => {
       [2],
     ],
     [
+      "block scalar with a comment naming the key",
+      "a.yml",
+      ["db:", "  password: | # database password", "    hunter2", "  port: 1"],
+      [2],
+    ],
+    [
+      "comment that looks like a key",
+      "a.yml",
+      ["password: | # see the token:", "  hunter2", "port: 1"],
+      [1],
+    ],
+    [
+      "comment before a value below",
+      "a.yml",
+      ["password: # rotate this token", "  hunter2", "port: 1"],
+      [1],
+    ],
+    [
+      "comment before a quoted value below",
+      "a.yml",
+      ["db:", "  password:   # the secret", '    "hunter2"'],
+      [2],
+    ],
+    [
+      "comment line before a list",
+      "a.yml",
+      ["token:", "  # c", "  - hunter2hunter2", "port: 1"],
+      [2],
+    ],
+    [
+      "comment line at another column",
+      "a.yml",
+      ["token:", "    # c", "  hunter2hunter2", "port: 1"],
+      [2],
+    ],
+    [
+      "XML name attribute, value child",
+      "a.xml",
+      [
+        '<property name="password">',
+        "  <description>login</description>",
+        "  <value>hunter2</value>",
+        "</property>",
+        "<value>b</value>",
+      ],
+      [2],
+    ],
+    [
+      "XML name attribute, value child over lines",
+      "a.xml",
+      [
+        '<property name="password">',
+        '  <value type="x">',
+        "    hunter2",
+        "  </value>",
+        "</property>",
+      ],
+      [2],
+    ],
+    [
+      "XML key attribute, text below",
+      "a.xml",
+      ['<entry key="db.password">', "  hunter2", "</entry>", "<a>b</a>"],
+      [1],
+    ],
+    [
+      "XML key attribute, reference below",
+      "a.xml",
+      ['<entry key="db.password">', "  ${DB_PASSWORD}", "</entry>"],
+      [],
+    ],
+    [
+      "XML param-name and param-value",
+      "web.xml",
+      [
+        "<init-param>",
+        "  <param-name>password</param-name>",
+        "  <param-value>hunter2</param-value>",
+        "</init-param>",
+        "<init-param>",
+        "  <param-name>host</param-name>",
+        "  <param-value>db</param-value>",
+        "</init-param>",
+      ],
+      [2],
+    ],
+    [
+      "XML env-entry, value first",
+      "web.xml",
+      [
+        "<env-entry>",
+        "  <env-entry-value>hunter2</env-entry-value>",
+        "  <env-entry-name>db.password</env-entry-name>",
+        "</env-entry>",
+      ],
+      [1],
+    ],
+    [
+      "XML attributes over lines",
+      "a.xml",
+      ['<constructor-arg name="password"', '   value="hunter2"/>', "<a/>"],
+      [1],
+    ],
+    [
+      "XML attributes over lines, value first",
+      "web.config",
+      [
+        '<add value="hunter2"',
+        '   key="DbPassword"/>',
+        '<add key="a"',
+        '   value="b"/>',
+      ],
+      [0],
+    ],
+    [
+      "XML attributes each on a line",
+      "a.xml",
+      ["<add", '  key="DbPassword"', '  type="x"', '  value="hunter2"', "/>"],
+      [3],
+    ],
+    [
+      "placeholder that looks like an element",
+      "a.md",
+      ["Open host?user=acme&pass=<PASSWORD>&x=1", "Then:", "deploy it", "</a>"],
+      [0],
+    ],
+    [
+      "plist entries",
+      "a.plist",
+      [
+        "<key>Host</key>",
+        "<string>db.example.com</string>",
+        "<key>Password</key>",
+        "<string>hunter2</string>",
+        "<key>Port</key>",
+        "<string>5432</string>",
+      ],
+      [3],
+    ],
+    [
+      "JSON pair after a brace",
+      "a.json",
+      [
+        '[{ "name": "DB_PASSWORD",',
+        '   "value": "hunter2" },',
+        ' { "name": "A",',
+        '   "value": "b" }]',
+      ],
+      [1],
+    ],
+    [
+      "JSON pair after a brace, value first",
+      "a.json",
+      ['[{ "value": "hunter2",', '    "name": "DB_PASSWORD" }]'],
+      [0],
+    ],
+    [
+      "words that end in key and value",
+      "a.yml",
+      [
+        "- ParameterKey: DbPassword",
+        "  ParameterValue: hunter2",
+        "- envName: API_TOKEN",
+        "  envValue: hunter2",
+        "- envName: HOST",
+        "  envValue: db",
+      ],
+      [1, 3],
+    ],
+    [
       "XML element over lines",
       "a.xml",
       ["<password>", "  hunter2", "</password>", "<port>1</port>"],
@@ -801,6 +974,10 @@ describe("filterFile: strict pass", () => {
     ["a.yml", `command: run ${RANDOM_40} now`],
     ["a.yml", "url: redis://:hunter2@cache.example.com"],
     ["a.yml", "userpass: abcdefgh"],
+    ["a.yml", "auth-uri: https://acme:hunter2@example.com"],
+    ["a.yml", "auth-url: ldap://acme:hun/ter2@example.com"],
+    ["a.yml", "auth-host: acme:hunter2@example.com"],
+    ["a.conf", "smtp_pass abcdefg1"],
     ["a.md", "**Password:** hunter2"],
     ["a.md", "| Password | hunter2 |"],
     ["a.md", "Kata sandi: hunter2"],
@@ -849,6 +1026,16 @@ describe("filterFile: strict pass", () => {
     ["a.yml", "token-expiration: 3600"],
     ["a.yml", "passwordEncoder: bcrypt"],
     ["a.yml", "author: Alice"],
+    ["a.yml", "auth.host: auth1.example.com:8080"],
+    ["a.yml", "token-uri: auth.example.com/oauth2/token"],
+    ["a.yml", "signature-algorithm: SHA256withRSA"],
+    ["a.yml", "access-token-validity: PT15M30S"],
+    ["a.yml", "cert-manager: v1.14.2"],
+    ["a.yml", "secret-name: acme-tls-2024"],
+    ["pom.xml", "<auth.version>2.5.1.RELEASE</auth.version>"],
+    ["build.gradle", "implementation 'com.auth0:java-jwt:4.4.0'"],
+    ["nginx.conf", "fastcgi_pass php8:9000;"],
+    ["a.sql", "  password varchar(255) NOT NULL,"],
     ["a.md", "| password | string | yes |"],
     ["a.md", "The password is sent by email."],
     ["a.sh", "docker run -u 1000:1000 acme"],
@@ -911,7 +1098,7 @@ describe("filterFile: files that stay closed", () => {
     ["logo.png", "PNG\0"],
     [
       "beans.xml",
-      '<bean>\n<property name="password"\n  value="hunter2hunter2"/>\n</bean>',
+      `<bean>\n<property name="password"${"\n".repeat(60)}value="hunter2hunter2"/>\n</bean>`,
     ],
   ])("withholds %s", (path, content) => {
     expect(filterFile(path, content)).toEqual({ verdict: "withheld" });
@@ -952,6 +1139,26 @@ describe("filterFile: files that stay closed", () => {
     filterPatch("a.yml", `@@ -1 +1 @@\n+${lines.join("\n+")}`);
     expect(Date.now() - start).toBeLessThan(3000);
   });
+
+  // Sizes that take minutes when each key walks its whole tail again, against
+  // a limit far above what one pass needs, also on a slow machine.
+  it.each([
+    ["a.properties", "token=a\\\n".repeat(100_000)],
+    ["a.sh", "TOKEN=a\\\n".repeat(100_000)],
+    ["a.yml", nested("token: |", 2500)],
+    ["a.yml", nested("token:", 2500)],
+    ["a.yml", nested("token: a", 2500)],
+    ["a.yml", `${nested("token:", 1000)}${"\n".repeat(500_000)}`],
+  ])(
+    "reads long continuations in %s once (%#)",
+    (path, text) => {
+      const start = Date.now();
+      filterFile(path, text);
+      filterPatch(path, `@@ -1 +1 @@\n+${text.replaceAll("\n", "\n+")}`);
+      expect(Date.now() - start).toBeLessThan(15_000);
+    },
+    60_000
+  );
 });
 
 describe("filterPatch", () => {
@@ -1051,7 +1258,7 @@ describe("filterPatch", () => {
         '+  value="hunter2hunter2"/>',
         " <a/>",
       ],
-      [1, 2]
+      [2]
     );
   });
 

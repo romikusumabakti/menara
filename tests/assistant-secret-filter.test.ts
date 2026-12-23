@@ -1,4 +1,6 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: fixtures intentionally contain ${...} placeholders
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   containsSecret,
@@ -465,6 +467,7 @@ function expectHiddenEverywhere(
 const RANDOM_40 = ["q7RtZ2mK9xWb", "4LpV8sHd3NcY", "6JgF1aTe5UoQ", "0iXr"].join(
   ""
 );
+const COMMIT_40 = ["7b1e4a90c2d85f36", "a04e9d17b8c3", "5f62e0a9d471"].join("");
 /** `line` repeated, each time one column deeper. */
 const nested = (line: string, levels: number) =>
   Array.from({ length: levels }, (_, i) => " ".repeat(i) + line).join("\n");
@@ -1164,6 +1167,38 @@ describe("filterFile: values on another line than their key", () => {
     expectHiddenEverywhere(path, lines.slice(0, last + 1), hidden);
   });
 
+  // Files of a type that may hold XML, but where `<token>` is a placeholder.
+  it.each([
+    ["deploy.sh", "# Usage: deploy.sh <host> <token>"],
+    ["deploy.sh", "tag_version() { # <pin>"],
+    ["Jenkinsfile", "// call with <user> <password>"],
+    ["ci.yml", "# run: login <user> <password>"],
+    ["schema.sql", "-- create a user identified by <password>"],
+    ["deploy.sh", "# In <pin file>, every line that starts with a name"],
+    ["a.md", "Run deploy.sh <host> <token>"],
+  ])("%s keeps what is below %s", (path, line) => {
+    const lines = [line, ...Array.from({ length: 60 }, (_, i) => `step ${i}`)];
+    expect(filtered(path, lines)).toEqual(lines);
+    expect(filtered(path, [HIT, ...lines])).toEqual([REDACTED_LINE, ...lines]);
+    const patch = `@@ -0,0 +1,61 @@\n+${lines.join("\n+")}`;
+    expect(filterPatch(path, patch).text).toBe(patch);
+  });
+
+  it.each([
+    ["a.sh", ["echo '<password>", "hunter2", "</password>'"], [1]],
+    ["a.xml", ["<user>a</user><password>", "hunter2", "</password>"], [1]],
+    ["a.yml", ["xml: <db><password>", "  hunter2", "  </PASSWORD></db>"], [1]],
+    ["a.xml", ["  <password>", "  hunter2"], [1]],
+    // Its value stands on the tag itself.
+    ["a.sh", ['echo \'<password value="hunter2">', "done"], [0]],
+  ] as [string, string[], number[]][])(
+    "still follows the element in %s: %j",
+    (path, lines, hidden) => {
+      expect(filtered(path, lines)).toEqual(hiding(lines, hidden));
+      expectHiddenEverywhere(path, lines, hidden);
+    }
+  );
+
   it("does not apply to code files", () => {
     const lines = ["type A = {", "  password:", "    string;", "}"];
     expect(filtered("a.ts", lines)).toEqual(lines);
@@ -1743,10 +1778,26 @@ describe("filterFile: strict pass", () => {
     ["a.md", "| password | string | yes |"],
     ["a.md", "The password is sent by email."],
     ["a.sh", "docker run -u 1000:1000 acme"],
+    ["ci.yml", `      uses: acme/checkout@${COMMIT_40} # v7.0.1`],
+    ["package-lock.json", '"minipass": "^7.1.2",'],
+    ["package-lock.json", '"fs-minipass": "3.0.3",'],
   ])("%s keeps %s next to another credential", (path, line) => {
     expect(filtered(path, [TRIGGER, line])).toEqual([REDACTED_LINE, line]);
     const patch = `@@ -1 +1 @@\n+${line}`;
     expect(filterPatch(path, patch).text).toBe(patch);
+  });
+
+  it.each([
+    ["a.yml", `x: acme${COMMIT_40}`],
+    ["a.yml", `x: acme@${COMMIT_40}${RANDOM_40}`],
+    ["a.yml", `token: acme@${COMMIT_40}`],
+    ["a.yml", "mini-pass: ^7.1.2"],
+  ])("%s hides %s, which is no pinned commit or package", (path, line) => {
+    expect(filtered(path, [TRIGGER, line])).toEqual([
+      REDACTED_LINE,
+      REDACTED_LINE,
+    ]);
+    expectHiddenEverywhere(path, [line], [0]);
   });
 
   it("hides strict keys whose value is on another line", () => {
@@ -2318,6 +2369,18 @@ describe("filterFile: a hidden value on other lines", () => {
   });
 
   it.each([
+    ["Hunt!-page2x", "x: a\\nHunt!-page2x b"],
+    ["Hunt!\\nage2x", "x: -pHunt!\\nage2x b"],
+  ])("finds %s, which holds what is glued to others, in %s", (value, line) => {
+    const lines = [`password: ${value}`, line, "x: Hunt"];
+    expect(filtered("a.yml", lines)).toEqual(hiding(lines, [0, 1]));
+    const patch = `@@ -1 +1 @@\n-${lines[0]}\n+${line}`;
+    expect(filterPatch("a.yml", patch).text).toBe(
+      `@@ -1 +1 @@\n-${REDACTED_LINE}\n+${REDACTED_LINE}`
+    );
+  });
+
+  it.each([
     ["password: admin", "user: admin"],
     ["password: postgres", "image: postgres:18"],
     ["password: changeme", "note: changeme"],
@@ -2497,6 +2560,41 @@ describe("filterFile: files that stay closed", () => {
   ])("hides a value nested below the limit in %s", (path, lines) => {
     expect(filtered(path, lines)).toEqual(hiding(lines, [41]));
     expectHiddenEverywhere(path, lines, [41]);
+  });
+});
+
+// Menara's own files, none with a credential, as files and as added patches.
+describe("ordinary files stay readable", () => {
+  // [path, most lines hidden in the file, most lines hidden in the patch]
+  it.each([
+    [".github/workflows/ci.yml", 4, 4],
+    [".github/workflows/release.yml", 3, 3],
+    ["Dockerfile", 0, 0],
+    ["compose.yaml", 9, 9],
+    ["ops/install/update.sh", 0, 4],
+    ["lib/assistant/snapshot.ts", 0, 1],
+    ["lib/assistant/versions.ts", 0, 1],
+    ["lib/queue.ts", 0, 2],
+    ["lib/services.ts", 0, 5],
+  ])("%s", (path, inFile, inPatch) => {
+    // The limits are close to what is hidden today: dummy values, references
+    // to secret variables, words such as "token" in code. When one fails, look
+    // at the hidden lines first. Raise it only when each of them is justified,
+    // because the file gained such a line; else a rule hides too much.
+    const text = readFileSync(join(process.cwd(), path), "utf8");
+    const lines = text.trimEnd().split("\n");
+    const hidden = (output: string[]) =>
+      lines.filter((line, i) => output[i] !== line);
+    const file = filtered(path, lines);
+    expect(file).not.toBe("withheld");
+    const inIt = hidden(file as string[]);
+    expect(inIt.length, inIt.join("\n")).toBeLessThanOrEqual(inFile);
+    const patch = `@@ -0,0 +1,${lines.length} @@\n+${lines.join("\n+")}`;
+    const added = filterPatch(path, patch).text.split("\n").slice(1);
+    const inPatchLines = hidden(added.map((line) => line.slice(1)));
+    expect(inPatchLines.length, inPatchLines.join("\n")).toBeLessThanOrEqual(
+      inPatch
+    );
   });
 });
 

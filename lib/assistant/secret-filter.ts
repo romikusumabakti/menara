@@ -1028,7 +1028,9 @@ class SplitValues {
       if (tag) {
         // `<password>`, not a `<password>` that stands for a value in prose.
         if (a.op !== ">" || a.at >= length) {
-          this.followTag(i, a.start + a.name.length, a.name);
+          // Also `# Usage: deploy.sh <token>`, unless its line starts with it.
+          const placeholder = !/^\s*</.test(line);
+          this.followTag(i, a.start + a.name.length, a.name, placeholder);
         }
         continue;
       }
@@ -1290,8 +1292,16 @@ class SplitValues {
     }
   }
 
-  /** Hides `value` attributes from `at` in an open tag on, then its content. */
-  private followTag(i: number, at: number, tag: string): void {
+  /**
+   * Hides `value` attributes from `at` in an open tag on, then its content.
+   * One that may be a `placeholder` has content only when it is closed.
+   */
+  private followTag(
+    i: number,
+    at: number,
+    tag: string,
+    placeholder = false
+  ): void {
     const limit = Math.min(this.lines.length, i + MAX_VALUE_LINES);
     let quote = "";
     for (let j = i; j < limit; j++) {
@@ -1311,7 +1321,7 @@ class SplitValues {
       }
       if (end >= 0) {
         if (rest[end] === ">" && rest[end - 1] !== "/") {
-          this.followContent(j, from + end + 1, tag);
+          this.followContent(j, from + end + 1, tag, placeholder);
         }
         return;
       }
@@ -1320,7 +1330,12 @@ class SplitValues {
   }
 
   /** Hides the text of the element `tag`, whose content starts at `at`. */
-  private followContent(i: number, at: number, tag: string): void {
+  private followContent(
+    i: number,
+    at: number,
+    tag: string,
+    placeholder = false
+  ): void {
     const close = `</${tag}`.toLowerCase();
     const limit = Math.min(this.lines.length, i + 1 + MAX_VALUE_LINES);
     const textOf = (j: number) => this.look(j).slice(j === i ? at : 0);
@@ -1328,6 +1343,7 @@ class SplitValues {
     while (end < limit && !textOf(end).toLowerCase().includes(close)) end++;
     // Never closed: a patch that ends inside the element, or a placeholder.
     const closed = end < limit;
+    if (!closed && placeholder) return;
     if (!closed) end = this.prose ? (this.nexts[i] ?? i) : limit - 1;
     let onlyChildren = false;
     for (let j = i; j <= end && j < this.lines.length; j++) {
@@ -1390,7 +1406,7 @@ function keyStrength(name: string): "strong" | "weak" | null {
     .filter((part) => part !== "");
   const last = parts.at(-1) ?? "";
   if (STRONG_WORDS.has(last)) return "strong";
-  if (last.endsWith("pass") && !/^(?:by|com|sur|tres)pass$/.test(last)) {
+  if (last.endsWith("pass") && !/^(?:by|com|mini|sur|tres)pass$/.test(last)) {
     return "strong";
   }
   if (/^keys?$/.test(last) && KEY_QUALIFIERS.has(parts.at(-2) ?? "")) {
@@ -1482,6 +1498,8 @@ const UUID =
   /\b(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15})\b/gi;
 /** Integrity hashes of packages and images are public. */
 const INTEGRITY = /\bsha(?:1|256|384|512)[-:][A-Za-z0-9+/]{27,}={0,2}/g;
+/** So is the commit that an action is pinned to: `acme/build@<hash>`. */
+const PINNED_COMMIT = /(?<=\w)@[0-9a-f]{40}(?![\w+/=$.~-])/g;
 const LONG_WORD = /[A-Za-z0-9+/=_$.~-]{20,}/g;
 
 function charClass(code: number): 0 | 1 | 2 | 3 {
@@ -1522,7 +1540,10 @@ function isRandomWord(word: string, names = true): boolean {
 const PACKAGE_PATH = /\/packages\/[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{60}\//;
 
 function hasRandomWord(line: string, hit: boolean): boolean {
-  const rest = line.replace(INTEGRITY, " ").replace(UUID, " ");
+  const rest = line
+    .replace(INTEGRITY, " ")
+    .replace(PINNED_COMMIT, " ")
+    .replace(UUID, " ");
   for (const [word] of rest.matchAll(LONG_WORD)) {
     if (isRandomWord(word, hit)) return true;
     // The path around one random part hides how often it changes.
@@ -2055,8 +2076,11 @@ const MAX_REPEATED = 1000;
 const PLACES = MAX_REPEATED + 1;
 const WORD = /[\p{L}\p{N}]+/gu;
 
-/** Letters right before a value that are none of it: `\nx`, `-px`. */
-const GLUED = /\\[nrt]|(?<![\w-])-[pPaw]/g;
+/**
+ * Letters right before a value that are none of it: `\nx`, `-px`. Each is
+ * taken out of a copy of its own, for a value may hold the other.
+ */
+const GLUED: readonly RegExp[] = [/\\[nrt]/g, /(?<![\w-])-[pPaw]/g];
 
 type Found = { hide: Hide; collect: (value: string) => void };
 
@@ -2094,13 +2118,9 @@ class Findings implements Found {
     for (let i = from; i < lines.length; i++) {
       if (this.lines.has(i)) continue;
       const line = lines[i] ?? "";
-      const apart = line.replace(GLUED, " ");
-      if (
-        this.holdsValue(line, work) ||
-        (apart !== line && this.holdsValue(apart, work))
-      ) {
-        this.hide(i);
-      }
+      const copies = GLUED.map((glued) => line.replace(glued, " "));
+      const texts = new Set([line, ...copies]);
+      if ([...texts].some((text) => this.holdsValue(text, work))) this.hide(i);
     }
   }
 

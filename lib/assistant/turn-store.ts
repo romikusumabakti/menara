@@ -78,6 +78,11 @@ export type TurnContext = {
    * decided (lib/assistant/turn-approvals); null for a new answer.
    */
   continuation: PendingTurn | null;
+  /**
+   * A continuation: the sources saved on the answer it continues, which
+   * this answer keeps. Empty for a new answer.
+   */
+  storedSources: AssistantSource[];
 };
 
 /** Null when the message does not exist or is not an assistant message. */
@@ -115,6 +120,7 @@ export async function loadTurn(messageId: string): Promise<TurnContext | null> {
       content: assistantMessages.content,
       status: assistantMessages.status,
       errorCode: assistantMessages.errorCode,
+      sources: assistantMessages.sources,
       attachmentIds: assistantMessages.attachmentIds,
       projectId: assistantMessages.projectId,
       projectName: assistantMessages.projectName,
@@ -135,6 +141,8 @@ export async function loadTurn(messageId: string): Promise<TurnContext | null> {
     row.userId,
     row.id
   );
+  // Only the chat's latest answer continues (lib/assistant/approval-turns).
+  const paused = row.continuation ? earlier.at(-1) : undefined;
   const lastUser = earlier.findLast((m) => m.role === "user");
   return {
     messageId: row.id,
@@ -165,6 +173,7 @@ export async function loadTurn(messageId: string): Promise<TurnContext | null> {
     attachmentIds: lastUser?.attachmentIds ?? [],
     uploads: [...uploads.values()].flat(),
     continuation: row.continuation ?? null,
+    storedSources: paused?.sources ?? [],
   };
 }
 

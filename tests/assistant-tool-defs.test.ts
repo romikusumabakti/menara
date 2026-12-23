@@ -1,4 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssistantSource } from "@/lib/assistant/sources";
+import type {
+  VersionInput,
+  VersionLabel,
+  VersionResult,
+} from "@/lib/assistant/versions";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 
 const calls = vi.hoisted(() => [] as { fn: string; args: unknown[] }[]);
@@ -81,10 +87,40 @@ const viewer: AssistantViewer = {
   },
 };
 const ticked = [{ issueKey: "KST-1", attachmentId: "900" }];
+const UAT_SNAPS = [
+  { componentKey: "backend", dir: "/cache/uat", commitSha: "def456" },
+];
+const UAT_LABEL: VersionLabel = {
+  environment: "uat",
+  components: [
+    { component: "backend", commit: "def456", state: "deployed" },
+    { component: "frontend", commit: null, state: "missing" },
+  ],
+};
+const versions = {
+  snapshots: vi.fn(
+    async (_v: VersionInput): Promise<VersionResult<typeof UAT_SNAPS>> => ({
+      ok: true,
+      value: UAT_SNAPS,
+      label: UAT_LABEL,
+    })
+  ),
+  sources: vi.fn(
+    async (_v: VersionInput): Promise<VersionResult<AssistantSource[]>> => ({
+      ok: true,
+      value: [],
+      label: UAT_LABEL,
+    })
+  ),
+};
+const versionsFor = vi.fn((key: string) =>
+  key === "KST" ? versions : ({ error: "unknown_project" } as const)
+);
 const ctx = {
   mode: "pinned" as const,
   snaps: [],
   sources: [],
+  versions,
   viewer,
   attachments: ticked,
   data: dataFor(viewer),
@@ -127,6 +163,7 @@ const autoCtx = {
   conversationId: "conversation-1",
   snapshotsFor,
   sourcesFor: async () => [],
+  versionsFor,
   listProjects,
 };
 const adminCtx = { ...ctx, viewer: admin, data: dataFor(admin) };
@@ -334,8 +371,10 @@ describe("buildTools", () => {
   });
 
   it("ranks the history and draft tools after the older ones in the strict budget", () => {
-    // The pre-history tools keep exactly the strict set they had before
-    // list_commits, get_commit and the draft tools were added.
+    // The code tools' nullable environment and branch use six of the budget's
+    // union parameters, so a few data tools no longer fit. No request is
+    // affected: the only provider with a budget is sent deferred tools, none
+    // strict (defersTools).
     const nonStrict = (ctx: typeof adminCtx) =>
       Object.entries(buildTools(ctx, noRecord, { strictBudget: STRICT_BUDGET }))
         .filter(
@@ -351,13 +390,18 @@ describe("buildTools", () => {
       "propose_jira_draft",
     ];
     expect(nonStrict(adminCtx)).toEqual([
+      "list_builds",
       "list_issues",
+      "list_people",
       "get_overview",
       "list_servers",
+      "recent_activity",
     ]);
     const qa = viewerAs("qa");
     expect(nonStrict({ ...adminCtx, viewer: qa, data: dataFor(qa) })).toEqual([
+      "list_builds",
       "list_issues",
+      "list_people",
       "get_overview",
     ]);
   });
@@ -882,6 +926,174 @@ describe("executeTool in a pinned context", () => {
     );
     expect(result.ok).toBe(false);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("reading another version", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    versions.snapshots.mockClear();
+    versions.sources.mockClear();
+    versionsFor.mockClear();
+    snapshotsFor.mockClear();
+  });
+
+  it("offers environment and branch on the four version tools only", async () => {
+    for (const context of [ctx, autoCtx]) {
+      const wire: Record<string, { schema: unknown }> = await wireOf(
+        buildTools(context, noRecord)
+      );
+      const withVersion = Object.entries(wire)
+        .filter(([name, tool]) => {
+          const { properties = {}, required = [] } = tool.schema as JsonSchema;
+          const both = "environment" in properties && "branch" in properties;
+          if (both && !DATA_TOOL_NAMES.includes(name as never)) {
+            expect(required, name).toEqual(
+              expect.arrayContaining(["environment", "branch"])
+            );
+            return true;
+          }
+          return false;
+        })
+        .map(([name]) => name);
+      expect(withVersion, context.mode).toEqual([
+        "list_files",
+        "search_code",
+        "read_file",
+        "list_commits",
+      ]);
+    }
+  });
+
+  it("reads the question's own version when neither is given", async () => {
+    for (const extra of [
+      {},
+      { environment: null, branch: null },
+      { environment: " ", branch: "" },
+    ]) {
+      const own = await executeTool(
+        "list_files",
+        { glob: "**", ...extra },
+        ctx
+      );
+      expect(own).toEqual({ ok: true, data: null, meta: {} });
+      const auto = await executeTool(
+        "list_files",
+        { project: "KST", glob: "**", ...extra },
+        autoCtx
+      );
+      expect(auto).toEqual({ ok: true, data: null, meta: { project: "KST" } });
+    }
+    expect(versions.snapshots).not.toHaveBeenCalled();
+    expect(versionsFor).not.toHaveBeenCalled();
+  });
+
+  it("reads the named version and names it in the result and the audit", async () => {
+    const input = { glob: "**", environment: "uat" };
+    expect(await executeTool("list_files", input, ctx)).toEqual({
+      ok: true,
+      data: { version: UAT_LABEL },
+      meta: { version: "uat" },
+    });
+    expect(
+      await executeTool("list_files", { ...input, project: "kst" }, autoCtx)
+    ).toEqual({
+      ok: true,
+      data: { version: UAT_LABEL },
+      meta: { version: "uat", project: "KST" },
+    });
+    expect(versionsFor).toHaveBeenCalledExactlyOnceWith("KST");
+    expect(snapshotsFor).not.toHaveBeenCalled();
+    expect(calls.map((c) => c.args[0])).toEqual([UAT_SNAPS, UAT_SNAPS]);
+  });
+
+  it("refuses a version of a project the user cannot see like an unknown one", async () => {
+    for (const [name, input] of [
+      ["list_files", { glob: "**" }],
+      ["list_commits", {}],
+    ] as const) {
+      expect(
+        await executeTool(
+          name,
+          { ...input, project: "SECRET", environment: "uat" },
+          autoCtx
+        ),
+        name
+      ).toEqual({
+        ok: false,
+        error: "Unknown project SECRET. Call list_projects.",
+        meta: { project: "SECRET", version: "uat" },
+      });
+    }
+    expect(versions.snapshots).not.toHaveBeenCalled();
+    expect(versions.sources).not.toHaveBeenCalled();
+  });
+
+  it("relays the version's own error", async () => {
+    const refusal = { ok: false as const, error: "Invalid branch name." };
+    versions.snapshots.mockResolvedValueOnce(refusal);
+    versions.sources.mockResolvedValueOnce(refusal);
+    for (const [name, input] of [
+      ["search_code", { pattern: "x" }],
+      ["list_commits", {}],
+    ] as const) {
+      expect(
+        await executeTool(name, { ...input, branch: "../x" }, ctx),
+        name
+      ).toEqual({
+        ok: false,
+        error: "Invalid branch name.",
+        meta: { version: "../x" },
+      });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("says when the component asked for is not in that version", async () => {
+    for (const [name, input] of [
+      ["read_file", { path: "frontend/src/app.ts" }],
+      ["list_commits", { path: "frontend/src/app.ts" }],
+      ["list_commits", { component: "frontend" }],
+    ] as const) {
+      const result = await executeTool(
+        name,
+        { ...input, environment: "uat" },
+        ctx
+      );
+      expect(result, name).toEqual({
+        ok: false,
+        error: 'Component "frontend" is missing in environment uat.',
+        meta: { version: "uat" },
+      });
+    }
+  });
+
+  it("relays the limit when the question's own version is the fifth", async () => {
+    const result = await executeTool(
+      "list_files",
+      { project: "KST", glob: "**" },
+      {
+        ...autoCtx,
+        snapshotsFor: async () => ({
+          error: "version_limit" as const,
+          message: "Four already.",
+        }),
+      }
+    );
+    expect(result).toEqual({
+      ok: false,
+      error: "Four already.",
+      meta: { project: "KST" },
+    });
+  });
+
+  it("get_commit takes no version", async () => {
+    const result = await executeTool(
+      "get_commit",
+      { sha: "abcdef1", environment: "uat" },
+      ctx
+    );
+    expect(result.ok).toBe(false);
   });
 });
 

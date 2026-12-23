@@ -27,6 +27,7 @@ import {
   downloadArchive,
   getBranchHead,
 } from "@/lib/ci/forges/bitbucket";
+import { CiProviderError } from "@/lib/ci/types";
 import { getForgeCredentials } from "@/server/services/ci-connections";
 
 const DEFAULT_ROOT = "/var/lib/menara/assistant";
@@ -52,7 +53,7 @@ const SNAPSHOT_DIR_PATTERN = /^[0-9a-f]{7,64}$/;
 const TEMP_DIR_PATTERN = /^[0-9a-f]{7,64}\.tmp-[0-9a-f-]+$/;
 
 export type SnapshotUnavailableReason =
-  "no-connection" | "unsupported-forge" | "no-credentials";
+  "no-connection" | "unsupported-forge" | "no-credentials" | "branch-not-found";
 
 /** The source cannot be downloaded; the agent reports the component as unavailable. */
 export class SnapshotUnavailableError extends Error {
@@ -289,6 +290,38 @@ export async function sourceAuth(
   return auth;
 }
 
+async function headOf(
+  auth: BitbucketAuth,
+  source: AssistantSource,
+  fetchImpl: typeof fetch
+): Promise<string> {
+  try {
+    return await getBranchHead(
+      auth,
+      source.repoFullName,
+      source.ref,
+      fetchImpl
+    );
+  } catch (error) {
+    if (error instanceof CiProviderError && error.status === 404) {
+      throw new SnapshotUnavailableError("branch-not-found");
+    }
+    throw error;
+  }
+}
+
+/** The head commit of the source's branch (`ref`); nothing is downloaded. */
+export async function branchHead(
+  source: AssistantSource,
+  deps: Pick<SnapshotDeps, "fetchImpl" | "getCredentials"> = {}
+): Promise<string> {
+  const auth = await sourceAuth(
+    source,
+    deps.getCredentials ?? getForgeCredentials
+  );
+  return headOf(auth, source, deps.fetchImpl ?? fetch);
+}
+
 /**
  * Downloads the source at its commit into the cache (once per repo, commit and
  * filter version) and returns its directory. Withheld files (secrets) are never
@@ -305,9 +338,7 @@ export async function ensureSnapshot(
     deps.getCredentials ?? getForgeCredentials
   );
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const sha =
-    source.commitSha ??
-    (await getBranchHead(auth, source.repoFullName, source.ref, fetchImpl));
+  const sha = source.commitSha ?? (await headOf(auth, source, fetchImpl));
   if (!SHA_PATTERN.test(sha))
     throw new Error("Invalid commit sha for a snapshot");
 

@@ -178,7 +178,11 @@ export async function listCommitsTool(
   const component = source.componentKey;
   // An environment's running commit when known, else the branch head.
   const revision = source.commitSha ?? source.ref;
-  const running = source.deployed ? source.commitSha : null;
+  // A commit other than the ref is a branch's head, not what runs.
+  const running =
+    source.deployed && source.ref === source.commitSha
+      ? source.commitSha
+      : null;
   const limit = Math.min(
     MAX_COMMITS,
     Math.max(1, Math.trunc(opts.limit ?? DEFAULT_COMMITS))

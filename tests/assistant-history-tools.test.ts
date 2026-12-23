@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import type { ProjectVersions } from "@/lib/assistant/versions";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 import { CiProviderError } from "@/lib/ci/types";
 
@@ -71,10 +72,20 @@ const shared = {
   nativeFiles: false,
   data: createDataTurn(viewer, { projects: async () => [], cores: {} }),
 };
+/** Every version named reads `sources`, as environment "uat" would. */
+const versionsOver = (sources: AssistantSource[]): ProjectVersions => ({
+  sources: async () => ({
+    ok: true,
+    value: sources,
+    label: { environment: "uat", components: [] },
+  }),
+  snapshots: async () => ({ ok: false, error: "not opened here" }),
+});
 const pinned = (sources: AssistantSource[]) => ({
   mode: "pinned" as const,
   snaps: [],
   sources,
+  versions: versionsOver(sources),
   ...shared,
 });
 const sourcesFor = vi.fn(async (key: string) =>
@@ -87,6 +98,7 @@ const auto = {
   ...shared,
   snapshotsFor: async () => ({ error: "unknown_project" }) as const,
   sourcesFor,
+  versionsFor: () => ({ error: "unknown_project" }) as const,
   listProjects: async () => [],
 };
 
@@ -112,6 +124,29 @@ beforeEach(() => {
 });
 
 describe("list_commits", () => {
+  it("reads the named version, and marks no branch head as running", async () => {
+    bitbucket.listCommits.mockResolvedValue([commit(RUNNING, "Latest")]);
+    // Deployed, its commit unknown: RUNNING is only the branch's head.
+    const head = { ...runningSource, ref: "release" };
+    for (const [source, marked] of [
+      [head, false],
+      [runningSource, true],
+    ] as const) {
+      const result = await executeTool(
+        "list_commits",
+        { environment: "uat" },
+        pinned([source])
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        data: { revision: RUNNING, version: { environment: "uat" } },
+        meta: { component: "backend", version: "uat" },
+      });
+      const [listed] = (result as { data: { commits: object[] } }).data.commits;
+      expect("running" in (listed ?? {})).toBe(marked);
+    }
+  });
+
   it("lists commits for a path", async () => {
     bitbucket.listCommits.mockResolvedValue([
       commit(OLDER, "Fix the iuran rounding"),

@@ -41,6 +41,20 @@ exports[`buildTools > sends the Stage 2 tool set and schemas in a pinned context
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
+        "branch": {
+          "description": "Name of a branch of the project's component repositories, to read its head; null for the default source. Give at most one of environment and branch.",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "environment": {
+          "description": "Slug of an environment of the same project, from list_environments (the "uat" of "ACME/uat"), to read the commits it runs; null for the default source. Give at most one of environment and branch.",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
         "glob": {
           "description": "Glob over component-prefixed paths, as narrow as possible (e.g. "backend/src/**/*Iuran*.java"); avoid "**/*".",
           "type": "string",
@@ -48,6 +62,8 @@ exports[`buildTools > sends the Stage 2 tool set and schemas in a pinned context
       },
       "required": [
         "glob",
+        "environment",
+        "branch",
       ],
       "type": "object",
     },
@@ -80,10 +96,24 @@ exports[`buildTools > sends the Stage 2 tool set and schemas in a pinned context
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
+        "branch": {
+          "description": "Name of a branch of the project's component repositories, to read its head; null for the default source. Give at most one of environment and branch.",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
         "end_line": {
           "description": "Last line to read, inclusive (whole number).",
           "type": [
             "number",
+            "null",
+          ],
+        },
+        "environment": {
+          "description": "Slug of an environment of the same project, from list_environments (the "uat" of "ACME/uat"), to read the commits it runs; null for the default source. Give at most one of environment and branch.",
+          "type": [
+            "string",
             "null",
           ],
         },
@@ -103,6 +133,8 @@ exports[`buildTools > sends the Stage 2 tool set and schemas in a pinned context
         "path",
         "start_line",
         "end_line",
+        "environment",
+        "branch",
       ],
       "type": "object",
     },
@@ -130,6 +162,20 @@ exports[`buildTools > sends the Stage 2 tool set and schemas in a pinned context
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
+        "branch": {
+          "description": "Name of a branch of the project's component repositories, to read its head; null for the default source. Give at most one of environment and branch.",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "environment": {
+          "description": "Slug of an environment of the same project, from list_environments (the "uat" of "ACME/uat"), to read the commits it runs; null for the default source. Give at most one of environment and branch.",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
         "glob": {
           "description": "Only search paths matching this glob.",
           "type": [
@@ -161,6 +207,8 @@ exports[`buildTools > sends the Stage 2 tool set and schemas in a pinned context
         "regex",
         "glob",
         "ignore_case",
+        "environment",
+        "branch",
       ],
       "type": "object",
     },
@@ -224,8 +272,22 @@ exports[`buildTools > sends the commit tools and schemas in both contexts 1`] = 
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false,
         "properties": {
+          "branch": {
+            "description": "Name of a branch of the project's component repositories, to read its head; null for the default source. Give at most one of environment and branch.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
           "component": {
             "description": "Component key; null when path starts with it or there is only one component.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "environment": {
+            "description": "Slug of an environment of the same project, from list_environments (the "uat" of "ACME/uat"), to read the commits it runs; null for the default source. Give at most one of environment and branch.",
             "type": [
               "string",
               "null",
@@ -255,6 +317,8 @@ exports[`buildTools > sends the commit tools and schemas in both contexts 1`] = 
           "component",
           "path",
           "limit",
+          "environment",
+          "branch",
         ],
         "type": "object",
       },
@@ -292,8 +356,22 @@ exports[`buildTools > sends the commit tools and schemas in both contexts 1`] = 
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false,
         "properties": {
+          "branch": {
+            "description": "Name of a branch of the project's component repositories, to read its head; null for the default source. Give at most one of environment and branch.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
           "component": {
             "description": "Component key; null when path starts with it or there is only one component.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "environment": {
+            "description": "Slug of an environment of the same project, from list_environments (the "uat" of "ACME/uat"), to read the commits it runs; null for the default source. Give at most one of environment and branch.",
             "type": [
               "string",
               "null",
@@ -318,6 +396,8 @@ exports[`buildTools > sends the commit tools and schemas in both contexts 1`] = 
           "component",
           "path",
           "limit",
+          "environment",
+          "branch",
         ],
         "type": "object",
       },

@@ -198,6 +198,7 @@ function toolContext(getServiceLogs: ReturnType<typeof vi.fn>): ToolContext {
     mode: "auto",
     snapshotsFor: async () => ({ error: "unknown_project" }) as const,
     sourcesFor: async () => ({ error: "unknown_project" }) as const,
+    versionsFor: () => ({ error: "unknown_project" }) as const,
     listProjects: async () => [],
   };
 }

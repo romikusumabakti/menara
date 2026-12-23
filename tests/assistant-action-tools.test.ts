@@ -162,6 +162,7 @@ const ctxFor = (
     conversationId,
     snapshotsFor: async () => ({ error: "unknown_project" as const }),
     sourcesFor: async () => ({ error: "unknown_project" as const }),
+    versionsFor: () => ({ error: "unknown_project" }) as const,
     listProjects: async () => [],
   };
 };

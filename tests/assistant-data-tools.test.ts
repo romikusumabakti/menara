@@ -157,9 +157,10 @@ function contextFor(
         mode,
         snapshotsFor: async () => ({ error: "unknown_project" }) as const,
         sourcesFor: async () => ({ error: "unknown_project" }) as const,
+        versionsFor: () => ({ error: "unknown_project" }) as const,
         listProjects: async () => [],
       }
-    : { ...base, mode, snaps: [], sources: [] };
+    : { ...base, mode, snaps: [], sources: [], versions: {} as never };
 }
 
 describe("list_environments", () => {

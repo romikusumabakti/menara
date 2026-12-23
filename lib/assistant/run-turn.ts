@@ -25,7 +25,7 @@ import {
 } from "./action-tools";
 import { settleDecidedApprovals } from "./approval-turns";
 import { type AttachmentRef, parseAttachmentRefs } from "./attachment-refs";
-import { projectAccess, snapshotSources, storedSource } from "./auto-context";
+import { projectAccess } from "./auto-context";
 import { type AssistantRuntime, loadAssistantRuntime } from "./client";
 import type { UploadSummary } from "./file-store";
 import { CHARS_PER_TOKEN, estimateUsage } from "./pricing";
@@ -41,12 +41,15 @@ import {
   strictBudgetFor,
 } from "./providers";
 import {
+  branchHead as defaultBranchHead,
   ensureSnapshot as defaultEnsureSnapshot,
   type Snapshot,
 } from "./snapshot";
 import {
   type AssistantSource,
+  loadProjectEnvironments as defaultLoadEnvironments,
   resolveEnvironmentSources as defaultResolveSources,
+  type ProjectEnvironment,
 } from "./sources";
 import {
   buildSourceNote,
@@ -88,6 +91,12 @@ import {
 } from "./turn-store";
 import { publishTurnStream } from "./turn-stream";
 import { recordUsage, reportedUsage, spentTodayUsd } from "./usage";
+import {
+  projectVersions,
+  snapshotSources,
+  sourceLog,
+  storedSource,
+} from "./versions";
 import {
   type AssistantViewer,
   loadAssistantViewer,
@@ -146,6 +155,10 @@ export type RunTurnDeps = {
   resolveSources?: (environmentId: string) => Promise<AssistantSource[]>;
   /** The project branches. */
   resolveProjectSources?: (projectId: string) => Promise<AssistantSource[]>;
+  /** A project's environments, for a question that names another one. */
+  loadEnvironments?: (projectId: string) => Promise<ProjectEnvironment[]>;
+  /** The head commit of a source's branch. */
+  branchHead?: (source: AssistantSource) => Promise<string>;
   ensureSnapshot?: (source: AssistantSource) => Promise<Snapshot>;
   /** Every project (an automatic question filters them by the viewer). */
   loadProjects?: () => Promise<ProjectEntry[]>;
@@ -451,6 +464,8 @@ type ResolvedSources = QuestionSources & {
  */
 type QuestionSources = {
   question: QuestionSource;
+  /** The pinned project; null for an automatic question. */
+  pinned: { id: string; key: string } | null;
   sources: AssistantSource[];
   projects: ProjectEntry[];
 };
@@ -460,6 +475,8 @@ type SourceDeps = Required<
     RunTurnDeps,
     | "resolveSources"
     | "resolveProjectSources"
+    | "loadEnvironments"
+    | "branchHead"
     | "ensureSnapshot"
     | "loadProjects"
   >
@@ -507,31 +524,38 @@ async function resolveQuestionSources(
       }));
       return {
         question: { kind: "auto", projects: listed },
+        pinned: null,
         sources: [],
         projects,
       };
     }
-    case "project":
+    case "project": {
+      const project = pinnedProject(projects, context.projectId);
       return {
         question: {
           kind: "project",
           projectName: context.projectName,
-          ...pinnedProject(projects, context.projectId),
+          ...project,
         },
+        pinned: { id: context.projectId, key: project.projectKey },
         sources: await deps.resolveProjectSources(context.projectId),
         projects,
       };
-    case "environment":
+    }
+    case "environment": {
+      const project = pinnedProject(projects, context.projectId);
       return {
         question: {
           kind: "environment",
           environmentName: context.environmentName,
           projectName: context.projectName,
-          ...pinnedProject(projects, context.projectId),
+          ...project,
         },
+        pinned: { id: context.projectId, key: project.projectKey },
         sources: await deps.resolveSources(context.environmentId),
         projects,
       };
+    }
   }
 }
 
@@ -1036,20 +1060,31 @@ async function runClaimedTurn(
     resolveSources: deps.resolveSources ?? defaultResolveSources,
     resolveProjectSources:
       deps.resolveProjectSources ?? defaultResolveProjectSources,
+    loadEnvironments: deps.loadEnvironments ?? defaultLoadEnvironments,
+    branchHead: deps.branchHead ?? ((source) => defaultBranchHead(source)),
     ensureSnapshot:
       deps.ensureSnapshot ?? ((source) => defaultEnsureSnapshot(source)),
     loadProjects: deps.loadProjects ?? loadProjectEntries,
   };
   const resolved = await resolveSnapshots(turn, viewer, sourceDeps);
+  const save = async (sources: AssistantSource[]) =>
+    stop.check(await saveSources(turn.messageId, sources));
   // Stored without the turn-only unavailableReason. An automatic question
-  // starts empty; the projects it opens are added as it reads them.
-  if (
-    !stop.check(
-      await saveSources(turn.messageId, resolved.prompt.map(storedSource))
-    )
-  ) {
-    return null;
-  }
+  // starts empty; the projects it opens are added as it reads them. A
+  // continuation keeps what its answer had read before the pause: every
+  // project (automatic), or the versions besides the question's own, whose
+  // snapshots were just opened again.
+  const initialSources =
+    resolved.question.kind === "auto"
+      ? turn.storedSources
+      : [
+          ...resolved.prompt.map(storedSource),
+          ...turn.storedSources.filter((source) => source.version),
+        ];
+  if (!(await save(initialSources))) return null;
+  const saveUsed = async (sources: AssistantSource[]) => {
+    await save(sources);
+  };
 
   // Prompt-cache breakpoints, for the providers that need them: the stable
   // system message, the last tool definition, and the growing conversation
@@ -1095,18 +1130,35 @@ async function runClaimedTurn(
     conversationId: turn.conversationId,
   };
   const toolContext: ToolContext =
-    resolved.question.kind === "auto"
+    resolved.pinned === null
       ? {
           mode: "auto",
           ...shared,
-          ...projectAccess(resolved.projects, sourceDeps, async (opened) => {
-            stop.check(await saveSources(turn.messageId, opened));
-          }),
+          ...projectAccess(
+            resolved.projects,
+            sourceDeps,
+            saveUsed,
+            initialSources
+          ),
         }
       : {
           mode: "pinned",
           snaps: resolved.snaps,
           sources: resolved.sources,
+          versions: projectVersions(
+            resolved.pinned,
+            async () => resolved.sources,
+            sourceDeps,
+            sourceLog(initialSources, saveUsed),
+            {
+              ownKind:
+                resolved.question.kind === "project"
+                  ? "branches"
+                  : "environment",
+              opened: { prompt: resolved.prompt, snaps: resolved.snaps },
+              stored: initialSources.filter((source) => source.version),
+            }
+          ),
           ...shared,
         };
   // Set by prepareStep for the step about to run.

@@ -93,9 +93,8 @@ describe.skipIf(!enabled)(
 
     it("resolves running commits, falls back to the tag and reports never-deployed targets", async () => {
       const d = drizzle({ client });
-      const { resolveEnvironmentSources } = await import(
-        "@/lib/assistant/sources"
-      );
+      const { loadProjectEnvironments, resolveEnvironmentSources } =
+        await import("@/lib/assistant/sources");
       const project = one(
         await d
           .insert(schema.projects)
@@ -108,6 +107,19 @@ describe.skipIf(!enabled)(
           .values({ projectId: project.id, name: "Dev", slug: "dev" })
           .returning()
       );
+      // Another project's environment of the same slug is not this one's.
+      const other = one(
+        await d
+          .insert(schema.projects)
+          .values({ name: "Other", key: "other" })
+          .returning()
+      );
+      await d
+        .insert(schema.environments)
+        .values({ projectId: other.id, name: "Other dev", slug: "dev" });
+      expect(await loadProjectEnvironments(project.id)).toEqual([
+        { id: env.id, slug: "dev", name: "Dev" },
+      ]);
       const server = one(
         await d
           .insert(schema.servers)

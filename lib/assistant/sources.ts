@@ -1,3 +1,6 @@
+import { asc, eq } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { environments } from "@/lib/db/schema";
 import {
   type RunningSource,
   resolveRunningSources,
@@ -9,11 +12,34 @@ import {
  * sources and the system prompt keep their shape. An automatic question reads
  * several projects, so each source it opened also names its project (absent
  * on pinned questions: their project is the question's).
+ * A source of another version than the question's own (lib/assistant/versions)
+ * names it, and says whether its snapshot was read.
  */
 export type AssistantSource = Omit<RunningSource, "tag"> & {
   projectKey?: string;
   projectName?: string;
+  version?:
+    | { kind: "environment"; slug: string; name: string }
+    | { kind: "branch"; name: string };
+  opened?: true;
 };
+
+export type ProjectEnvironment = { id: string; slug: string; name: string };
+
+/** The environments of one project. */
+export async function loadProjectEnvironments(
+  projectId: string
+): Promise<ProjectEnvironment[]> {
+  return db
+    .select({
+      id: environments.id,
+      slug: environments.slug,
+      name: environments.name,
+    })
+    .from(environments)
+    .where(eq(environments.projectId, projectId))
+    .orderBy(asc(environments.slug));
+}
 
 /** Every deploy target of the environment with the commit it runs. */
 export async function resolveEnvironmentSources(

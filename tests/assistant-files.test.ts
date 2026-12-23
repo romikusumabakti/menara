@@ -521,6 +521,7 @@ function toolContext(
     mode: "pinned" as const,
     snaps: [],
     sources: [],
+    versions: {} as never,
     viewer: {} as never,
     data: {} as never,
     attachments: [],
@@ -730,6 +731,7 @@ describe("the question lists its uploads", () => {
         attachmentIds: [],
         uploads: [],
         continuation: null,
+        storedSources: [],
       },
       "source note"
     );

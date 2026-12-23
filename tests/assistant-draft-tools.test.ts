@@ -39,6 +39,7 @@ const ctx = {
   data: {} as ToolContext["data"],
   snapshotsFor: async () => [],
   sourcesFor: async () => [],
+  versionsFor: () => ({ error: "unknown_project" }) as const,
   listProjects: async () => [],
 } as ToolContext;
 

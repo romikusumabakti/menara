@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -277,6 +278,30 @@ describe.skipIf(!enabled)("assistant turn store on a real Postgres", () => {
       conversationId: global.id,
       context: { kind: "auto" },
     });
+    // A continuation carries what the answer it continues had read.
+    const read = {
+      componentKey: "backend",
+      repoFullName: "acme/web",
+      ciConnectionId: null,
+      commitSha: "abc1234",
+      ref: "release",
+      deployed: false,
+      deployedAt: null,
+      version: { kind: "branch" as const, name: "release" },
+      opened: true as const,
+    };
+    const pending = { messages: [], approvals: [], activeTools: [] };
+    await d
+      .update(schema.assistantMessages)
+      .set({ status: "done", sources: [read] })
+      .where(eq(schema.assistantMessages.id, globalAnswer.id));
+    const next = await message("assistant", "queued", "", [], {}, global.id);
+    expect((await store.loadTurn(next.id))?.storedSources).toEqual([]);
+    await d
+      .update(schema.assistantMessages)
+      .set({ continuation: pending })
+      .where(eq(schema.assistantMessages.id, next.id));
+    expect((await store.loadTurn(next.id))?.storedSources).toEqual([read]);
     await client`delete from assistant_conversations where id = ${global.id}`;
 
     expect(await store.claimMessage(answer.id)).toBe(true);

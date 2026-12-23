@@ -46,7 +46,10 @@ describe("assistant tool links", () => {
         },
       ],
       {
+        loadEnvironments: async () => [],
+        resolveSources: async () => [],
         resolveProjectSources: async () => [],
+        branchHead: async () => "",
         ensureSnapshot: async () => ({}) as never,
         loadProjects: async () => [],
       }

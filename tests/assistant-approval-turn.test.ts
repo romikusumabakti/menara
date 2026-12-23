@@ -407,6 +407,7 @@ function turnWith(continuation: PendingTurn | null): TurnContext {
     attachmentIds: [],
     uploads: [],
     continuation,
+    storedSources: [],
   };
 }
 

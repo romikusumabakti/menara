@@ -575,12 +575,33 @@ describe("the existing agent tools as actions", () => {
     }
   });
 
+  /** The code tools and list_commits also read another version since then. */
+  const VERSION_TOOLS = new Set([
+    "list_files",
+    "search_code",
+    "read_file",
+    "list_commits",
+  ]);
+
   it("keeps every MCP tool's description and input schema", () => {
     for (const [name, tool] of Object.entries(fixture.mcp)) {
       if (REPLACED.has(name)) continue;
       const action = actionFor(name);
       expect(action.description, name).toBe(tool.description);
-      expect(jsonSchemaOf(action.input), name).toEqual(tool.inputSchema);
+      const schema = structuredClone(jsonSchemaOf(action.input)) as {
+        properties?: Record<string, unknown>;
+      };
+      if (VERSION_TOOLS.has(name)) {
+        // Optional, so a client that does not know them is not affected.
+        const optional = { type: ["string", "null"] };
+        for (const added of ["environment", "branch"]) {
+          expect(schema.properties?.[added], `${name}.${added}`).toEqual(
+            optional
+          );
+          delete schema.properties?.[added];
+        }
+      }
+      expect(schema, name).toEqual(tool.inputSchema);
     }
   });
 

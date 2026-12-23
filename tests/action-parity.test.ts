@@ -238,12 +238,13 @@ function assistantActionIds(orgRole: OrgRole): Set<string> {
       mode: "auto",
       snapshotsFor: async () => ({ error: "unknown_project" as const }),
       sourcesFor: async () => ({ error: "unknown_project" as const }),
+      versionsFor: () => ({ error: "unknown_project" }) as const,
       listProjects: async () => [],
     },
     async () => {}
   );
   const pinned = buildTools(
-    { ...base, mode: "pinned", snaps: [], sources: [] },
+    { ...base, mode: "pinned", snaps: [], sources: [], versions: {} as never },
     async () => {}
   );
   return new Set(

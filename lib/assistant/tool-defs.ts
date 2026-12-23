@@ -71,6 +71,14 @@ import {
 import type { ProjectRef } from "./tools/links";
 import { readUploadTool } from "./tools/uploads";
 import { MAX_UPLOAD_TEXT_CHARS } from "./upload-types";
+import {
+  componentUnavailable,
+  namesVersion,
+  type ProjectVersions,
+  type VersionInput,
+  type VersionResult,
+  versionName,
+} from "./versions";
 import type { AssistantViewer } from "./viewer";
 
 /**
@@ -84,10 +92,22 @@ const str = (description: string) => z.string().describe(description);
 const nullable = <T extends z.ZodType>(type: T, description: string) =>
   type.nullable().describe(description);
 
+/** The code tools and list_commits: read another version of the project. */
+const versionInput = {
+  environment: nullable(
+    z.string(),
+    'Slug of an environment of the same project, from list_environments (the "uat" of "ACME/uat"), to read the commits it runs; null for the default source. Give at most one of environment and branch.'
+  ),
+  branch: nullable(
+    z.string(),
+    "Name of a branch of the project's component repositories, to read its head; null for the default source. Give at most one of environment and branch."
+  ),
+};
+
 /**
  * What the model sees in a pinned context (a project's branches or an
- * environment): names, descriptions and input schemas. Unchanged since
- * Stage 2 (tests/__snapshots__/assistant-tool-defs.test.ts.snap).
+ * environment): names, descriptions and input schemas. As since Stage 2, plus
+ * the version inputs (tests/__snapshots__/assistant-tool-defs.test.ts.snap).
  */
 const DEFINITIONS = {
   list_files: {
@@ -96,6 +116,7 @@ const DEFINITIONS = {
       glob: str(
         'Glob over component-prefixed paths, as narrow as possible (e.g. "backend/src/**/*Iuran*.java"); avoid "**/*".'
       ),
+      ...versionInput,
     }),
   },
   search_code: {
@@ -111,6 +132,7 @@ const DEFINITIONS = {
         z.boolean(),
         "Case-insensitive match. Default false."
       ),
+      ...versionInput,
     }),
   },
   read_file: {
@@ -129,6 +151,7 @@ const DEFINITIONS = {
         z.number(),
         "Last line to read, inclusive (whole number)."
       ),
+      ...versionInput,
     }),
   },
   get_issue: {
@@ -184,6 +207,7 @@ const DEFINITIONS = {
         z.number(),
         `How many commits (whole number, at most ${MAX_COMMITS}). Default ${DEFAULT_COMMITS}.`
       ),
+      ...versionInput,
     }),
   },
   get_commit: {
@@ -621,6 +645,10 @@ export function strictTools(
 }
 
 const line = z.number().int().min(1).nullish();
+const version = {
+  environment: z.string().nullish(),
+  branch: z.string().nullish(),
+};
 
 /**
  * executeTool's own validation, independent of the schemas the model sees
@@ -628,17 +656,19 @@ const line = z.number().int().min(1).nullish();
  * line numbers start at 1.
  */
 const INPUTS = {
-  list_files: z.strictObject({ glob: z.string() }),
+  list_files: z.strictObject({ glob: z.string(), ...version }),
   search_code: z.strictObject({
     pattern: z.string(),
     regex: z.boolean().nullish(),
     glob: z.string().nullish(),
     ignore_case: z.boolean().nullish(),
+    ...version,
   }),
   read_file: z.strictObject({
     path: z.string(),
     start_line: line,
     end_line: line,
+    ...version,
   }),
   get_issue: z.strictObject({
     key: z.string(),
@@ -654,6 +684,7 @@ const INPUTS = {
     component: z.string().nullish(),
     path: z.string().nullish(),
     limit: z.number().int().min(1).nullish(),
+    ...version,
   }),
   get_commit: z.strictObject({
     component: z.string().nullish(),
@@ -712,7 +743,8 @@ type BaseToolContext = {
  * environment): the question's snapshots and sources, resolved up front.
  * Automatic: the code and commit tools name a project, resolved by
  * `snapshotsFor` / `sourcesFor` against the user's visible projects only
- * (loaded once per project per turn).
+ * (loaded once per project per turn). `versions` / `versionsFor` read another
+ * environment or branch of the same project (lib/assistant/versions).
  */
 export type ToolContext =
   | (BaseToolContext & {
@@ -720,15 +752,23 @@ export type ToolContext =
       snaps: SnapshotRef[];
       /** The question's sources, which the commit tools read on Bitbucket. */
       sources: AssistantSource[];
+      versions: ProjectVersions;
     })
   | (BaseToolContext & {
       mode: "auto";
       snapshotsFor: (
         projectKey: string
-      ) => Promise<SnapshotRef[] | { error: "unknown_project" }>;
+      ) => Promise<
+        | SnapshotRef[]
+        | { error: "unknown_project" }
+        | { error: "version_limit"; message: string }
+      >;
       sourcesFor: (
         projectKey: string
       ) => Promise<AssistantSource[] | { error: "unknown_project" }>;
+      versionsFor: (
+        projectKey: string
+      ) => ProjectVersions | { error: "unknown_project" };
       listProjects: () => Promise<ListedProject[]>;
     });
 
@@ -848,6 +888,75 @@ function runCode(
   }
 }
 
+// Keys are stored uppercase; the model may echo one loosely.
+const projectKeyOf = (given: string | undefined) =>
+  (given ?? "").trim().toUpperCase();
+
+/**
+ * A tool call that names another environment or branch: `load` resolves it
+ * within the question's project, or (automatic) the named project when the
+ * user can see it, and `read` runs the tool on it. The result and the audit
+ * name the version.
+ */
+async function runVersion<T>(
+  given: VersionInput & { project?: string },
+  component: string | null | undefined,
+  ctx: ToolContext,
+  load: (versions: ProjectVersions) => Promise<VersionResult<T>>,
+  read: (value: T) => Promise<ToolResult<unknown>>
+): Promise<ToolResult<unknown>> {
+  const project = ctx.mode === "auto" ? projectKeyOf(given.project) : undefined;
+  const named = versionName(given);
+  const meta = {
+    ...(project !== undefined && { project }),
+    ...(named && { version: named }),
+  };
+  const versions =
+    ctx.mode === "auto" ? ctx.versionsFor(project ?? "") : ctx.versions;
+  if ("error" in versions) {
+    return {
+      ok: false,
+      error: unknownProjectError(project ?? "", "auto"),
+      meta,
+    };
+  }
+  const found = await load(versions);
+  if (!found.ok) return { ok: false, error: found.error, meta };
+  const { value, label } = found;
+  const version = label.environment ?? label.branch ?? named ?? undefined;
+  const missing = component ? componentUnavailable(label, component) : null;
+  const result: ToolResult<unknown> = missing
+    ? { ok: false, error: missing, meta: {} }
+    : await read(value);
+  const withVersion = { ...result.meta, ...meta, version };
+  return result.ok
+    ? {
+        ok: true,
+        data: { ...(result.data as object), version: label },
+        meta: withVersion,
+      }
+    : { ...result, meta: withVersion };
+}
+
+/** The component a component-prefixed path starts with. */
+const componentOf = (path: string | null | undefined) =>
+  path?.trim().split("/")[0];
+
+/** A code tool on another environment or branch. */
+function runVersionCode(
+  name: CodeToolName,
+  data: VersionInput & { project?: string; path?: string },
+  ctx: ToolContext
+): Promise<ToolResult<unknown>> {
+  return runVersion(
+    data,
+    name === "read_file" ? componentOf(data.path) : null,
+    ctx,
+    (versions) => versions.snapshots(data),
+    (snaps) => runCode(name, data, snaps)
+  );
+}
+
 /**
  * A code tool of the automatic context: only a project the user can see
  * (snapshotsFor checks) is read, and the audit records which project each
@@ -859,13 +968,15 @@ async function runProjectCode(
   ctx: Extract<ToolContext, { mode: "auto" }>
 ): Promise<ToolResult<unknown>> {
   const { project: given, ...input } = data as { project: string };
-  // Keys are stored uppercase; the model may echo one loosely.
-  const project = given.trim().toUpperCase();
+  const project = projectKeyOf(given);
   const snaps = await ctx.snapshotsFor(project);
   if ("error" in snaps) {
     return {
       ok: false,
-      error: unknownProjectError(project, "auto"),
+      error:
+        snaps.error === "version_limit"
+          ? snaps.message
+          : unknownProjectError(project, "auto"),
       meta: { project },
     };
   }
@@ -885,6 +996,18 @@ async function runProjectCode(
   return { ...result, meta: { ...result.meta, project } };
 }
 
+function runListCommits(
+  data: unknown,
+  sources: AssistantSource[]
+): Promise<ToolResult<unknown>> {
+  const i = data as z.infer<typeof INPUTS.list_commits>;
+  return listCommitsTool(sources, {
+    component: i.component ?? null,
+    path: i.path ?? null,
+    limit: i.limit ?? null,
+  });
+}
+
 /**
  * A commit tool: the pinned context's sources, or (automatic) the sources of
  * the named project when the user can see it, recorded in the audit.
@@ -898,8 +1021,7 @@ async function runHistory(
   let sources: AssistantSource[];
   let project: string | undefined;
   if (ctx.mode === "auto") {
-    // Keys are stored uppercase; the model may echo one loosely.
-    project = (given ?? "").trim().toUpperCase();
+    project = projectKeyOf(given);
     const found = await ctx.sourcesFor(project);
     if ("error" in found) {
       return {
@@ -914,12 +1036,7 @@ async function runHistory(
   }
   let result: ToolResult<unknown>;
   if (name === "list_commits") {
-    const i = input as z.infer<typeof INPUTS.list_commits>;
-    result = await listCommitsTool(sources, {
-      component: i.component ?? null,
-      path: i.path ?? null,
-      limit: i.limit ?? null,
-    });
+    result = await runListCommits(input, sources);
   } else {
     const i = input as z.infer<typeof INPUTS.get_commit>;
     result = await getCommitTool(sources, {
@@ -948,6 +1065,9 @@ async function run(
     case "list_files":
     case "search_code":
     case "read_file":
+      if (namesVersion(data as VersionInput)) {
+        return runVersionCode(name, data as VersionInput, ctx);
+      }
       return ctx.mode === "auto"
         ? runProjectCode(name, data, ctx)
         : runCode(name, data, ctx.snaps);
@@ -974,7 +1094,17 @@ async function run(
       const i = data as z.infer<typeof INPUTS.read_knowledge>;
       return readKnowledgeTool(ctx.viewer, i.slug);
     }
-    case "list_commits":
+    case "list_commits": {
+      const i = data as z.infer<typeof INPUTS.list_commits>;
+      if (!namesVersion(i)) return runHistory(name, data, ctx);
+      return runVersion(
+        i,
+        i.component?.trim() || componentOf(i.path),
+        ctx,
+        (versions) => versions.sources(i),
+        (sources) => runListCommits(i, sources)
+      );
+    }
     case "get_commit":
       return runHistory(name, data, ctx);
     case "propose_brd_draft":

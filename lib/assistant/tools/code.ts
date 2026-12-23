@@ -53,6 +53,8 @@ export type ToolMeta = {
   masked?: number;
   /** Commit tools: the component whose repository was read (audit). */
   component?: string;
+  /** The version named (an environment's slug or a branch), if any (audit). */
+  version?: string;
   /** get_commit: the commit read (audit). */
   commit?: string;
   /** list_commits: how many commits were returned. */

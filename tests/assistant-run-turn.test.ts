@@ -263,6 +263,15 @@ type Step =
   /** The stream fails after `text` (an SSE error event). */
   | { text?: string[]; streamError: unknown };
 
+/** The tools whose schema requires environment and branch (null: own). */
+const VERSION_TOOLS = new Set([
+  "list_files",
+  "search_code",
+  "read_file",
+  "list_commits",
+]);
+const OWN_VERSION = { environment: null, branch: null };
+
 function chunksOf(step: Step): LanguageModelV4StreamPart[] {
   if ("error" in step) return [];
   const chunks: LanguageModelV4StreamPart[] = [
@@ -289,7 +298,11 @@ function chunksOf(step: Step): LanguageModelV4StreamPart[] {
       type: "tool-call",
       toolCallId: call.id,
       toolName: call.name,
-      input: JSON.stringify(call.input),
+      input: JSON.stringify(
+        VERSION_TOOLS.has(call.name)
+          ? { ...OWN_VERSION, ...(call.input as object) }
+          : call.input
+      ),
     });
   }
   chunks.push({
@@ -478,6 +491,7 @@ function baseTurn(): TurnContext {
     attachmentIds: [],
     uploads: [],
     continuation: null,
+    storedSources: [],
   };
 }
 
@@ -545,6 +559,10 @@ function deps(
     resolveSources: async () => [SOURCE],
     resolveProjectSources: async () => [PROJECT_SOURCE],
     loadProjects: async () => PROJECTS,
+    loadEnvironments: async () => [],
+    branchHead: async () => {
+      throw new Error("no branch request expected");
+    },
     ensureSnapshot: async () => ({
       dir: "/cache/acme__acme-membership/abcdef1234567890",
       commitSha: "abcdef1234567890",
@@ -700,6 +718,7 @@ describe("runTurn", () => {
       {
         tool: "search_code",
         input: {
+          ...OWN_VERSION,
           pattern: "hitungIuran",
           regex: null,
           glob: null,
@@ -779,7 +798,7 @@ describe("runTurn", () => {
         toolName: "list_files",
         toolCallId: "tu_1",
         state: "output-available",
-        input: { glob: "**/*Iuran*" },
+        input: { ...OWN_VERSION, glob: "**/*Iuran*" },
         output: { ok: true, meta: { paths: ["backend/src/Iuran.java"] } },
       },
       { type: "step-start" },
@@ -1202,7 +1221,11 @@ describe("runTurn", () => {
     expect(executeTool).not.toHaveBeenCalled();
     expect(state.toolCalls).toEqual([
       { tool: "bash", input: { cmd: "ls" }, resultMeta: { invalid: true } },
-      { tool: "list_files", input: { glob: 1 }, resultMeta: { invalid: true } },
+      {
+        tool: "list_files",
+        input: { ...OWN_VERSION, glob: 1 },
+        resultMeta: { invalid: true },
+      },
     ]);
     expect(state.message.status).toBe("done");
   });
@@ -2699,15 +2722,117 @@ describe("runTurn", () => {
     expect(state.toolCalls).toEqual([
       expect.objectContaining({
         tool: "list_files",
-        input: { project: "KST", glob: "backend/**" },
+        input: { ...OWN_VERSION, project: "KST", glob: "backend/**" },
         resultMeta: expect.objectContaining({ project: "KST" }),
       }),
       expect.objectContaining({
         tool: "list_files",
-        input: { project: "OSP", glob: "backend/**" },
+        input: { ...OWN_VERSION, project: "OSP", glob: "backend/**" },
         resultMeta: expect.objectContaining({ project: "OSP" }),
       }),
     ]);
+  });
+
+  describe("reading another version", () => {
+    const listFiles = (id: string, input: Record<string, unknown>) => ({
+      id,
+      name: "list_files",
+      input: { glob: "backend/**", ...input },
+    });
+    const HEAD = "c".repeat(40);
+    const versionDeps = {
+      executeTool: undefined,
+      resolveProjectSources: sourcesOfProject,
+      ensureSnapshot: async (source: AssistantSource) => ({
+        dir: "/nonexistent",
+        commitSha: source.commitSha ?? "kst0000000001",
+        withheld: 0,
+      }),
+      branchHead: async () => HEAD,
+    };
+    const onBranch = (name: string): AssistantSource => ({
+      ...PROJECT_SOURCE,
+      ref: name,
+      commitSha: HEAD,
+      version: { kind: "branch", name },
+      opened: true,
+    });
+    const KST = { projectKey: "KST", projectName: "Kestrel Membership" };
+
+    it("saves the versions a pinned question opened after its own", async () => {
+      const { model, calls } = mockModel([
+        {
+          toolCalls: ["b1", "b2", "b3", "b4"].map((branch, i) =>
+            listFiles(`tu_${i}`, { branch })
+          ),
+          finish: "tool-calls",
+        },
+        { text: ["ok"], finish: "stop" },
+      ]);
+      await runTurn(MESSAGE_ID, deps(model, versionDeps));
+      expect(state.message.status).toBe("done");
+      const sources = state.message.sources as AssistantSource[];
+      expect(sources[0]).toEqual(SOURCE);
+      // Its own counts: three more, not four.
+      expect(sources).toHaveLength(4);
+      expect(sources).toContainEqual(onBranch("b1"));
+      expect(JSON.stringify(calls[1]?.prompt)).toContain("at most 4 versions");
+      expect(state.toolCalls.map((c) => c.resultMeta.version)).toEqual(
+        expect.arrayContaining(["b1", "b2", "b3", "b4"])
+      );
+    });
+
+    it("a pinned continuation keeps the stored versions and their count", async () => {
+      const stored = ["b1", "b2", "b3"].map(onBranch);
+      state.turn = {
+        ...baseTurn(),
+        continuation: pendingTurn(),
+        storedSources: [{ ...SOURCE, commitSha: "0".repeat(40) }, ...stored],
+      };
+      const { model, calls } = mockModel([
+        {
+          toolCalls: [listFiles("tu_1", { branch: "b4" })],
+          finish: "tool-calls",
+        },
+        { text: ["ok"], finish: "stop" },
+      ]);
+      await runTurn(MESSAGE_ID, deps(model, versionDeps));
+      expect(state.message.status).toBe("done");
+      expect(state.message.sources).toEqual([SOURCE, ...stored]);
+      expect(JSON.stringify(calls[1]?.prompt)).toContain("at most 4 versions");
+    });
+
+    it("an automatic continuation keeps the projects opened before the pause", async () => {
+      const stored = [
+        { ...OSP_SOURCE, commitSha: "osp0000000001", projectKey: "OSP" },
+        { ...PROJECT_SOURCE, commitSha: "kst0000000001", ...KST },
+        { ...onBranch("b1"), ...KST },
+        { ...onBranch("b2"), ...KST },
+      ];
+      state.turn = {
+        ...autoTurn(),
+        continuation: pendingTurn(),
+        storedSources: stored,
+      };
+      const { model, calls } = mockModel([
+        {
+          toolCalls: [listFiles("tu_1", { project: "KST", branch: "b3" })],
+          finish: "tool-calls",
+        },
+        {
+          toolCalls: [listFiles("tu_2", { project: "KST", branch: "b4" })],
+          finish: "tool-calls",
+        },
+        { text: ["ok"], finish: "stop" },
+      ]);
+      await runTurn(MESSAGE_ID, deps(model, versionDeps));
+      expect(state.message.status).toBe("done");
+      expect(state.message.sources).toEqual([
+        ...stored,
+        { ...onBranch("b3"), ...KST },
+      ]);
+      expect(JSON.stringify(calls[2]?.prompt)).toContain("at most 4 versions");
+    });
   });
 
   it("rebuilds the history as text and skips empty failed answers", async () => {

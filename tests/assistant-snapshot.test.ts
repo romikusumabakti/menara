@@ -16,6 +16,7 @@ import tar from "tar-stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FILTER_VERSION, REDACTED_LINE } from "@/lib/assistant/secret-filter";
 import {
+  branchHead,
   ensureSnapshot,
   evictSnapshots,
   SnapshotUnavailableError,
@@ -120,6 +121,46 @@ const deps = () => ({
   root,
   fetchImpl: fetchImpl as unknown as typeof fetch,
   getCredentials,
+});
+
+describe("branchHead", () => {
+  const notFound = () =>
+    fetchImpl.mockImplementation(async () => new Response("", { status: 404 }));
+
+  it("encodes the branch into one path segment", async () => {
+    const head = await branchHead(source({ ref: "feature/a#b" }), deps());
+    expect(head).toBe("b".repeat(40));
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toBe(
+      "https://api.bitbucket.org/2.0/repositories/acme/widgets/refs/branches/feature%2Fa%23b"
+    );
+  });
+
+  it("names a branch that is not there, for a snapshot too", async () => {
+    notFound();
+    const gone = source({ commitSha: null, ref: "gone" });
+    for (const read of [branchHead(gone, deps()), ensureSnapshot(gone, deps())])
+      await expect(read).rejects.toMatchObject({
+        name: "SnapshotUnavailableError",
+        reason: "branch-not-found",
+      });
+  });
+
+  it("keeps any other failure as it is", async () => {
+    fetchImpl.mockImplementation(async () => new Response("", { status: 403 }));
+    await expect(branchHead(source(), deps())).rejects.toMatchObject({
+      name: "CiProviderError",
+      status: 403,
+    });
+  });
+
+  it("a missing archive is not a missing branch", async () => {
+    notFound();
+    await expect(ensureSnapshot(source(), deps())).rejects.toMatchObject({
+      name: "CiProviderError",
+      status: 404,
+    });
+  });
 });
 
 describe("ensureSnapshot", () => {

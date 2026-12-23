@@ -303,13 +303,12 @@ the MCP client:
 `list_files`, `search_code`, `read_file` and `list_commits` read another
 version of the project's code when given an `environment` (the commits it
 runs) or a `branch` (its head), never both. One question opens the files of at
-most 4 versions per project, its own included; over MCP the limit applies to
-each call. `compare_code` compares one component between two versions, from
-Bitbucket's diff. Its `note` says what was left out, and `identical` is false
-when only a part was compared (an environment can have several deploy targets
-on different commits), or when nothing differs under the `path` it was given:
-the path may not exist in either version. The Assistant's answer lists every version it read
-under Sources.
+most 4 versions per project, its own included. `compare_code` compares one
+component between two versions, from Bitbucket's diff. Its `note` says what was
+left out, and `identical` is false when only a part was compared (an
+environment can have several deploy targets on different commits), or when
+nothing differs under the `path` it was given: the path may not exist in either
+version. The Assistant's answer lists every version it read under Sources.
 
 ### Variables
 

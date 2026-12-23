@@ -630,11 +630,8 @@ describe("the existing agent tools as actions", () => {
         expect(text, tool).toContain(
           "a call with both environment and branch is refused"
         );
-        // Only the tools that open a snapshot count versions.
-        expect(text.includes("at most 4 versions"), tool).toBe(
-          tool !== "list_commits"
-        );
-        expect(text.includes("each call"), tool).toBe(tool !== "list_commits");
+        // One call opens one version: the limit of a question says nothing.
+        expect(text, tool).not.toMatch(/at most \d+ versions|each call/);
       }
     }
     for (const side of ["from", "to"]) {

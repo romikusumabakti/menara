@@ -75,7 +75,6 @@ import { readUploadTool } from "./tools/uploads";
 import { MAX_UPLOAD_TEXT_CHARS } from "./upload-types";
 import {
   componentUnavailable,
-  MAX_VERSIONS,
   namesVersion,
   type ProjectVersions,
   type VersionInput,
@@ -710,10 +709,7 @@ const versionFields = (lead: string, rule: string) => ({
 });
 const VERSION_RULE =
   "Optional: leave both out for the project's own branches; a call with both environment and branch is refused.";
-const version = versionFields(
-  "",
-  `${VERSION_RULE} The limit of at most ${MAX_VERSIONS} versions of a project's code applies to each call, not across calls.`
-);
+const version = versionFields("", VERSION_RULE);
 const sideFields = (side: "from" | "to") =>
   versionFields(
     `The "${side}" side. `,
@@ -756,8 +752,7 @@ const INPUTS = {
     component: z.string().nullish(),
     path: z.string().nullish(),
     limit: z.number().int().min(1).nullish(),
-    // Opens no snapshot, so the limit of versions does not apply.
-    ...versionFields("", VERSION_RULE),
+    ...version,
   }),
   get_commit: z.strictObject({
     component: z.string().nullish(),

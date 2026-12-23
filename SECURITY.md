@@ -203,11 +203,15 @@ with least-privilege `permissions`.
   to a withheld file is not resolved, so an agent allowed to read files
   could read it through the link's name. Reads of strong-guarded areas still
   need a strong-read grant.
-- Finding credentials in repository files, patches and logs is best effort.
-  Short, human-chosen or purely alphabetic values without a telling key,
-  unusual syntax, and values on another line than their key can be missed. A
-  patch holds only the changed lines and a few around them, so a value whose
-  key is outside the patch can be missed too. Credentials don't belong in a
+- Finding credentials in repository files, patches, commit messages and logs
+  is best effort. What can be missed: short, human-chosen or purely
+  alphabetic values, also under a name that is only close to a known one;
+  values without a telling key; unusual syntax; values on another line than
+  their key; and a hidden value that is repeated in another file. A file with
+  a recognized credential is opened with that line hidden, not withheld, so
+  another credential in it that the rules miss is sent. A patch holds only
+  the changed lines and a few around them, so it can show a value that is
+  hidden in the file itself. Credentials don't belong in a
   repository: keep them in secret variables, and rotate one you find there.
 - Real participant data doesn't belong in a repository either. A `.sql` or
   `.csv` file with member records is sent as it is, unless it is one of the

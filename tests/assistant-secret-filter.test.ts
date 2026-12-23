@@ -1399,6 +1399,14 @@ describe("filterFile: credentials in code and commands", () => {
     ["a.ts", ["const password: string = // a", "", "  'hunter2';"], [2]],
     ["a.ts", ["a = {", "  password:", '    "hunter2",', "}"], [2]],
     ["a.ts", ["f({ a, 'password':", '  "hunter2" });'], [1]],
+    ["a.py", ['PASSWORD = ("hunter2")', "b"], [0]],
+    ["a.ts", ['const secret: string = ( /* a */ "hunter2");', "b"], [0]],
+    ["a.ts", ["a = {", '  password: ("hunter2"),', "}"], [1]],
+    [
+      "a.py",
+      ['PASSWORD = ("abc" +', '  "hunter2"', '  + "x")', '"b"'],
+      [0, 1, 2],
+    ],
     ["a.py", ["PASSWORD = (", "  # a", '  "hunter2"', ")"], [2]],
     ["a.py", ["PASSWORD = \\", '  "hunter2"  # a', "b"], [1]],
     ["A.java", ["token = /* a", "  b */", '  ("hunter2");'], [2]],
@@ -1413,9 +1421,12 @@ describe("filterFile: credentials in code and commands", () => {
       ],
       [1, 3],
     ],
-  ])("hides a literal below its key in %s: %j", (path, lines, hidden) => {
-    hides(path, lines, hidden);
-  });
+  ])(
+    "hides a literal in brackets or below its key in %s: %j",
+    (path, lines, hidden) => {
+      hides(path, lines, hidden);
+    }
+  );
 
   it.each([
     "password: string;",
@@ -1441,6 +1452,13 @@ describe("filterFile: credentials in code and commands", () => {
     'token =\n\n\n\n\n\n\n\n  "abcdef";',
     'def check(user, password):\n  "Checks."',
     'password = f(\n  "abcdef")',
+    'password = (a + "abcdef")',
+    'password = ("abcdef" + a)',
+    'password = ("Enter your password")',
+    'password = ("Enter your " +\n  "password")',
+    'case TOKEN: ("refresh");',
+    'const a = ok ? token : ("missing");',
+    'const f = token => ("missing");',
   ])("keeps the code %j", (text) => {
     expect(filterFile("a.ts", text)).toMatchObject({ text });
     // The config rules read a type as a value in patches.
@@ -1513,6 +1531,9 @@ describe("filterFile: credentials in code and commands", () => {
     "c_url https://example.com && c_url -u acme:hunter2 https://example.com",
     "c_url https://example.com; X=$(c_url -u acme:hunter2 example.com)",
     "c_url -u 1000:hunter2 https://example.com",
+    "c_url -u acme-client:secret https://example.com",
+    "c_url -u $CLIENT:secret https://example.com",
+    "c_url -u 'acme:[password]' https://example.com",
   ])("hides the password in %s", (text) => {
     const line = command(text);
     for (const path of ["a.sh", "a.md", "a.ts"]) {
@@ -1570,6 +1591,11 @@ describe("filterFile: credentials in code and commands", () => {
     "c_url 'https://example.com' && docker run -u acme:staff x",
     "docker run --name c_url -u 1000:1000 x",
     "c_url -u USERNAME:PASSWORD https://example.com",
+    'c_url -u "user:password" https://example.com',
+    'c_url -u \\"user\\":\\"password\\" https://example.com',
+    "c_url -u '<user>:[password]' https://example.com",
+    "c_url -u '[user]:secret' https://example.com",
+    "c_url -u 'acme:<password>' https://example.com",
     "c_url -u 'user:[your password]' https://example.com",
   ])("keeps the command %s", (text) => {
     const line = command(text);

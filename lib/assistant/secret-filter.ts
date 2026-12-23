@@ -435,6 +435,8 @@ const FILLED_IN =
 /** The user and password of `-u user:password`, also `-su…` or `--user=…`. */
 const CURL_USER =
   /\s(?:-[\d#BGIJLMNORSVZafgijklnpqsv]{0,20}u[ \t]*|--user(?:=|[ \t]+))\\?(["'][^"'`:]*["']?|[^\s"'`:]*):\\?["']?([^\s"'`\\]+)/g;
+/** A user no command would hold: `<user>` and `[user]` are cut to these. */
+const PLACEHOLDER_USER = /^["']?(?:<>|\[\]|user|username)\\?["']?$/i;
 /** What starts, quotes or ends a command; an `&amp;` ends none. */
 const COMMAND_TOKEN = /\bcurl\b|\\?["']|\\.|&#?\w{1,8};|[|;]|&&/g;
 
@@ -442,9 +444,11 @@ function hasCurlPassword(command: string): boolean {
   for (const [, user = "", password = ""] of command.matchAll(CURL_USER)) {
     // `-u 1000:1000` belongs to another command, as in `docker run`.
     if (/^["']?\d+["']?$/.test(user) && /^\d+\W*$/.test(password)) continue;
-    if (isLabel(/^([\w-]+)\W*$/.exec(password)?.[1] ?? "")) continue;
+    const word = /^([\w-]+|\[\])\W*$/.exec(password)?.[1] ?? "";
+    const placeholder = word === "[]" || isLabel(word);
+    if (placeholder && PLACEHOLDER_USER.test(user)) continue;
     // Not only references, a mask, or what ends the command.
-    if (/[^$*.,;|&)]/.test(password)) return true;
+    if (/[^$<>*.,;|&)]/.test(password)) return true;
   }
   return false;
 }
@@ -460,6 +464,8 @@ function hideShapes(lines: string[], hide: Hide): void {
     // Only `${PASS:-default}` holds a literal; `${PASS:?message}` does not.
     const text = line.slice(first).replace(FILLED_IN, (reference) => {
       if (/\bcurl\b/.test(reference)) return reference;
+      if (reference.startsWith("<")) return "<>";
+      if (reference.startsWith("[")) return "[]";
       return /^\$\{\w+:[^?]/.test(reference) && isConfigSecretValue(reference)
         ? "x"
         : "$";
@@ -634,8 +640,8 @@ function defaultLiteral(text: string): { secret: boolean; closed: boolean } {
  *
  * - The default of a `${app.password:default}`.
  * - A string that a key starts and `+` continues on the next lines.
- * - In `code`, a string after a type (`password: string = "…"`), and one on
- *   a line below its key.
+ * - In `code`, a string after a type (`password: string = "…"`) or one `(`,
+ *   and one on a line below its key.
  */
 function hideJoinedLiterals(
   lines: string[],
@@ -688,8 +694,19 @@ function hideJoinedLiterals(
     const typeEnd =
       code && !/\bcase[ \t]+$/.test(before) ? skip(TYPED, line, end) : end;
     const typed = typeEnd > end;
-    const from = typed ? typeEnd : a.at;
     const assigned = typed || /^(?::=?|=)$/.test(a.op);
+    // Not `case TOKEN:`, `ok ? token :` or `def f(token):`.
+    const entry =
+      typed ||
+      a.op !== ":" ||
+      (/(?:^|[{,])[ \t]*["'`]?$/.test(before) && line[end] !== ")");
+    let from = typed ? typeEnd : a.at;
+    let bracket = false;
+    if (code && assigned && entry && line[from] === "(") {
+      const { at } = skipComments(line, from + 1, work);
+      bracket = /["']/.test(line[at] ?? "");
+      if (bracket) from = at;
+    }
     let found: { text: string; at: number[]; first: Pieces | null } | null;
     if (/["']/.test(line[from] ?? "")) {
       if (!(strict || assigned)) return;
@@ -698,12 +715,11 @@ function hideJoinedLiterals(
       work.spend(first.text.length);
       const joined = followJoin(lines, i, first, work);
       // The code rules know a string without a type on the line of its key.
-      if (!typed && joined.at.length === 0) return;
+      if (!(typed || bracket) && joined.at.length === 0) return;
+      if (bracket && !(first.ends || first.closes)) return;
       found = { ...joined, at: [i, ...joined.at], first };
     } else {
-      // Not `case TOKEN:`, `ok ? token :` or `def f(token):`.
-      const entry = /(?:^|[{,])[ \t]*["'`]?$/.test(before) && line[end] !== ")";
-      if (!(code && assigned && (typed || a.op !== ":" || entry))) return;
+      if (!(code && assigned && entry)) return;
       found = followBelow(i, from);
     }
     const quoted = found?.first?.first ?? "";

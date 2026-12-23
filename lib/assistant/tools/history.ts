@@ -367,12 +367,14 @@ const isHiddenPath = (path: string) =>
  * The file list (from the diffstat) with each file's withheld/truncated
  * state, and the patch of the files that may be shown. A file is withheld
  * when a path of its diffstat entry or its diff section is withheld or seed
- * SQL; its patch gets the rules of every one of those paths.
+ * SQL, or when it is one of `closed`; its patch gets the rules of every one of
+ * those paths.
  */
 export function buildPatch(
   component: string,
   stat: BitbucketDiffstatEntry[],
-  diff: { text: string; truncated: boolean }
+  diff: { text: string; truncated: boolean },
+  closed: ReadonlySet<string> = new Set()
 ): { files: CommitFile[]; patch: string; withheld: number } {
   const sections = splitDiff(diff.text);
   // A path can be named twice (renamed away, then added again): the section
@@ -398,7 +400,7 @@ export function buildPatch(
       ...(entry.oldPath ? [entry.oldPath] : []),
       ...(section?.paths ?? []),
     ];
-    if (paths.some(isHiddenPath)) {
+    if (closed.has(entry.path) || paths.some(isHiddenPath)) {
       withheld++;
       return { ...file, withheld: true };
     }

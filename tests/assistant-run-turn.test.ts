@@ -22,6 +22,7 @@ import {
   toolReferencePart,
 } from "@/lib/assistant/providers";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import type { ToolContext } from "@/lib/assistant/tool-defs";
 import { instanceOrigin } from "@/lib/assistant/tools/links";
 import type { PendingTurn } from "@/lib/assistant/turn-approvals";
 import type { TurnContext } from "@/lib/assistant/turn-store";
@@ -2823,6 +2824,31 @@ describe("runTurn", () => {
       expect(sources.slice(1)).toEqual(
         expect.arrayContaining(["b1", "b2", "b3"].map(onBranch))
       );
+    });
+
+    it("labels a pinned question's own version with its environment's name", async () => {
+      const { model } = mockModel([
+        { toolCalls: [listFiles("tu_1", {})], finish: "tool-calls" },
+        { text: ["ok"], finish: "stop" },
+      ]);
+      const labels: unknown[] = [];
+      await runTurn(
+        MESSAGE_ID,
+        deps(model, {
+          ...versionDeps,
+          executeTool: async (
+            _name: string,
+            _input: unknown,
+            ctx: ToolContext
+          ) => {
+            if (ctx.mode !== "pinned") throw new Error("not pinned");
+            const own = await ctx.versions.sources({});
+            labels.push(own.ok && own.label.environment);
+            return { ok: true, data: {}, meta: {} };
+          },
+        })
+      );
+      expect(labels).toEqual(["Dev 1"]);
     });
 
     it("a pinned continuation keeps the stored versions and their count", async () => {

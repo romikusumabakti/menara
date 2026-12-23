@@ -65,6 +65,8 @@ export type VersionOptions = {
    * version. Only with `opened`.
    */
   ownEnvironmentId?: string;
+  /** Its name, for the label of the own version's sources. */
+  ownEnvironmentName?: string;
   /** The own snapshots, when they were opened (and saved) up front. */
   opened?: OpenedSources;
   /** The project's sources saved before an approval pause: they still count. */
@@ -544,7 +546,15 @@ export function projectVersions(
     if (!ownOpened) {
       await onUsed(components.map((c) => storedSource(c.source)));
     }
-    return { ok: true, value, label: labelOf(undefined, components) };
+    const environment = opts.ownEnvironmentName;
+    return {
+      ok: true,
+      value,
+      label: {
+        ...(environment && { environment }),
+        ...labelOf(undefined, components),
+      },
+    };
   }
 
   async function ownSnapshots(): Promise<VersionResult<SnapshotRef[]>> {
@@ -590,7 +600,7 @@ export function projectVersions(
     }
     const result = await read();
     return result.ok
-      ? { ...result, label: { environment: slug, ...result.label } }
+      ? { ...result, label: { ...result.label, environment: slug } }
       : result;
   }
 

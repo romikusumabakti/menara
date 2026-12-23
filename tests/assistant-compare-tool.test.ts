@@ -84,6 +84,12 @@ const ENVIRONMENTS: Record<string, AssistantSource[]> = {
   fresh: [{ ...API, ref: "release" }],
   // Its build recorded a short hash.
   short: [running(API, DEV.slice(0, 12))],
+  short2: [running(API, DEV.slice(0, 12))],
+  // Two deploy targets of one component, at two commits and at one.
+  split: [running(API, DEV), running(API, UAT)],
+  pair: [running(API, DEV), running(API, DEV.slice(0, 12))],
+  // The first target's branch head cannot be read.
+  halfread: [{ ...API, ref: "nowhere" }, running(API, UAT)],
   moved: [{ ...running(API, UAT), repoFullName: "acme/api-next" }],
 };
 
@@ -301,7 +307,38 @@ describe("compare_code: the two sides", () => {
         own
       )
     );
-    expect(data.from).toEqual({ commit: DEV, state: "deployed" });
+    expect(data.from).toEqual({
+      commit: DEV,
+      state: "deployed (the question's own version)",
+    });
+  });
+
+  it("names the pinned environment when the question knows its name", async () => {
+    const own = [running(API, DEV)];
+    const context = setup(
+      {
+        ownKind: "environment",
+        ownEnvironmentId: "dev",
+        ownEnvironmentName: "Development",
+        opened: {
+          prompt: own,
+          snaps: [{ componentKey: "api", dir: "/own", commitSha: DEV }],
+        },
+      },
+      own
+    );
+    const data = await compare({ to_environment: "twin" }, context);
+    expect(data.from).toEqual({
+      environment: "Development",
+      commit: DEV,
+      state: "deployed",
+    });
+    // Named by its slug, it keeps the slug.
+    const bySlug = await compare(
+      { from_environment: "dev", to_environment: "twin" },
+      context
+    );
+    expect(bySlug.from.environment).toBe("dev");
   });
 
   it("refuses a call that names no side, before reading anything", async () => {
@@ -351,6 +388,77 @@ describe("compare_code: the two sides", () => {
       DEV.slice(0, 12)
     );
     expect(bitbucket.getDiff).not.toHaveBeenCalled();
+  });
+
+  it("resolves the same short hash of both sides once", async () => {
+    bitbucket.getCommit.mockResolvedValue({ hash: DEV });
+    const data = await compare({
+      from_environment: "short",
+      to_environment: "short2",
+    });
+    expect(data).toMatchObject({ identical: true, to: { commit: DEV } });
+    expect(bitbucket.getCommit).toHaveBeenCalledOnce();
+  });
+
+  it("names the targets left out when a component runs at several commits", async () => {
+    // The compared commits are the same: not the same environments.
+    const same = await compare({
+      from_environment: "dev",
+      to_environment: "split",
+    });
+    expect(same).toMatchObject({
+      identical: false,
+      to: { environment: "split", commit: DEV },
+      files: [],
+      patch: "",
+    });
+    expect(same.note).toBe(
+      `to: component "api" has several deploy targets in this version. Compared: ${DEV}. Not compared: ${UAT}. The two compared commits have the same files.`
+    );
+    expect(bitbucket.getDiff).not.toHaveBeenCalled();
+
+    const differs = await compare({
+      from_environment: "split",
+      to_branch: "main",
+      component: "api",
+    });
+    expect(differs.patch).toBe(APP_DIFF);
+    expect(differs.note).toBe(
+      `from: component "api" has several deploy targets in this version. Compared: ${DEV}. Not compared: ${UAT}.`
+    );
+  });
+
+  it("says when another target could not be read", async () => {
+    const data = await compare({
+      from_environment: "uat",
+      to_environment: "halfread",
+      component: "api",
+    });
+    expect(data).toMatchObject({ identical: false, to: { commit: UAT } });
+    expect(data.note).toContain(
+      `Compared: ${UAT}. Not compared: 1 target that could not be read (branch-not-found).`
+    );
+  });
+
+  it("needs no note for several targets at one commit", async () => {
+    const data = await compare({
+      from_environment: "dev",
+      to_environment: "pair",
+    });
+    expect(data.identical).toBe(true);
+    expect(data).not.toHaveProperty("note");
+  });
+
+  it("gives every note that applies", async () => {
+    stubDiff(
+      Array.from({ length: 205 }, (_, i) => entry(`src/F${i}.java`)),
+      APP_DIFF
+    );
+    const { note } = await compare({
+      from_environment: "split",
+      to_environment: "halfread",
+    });
+    expect(note).toMatch(/^from: .* to: .* Some files .*Pass path/);
   });
 
   it("says when a side's commit is unknown and which branch head was read", async () => {
@@ -673,6 +781,53 @@ describe("compare_code: files and patch", () => {
       ]);
       expect(data.patch, status).toBe("");
     }
+  });
+
+  it("withholds added and removed files when the renames cannot all be read", async () => {
+    // 500 other files fill the unfiltered list: a rename may be past them.
+    const other = Array.from({ length: 499 }, (_, i) => entry(`f${i}`));
+    const known = entry("docs/new.txt", {
+      status: "renamed",
+      oldPath: "old/new.txt",
+    });
+    bitbucket.getDiffstat.mockImplementation(
+      async (_auth, _repo, _target, opts: { path?: string } = {}) =>
+        opts.path
+          ? [
+              entry("docs/notes.txt", { status: "added" }),
+              entry("docs/gone.txt", { status: "removed" }),
+              entry("docs/new.txt", { status: "added" }),
+              entry("docs/App.java"),
+            ]
+          : [...other, known]
+    );
+    bitbucket.getDiff.mockResolvedValue({
+      text:
+        section("docs/notes.txt", "+HOST=acme-2") +
+        section("docs/gone.txt", "-HOST=acme-3") +
+        section("docs/new.txt", "+plain") +
+        section("docs/App.java", "-int a = 1;\n+int a = 2;"),
+      truncated: false,
+    });
+    const { pinned } = setup();
+    const result = await executeTool(
+      "compare_code",
+      { ...DEV_TO_UAT, path: "api/docs" },
+      pinned
+    );
+    if (!result.ok) throw new Error(result.error);
+    const data = result.data as Compared;
+    expect(data.files.map((f) => [f.path, f.withheld])).toEqual([
+      ["api/docs/notes.txt", true],
+      ["api/docs/gone.txt", true],
+      ["api/docs/new.txt", undefined],
+      ["api/docs/App.java", undefined],
+    ]);
+    expect(data.patch).toContain("+plain");
+    expect(data.patch).toContain("+int a = 2;");
+    expect(data.patch).not.toContain("HOST");
+    expect(data.note).toMatch(/^2 added or removed files are withheld/);
+    expect(result.meta).toMatchObject({ withheld: 2 });
   });
 
   it("turns a Bitbucket failure into a short error", async () => {

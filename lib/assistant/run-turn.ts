@@ -465,7 +465,12 @@ type ResolvedSources = QuestionSources & {
 type QuestionSources = {
   question: QuestionSource;
   /** The pinned project; null for an automatic question. */
-  pinned: { id: string; key: string; environmentId?: string } | null;
+  pinned: {
+    id: string;
+    key: string;
+    environmentId?: string;
+    environmentName?: string;
+  } | null;
   sources: AssistantSource[];
   projects: ProjectEntry[];
 };
@@ -555,6 +560,7 @@ async function resolveQuestionSources(
           id: context.projectId,
           key: project.projectKey,
           environmentId: context.environmentId,
+          environmentName: context.environmentName,
         },
         sources: await deps.resolveSources(context.environmentId),
         projects,
@@ -1160,6 +1166,7 @@ async function runClaimedTurn(
                   ? "branches"
                   : "environment",
               ownEnvironmentId: resolved.pinned.environmentId,
+              ownEnvironmentName: resolved.pinned.environmentName,
               opened: { prompt: resolved.prompt, snaps: resolved.snaps },
               stored: initialSources.filter((source) => source.version),
             }

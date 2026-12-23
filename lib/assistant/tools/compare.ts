@@ -82,15 +82,48 @@ function sideOf(
   // The project's own branches: the version has no name, its component does.
   const branch =
     label.branch ?? (state === "branch head" ? source.ref : undefined);
+  const read =
+    state === "commit unknown" || state === "never deployed"
+      ? `${state}: read the head of branch "${source.ref}"`
+      : state;
   return {
     ...(label.environment && { environment: label.environment }),
     ...(branch && { branch }),
     commit,
     state:
-      state === "commit unknown" || state === "never deployed"
-        ? `${state}: read the head of branch "${source.ref}"`
-        : state,
+      label.environment || branch
+        ? read
+        : `${read} (the question's own version)`,
   };
+}
+
+/**
+ * An environment can have several deploy targets of a component, and only one
+ * is compared: names the others, unless they are at the same commit.
+ */
+function targetsNote(
+  side: "from" | "to",
+  label: VersionLabel,
+  component: string,
+  compared: string
+): string | undefined {
+  const targets = label.components.filter((c) => c.component === component);
+  // A build may have recorded a short hash of the compared commit.
+  const others = new Set(
+    targets.flatMap(({ commit }) =>
+      commit && !compared.startsWith(commit) ? [commit] : []
+    )
+  );
+  const unread = targets.filter((c) => c.commit === null);
+  if (others.size === 0 && unread.length === 0) return;
+  const left = [...others];
+  if (unread.length > 0) {
+    const reasons = new Set(unread.map((c) => c.unavailable ?? c.state));
+    left.push(
+      `${unread.length} target${unread.length > 1 ? "s" : ""} that could not be read (${[...reasons].join(", ")})`
+    );
+  }
+  return `${side}: component "${component}" has several deploy targets in this version. Compared: ${compared}. Not compared: ${left.join(", ")}.`;
 }
 
 /** A build may have recorded a short hash. */
@@ -104,33 +137,40 @@ const fullHash = async (
 /**
  * The changed files under `path`. Filtered by a path, a rename is only an
  * added or a removed file: its other name, which may be a withheld one, is
- * looked up in the unfiltered list.
+ * looked up in the unfiltered list. When that list is cut at its limit, a file
+ * whose other name was not found may still have one: it is `unchecked`.
  */
 async function changedFiles(
   auth: BitbucketAuth,
   repo: string,
   target: { from: string; to: string },
   path: string | undefined
-): Promise<BitbucketDiffstatEntry[]> {
-  if (!path) return getDiffstat(auth, repo, target, {});
-  const stat = await getDiffstat(auth, repo, target, { path });
-  if (!stat.some((e) => e.status === "added" || e.status === "removed")) {
-    return stat;
-  }
+): Promise<{ stat: BitbucketDiffstatEntry[]; unchecked: Set<string> }> {
+  const unchecked = new Set<string>();
+  const stat = await getDiffstat(auth, repo, target, path ? { path } : {});
+  const halfRename = (e: BitbucketDiffstatEntry) =>
+    !e.oldPath && (e.status === "added" || e.status === "removed");
+  if (!path || !stat.some(halfRename)) return { stat, unchecked };
+  const all = await getDiffstat(auth, repo, target);
   const otherName = new Map<string, string>();
-  for (const { path: to, oldPath } of await getDiffstat(auth, repo, target)) {
+  for (const { path: to, oldPath } of all) {
     if (!oldPath) continue;
     otherName.set(to, oldPath);
     otherName.set(oldPath, to);
   }
-  return stat.map((entry) => {
-    const oldPath = entry.oldPath ?? otherName.get(entry.path);
-    return oldPath ? { ...entry, oldPath } : entry;
+  const named = stat.map((entry) => {
+    if (!halfRename(entry)) return entry;
+    // The other name: for a removed file that is the new one, not the old.
+    const oldPath = otherName.get(entry.path);
+    if (oldPath) return { ...entry, oldPath };
+    if (all.length >= MAX_DIFFSTAT_FILES) unchecked.add(entry.path);
+    return entry;
   });
+  return { stat: named, unchecked };
 }
 
-/** What the result leaves out, if anything, for the model to act on. */
-function noteOf(
+/** What the file list or the patch leaves out, for the model to act on. */
+function filesNote(
   found: number,
   files: CommitFile[],
   path: string | undefined
@@ -196,66 +236,89 @@ export async function compareCodeTool(
     );
   }
 
+  const targetNotes = (commits: { from: string; to: string }) =>
+    [
+      targetsNote("from", from.label, component, commits.from),
+      targetsNote("to", to.label, component, commits.to),
+    ].filter((note) => note !== undefined);
+  /** `same`: the compared commits hold the same files. */
   const result = (
     commits: { from: string; to: string },
-    changes: Pick<Comparison, "files" | "omittedFiles" | "note" | "patch"> & {
-      identical: boolean;
+    changes: Pick<Comparison, "files" | "omittedFiles" | "patch"> & {
+      same: boolean;
+      notes: string[];
       withheld: number;
     }
   ): ToolResult<Comparison> => {
-    const { withheld, identical, ...rest } = changes;
+    const { withheld, same, notes: fileNotes, ...rest } = changes;
+    const partial = targetNotes(commits);
+    const notes = [
+      ...partial,
+      ...(same && partial.length > 0
+        ? ["The two compared commits have the same files."]
+        : []),
+      ...fileNotes,
+    ];
     return {
       ok: true,
       data: {
         component,
         from: sideOf(from.label, fromSource, commits.from),
         to: sideOf(to.label, toSource, commits.to),
-        identical,
+        // Never of a version of which only a part was compared.
+        identical: same && partial.length === 0,
         ...rest,
+        ...(notes.length > 0 && { note: notes.join(" ") }),
       },
       meta: { component, ...commits, withheld },
     };
   };
-  const same = (commit: string) =>
+  const sameCommit = (commit: string) =>
     result(
       { from: commit, to: commit },
-      { identical: true, files: [], patch: "", withheld: 0 }
+      { same: true, files: [], patch: "", notes: [], withheld: 0 }
     );
 
   // `sources` returns only components read at a commit.
   const fromCommit = fromSource.commitSha ?? fromSource.ref;
   const toCommit = toSource.commitSha ?? toSource.ref;
   if (fromCommit === toCommit && FULL_HASH.test(toCommit)) {
-    return same(toCommit);
+    return sameCommit(toCommit);
   }
   return withAuth(
     toSource,
     `Comparison of ${component}`,
     { component },
     async (auth) => {
+      const resolving = fullHash(auth, repo, fromCommit);
       const [fromHash, toHash] = await Promise.all([
-        fullHash(auth, repo, fromCommit),
-        fullHash(auth, repo, toCommit),
+        resolving,
+        fromCommit === toCommit ? resolving : fullHash(auth, repo, toCommit),
       ]);
-      if (fromHash === toHash) return same(toHash);
+      if (fromHash === toHash) return sameCommit(toHash);
       const target = { from: fromHash, to: toHash };
-      const [stat, diff] = await Promise.all([
+      const [{ stat, unchecked }, diff] = await Promise.all([
         changedFiles(auth, repo, target, path),
         getDiff(auth, repo, target, path ? { path } : {}),
       ]);
       const { files, patch, withheld } = buildPatch(
         component,
         stat.slice(0, MAX_COMMIT_FILES),
-        diff
+        diff,
+        unchecked
       );
       const omittedFiles = stat.length - files.length;
-      const note = noteOf(stat.length, files, path);
+      const notes = [
+        unchecked.size > 0 &&
+          `${unchecked.size} added or removed file${unchecked.size > 1 ? "s are" : " is"} withheld: the whole comparison has at least ${MAX_DIFFSTAT_FILES} changed files, too many to check whether a file was renamed from or to a path that may hold secrets.`,
+        filesNote(stat.length, files, path),
+      ].filter((note) => typeof note === "string");
       return result(target, {
         // Two commits can hold the same files; an unknown path has none.
-        identical: stat.length === 0 && !path,
+        same: stat.length === 0 && !path,
         files,
         ...(omittedFiles > 0 && { omittedFiles }),
-        ...(note && { note }),
+        notes,
         patch,
         withheld,
       });

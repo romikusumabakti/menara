@@ -471,14 +471,19 @@ function keyColumnOf(line: string): number {
 }
 
 /**
- * Where an open tag ends: at its `>`, or at a `<`, which starts another tag.
- * -1 when it goes on below. Quotes may hold a `>`, but in XML never a `<`.
+ * Where an open tag ends: at its `>`, or at a `<`, which starts another tag;
+ * -1 when it goes on below. Neither counts in quotes, but a quote that stays
+ * `open` on this line may be a stray one: a `>` after it ends the tag.
  */
-function tagEnd(text: string): number {
-  for (const m of text.matchAll(/"[^"<]*"|'[^'<]*'|[<>]/g)) {
-    if (m[0] === ">" || m[0] === "<") return m.index;
+function tagEnd(text: string): { end: number; open: string } {
+  for (const m of text.matchAll(/"[^"]*"|'[^']*'|["'<>]/g)) {
+    if (/^[<>]/.test(m[0])) return { end: m.index, open: "" };
+    if (m[0].length === 1) {
+      const end = text.indexOf(">", m.index);
+      return { end, open: end < 0 ? m[0] : "" };
+    }
   }
-  return -1;
+  return { end: -1, open: "" };
 }
 
 /** A value without its quotes, or without its trailing comment and comma. */
@@ -572,6 +577,7 @@ class SplitValues {
   /** What a line is as a child of a key, once it was asked for. */
   private readonly children = new Map<number, ChildKind>();
   private readonly entriesDone = new Set<number>();
+  private readonly valuesDone = new Set<number>();
 
   constructor(
     path: string,
@@ -666,7 +672,7 @@ class SplitValues {
     }
     const plain = value.startsWith("#") ? "" : bareValue(value);
     if (BLOCK_SCALAR.test(plain)) this.followBlock(i);
-    else if (/^[[{]?$/.test(plain)) this.followChildren(i, plain);
+    else if (/^[[{\s]*$/.test(plain)) this.followChildren(i, plain);
     else if (this.yaml && op === ":" && !/^[[{]/.test(plain)) {
       this.followPlain(i);
     }
@@ -756,7 +762,7 @@ class SplitValues {
     let kind: ChildKind = "other";
     if (entry) {
       if (VALUE_WORD.test(entry[1] ?? "")) kind = "value";
-    } else if (/^[[{]\s*$/.test(text)) {
+    } else if (/^[[{][[{\s]*$/.test(text)) {
       kind = "brace";
     } else if (!(/^[[\]{}<#]/.test(text) || QUOTED_PROSE.test(text))) {
       if (isConfigSecretValue(bareValue(text))) kind = "secret";
@@ -852,6 +858,8 @@ class SplitValues {
   private hideValueElement(i: number): boolean {
     const m = VALUE_ELEMENT.exec(this.look(i));
     if (!m) return false;
+    if (this.valuesDone.has(i)) return true;
+    this.valuesDone.add(i);
     this.followContent(i, m.index + m[0].length, m[1] ?? "");
     return true;
   }
@@ -879,21 +887,29 @@ class SplitValues {
   /** Hides `value` attributes from `at` in an open tag on, then its content. */
   private followTag(i: number, at: number, tag: string): void {
     const limit = Math.min(this.lines.length, i + MAX_VALUE_LINES);
+    let quote = "";
     for (let j = i; j < limit; j++) {
-      const from = j === i ? at : 0;
       const line = this.line(j);
       if (line.length > MAX_MATCHED_LINE) return;
+      // Past the end of a quoted value that started above.
+      const from = j === i ? at : quote ? line.indexOf(quote) + 1 : 0;
       const rest = line.slice(from);
-      const end = tagEnd(rest);
-      const attributes = end < 0 ? rest : rest.slice(0, end);
+      const { end, open } = tagEnd(rest);
+      const attributes = line.slice(
+        j === i ? at : 0,
+        end < 0 ? line.length : from + end
+      );
       this.work.spend(attributes.length);
       if (hasLiteral(VALUE_ON_LINE, attributes, isConfigSecretValue)) {
         this.hide(j);
       }
-      if (end < 0) continue;
-      if (rest[end] === ">" && rest[end - 1] !== "/")
-        this.followContent(j, from + end + 1, tag);
-      return;
+      if (end >= 0) {
+        if (rest[end] === ">" && rest[end - 1] !== "/") {
+          this.followContent(j, from + end + 1, tag);
+        }
+        return;
+      }
+      quote = open;
     }
   }
 
@@ -907,13 +923,15 @@ class SplitValues {
     // Never closed: a patch that ends inside the element, or a placeholder.
     const closed = end < limit;
     if (!closed) end = this.prose ? (this.nexts[i] ?? i) : limit - 1;
+    let onlyChildren = false;
     for (let j = i; j <= end && j < this.lines.length; j++) {
       const text = textOf(j).trim();
       const cdata = text.startsWith("<![CDATA[");
-      if (text.startsWith("<") && !cdata) {
-        if (!closed) return;
-        // Only a `<value>` child holds the secret, not a `<description>`.
-        if (j > i) this.hideValueElement(j);
+      if (onlyChildren || (text.startsWith("<") && !cdata)) {
+        // Only a `<value>` child holds the secret, not a `<description>`, and
+        // text after the first child of an open element may be anything.
+        this.hideValueElement(j);
+        if (!(closed || text.startsWith("<!--"))) onlyChildren = true;
         continue;
       }
       const cut = text.indexOf("</");
@@ -1085,7 +1103,7 @@ function hasRandomWord(line: string): boolean {
 /** Credentials that no name announces: a scheme, an address, an option. */
 const SHAPES: readonly RegExp[] = [
   /\b(?:Bearer|Basic)[ \t]+(?=[A-Za-z._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{8,}/i,
-  /:\/\/:(?![${<])[^\s@/]{2,200}@/,
+  /:\/\/:(?![${<]|\d{1,5}\/)[^\s@]{2,200}@/,
   /:\/\/[^\s:/@"'<>]{1,100}:(?![${<]|\d{1,5}\/)[^\s@"'<>]{2,200}@/,
   /:thin:[\w$]{1,64}\/(?![${<])[^\s@/]{1,200}@/i,
   /\bidentified\s+by\s+["'][^"']/i,

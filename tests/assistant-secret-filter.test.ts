@@ -424,6 +424,43 @@ function filtered(path: string, lines: string[]): string[] | "withheld" {
 const hiding = (lines: string[], hidden: number[]) =>
   lines.map((line, i) => (hidden.includes(i) ? REDACTED_LINE : line));
 
+const HIT = "password: zz9zz9zz9";
+
+/**
+ * The lines at `hidden` must be hidden wherever the text turns up: next to
+ * another credential, in a patch that adds it all, and in one that changes
+ * only them. A clean file is checked by the caller, or not at all for what
+ * only the strict pass finds.
+ */
+function expectHiddenEverywhere(
+  path: string,
+  lines: string[],
+  hidden: number[]
+): void {
+  const shown = (text: string[], at: number[]) =>
+    at.filter((i) => !text[i]?.endsWith(REDACTED_LINE));
+  const patched = (patch: string[]) =>
+    filterPatch(path, ["@@ -1,9 +1,9 @@", ...patch].join("\n"))
+      .text.split("\n")
+      .slice(1);
+
+  const hit = filtered(path, [HIT, ...lines]).slice(1);
+  expect(shown(hit as string[], hidden), "next to a hit").toEqual([]);
+
+  const added = patched(lines.map((line) => `+${line}`));
+  expect(shown(added, hidden), "added patch").toEqual([]);
+
+  const changed: string[] = [];
+  const changedAt: number[] = [];
+  lines.forEach((line, i) => {
+    if (hidden.includes(i)) {
+      changedAt.push(changed.length, changed.length + 1);
+      changed.push(`-${line.replace("hunter2", "hunter9")}`, `+${line}`);
+    } else changed.push(` ${line}`);
+  });
+  expect(shown(patched(changed), changedAt), "changed patch").toEqual([]);
+}
+
 // Assembled at run time, so that no scanner reads them as real tokens.
 const RANDOM_40 = ["q7RtZ2mK9xWb", "4LpV8sHd3NcY", "6JgF1aTe5UoQ", "0iXr"].join(
   ""
@@ -545,6 +582,7 @@ describe("filterFile: credential lines per format", () => {
     expect(filtered(path, lines)).toEqual(hiding(lines, hidden));
     const result = filterFile(path, lines.join("\n"));
     expect(result).toMatchObject({ redacted: hidden.length });
+    expectHiddenEverywhere(path, lines, hidden);
   });
 
   it("keeps a clean file byte for byte", () => {
@@ -1029,8 +1067,101 @@ describe("filterFile: values on another line than their key", () => {
       ["<password>", "  hunter2", "</password>", "<port>1</port>"],
       [1],
     ],
+    [
+      "XML value child, parent closed far below",
+      "a.xml",
+      [
+        '<property name="password">',
+        "  <value>hunter2</value>",
+        ...Array.from({ length: 55 }, () => "  <!-- a -->"),
+        "</property>",
+      ],
+      [1],
+    ],
   ])("%s", (_name, path, lines, hidden) => {
     expect(filtered(path, lines)).toEqual(hiding(lines, hidden));
+    expectHiddenEverywhere(path, lines, hidden);
+  });
+
+  // Every form a review or a comparison with an earlier version found: the
+  // lines with `hunter2` are hidden, also when a patch ends right after them.
+  it.each([
+    ["a.yml", "token: |\n      # c\n  hunter2x"],
+    ["a.yml", "password: >- # password: secret\n  hunter2"],
+    ["a.yml", "password:\t# token\n  hunter2"],
+    ["a.yml", "password: # secret\n  - hunter2"],
+    ["a.yml", "password: &pw # the password\n  hunter2"],
+    ["a.yml", "password: !!str | # the password\n  hunter2"],
+    ["a.yml", "password: hun # the password\n  hunter2"],
+    ["a.yml", 'password: "hun # the password\n  hunter2"'],
+    ["a.yml", "password: # a # the token: b\n  hunter2"],
+    ["a.yml", "- name: DB_PASSWORD # the password name\n  value: hunter2"],
+    ["a.yml", "- name: DB_PASSWORD\n  # c\n  value: hunter2"],
+    ["a.yml", "- name: DB_PASSWORD\n  value: # the token\n    hunter2"],
+    ["a.yml", "- name: DB_PASSWORD\n  default: hunter2"],
+    [
+      "a.json",
+      '[{\n "ParameterKey": "DbPassword",\n "ParameterValue": "hunter2"\n}]',
+    ],
+    [
+      "a.json",
+      '{"env":[\n{"name":"A","value":"b"},\n{"name":"DB_PASSWORD",\n"value":"hunter2"}]}',
+    ],
+    ["a.json", '{ "password": [\n  {\n   "value": "hunter2"\n  }\n] }'],
+    ["a.json", '{ "password": [ {\n   "value": "hunter2"\n} ] }'],
+    ["a.json", '{ "password": [ [\n   "hunter2"\n] ] }'],
+    [
+      "web.xml",
+      "<env-entry-name>db.password</env-entry-name>\n<env-entry-type>java.lang.String</env-entry-type>\n<env-entry-value>hunter2</env-entry-value>",
+    ],
+    [
+      "a.xml",
+      "<name>db.password</name>\n<description>the password</description>\n<value>hunter2</value>",
+    ],
+    ["a.xml", "<name>password</name>\n<value>\n hunter2\n</value>"],
+    ["a.xml", "<id>password</id>\n<value>hunter2</value>"],
+    ["web.config", '<add key="DbPassword" value="hunter2"/>'],
+    ["a.xml", '<property name="password"><value>hunter2</value></property>'],
+    ["a.xml", '<property name="password"><value>\n  hunter2\n</value>'],
+    [
+      "a.xml",
+      '<bean><property\n name="password">\n<value>hunter2</value>\n</property></bean>',
+    ],
+    [
+      "a.xml",
+      '<property name="password">\n  <value><![CDATA[hunter2]]></value>\n</property>',
+    ],
+    [
+      "a.xml",
+      '<property name="password">\n  <!-- c -->\n  <value>hunter2</value>\n</property>',
+    ],
+    [
+      "a.xml",
+      '<entry key="password">\n  <value>\n    hunter2\n  </value>\n</entry>',
+    ],
+    ["a.xml", '<add key="password" note="a<b"\n  value="hunter2"/>'],
+    ["a.xml", '<add key="password" note="a<b\n  c"\n  value="hunter2"/>'],
+    ["a.jsp", '<param name="password" title="<%=t%>"\n  value="hunter2"/>'],
+    ["a.xml", "<password>\n\n\n  hunter2"],
+    ["a.xml", "<password>\n  hunter2\n</db:password>"],
+    ["a.xml", "<password>\n  <!-- c -->\n  hunter2\n</password>"],
+    ["a.md", "<password>\n one\n hunter2\n</PASSWORD>"],
+    ["a.yml", "x-uri: https://acme:hunter2@example.com"],
+    ["a.yml", "token-uri: https://example.com/cb?access_token=hunter2x"],
+    ["notes.txt", `${BEGIN_KEY}\nhunter2\n${END_KEY}`],
+  ])("%s: %j", (path, text) => {
+    const lines = text.split("\n");
+    const hidden = lines.flatMap((line, i) =>
+      line.includes("hunter2") ? [i] : []
+    );
+    expect(filterFile(path, text)).not.toMatchObject({
+      text: expect.stringContaining("hunter2"),
+    });
+    expectHiddenEverywhere(path, lines, hidden);
+    // A closing tag in another case or namespace is what the cut would lose.
+    if (path.endsWith(".md")) return;
+    const last = hidden.at(-1) ?? 0;
+    expectHiddenEverywhere(path, lines.slice(0, last + 1), hidden);
   });
 
   it("does not apply to code files", () => {
@@ -1056,6 +1187,10 @@ describe("filterFile: strict pass", () => {
     ["a.yml", "auth-uri: https://acme:hunter2@example.com"],
     ["a.yml", "auth-url: ldap://acme:hun/ter2@example.com"],
     ["a.yml", "auth-host: acme:hunter2@example.com"],
+    ["a.yml", "cache: redis://:hun/ter2x@example.com"],
+    ["a.yml", "cache: redis://:ab/hun/ter2x@example.com/0"],
+    ["a.yml", "cache: redis://acme:hun/ter2x@example.com"],
+    ["a.yml", "token-host: redis://:hunter2@example.com"],
     ["a.conf", "smtp_pass abcdefg1"],
     ["a.md", "**Password:** hunter2"],
     ["a.md", "| Password | hunter2 |"],
@@ -1076,6 +1211,7 @@ describe("filterFile: strict pass", () => {
       REDACTED_LINE,
       "z",
     ]);
+    expectHiddenEverywhere(path, [line], [0]);
   });
 
   it.each([
@@ -1114,12 +1250,18 @@ describe("filterFile: strict pass", () => {
     ["pom.xml", "<auth.version>2.5.1.RELEASE</auth.version>"],
     ["build.gradle", "implementation 'com.auth0:java-jwt:4.4.0'"],
     ["nginx.conf", "fastcgi_pass php8:9000;"],
+    ["nginx.conf", "uwsgi_pass php8:9000;"],
+    ["a.yml", "auth-type: oauth2"],
+    ["a.yml", "url: redis://:8080/path@v2"],
     ["a.sql", "  password varchar(255) NOT NULL,"],
+    ["a.sql", "  password VARCHAR2(255),"],
     ["a.md", "| password | string | yes |"],
     ["a.md", "The password is sent by email."],
     ["a.sh", "docker run -u 1000:1000 acme"],
   ])("%s keeps %s next to another credential", (path, line) => {
     expect(filtered(path, [TRIGGER, line])).toEqual([REDACTED_LINE, line]);
+    const patch = `@@ -1 +1 @@\n+${line}`;
+    expect(filterPatch(path, patch).text).toBe(patch);
   });
 
   it("hides strict keys whose value is on another line", () => {
@@ -1228,9 +1370,13 @@ describe("filterFile: files that stay closed", () => {
     ["a.yml", nested("token:", 2500)],
     ["a.yml", nested("token: a", 2500)],
     ["a.yml", `${nested("token:", 1000)}${"\n".repeat(500_000)}`],
-    ...["<password ", "<password=", "<token a=1 ", '<password "'].map(
-      (tag): [string, string] => ["a.xml", `${tag.repeat(1900)}\n`.repeat(100)]
-    ),
+    ...[
+      ...["<password ", "<password=", "<token a=1 ", '<password "'],
+      ...['<password a="', "<password a='<token b=\"", "<value>\n"],
+    ].map((tag): [string, string] => [
+      "a.xml",
+      `${tag.repeat(1900)}\n`.repeat(100),
+    ]),
   ])(
     "reads long continuations in %s once (%#)",
     (path, text) => {
@@ -1297,17 +1443,6 @@ describe("filterPatch", () => {
 
   it("follows each side of the diff on its own", () => {
     patch(
-      "a.yml",
-      [
-        "@@ -1,3 +1,3 @@",
-        " password: |",
-        "-  hunter2",
-        "+  hunter3",
-        " port: 1",
-      ],
-      [2, 3]
-    );
-    patch(
       "a.txt",
       [
         "@@ -1,4 +1,4 @@",
@@ -1340,27 +1475,6 @@ describe("filterPatch", () => {
     );
     expect(text).toBe(`@@ -9,2 +9,2 @@ ${REDACTED_LINE}\n a=1\n+b=2`);
     expect(redacted).toBe(1);
-  });
-
-  it("runs the strict pass without another credential", () => {
-    patch(
-      "a.yml",
-      ["@@ -1,2 +1,2 @@", "+passphrase: correcthorse", `+a: ${RANDOM_40}`],
-      [1, 2]
-    );
-  });
-
-  it("hides a Spring property split over lines", () => {
-    patch(
-      "a.xml",
-      [
-        "@@ -1,3 +1,3 @@",
-        ' <property name="password"',
-        '+  value="hunter2hunter2"/>',
-        " <a/>",
-      ],
-      [2]
-    );
   });
 
   it("matches code paths with the config rules, without the strict pass", () => {

@@ -191,6 +191,7 @@ export type ShownMessage = Omit<ConversationMessage, "parts"> & {
 export function MessageView({
   message,
   projectBranches = false,
+  ownEnvironment = null,
   isLast = false,
   onRetry,
   retryDisabled = false,
@@ -205,6 +206,8 @@ export function MessageView({
   conversationId?: string;
   /** An answer to a question about project branches (not an environment). */
   projectBranches?: boolean;
+  /** The environment the answered question asked about, if any. */
+  ownEnvironment?: string | null;
   /** The thread's last message: its actions stay visible. */
   isLast?: boolean;
   /** Asks the assistant again; offered on the last answer only. */
@@ -418,6 +421,7 @@ export function MessageView({
           sources={message.sources}
           toolCalls={message.toolCalls}
           projectBranches={projectBranches}
+          ownEnvironment={ownEnvironment}
         />
       )}
       {!pending && (

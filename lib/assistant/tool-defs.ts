@@ -75,6 +75,7 @@ import { readUploadTool } from "./tools/uploads";
 import { MAX_UPLOAD_TEXT_CHARS } from "./upload-types";
 import {
   componentUnavailable,
+  MAX_VERSIONS,
   namesVersion,
   type ProjectVersions,
   type VersionInput,
@@ -687,10 +688,39 @@ export function strictTools(
 }
 
 const line = z.number().int().min(1).nullish();
-const version = {
-  environment: z.string().nullish(),
-  branch: z.string().nullish(),
-};
+
+/**
+ * The inputs that name a version, as MCP clients see them (the model gets
+ * versionInput and sideInput): `lead` starts both descriptions, `rule` ends
+ * them.
+ */
+const versionFields = (lead: string, rule: string) => ({
+  environment: z
+    .string()
+    .nullish()
+    .describe(
+      `${lead}Slug of an environment of the same project, from list_environments (the "uat" of "ACME/uat"; the whole reference works too), at the commits it runs. ${rule}`
+    ),
+  branch: z
+    .string()
+    .nullish()
+    .describe(
+      `${lead}Exact name of a branch in the project's component repositories, at its head. ${rule}`
+    ),
+});
+const VERSION_RULE =
+  "Optional: leave both out for the project's own branches; a call with both environment and branch is refused.";
+const version = versionFields(
+  "",
+  `${VERSION_RULE} The limit of at most ${MAX_VERSIONS} versions of a project's code applies to each call, not across calls.`
+);
+const sideFields = (side: "from" | "to") =>
+  versionFields(
+    `The "${side}" side. `,
+    `Leave both out for the project's own branches (one side at most); a call with both ${side}_environment and ${side}_branch is refused.`
+  );
+const fromSide = sideFields("from");
+const toSide = sideFields("to");
 
 /**
  * executeTool's own validation, independent of the schemas the model sees
@@ -726,7 +756,8 @@ const INPUTS = {
     component: z.string().nullish(),
     path: z.string().nullish(),
     limit: z.number().int().min(1).nullish(),
-    ...version,
+    // Opens no snapshot, so the limit of versions does not apply.
+    ...versionFields("", VERSION_RULE),
   }),
   get_commit: z.strictObject({
     component: z.string().nullish(),
@@ -734,10 +765,10 @@ const INPUTS = {
   }),
   compare_code: z.strictObject({
     component: z.string().nullish(),
-    from_environment: z.string().nullish(),
-    from_branch: z.string().nullish(),
-    to_environment: z.string().nullish(),
-    to_branch: z.string().nullish(),
+    from_environment: fromSide.environment,
+    from_branch: fromSide.branch,
+    to_environment: toSide.environment,
+    to_branch: toSide.branch,
     path: z.string().nullish(),
   }),
   // The stored shapes: the limits and trimming are checked here, not in the

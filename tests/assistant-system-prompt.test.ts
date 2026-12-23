@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { REDACTED_LINE } from "@/lib/assistant/secret-filter";
 import {
   AUTO_NOTE_PROJECT_LIMIT,
   aboutInstance,
@@ -9,6 +10,7 @@ import {
   ROLE_LINES,
   type SystemPromptContext,
 } from "@/lib/assistant/system-prompt";
+import { MAX_VERSIONS } from "@/lib/assistant/versions";
 import { MENARA_VERSION } from "@/lib/version";
 
 const APP_NAME = "Menara";
@@ -102,6 +104,57 @@ describe("buildSystemPrompt", () => {
     expect(text).toContain("# Context of this question");
     expect(text).toContain('"(Context: …)"');
     expect(text).toContain("list_projects");
+  });
+
+  it("explains hidden lines apart from withheld files, and forbids guessing either", () => {
+    const text = buildSystemPrompt(ctx());
+    const section = text.slice(
+      text.indexOf("# Hidden and withheld content"),
+      text.indexOf("# Tools")
+    );
+    expect(section).toContain(`"${REDACTED_LINE}"`);
+    expect(section).toMatch(/^- A hidden line: .*the rest of the file/m);
+    expect(section).toMatch(/^- A withheld file: .*cannot be read at all/m);
+    expect(section).toContain("not missing");
+    expect(section).toContain(
+      "Never try to reveal, reconstruct or guess what a hidden line or a withheld file holds, and never request that the user paste it."
+    );
+    // Configuration with a password is no longer withheld whole.
+    expect(text).not.toContain("configuration with passwords");
+  });
+
+  it("says how to read another version, and to name it", () => {
+    const tools = buildSystemPrompt(ctx()).split("# Tools\n")[1] ?? "";
+    const line = tools.split("\n").find((l) => l.includes("another version"));
+    for (const tool of [
+      "list_files",
+      "search_code",
+      "read_file",
+      "list_commits",
+    ]) {
+      expect(line, tool).toContain(tool);
+    }
+    expect(line).toContain("never both");
+    expect(line).toContain(`up to ${MAX_VERSIONS} versions per project`);
+    expect(line).toContain("(environment or branch, and commit)");
+  });
+
+  it("names compare_code, how to find it, and what it leaves out", () => {
+    const line = buildSystemPrompt(ctx())
+      .split("\n")
+      .find((l) => l.startsWith("- compare_code"));
+    expect(line).toContain("why two environments behave differently");
+    expect(line).toContain("find_actions");
+    expect(line).toContain("pass that on");
+    expect(line).toContain("do not conclude that the versions match or differ");
+  });
+
+  it("says variable values cannot be compared, and where to look", () => {
+    const line = buildSystemPrompt(ctx())
+      .split("\n")
+      .find((l) => l.includes("list_variables"));
+    expect(line).toContain("cannot be read or compared");
+    expect(line).toContain("Variables page");
   });
 
   it("has a short Menara data section: read-only, and honest about unknown or unchecked status", () => {

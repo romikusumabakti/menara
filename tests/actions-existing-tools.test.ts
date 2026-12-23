@@ -598,7 +598,10 @@ describe("the existing agent tools as actions", () => {
       };
       if (VERSION_TOOLS.has(name)) {
         // Optional, so a client that does not know them is not affected.
-        const optional = { type: ["string", "null"] };
+        const optional = {
+          type: ["string", "null"],
+          description: expect.stringMatching(/\S/),
+        };
         for (const added of ["environment", "branch"]) {
           expect(schema.properties?.[added], `${name}.${added}`).toEqual(
             optional
@@ -607,6 +610,41 @@ describe("the existing agent tools as actions", () => {
         }
       }
       expect(schema, name).toEqual(tool.inputSchema);
+    }
+  });
+
+  it("tells MCP clients what the version inputs accept", () => {
+    const describe = (tool: string, input: string) => {
+      const { properties } = jsonSchemaOf(actionFor(tool).input) as {
+        properties: Record<string, { description?: string }>;
+      };
+      return properties[input]?.description ?? "";
+    };
+    for (const tool of VERSION_TOOLS) {
+      expect(describe(tool, "environment"), tool).toContain(
+        "list_environments"
+      );
+      expect(describe(tool, "branch"), tool).toContain("Exact name");
+      for (const input of ["environment", "branch"]) {
+        const text = describe(tool, input);
+        expect(text, tool).toContain(
+          "a call with both environment and branch is refused"
+        );
+        // Only the tools that open a snapshot count versions.
+        expect(text.includes("at most 4 versions"), tool).toBe(
+          tool !== "list_commits"
+        );
+        expect(text.includes("each call"), tool).toBe(tool !== "list_commits");
+      }
+    }
+    for (const side of ["from", "to"]) {
+      for (const kind of ["environment", "branch"]) {
+        const text = describe("compare_code", `${side}_${kind}`);
+        expect(text).toContain(`"${side}" side`);
+        expect(text).toContain(
+          `a call with both ${side}_environment and ${side}_branch is refused`
+        );
+      }
     }
   });
 

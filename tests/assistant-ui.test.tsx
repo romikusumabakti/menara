@@ -888,6 +888,207 @@ describe("sources", () => {
     expect(text()).not.toContain("never deployed");
   });
 
+  describe("versions", () => {
+    const read = {
+      ...source,
+      commitSha: "0123456789abcdef",
+      deployed: false,
+      deployedAt: null,
+    };
+    const release = {
+      ...read,
+      ref: "release/a",
+      commitSha: "aaaaaaa111111111",
+      version: { kind: "branch" as const, name: "release/a" },
+    };
+    const uat = {
+      ...read,
+      ref: "bbbbbbb222222222",
+      commitSha: "bbbbbbb222222222",
+      deployed: true,
+      deployedAt: "2026-11-16T03:00:00Z",
+      version: { kind: "environment" as const, slug: "uat", name: "ACME UAT" },
+    };
+    /** The rows of the Code list, each its [source, state] line. */
+    const rows = async (
+      sources: React.ComponentProps<typeof MessageSources>["sources"],
+      props: Partial<React.ComponentProps<typeof MessageSources>> = {}
+    ) => {
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      await render(
+        <MessageSources sources={sources} toolCalls={[]} {...props} />
+      );
+      await act(async () => button(t.sources)?.click());
+      // React reports duplicate keys with console.error.
+      expect(errors.mock.calls).toEqual([]);
+      errors.mockRestore();
+      return [...document.querySelectorAll("li")].map((li) =>
+        [...li.children].map((line) => line.textContent)
+      );
+    };
+
+    it("names the environment or branch of each version of one component", async () => {
+      expect(
+        await rows([read, uat, release], { projectBranches: true })
+      ).toEqual([
+        [
+          "acme/membership @ 0123456",
+          t.sourceBranchHead.replace("{ref}", "kestrel/development"),
+        ],
+        [
+          "acme/membership @ bbbbbbb",
+          expect.stringMatching(/^ACME UAT · deployed .*2026/),
+        ],
+        [
+          "acme/membership @ aaaaaaa",
+          `release/a · ${t.sourceVersionBranchHead}`,
+        ],
+      ]);
+    });
+
+    it("shows a branch as neutral, never as not deployed, in an environment's answer too", async () => {
+      const [row] = await rows([release]);
+      expect(row?.[1]).toBe(`release/a · ${t.sourceVersionBranchHead}`);
+      expect(text()).not.toContain("never deployed");
+      expect(document.querySelector("li .text-amber-600")).toBeNull();
+    });
+
+    it("warns when an environment's running commit is not what was read", async () => {
+      // The head of the source branch was read, so the commit is known.
+      const unknown = { ...uat, ref: "main", commitSha: read.commitSha };
+      const never = { ...unknown, deployed: false, deployedAt: null };
+      const states = (
+        await rows([unknown, { ...never, componentKey: "portal" }], {
+          projectBranches: true,
+        })
+      ).map((row) => row[1]);
+      expect(states).toEqual([
+        `ACME UAT · ${t.sourceUnknownCommit.replace("{ref}", "main")}`,
+        `ACME UAT · ${t.sourceNotDeployed.replace("{ref}", "main")}`,
+      ]);
+      expect(document.querySelectorAll("li .text-amber-600")).toHaveLength(2);
+    });
+
+    it("says so when a named version could not be read", async () => {
+      const [environment, branch] = await rows([
+        { ...uat, commitSha: null },
+        { ...release, commitSha: null },
+      ]);
+      expect(environment?.[1]).toBe(`ACME UAT · ${t.sourceUnread}`);
+      expect(branch?.[1]).toBe(`release/a · ${t.sourceUnread}`);
+    });
+
+    it("keeps every entry of one version: a moved branch, targets on one or several commits", async () => {
+      const sources = [
+        release,
+        { ...release, commitSha: "ccccccc333333333" },
+        uat,
+        { ...uat, ref: "ddddddd4", commitSha: "ddddddd4" },
+        // The own entries are stored per deploy target, also when equal.
+        read,
+        read,
+        // The same component key in another project.
+        { ...release, projectKey: "ACME" },
+        { ...release, projectKey: "BETA" },
+      ];
+      expect(await rows(sources)).toHaveLength(sources.length);
+    });
+
+    it("names the question's own environment only next to another version", async () => {
+      const { version: _version, ...own } = uat;
+      const [first] = await rows([own, release], { ownEnvironment: "Dev 1" });
+      expect(first?.[1]).toMatch(/^Dev 1 · deployed /);
+      act(() => root.unmount());
+      container.remove();
+      const [alone] = await rows([own], { ownEnvironment: "Dev 1" });
+      expect(alone?.[1]).toMatch(/^deployed /);
+    });
+
+    it("gets the question's environment from the thread", async () => {
+      const { version: _version, ...own } = uat;
+      const base = {
+        status: "done",
+        errorCode: null,
+        attachmentIds: [],
+        files: [],
+        createdAt: "2026-11-16T01:00:00Z",
+        toolCalls: [],
+      };
+      queryClient.setQueryData(["assistant", "getConversation", ["c1"]], {
+        id: "c1",
+        title: "Iuran",
+        drafts: [],
+        messages: [
+          {
+            ...base,
+            id: "u1",
+            role: "user",
+            content: "Q",
+            sources: null,
+            context: contextOf("user", ENV_ID, "Dev 1"),
+          },
+          {
+            ...base,
+            id: "a1",
+            role: "assistant",
+            content: "A",
+            sources: [own, release],
+            context: null,
+          },
+        ],
+      });
+      await render(<ChatThread conversationId="c1" />);
+      await act(async () => button(t.sources)?.click());
+      expect(text()).toContain("Dev 1 · deployed ");
+      expect(text()).toContain(`release/a · ${t.sourceVersionBranchHead}`);
+    });
+
+    it("isolates names, paths and hashes from right-to-left text", async () => {
+      await rows([release], {
+        toolCalls: [
+          {
+            tool: "read_file",
+            meta: { version: "2026/a", ranges: ["backend/a.ts:1-9"] },
+          },
+        ],
+      });
+      expect(
+        [...document.querySelectorAll("li bdi")].map((b) => b.textContent)
+      ).toEqual([
+        "acme/membership @ aaaaaaa",
+        "release/a",
+        "2026/a: backend/a.ts:1-9",
+      ]);
+    });
+
+    it("puts the version before each file read", () => {
+      const path = "backend/src/App.java";
+      expect(
+        summarizeReads([
+          {
+            tool: "read_file",
+            meta: {
+              project: "ACME",
+              version: "release/a",
+              paths: [path],
+              ranges: [`${path}:1-9`],
+            },
+          },
+          {
+            tool: "search_code",
+            meta: { project: "ACME", version: "release/a", paths: [path] },
+          },
+          { tool: "search_code", meta: { project: "ACME", paths: [path] } },
+          { tool: "search_code", meta: { version: "uat", paths: [path] } },
+        ]).files
+      ).toEqual([
+        `ACME ${path}`,
+        `ACME release/a: ${path}:1-9`,
+        `uat: ${path}`,
+      ]);
+    });
+  });
+
   it("lists what the tools read, with the withheld count", () => {
     expect(
       summarizeReads([

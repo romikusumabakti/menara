@@ -5141,6 +5141,8 @@
     "sourceUnknownCommit": "running commit unknown — using the head of branch {ref}",
     "sourceBranchHead": "head of branch {ref}",
     "sourceNotDeployed": "never deployed — using the head of branch {ref}",
+    "sourceVersionBranchHead": "branch head",
+    "sourceUnread": "could not be read",
     "filesRead": "Files read",
     "issuesRead": "Issues",
     "docsRead": "Knowledge documents",

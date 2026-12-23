@@ -5141,6 +5141,8 @@
     "sourceUnknownCommit": "الإيداع العامل غير معروف — يُستخدم رأس الفرع {ref}",
     "sourceBranchHead": "أحدث commit في الفرع {ref}",
     "sourceNotDeployed": "لم يُنشر قط — يُستخدم رأس الفرع {ref}",
+    "sourceVersionBranchHead": "أحدث commit في الفرع",
+    "sourceUnread": "تعذّرت القراءة",
     "filesRead": "الملفات المقروءة",
     "issuesRead": "المشكلات",
     "docsRead": "مستندات المعرفة",

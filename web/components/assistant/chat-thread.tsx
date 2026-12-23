@@ -38,6 +38,12 @@ function isProjectBranches(question: ShownMessage | undefined) {
   );
 }
 
+/** The name of the environment the question asked about, if it did. */
+function ownEnvironmentOf(question: ShownMessage | undefined) {
+  const context = question?.context;
+  return context?.kind === "environment" ? context.label : null;
+}
+
 /** The conversation's unfinished answer, if any (at most one at a time). */
 export function pendingAnswer(
   conversation: Conversation | undefined
@@ -197,23 +203,27 @@ function LoadedThread({
         ref={observeList}
         className="mx-auto flex w-full max-w-3xl flex-col gap-6"
       >
-        {messages.map((message, index) => (
-          <MessageView
-            key={message.id}
-            conversationId={conversationId}
-            message={message}
-            isLast={index === messages.length - 1}
-            onRetry={index === messages.length - 1 ? onRetry : undefined}
-            retryDisabled={retryDisabled}
-            onEdit={message.id === lastQuestionId ? onEditLast : undefined}
-            editDisabled={editDisabled}
-            onOpenDraft={onOpenDraft}
-            rateable={!conversation.temporary && !impersonated}
-            projectBranches={isProjectBranches(
-              messages.slice(0, index).findLast((m) => m.role === "user")
-            )}
-          />
-        ))}
+        {messages.map((message, index) => {
+          const question = messages
+            .slice(0, index)
+            .findLast((m) => m.role === "user");
+          return (
+            <MessageView
+              key={message.id}
+              conversationId={conversationId}
+              message={message}
+              isLast={index === messages.length - 1}
+              onRetry={index === messages.length - 1 ? onRetry : undefined}
+              retryDisabled={retryDisabled}
+              onEdit={message.id === lastQuestionId ? onEditLast : undefined}
+              editDisabled={editDisabled}
+              onOpenDraft={onOpenDraft}
+              rateable={!conversation.temporary && !impersonated}
+              projectBranches={isProjectBranches(question)}
+              ownEnvironment={ownEnvironmentOf(question)}
+            />
+          );
+        })}
       </div>
     </div>
   );

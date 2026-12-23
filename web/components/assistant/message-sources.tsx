@@ -161,7 +161,8 @@ export const toolLabelKey = (tool: string): string => `toolLabels.${tool}`;
  * knowledge documents, the data tools (each tool once per environment or
  * project it read) and how many files the secret filter withheld. A read of
  * an automatic answer names its project (`KEY path`): paths are relative to
- * the project, so two projects may share one.
+ * the project, so two projects may share one. A read of another version names
+ * it (`KEY release/a: path`; an environment by its slug).
  */
 export function summarizeReads(toolCalls: ToolCall[]) {
   const ranges = new Set<string>();
@@ -182,7 +183,9 @@ export function summarizeReads(toolCalls: ToolCall[]) {
       if (typeof meta.withheld === "number") withheld += meta.withheld;
       continue;
     }
-    const prefix = typeof meta.project === "string" ? `${meta.project} ` : "";
+    const prefix =
+      (typeof meta.project === "string" ? `${meta.project} ` : "") +
+      (typeof meta.version === "string" ? `${meta.version}: ` : "");
     for (const r of strings(meta.ranges)) ranges.add(prefix + r);
     for (const p of strings(meta.paths)) paths.add(prefix + p);
     for (const k of strings(meta.issueKeys)) issueKeys.add(k);
@@ -205,37 +208,107 @@ export function summarizeReads(toolCalls: ToolCall[]) {
   };
 }
 
+/**
+ * A React key per source: its project, version, component and commit. One
+ * version can have several entries of a component (a branch that moved while
+ * the answer was paused, deploy targets on different commits); entries that
+ * are equal in all of these (targets on one commit) are numbered.
+ */
+function sourceKeys(sources: AssistantSource[]): string[] {
+  const seen = new Map<string, number>();
+  return sources.map((source) => {
+    const { version } = source;
+    const key = JSON.stringify([
+      source.projectKey,
+      version?.kind,
+      version?.kind === "environment" ? version.slug : version?.name,
+      source.componentKey,
+      source.repoFullName,
+      source.commitSha,
+    ]);
+    const count = seen.get(key) ?? 0;
+    seen.set(key, count + 1);
+    return `${key}${count}`;
+  });
+}
+
+/** The state of a source of another version than the question's own. */
+function useVersionState() {
+  const t = useTranslations("assistant");
+  const deployedAt = useDeployedAt();
+  return (source: AssistantSource): { neutral: boolean; state: string } => {
+    // A named version stores its commit unless reading it failed.
+    if (source.commitSha === null) {
+      return { neutral: false, state: t("sourceUnread") };
+    }
+    if (source.version?.kind === "branch") {
+      return { neutral: true, state: t("sourceVersionBranchHead") };
+    }
+    if (!source.deployed) {
+      return {
+        neutral: false,
+        state: t("sourceNotDeployed", { ref: source.ref }),
+      };
+    }
+    // A running commit is its own ref; else the head of the source branch
+    // was read (lib/running-sources).
+    return source.ref === source.commitSha
+      ? { neutral: true, state: deployedAt(source) }
+      : {
+          neutral: false,
+          state: t("sourceUnknownCommit", { ref: source.ref }),
+        };
+  };
+}
+
+function useDeployedAt() {
+  const t = useTranslations("assistant");
+  const format = useFormatter();
+  return (source: AssistantSource) =>
+    t("sourceDeployedAt", {
+      at: source.deployedAt
+        ? format.dateTime(new Date(source.deployedAt), DATE_TIME)
+        : "—",
+    });
+}
+
 function SourceLine({
   source,
   projectBranches,
+  ownEnvironment,
 }: {
   source: AssistantSource;
   projectBranches: boolean;
+  /** Names the question's own environment, where it needs a name. */
+  ownEnvironment: string | null;
 }) {
   const t = useTranslations("assistant");
-  const format = useFormatter();
+  const deployedAt = useDeployedAt();
+  const versionState = useVersionState();
   const at = source.commitSha
     ? source.commitSha.slice(0, 7)
     : source.ref || source.componentKey;
   // A project-branch answer reads each branch head: nothing was deployed, so
   // there is nothing to warn about.
-  const neutral = projectBranches || (source.deployed && !!source.commitSha);
-  const state = projectBranches
-    ? t("sourceBranchHead", { ref: source.ref })
-    : !source.deployed
-      ? t("sourceNotDeployed", { ref: source.ref })
-      : source.commitSha
-        ? t("sourceDeployedAt", {
-            at: source.deployedAt
-              ? format.dateTime(new Date(source.deployedAt), DATE_TIME)
-              : "—",
-          })
-        : t("sourceUnknownCommit", { ref: source.ref });
+  const own = {
+    neutral: projectBranches || (source.deployed && !!source.commitSha),
+    state: projectBranches
+      ? t("sourceBranchHead", { ref: source.ref })
+      : !source.deployed
+        ? t("sourceNotDeployed", { ref: source.ref })
+        : source.commitSha
+          ? deployedAt(source)
+          : t("sourceUnknownCommit", { ref: source.ref }),
+  };
+  const { neutral, state } = source.version ? versionState(source) : own;
+  const name = source.version?.name ?? ownEnvironment;
   return (
     <li className="flex flex-col">
       <span className="font-mono text-xs">
-        {source.projectKey ? `${source.projectKey} · ` : ""}
-        {source.repoFullName} @ {at}
+        <bdi>
+          {source.projectKey ? `${source.projectKey} · ` : ""}
+          {source.repoFullName} @ {at}
+        </bdi>
       </span>
       <span
         className={
@@ -244,6 +317,12 @@ function SourceLine({
             : "text-amber-600 dark:text-amber-500"
         }
       >
+        {name && (
+          <>
+            <bdi>{name}</bdi>
+            {" · "}
+          </>
+        )}
         {state}
       </span>
     </li>
@@ -258,7 +337,7 @@ function ReadList({ label, items }: { label: string; items: string[] }) {
       <ul className="flex flex-col gap-0.5">
         {items.map((item) => (
           <li key={item} className="font-mono text-xs break-all">
-            {item}
+            <bdi>{item}</bdi>
           </li>
         ))}
       </ul>
@@ -269,19 +348,25 @@ function ReadList({ label, items }: { label: string; items: string[] }) {
 /**
  * The collapsible "Sources" of one assistant answer. `projectBranches`: its
  * question asked about the project branches, not an environment.
+ * `ownEnvironment`: the environment it asked about, named only when the
+ * answer also read another version.
  */
 export function MessageSources({
   sources,
   toolCalls,
   projectBranches = false,
+  ownEnvironment = null,
 }: {
   sources: AssistantSource[] | null;
   toolCalls: ToolCall[];
   projectBranches?: boolean;
+  ownEnvironment?: string | null;
 }) {
   const t = useTranslations("assistant");
   const reads = summarizeReads(toolCalls);
   const components = sources ?? [];
+  const keys = sourceKeys(components);
+  const ownName = components.some((s) => s.version) ? ownEnvironment : null;
   if (
     components.length === 0 &&
     reads.files.length === 0 &&
@@ -303,11 +388,12 @@ export function MessageSources({
           <div className="flex flex-col gap-1">
             <span className="font-medium">{t("sourceCode")}</span>
             <ul className="flex flex-col gap-1.5">
-              {components.map((source) => (
+              {components.map((source, index) => (
                 <SourceLine
-                  key={`${source.componentKey}:${source.repoFullName}`}
+                  key={keys[index]}
                   source={source}
                   projectBranches={projectBranches}
+                  ownEnvironment={ownName}
                 />
               ))}
             </ul>

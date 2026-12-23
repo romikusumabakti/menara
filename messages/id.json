@@ -5141,6 +5141,8 @@
     "sourceUnknownCommit": "commit berjalan tidak diketahui — memakai ujung branch {ref}",
     "sourceBranchHead": "head dari branch {ref}",
     "sourceNotDeployed": "belum pernah dideploy — memakai ujung branch {ref}",
+    "sourceVersionBranchHead": "head dari branch",
+    "sourceUnread": "tidak dapat dibaca",
     "filesRead": "File yang dibaca",
     "issuesRead": "Issue",
     "docsRead": "Dokumen pengetahuan",

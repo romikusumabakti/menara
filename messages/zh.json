@@ -5141,6 +5141,8 @@
     "sourceUnknownCommit": "运行中的提交未知——使用分支 {ref} 的最新提交",
     "sourceBranchHead": "分支 {ref} 的最新提交",
     "sourceNotDeployed": "从未部署——使用分支 {ref} 的最新提交",
+    "sourceVersionBranchHead": "分支的最新提交",
+    "sourceUnread": "无法读取",
     "filesRead": "已读取的文件",
     "issuesRead": "问题",
     "docsRead": "知识库文档",

@@ -5141,6 +5141,8 @@
     "sourceUnknownCommit": "commit en ejecución desconocido: se usa la punta de la rama {ref}",
     "sourceBranchHead": "último commit de la rama {ref}",
     "sourceNotDeployed": "nunca desplegado: se usa la punta de la rama {ref}",
+    "sourceVersionBranchHead": "último commit de la rama",
+    "sourceUnread": "no se pudo leer",
     "filesRead": "Archivos leídos",
     "issuesRead": "Incidencias",
     "docsRead": "Documentos de conocimiento",

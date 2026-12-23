@@ -305,6 +305,8 @@ describe("find_actions", () => {
       for (const query of [
         "compare environments",
         "difference between two branches",
+        // The search the system prompt suggests.
+        "compare code",
       ]) {
         const found = await findActions(
           assistantActions(scopeAs("qa"), mode),

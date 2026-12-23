@@ -1,7 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import postgres from "postgres";
+import { FILTER_VERSION } from "../lib/assistant/secret-filter";
+import { ASSISTANT_CACHE } from "../playwright.config";
 import {
   type AssistantStub,
   BAD_LINK_COMMIT,
+  COMPARE_ANSWER,
   DRAFT_SUMMARY,
   NAMED_TITLE,
   startAssistantStub,
@@ -532,3 +538,322 @@ for (const path of ["/en", "/en/assistant"]) {
     expect(groupRadius).not.toBe("0px");
   });
 }
+
+/** The open "Sources" of the only answer on the page. */
+async function openSources(page: Page, label: string): Promise<Locator> {
+  const toggle = page.getByRole("button", { name: label, exact: true });
+  await expect(toggle).toHaveCount(1);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const shown = page.locator("[data-slot=collapsible-content]").filter({
+    // The heading of its first list: "Code", "الشيفرة".
+    has: page.getByText(label === "Sources" ? "Code" : "الشيفرة", {
+      exact: true,
+    }),
+  });
+  await expect(shown).toBeVisible();
+  return shown;
+}
+
+/** The left edges of `parts` of an element's text, as drawn. */
+const leftEdges = (element: Locator, parts: string[]) =>
+  element.evaluate((el, wanted) => {
+    const nodes: Text[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    return wanted.map((part) => {
+      const node = nodes.find((n) => n.data.includes(part));
+      if (!node) throw new Error(`"${part}" is not one text`);
+      const range = document.createRange();
+      const at = node.data.indexOf(part);
+      range.setStart(node, at);
+      range.setEnd(node, at + part.length);
+      return range.getBoundingClientRect().left;
+    });
+  }, parts);
+
+/** `parts` are drawn from left to right in this order. */
+async function expectLeftToRight(element: Locator, parts: string[]) {
+  const edges = await leftEdges(element, parts);
+  expect(edges).toEqual([...edges].sort((a, b) => a - b));
+  expect(new Set(edges).size).toBe(parts.length);
+}
+
+test.describe("an answer that read two versions", () => {
+  // Unique per run, so a reused server takes a rerun.
+  const RUN = Math.random().toString(36).slice(2, 6);
+  const COMPONENT = `compass-${RUN}`;
+  const PATH = `${COMPONENT}/src/app.ts`;
+  const OWN = { name: `Compass QA ${RUN}`, sha: "a1".repeat(20) };
+  const OTHER = {
+    created: `Compass UAT ${RUN}`,
+    // Renamed after it was made, so its slug no longer gives the name away.
+    name: `Compass Trial ${RUN}`,
+    sha: "b2".repeat(20),
+  };
+  let otherSlug = "";
+  let sql: ReturnType<typeof postgres> | undefined;
+
+  test.beforeAll(async ({ request }) => {
+    const list = await request.get("/api/project-catalog/list-projects");
+    const projectId = (
+      (await list.json()) as { id: string; key: string }[]
+    ).find((p) => p.key === KEY)?.id;
+    expect(projectId).toBeDefined();
+    const server = await request.post("/api/servers/create-server", {
+      data: {
+        data: {
+          name: `E2E compass server ${RUN}`,
+          host: "192.0.2.40",
+          username: "ops",
+          password: "secret",
+        },
+      },
+    });
+    expect(server.ok()).toBe(true);
+    const serverId = ((await server.json()) as { data: { id: string } }).data
+      .id;
+    const db = postgres(process.env.DATABASE_URL ?? "", {
+      max: 1,
+      onnotice: () => {},
+    });
+    sql = db;
+    const [connection] = await db<{ id: string }[]>`
+      insert into ci_connections
+        (name, provider, forge, base_url, forge_username, forge_token)
+      values
+        (${`E2E compass CI ${RUN}`}, 'woodpecker', 'bitbucket',
+         'https://ci.example.com', 'e2e', 'e2e-not-a-secret')
+      returning id`;
+    await db`
+      insert into app_components
+        (component_key, ci_connection_id, repo_full_name, bundle_image, notify_secret)
+      values
+        (${COMPONENT}, ${connection?.id ?? ""}, ${`acme/${COMPONENT}`},
+         ${`${COMPONENT}-deploy`}, 'e2e-not-a-secret')`;
+
+    /** An environment that runs `sha`, whose snapshot is already cached. */
+    const deployed = async (name: string, port: number, sha: string) => {
+      const created = await request.post(
+        "/api/environments/create-environment",
+        {
+          data: {
+            data: {
+              projectId,
+              name,
+              host: `192.0.2.40:${port}`,
+              url: `https://compass-${port}.example.com`,
+              dbServerId: serverId,
+              dbServiceType: "docker",
+              dbServiceName: "db",
+              dbType: "postgres",
+              dbName: "app",
+              dbBackupPath: "/backups",
+              backendServerId: serverId,
+              backendServiceType: "docker",
+              backendServiceName: "api",
+              frontendServerId: serverId,
+              frontendServiceType: "docker",
+              frontendServiceName: "web",
+            },
+          },
+        }
+      );
+      expect(created.ok()).toBe(true);
+      const { id, slug } = (
+        (await created.json()) as { data: { id: string; slug: string } }
+      ).data;
+      const [target] = await db<{ id: string }[]>`
+        insert into deploy_targets
+          (environment_id, component_key, server_id, source_branch, kind, deploy_dir, services)
+        values
+          (${id}, ${COMPONENT}, ${serverId}, 'main', 'compose', '/srv/compass', ${["web"]})
+        returning id`;
+      const [build] = await db<{ id: string }[]>`
+        insert into builds (component_key, branch, tag, commit_sha, received_at)
+        values (${COMPONENT}, 'main', ${`v${port}`}, ${sha}, ${new Date()})
+        returning id`;
+      await db`
+        insert into deployments
+          (target_id, environment_id, tag, trigger, status, build_id, finished_at)
+        values
+          (${target?.id ?? ""}, ${id}, ${`v${port}`}, 'manual', 'success',
+           ${build?.id ?? ""}, ${new Date()})`;
+      const dir = join(ASSISTANT_CACHE, `acme__${COMPONENT}`, sha);
+      await mkdir(join(dir, "src"), { recursive: true });
+      await writeFile(
+        join(dir, "src/app.ts"),
+        `export const port = ${port};\n`
+      );
+      await writeFile(join(dir, ".withheld.json"), "[]");
+      await writeFile(join(dir, ".redacted.json"), "{}");
+      await writeFile(join(dir, ".used"), "");
+      await writeFile(join(dir, ".ready"), String(FILTER_VERSION));
+      return { id, slug };
+    };
+    await deployed(OWN.name, 8080, OWN.sha);
+    const other = await deployed(OTHER.created, 8081, OTHER.sha);
+    otherSlug = other.slug;
+    await db`update environments set name = ${OTHER.name} where id = ${other.id}`;
+  });
+
+  test.afterAll(async () => {
+    await rm(join(ASSISTANT_CACHE, `acme__${COMPONENT}`), {
+      recursive: true,
+      force: true,
+    });
+    // beforeAll may have failed before it connected.
+    if (!sql) return;
+    try {
+      await sql`delete from environments where name in (${OWN.name}, ${OTHER.name}, ${OTHER.created})`;
+      await sql`delete from app_components where component_key = ${COMPONENT}`;
+      await sql`delete from ci_connections where name = ${`E2E compass CI ${RUN}`}`;
+      await sql`delete from servers where name = ${`E2E compass server ${RUN}`}`;
+    } finally {
+      await sql.end();
+    }
+  });
+
+  test("lists both under Sources by environment, in English and Arabic", async ({
+    page,
+  }) => {
+    await page.goto("/en/assistant");
+    const box = page.getByPlaceholder(ASK);
+    await box.fill(`compare ${PATH} with ${otherSlug} @${RUN}`);
+    await page.getByRole("option", { name: OWN.name }).click();
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText(COMPARE_ANSWER)).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByRole("button", { name: "Copy answer" })
+    ).toBeVisible();
+
+    const check = async (shown: Locator) => {
+      const own = shown.getByRole("listitem").filter({ hasText: "@ a1a1a1a" });
+      const other = shown
+        .getByRole("listitem")
+        .filter({ hasText: "@ b2b2b2b" });
+      await expect(own).toHaveCount(1);
+      await expect(other).toHaveCount(1);
+      await expect(own).toContainText(`acme/${COMPONENT} @ a1a1a1a${OWN.name}`);
+      await expect(other).toContainText(`${OTHER.name} (${otherSlug}) · `);
+      const files = shown.getByRole("listitem").filter({ hasText: PATH });
+      await expect(files).toHaveCount(2);
+      expect((await files.allTextContents()).sort()).toEqual(
+        [`${PATH}:1-1`, `${otherSlug}: ${PATH}:1-1`].sort()
+      );
+      return { other, otherFile: files.filter({ hasText: `${otherSlug}: ` }) };
+    };
+    await check(await openSources(page, "Sources"));
+
+    await page.goto(page.url().replace("/en/", "/ar/"));
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    const { other, otherFile } = await check(
+      await openSources(page, "المصادر")
+    );
+    await expectLeftToRight(otherFile, [`${otherSlug}:`, PATH, ":1-1"]);
+    // The name and its slug keep their order, and the state follows them on
+    // the left, as Arabic reads.
+    await expectLeftToRight(other, ["نُشر", OTHER.name, otherSlug]);
+  });
+
+  // A branch's head comes from Bitbucket, which the suite never asks, so this
+  // answer is a stored one, served to the page.
+  for (const [locale, sources, branchHead] of [
+    ["en", "Sources", "branch head"],
+    ["ar", "المصادر", "أحدث commit في الفرع"],
+  ] as const) {
+    test(`names the branches it read, in ${locale}`, async ({ page }) => {
+      const CHAT = "0193a000-0000-7000-8000-0000000000d1";
+      // Starts with a digit: without isolation, right-to-left text moves it.
+      const branches = ["2.4-hotfix", "release/a"] as const;
+      const at = new Date(Date.now() - 60_000).toISOString();
+      const message = {
+        status: "done",
+        errorCode: null,
+        parts: null,
+        attachmentIds: [],
+        files: [],
+        createdAt: at,
+      };
+      await page.route("**/api/assistant/get-conversation**", (route) =>
+        route.fulfill({
+          json: {
+            id: CHAT,
+            title: "Compare two branches",
+            temporary: false,
+            pinnedAt: null,
+            drafts: [],
+            messages: [
+              {
+                ...message,
+                id: "0193a000-0000-7000-8000-000000000201",
+                role: "user",
+                content: "What differs between the two branches?",
+                sources: null,
+                context: {
+                  kind: "project",
+                  label: "ACME App",
+                  deleted: false,
+                  projectId: "0193a000-0000-7000-8000-000000000001",
+                  environmentId: null,
+                },
+                toolCalls: [],
+              },
+              {
+                ...message,
+                id: "0193a000-0000-7000-8000-000000000202",
+                role: "assistant",
+                content: "The hotfix changes the port.",
+                context: null,
+                sources: branches.map((name, i) => ({
+                  componentKey: "backend",
+                  repoFullName: "acme/backend",
+                  ciConnectionId: null,
+                  commitSha: `${i + 1}`.repeat(40),
+                  ref: name,
+                  deployed: false,
+                  deployedAt: null,
+                  version: { kind: "branch", name },
+                  opened: true,
+                })),
+                toolCalls: branches.map((version) => ({
+                  tool: "read_file",
+                  meta: {
+                    version,
+                    paths: ["backend/src/app.ts"],
+                    ranges: ["backend/src/app.ts:1-9"],
+                  },
+                })),
+              },
+            ],
+          },
+        })
+      );
+      await page.goto(`/${locale}/assistant?c=${CHAT}`);
+      const shown = await openSources(page, sources);
+      for (const [i, name] of branches.entries()) {
+        const sha = `${i + 1}`.repeat(7);
+        const code = shown
+          .getByRole("listitem")
+          .filter({ hasText: `@ ${sha}` });
+        await expect(code).toHaveText(
+          `acme/backend @ ${sha}${name} · ${branchHead}`
+        );
+        const file = shown
+          .getByRole("listitem")
+          .filter({ hasText: `${name}: ` });
+        await expect(file).toHaveText(`${name}: backend/src/app.ts:1-9`);
+        // In two pieces, so a moved half of the branch's name shows.
+        const [head, tail] = [name.slice(0, 3), name.slice(3)];
+        await expectLeftToRight(file, [head, `${tail}:`, "backend/", ":1-9"]);
+        await expectLeftToRight(
+          code,
+          locale === "en" ? [name, branchHead] : [branchHead, name]
+        );
+        await expectLeftToRight(code, [head, tail]);
+      }
+    });
+  }
+});

@@ -6,6 +6,10 @@ import { APP_TIMEZONE } from "./lib/timezone";
 const port = Number(process.env.E2E_PORT ?? 3000);
 const origin = `http://localhost:${port}`;
 
+// The Assistant's source snapshots of the run. assistant.spec.ts puts its own
+// here, so no answer downloads a repository.
+export const ASSISTANT_CACHE = "test-results/assistant-cache";
+
 export default defineConfig({
   testDir: "./e2e",
   // The specs share one database and one admin account, and auth.spec.ts
@@ -84,6 +88,7 @@ export default defineConfig({
       IMGPROXY_URL: "",
       IMGPROXY_KEY: "",
       IMGPROXY_SALT: "",
+      ASSISTANT_CACHE_DIR: ASSISTANT_CACHE,
       // A confirmed deploy in the deploys spec gets the API's 503 and nothing runs.
       DEPLOY_REGISTRY: "",
     },

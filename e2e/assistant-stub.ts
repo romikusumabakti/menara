@@ -12,6 +12,10 @@ import type { AddressInfo } from "node:net";
  * A question containing "draft a ticket" (with no tool result yet) streams a
  * `propose_jira_draft` call with fixed, valid arguments, then a short answer.
  *
+ * A question containing "compare <path> with <environment slug>" (with no tool
+ * result yet) calls `read_file` twice in one step: the path in the question's
+ * own version, and in that environment.
+ *
  * A question containing "bad links for <project>" is answered with a commit
  * and that project, both linked to addresses that do not exist.
  *
@@ -81,6 +85,19 @@ const JIRA_DRAFT_ARGS = JSON.stringify({
 });
 const DRAFT_PREAMBLE = ["Drafting", " the", " ticket."];
 const DRAFT_FINAL = ["The", " draft", " is", " ready."];
+
+const COMPARE_QUESTION = /compare (\S+) with (\S+)/;
+const COMPARE_PREAMBLE = ["Reading", " both", " versions."];
+export const COMPARE_ANSWER = "Both versions were read.";
+// read_file's strict schema: every field is present and nullable.
+const readFileArgs = (path: string, environment: string | null) =>
+  JSON.stringify({
+    path,
+    start_line: null,
+    end_line: null,
+    environment,
+    branch: null,
+  });
 
 const BAD_LINKS_QUESTION = /bad links for (.+)/;
 /** A commit the bad links answer names. */
@@ -155,16 +172,28 @@ export async function startAssistantStub(): Promise<AssistantStub> {
         : FAST_ANSWER;
       const callsDraft = question.includes("draft a ticket") && !hasToolResult;
       const badLinksFor = BAD_LINKS_QUESTION.exec(question)?.[1];
+      const compares = COMPARE_QUESTION.exec(question);
       if (badLinksFor) words = badLinksAnswer(badLinksFor);
+      else if (compares)
+        words = hasToolResult ? [COMPARE_ANSWER] : COMPARE_PREAMBLE;
       else if (callsTool) words = TOOL_PREAMBLE;
       else if (question.includes("use a tool")) words = TOOL_FINAL;
       else if (callsDraft) words = DRAFT_PREAMBLE;
       else if (question.includes("draft a ticket")) words = DRAFT_FINAL;
-      const toolCall = callsTool
-        ? { name: "list_issues", args: LIST_ISSUES_ARGS }
-        : callsDraft
-          ? { name: "propose_jira_draft", args: JIRA_DRAFT_ARGS }
-          : null;
+      const toolCalls: { name: string; args: string }[] = [];
+      if (callsTool) {
+        toolCalls.push({ name: "list_issues", args: LIST_ISSUES_ARGS });
+      } else if (callsDraft) {
+        toolCalls.push({ name: "propose_jira_draft", args: JIRA_DRAFT_ARGS });
+      } else if (compares && !hasToolResult) {
+        const [, path = "", environment = ""] = compares;
+        for (const version of [null, environment]) {
+          toolCalls.push({
+            name: "read_file",
+            args: readFileArgs(path, version),
+          });
+        }
+      }
 
       const chunk = (delta: object, finish: string | null = null) =>
         `data: ${JSON.stringify({
@@ -191,24 +220,19 @@ export async function startAssistantStub(): Promise<AssistantStub> {
               return;
             }
             clearInterval(timer);
-            if (toolCall) {
+            if (toolCalls.length > 0) {
               res.write(
                 chunk({
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: "call_stub_1",
-                      type: "function",
-                      function: {
-                        name: toolCall.name,
-                        arguments: toolCall.args,
-                      },
-                    },
-                  ],
+                  tool_calls: toolCalls.map(({ name, args }, i) => ({
+                    index: i,
+                    id: `call_stub_${i + 1}`,
+                    type: "function",
+                    function: { name, arguments: args },
+                  })),
                 })
               );
             }
-            res.write(chunk({}, toolCall ? "tool_calls" : "stop"));
+            res.write(chunk({}, toolCalls.length > 0 ? "tool_calls" : "stop"));
             res.write(
               `data: ${JSON.stringify({
                 id: "chatcmpl-stub",

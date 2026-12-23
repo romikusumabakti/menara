@@ -1,4 +1,5 @@
 import { isBitbucketBranchName } from "@/lib/ci/forges/bitbucket";
+import { errorSummary } from "@/lib/error-summary";
 import { type Snapshot, SnapshotUnavailableError } from "./snapshot";
 import type { AssistantSource, ProjectEnvironment } from "./sources";
 import type { PromptSource } from "./system-prompt";
@@ -65,8 +66,6 @@ export type VersionOptions = {
    * version. Only with `opened`.
    */
   ownEnvironmentId?: string;
-  /** Its name, for the label of the own version's sources. */
-  ownEnvironmentName?: string;
   /** The own snapshots, when they were opened (and saved) up front. */
   opened?: OpenedSources;
   /** The project's sources saved before an approval pause: they still count. */
@@ -534,6 +533,20 @@ export function projectVersions(
   const ownComponents = (prompt: PromptSource[]): Component[] =>
     prompt.map((source) => ({ source, state: ownState(source) }));
 
+  /** The pinned environment's slug; a failed lookup only leaves it unnamed. */
+  async function ownSlug(): Promise<string | undefined> {
+    const { ownEnvironmentId } = opts;
+    if (!ownEnvironmentId) return;
+    try {
+      const environments = await loadEnvironments();
+      return environments.find((e) => e.id === ownEnvironmentId)?.slug;
+    } catch (error) {
+      console.error(
+        `[assistant] environment lookup for a label failed: ${errorSummary(error)}`
+      );
+    }
+  }
+
   async function ownSources(): Promise<VersionResult<AssistantSource[]>> {
     // Once its snapshots were read, the commits they hold (saved already).
     const components = ownOpened
@@ -546,7 +559,7 @@ export function projectVersions(
     if (!ownOpened) {
       await onUsed(components.map((c) => storedSource(c.source)));
     }
-    const environment = opts.ownEnvironmentName;
+    const environment = await ownSlug();
     return {
       ok: true,
       value,
@@ -600,7 +613,7 @@ export function projectVersions(
     }
     const result = await read();
     return result.ok
-      ? { ...result, label: { ...result.label, environment: slug } }
+      ? { ...result, label: { environment: slug, ...result.label } }
       : result;
   }
 

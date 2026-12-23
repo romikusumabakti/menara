@@ -2826,7 +2826,7 @@ describe("runTurn", () => {
       );
     });
 
-    it("labels a pinned question's own version with its environment's name", async () => {
+    it("labels a pinned question's own version with its environment's slug", async () => {
       const { model } = mockModel([
         { toolCalls: [listFiles("tu_1", {})], finish: "tool-calls" },
         { text: ["ok"], finish: "stop" },
@@ -2836,6 +2836,9 @@ describe("runTurn", () => {
         MESSAGE_ID,
         deps(model, {
           ...versionDeps,
+          loadEnvironments: async () => [
+            { id: "env-1", slug: "dev-1", name: "Dev 1" },
+          ],
           executeTool: async (
             _name: string,
             _input: unknown,
@@ -2848,7 +2851,7 @@ describe("runTurn", () => {
           },
         })
       );
-      expect(labels).toEqual(["Dev 1"]);
+      expect(labels).toEqual(["dev-1"]);
     });
 
     it("a pinned continuation keeps the stored versions and their count", async () => {

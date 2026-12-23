@@ -21,6 +21,7 @@ const bitbucket = vi.hoisted(() => ({
   getCommit: vi.fn(),
   getDiffstat: vi.fn(),
   getDiff: vi.fn(),
+  listCommits: vi.fn(),
 }));
 const credentials = vi.hoisted(() => ({ getForgeCredentials: vi.fn() }));
 
@@ -113,6 +114,10 @@ const ensureSnapshot = vi.fn(
   })
 );
 
+const allEnvironments = async () =>
+  Object.keys(ENVIRONMENTS).map((slug) => ({ id: slug, slug, name: slug }));
+const loadEnvironments = vi.fn(allEnvironments);
+
 function setup(
   opts: VersionOptions = { ownKind: "branches" },
   own: AssistantSource[] = [API, WEB]
@@ -122,12 +127,7 @@ function setup(
     { id: "p-acme", key: "ACME" },
     async () => own,
     {
-      loadEnvironments: async () =>
-        Object.keys(ENVIRONMENTS).map((slug) => ({
-          id: slug,
-          slug,
-          name: slug,
-        })),
+      loadEnvironments,
       resolveSources: async (id) => ENVIRONMENTS[id] ?? [],
       resolveProjectSources: async () => [API, WEB],
       branchHead,
@@ -163,6 +163,20 @@ function setup(
   };
   return { versions, used, pinned, auto };
 }
+
+/** A question pinned to the environment "dev", read up front. */
+const pinnedToDev = () =>
+  setup(
+    {
+      ownKind: "environment",
+      ownEnvironmentId: "dev",
+      opened: {
+        prompt: [running(API, DEV)],
+        snaps: [{ componentKey: "api", dir: "/own", commitSha: DEV }],
+      },
+    },
+    [running(API, DEV)]
+  );
 
 type Side = {
   environment?: string;
@@ -218,6 +232,8 @@ const APP_DIFF = section("src/App.java", "-int a = 1;\n+int a = 2;");
 beforeEach(() => {
   for (const fn of Object.values(bitbucket)) fn.mockReset();
   branchHead.mockClear();
+  loadEnvironments.mockReset();
+  loadEnvironments.mockImplementation(allEnvironments);
   ensureSnapshot.mockClear();
   credentials.getForgeCredentials.mockReset();
   credentials.getForgeCredentials.mockResolvedValue({
@@ -292,53 +308,75 @@ describe("compare_code: the two sides", () => {
       commit: HEAD,
       state: "branch head",
     });
-    const own = [running(API, DEV)];
     const data = await compare(
       { to_environment: "uat", component: "api" },
-      setup(
-        {
-          ownKind: "environment",
-          ownEnvironmentId: "dev",
-          opened: {
-            prompt: own,
-            snaps: [{ componentKey: "api", dir: "/own", commitSha: DEV }],
-          },
-        },
-        own
-      )
+      pinnedToDev()
     );
     expect(data.from).toEqual({
-      commit: DEV,
-      state: "deployed (the question's own version)",
-    });
-  });
-
-  it("names the pinned environment when the question knows its name", async () => {
-    const own = [running(API, DEV)];
-    const context = setup(
-      {
-        ownKind: "environment",
-        ownEnvironmentId: "dev",
-        ownEnvironmentName: "Development",
-        opened: {
-          prompt: own,
-          snaps: [{ componentKey: "api", dir: "/own", commitSha: DEV }],
-        },
-      },
-      own
-    );
-    const data = await compare({ to_environment: "twin" }, context);
-    expect(data.from).toEqual({
-      environment: "Development",
+      environment: "dev",
       commit: DEV,
       state: "deployed",
     });
-    // Named by its slug, it keeps the slug.
-    const bySlug = await compare(
-      { from_environment: "dev", to_environment: "twin" },
+  });
+
+  it("names the pinned environment by its slug, never by its name", async () => {
+    // Its name is another environment's slug: slugs stay on a rename.
+    loadEnvironments.mockResolvedValue([
+      { id: "dev", slug: "uat-old", name: "uat" },
+      { id: "uat", slug: "uat", name: "New UAT" },
+    ]);
+    const context = pinnedToDev();
+    const data = await compare(
+      { component: "api", to_environment: "uat" },
       context
     );
-    expect(bySlug.from.environment).toBe("dev");
+    expect(data.from).toEqual({
+      environment: "uat-old",
+      commit: DEV,
+      state: "deployed",
+    });
+    expect(data.to).toMatchObject({ environment: "uat", commit: UAT });
+    // Passed back, the slug is the same version.
+    const self = await compare({ to_environment: "uat-old" }, context);
+    expect(self).toMatchObject({ identical: true, from: data.from });
+    expect(self.to).toEqual(self.from);
+    // list_commits names it alike in the result and the audit.
+    bitbucket.listCommits.mockResolvedValue([]);
+    expect(
+      await executeTool(
+        "list_commits",
+        { environment: "uat-old" },
+        context.pinned
+      )
+    ).toMatchObject({
+      ok: true,
+      data: { revision: DEV, version: { environment: "uat-old" } },
+      meta: { version: "uat-old" },
+    });
+    expect(loadEnvironments).toHaveBeenCalledOnce();
+  });
+
+  it("still compares when the pinned environment's slug cannot be found", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const lookup of [
+      async () => [],
+      async () => {
+        throw new Error("connection lost");
+      },
+    ]) {
+      loadEnvironments.mockImplementation(lookup);
+      const data = await compare(
+        { component: "api", to_branch: "main" },
+        pinnedToDev()
+      );
+      expect(data.from).toEqual({
+        commit: DEV,
+        state: "deployed (the question's own version)",
+      });
+      expect(data.patch).toBe(APP_DIFF);
+    }
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
   });
 
   it("refuses a call that names no side, before reading anything", async () => {
@@ -507,7 +545,7 @@ describe("compare_code: the two sides", () => {
     expect(bitbucket.getDiff).not.toHaveBeenCalled();
   });
 
-  it("names the question's own version when the component failed there", async () => {
+  it("names the pinned environment when the component failed there", async () => {
     const prompt = [
       { ...running(API, DEV), unavailableReason: "no-connection" },
       running(WEB, DEV),
@@ -523,7 +561,7 @@ describe("compare_code: the two sides", () => {
     expect(
       await refusal({ component: "api", to_environment: "uat" }, context)
     ).toBe(
-      'from: Component "api" could not be read in the question\'s own version: no-connection.'
+      'from: Component "api" could not be read in environment dev: no-connection.'
     );
   });
 

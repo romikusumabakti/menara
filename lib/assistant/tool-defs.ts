@@ -974,14 +974,21 @@ function runCode(
 const projectKeyOf = (given: string | undefined) =>
   (given ?? "").trim().toUpperCase();
 
-/** What the audit keeps of a text the model wrote: a version, a draft's title. */
-export const AUDIT_TEXT_CHARS = 120;
+/** Long enough that two real branch names stay apart. */
+const AUDIT_VERSION_CHARS = 255;
+
+/**
+ * A text the model wrote, cut for the audit. Never inside a surrogate pair:
+ * jsonb refuses a lone surrogate, and a failed audit ends the turn.
+ */
+export const auditText = (text: string, maxChars: number): string =>
+  text.slice(0, maxChars).replace(/[\ud800-\udbff]$/, "");
 
 /**
  * A tool call that names another environment or branch: `load` resolves it
  * within the question's project, or (automatic) the named project when the
  * user can see it, and `read` runs the tool on it. The result and the audit
- * name the version, the audit at most AUDIT_TEXT_CHARS of it.
+ * name the version, the audit at most AUDIT_VERSION_CHARS of it.
  */
 async function runVersion<T>(
   given: VersionInput & { project?: string },
@@ -991,10 +998,11 @@ async function runVersion<T>(
   read: (value: T) => Promise<ToolResult<unknown>>
 ): Promise<ToolResult<unknown>> {
   const project = ctx.mode === "auto" ? projectKeyOf(given.project) : undefined;
-  const named = versionName(given)?.slice(0, AUDIT_TEXT_CHARS);
+  const named = versionName(given);
+  const audited = (version: string) => auditText(version, AUDIT_VERSION_CHARS);
   const meta = {
     ...(project !== undefined && { project }),
-    ...(named && { version: named }),
+    ...(named && { version: audited(named) }),
   };
   const versions =
     ctx.mode === "auto" ? ctx.versionsFor(project ?? "") : ctx.versions;
@@ -1008,13 +1016,16 @@ async function runVersion<T>(
   const found = await load(versions);
   if (!found.ok) return { ok: false, error: found.error, meta };
   const { value, label } = found;
-  const version =
-    (label.environment ?? label.branch)?.slice(0, AUDIT_TEXT_CHARS) ?? named;
+  const version = label.environment ?? label.branch ?? named;
   const missing = component ? componentUnavailable(label, component) : null;
   const result: ToolResult<unknown> = missing
     ? { ok: false, error: missing, meta: {} }
     : await read(value);
-  const withVersion = { ...result.meta, ...meta, version };
+  const withVersion = {
+    ...result.meta,
+    ...meta,
+    ...(version && { version: audited(version) }),
+  };
   return result.ok
     ? {
         ok: true,

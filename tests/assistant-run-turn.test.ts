@@ -1250,7 +1250,8 @@ describe("runTurn", () => {
             id: "tu_2",
             name: "propose_brd_draft",
             input: {
-              title: "ACME module",
+              // The cut falls inside the emoji.
+              title: `${"T".repeat(119)}😀`,
               sections: [{ heading: "Roles", body: "B".repeat(500) }],
             },
           },
@@ -1278,7 +1279,7 @@ describe("runTurn", () => {
     ]);
     expect(byId).toContainEqual([
       "propose_brd_draft",
-      { kind: "brd", title: "ACME module" },
+      { kind: "brd", title: "T".repeat(119) },
     ]);
     expect(byId).toContainEqual([
       "propose_jira_draft",

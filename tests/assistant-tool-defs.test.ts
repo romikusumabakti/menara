@@ -52,7 +52,7 @@ const buildTools = (...args: Parameters<typeof buildAllTools>) => {
 };
 
 const {
-  AUDIT_TEXT_CHARS,
+  auditText,
   capabilityGaps,
   countSchemaParams,
   executeTool,
@@ -1079,9 +1079,16 @@ describe("reading another version", () => {
       );
       expect(result).toMatchObject({
         ok,
-        meta: { version: "b".repeat(AUDIT_TEXT_CHARS) },
+        meta: { version: "b".repeat(255) },
       });
     }
+  });
+
+  it("never cuts an audited text inside a surrogate pair", () => {
+    // jsonb refuses a lone surrogate.
+    expect(auditText("ab😀c", 3)).toBe("ab");
+    expect(auditText("ab😀c", 4)).toBe("ab😀");
+    expect(auditText("ab😀", 9)).toBe("ab😀");
   });
 
   it("says when the component asked for is not in that version", async () => {

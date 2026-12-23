@@ -1220,6 +1220,9 @@ describe("filterFile: credentials in code and commands", () => {
     ["a nested default", ['@Value("${db.password:${PW:hunter2}}")'], [0]],
     ["text after a reference", ['@Value("${db.password:${PW}hunter2}")'], [0]],
     ["a SpEL literal", ["@Value(\"${db.password:#{'hunter2'}}\")"], [0]],
+    ["an open brace", ['@Value("${db.password:{hunter2}")'], [0]],
+    ["an open bracket", ['@Value("${db.password:[hunter2}")'], [0]],
+    ["an open angle", ['@Value("${db.password:<hunter2}")'], [0]],
     ["an indexed name", ['@Value("${db[0].password:hunter2}")'], [0]],
     [
       "joined strings",
@@ -1237,6 +1240,11 @@ describe("filterFile: credentials in code and commands", () => {
       [0, 1],
     ],
     [
+      "joined strings after an encoder prefix",
+      ['@Value("${db.password:{noop}hunter2" +', '  "hunter2}")', "a;"],
+      [0, 1],
+    ],
+    [
       "joined strings in a comment",
       [`// ${VALUE}hunter2" +`, '//   "hunter2}")', "// String key;"],
       [0, 1],
@@ -1250,6 +1258,7 @@ describe("filterFile: credentials in code and commands", () => {
     '@Value("${db.password}")',
     '@Value("${db.password:}")',
     "@Value(\"${db.password:''}\")",
+    '@Value("${db.password:<password>}")',
     '@Value("${db.password:${OTHER}}")',
     '@Value("${db.password:${OTHER:}}")',
     '@Value("${token.ttl:3600}")',
@@ -1271,9 +1280,13 @@ describe("filterFile: credentials in code and commands", () => {
     expect(filtered("a.ts", lines)).toEqual(lines);
   });
 
-  it("keeps a SpEL default that is no literal", () => {
-    const lines = ['@Value("${db.password:#{null}}")'];
-    expect(filtered("A.java", lines)).toEqual(lines);
+  // The config rules, which patches of code add, hide these there.
+  it.each([
+    '@Value("${db.password:#{null}}")',
+    '@Value("${db.password:{password}}")',
+    '@Value("${db.password:[]}")',
+  ])("keeps %s in a file", (line) => {
+    expect(filtered("A.java", [line])).toEqual([line]);
   });
 
   it.each<[string, string[], number[]]>([
@@ -1297,6 +1310,40 @@ describe("filterFile: credentials in code and commands", () => {
       ['secret = "hunter2x\'s own" +', '  "hunter2";', "a();"],
       [0, 1],
     ],
+    [
+      "backslash after the plus",
+      ['KEY_TOKEN = "hunter2" + \\', '  "hunter2" + \\ ', '  "x"', "a()"],
+      [0, 1, 2],
+    ],
+    [
+      "hash comments",
+      ['token = "hunter2" + # a', "  # b", '  "hunter2" # c', "a()"],
+      [0, 2],
+    ],
+    [
+      "block comments",
+      [
+        'token = "hunter2" /* a */ + /* b',
+        "   * c",
+        '   */ "hunter2" +',
+        "  /* d",
+        "   */",
+        '  /* e */ "hunter2" /* f */',
+        '  /* g */ + "x"; /* h',
+        '  "i" */',
+      ],
+      [0, 2, 5, 6],
+    ],
+    [
+      "more than five lines",
+      ['token = "" +', ...Array(8).fill('  "hunter2" +'), '  "x";', '"y"'],
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    ],
+    [
+      "code after the last string",
+      ['token = "hunter2" +', '  "hunter2".trim() +', '  "next";'],
+      [0, 1],
+    ],
     ["empty start", ['password = "" +', '  "hunter2";', "a();"], [0, 1]],
     [
       "escaped quote",
@@ -1306,6 +1353,100 @@ describe("filterFile: credentials in code and commands", () => {
   ])("follows a joined literal: %s", (_name, lines, hidden) => {
     hides("a.ts", lines, hidden);
     expectHiddenEverywhere("a.md", lines, hidden);
+  });
+
+  it("follows a joined literal for fifty lines", () => {
+    const lines = ['token = "abcdef" +', ...Array(60).fill('  "abc" +')];
+    const hidden = Array.from({ length: 51 }, (_, i) => i);
+    expect(filtered("a.ts", lines)).toEqual(hiding(lines, hidden));
+  });
+
+  it("fails closed when following takes too much work", () => {
+    const lines = Array(5000).fill('"${token:a" +');
+    expect(filtered("a.ts", lines)).toBe("withheld");
+    const patch = lines.map((line) => `+${line}`).join("\n");
+    const { redacted } = filterPatch("a.ts", `@@ -1 +1 @@\n${patch}`);
+    expect(redacted).toBe(5001);
+  });
+
+  it("reads a long commented block without withholding the file", () => {
+    const lines = Array.from({ length: 300 }, (_, i) => `// token: "abc${i}"`);
+    expect(filterFile("a.go", lines.join("\n"))).toMatchObject({
+      verdict: "allowed",
+    });
+    const patch = lines.map((line) => ` ${line}`).join("\n");
+    const { text } = filterPatch("a.go", `@@ -1 +1 @@\n${patch}\n+x`);
+    expect(text).toContain("\n+x");
+  });
+
+  it.each([
+    ["A.kt", 'val password: String = "hunter2"'],
+    ["A.kt", 'val password: String? = "hunter2"'],
+    ["a.ts", 'const secret: string = "hunter2";'],
+    ["a.ts", 'const secret: string | null = "hunter2";'],
+    ["a.ts", "private secret?: string='hunter2';"],
+    ["a.ts", 'const token: Record<string, Array<string>>[] = "hunter2";'],
+    ["a.py", 'password: Optional[str] = "hunter2"'],
+    ["a.go", 'const password string = "hunter2"'],
+    ["a.ts", 'f(token: string = "hunter2", a: string) {'],
+  ])("hides a typed declaration in %s: %s", (path, line) => {
+    hides(path, ["a", line, "b"], [1]);
+  });
+
+  it.each<[string, string[], number[]]>([
+    ["A.java", ["String secret =", '    "hunter2";', '"next";'], [1]],
+    ["a.go", ["token :=", '  "hunter2"', '"next"'], [1]],
+    ["a.ts", ["const password: string = // a", "", "  'hunter2';"], [2]],
+    ["a.ts", ["a = {", "  password:", '    "hunter2",', "}"], [2]],
+    ["a.ts", ["f({ a, 'password':", '  "hunter2" });'], [1]],
+    ["a.py", ["PASSWORD = (", "  # a", '  "hunter2"', ")"], [2]],
+    ["a.py", ["PASSWORD = \\", '  "hunter2"  # a', "b"], [1]],
+    ["A.java", ["token = /* a", "  b */", '  ("hunter2");'], [2]],
+    [
+      "A.java",
+      [
+        "String secret =",
+        '    "hunter2"',
+        "    // a",
+        '    + "hunter2";',
+        "b;",
+      ],
+      [1, 3],
+    ],
+  ])("hides a literal below its key in %s: %j", (path, lines, hidden) => {
+    hides(path, lines, hidden);
+  });
+
+  it.each([
+    "password: string;",
+    "type A = { token: string };",
+    'token: string = "";',
+    "password: string | null = null;",
+    '(password: string) => "hunter2";',
+    'const a = { token: a == "abcdef" };',
+    'const password: string = getenv("DB_PASSWORD");',
+    'case TOKEN: type = "refresh";',
+    'const password: string = "Enter your password";',
+    'const token: string = "access-token-value here";',
+    'const secret: string = "client_secret";',
+    'case TOKEN:\n  "refresh";',
+    'const a = ok ? token :\n  "missing";',
+    'if (token ==\n  "missing") {}',
+    'const f = token =>\n  "missing";',
+    'password =\n  getenv("DB_PASSWORD");',
+    "password =\n  process.env.DB_PASSWORD;",
+    'password:\n  "Enter your password",',
+    'token =\n  "Bearer " + x;',
+    'token =\n  "abcdef".concat(x);',
+    'token =\n\n\n\n\n\n\n\n  "abcdef";',
+    'def check(user, password):\n  "Checks."',
+    'password = f(\n  "abcdef")',
+  ])("keeps the code %j", (text) => {
+    expect(filterFile("a.ts", text)).toMatchObject({ text });
+    // The config rules read a type as a value in patches.
+    if (!text.includes("\n")) return;
+    const patch = `@@ -1 +1 @@\n+${text.replaceAll("\n", "\n+")}`;
+    expect(filterPatch("a.ts", patch).text).toBe(patch);
   });
 
   it("follows a joined literal of the strict pass", () => {
@@ -1364,6 +1505,14 @@ describe("filterFile: credentials in code and commands", () => {
     "c_url -u '<user>:hunter2' https://example.com",
     "Run `c_url -u acme:hunter2 https://example.com` once.",
     '"check": "c_url -u \\"acme:hunter2\\" https://example.com",',
+    "c_url 'https://example.com?a|b;c&&d' -u acme:hunter2",
+    'c_url -d "{\\"a\\":1;2}" -u acme:hunter2 https://example.com',
+    '"check": "c_url -d \\"a;b\\" -u acme:hunter2",',
+    "c_url $(a | b) -u acme:hunter2",
+    "c_url https://example.com?a=1&amp;b=2 -u acme:hunter2",
+    "c_url https://example.com && c_url -u acme:hunter2 https://example.com",
+    "c_url https://example.com; X=$(c_url -u acme:hunter2 example.com)",
+    "c_url -u 1000:hunter2 https://example.com",
   ])("hides the password in %s", (text) => {
     const line = command(text);
     for (const path of ["a.sh", "a.md", "a.ts"]) {
@@ -1381,8 +1530,13 @@ describe("filterFile: credentials in code and commands", () => {
     for (const path of ["a.sh", "a.md", "a.ts"]) {
       expect(filtered(path, lines)).toEqual(hiding(lines, [2]));
       expectHiddenEverywhere(path, lines, [2]);
-      const next = [...lines.slice(0, 2), "  url", "run -u acme:staff x"];
-      expect(filtered(path, next)).toEqual(next);
+      for (const next of [
+        [...lines.slice(0, 2), "  url", "run -u acme:staff x"],
+        [...lines.slice(0, 2), "  url | \\", "  run -u acme:staff x"],
+        [...lines.slice(0, 1), "  url && run \\", "  -u acme:staff x"],
+      ]) {
+        expect(filtered(path, next)).toEqual(next);
+      }
     }
   });
 
@@ -1411,6 +1565,12 @@ describe("filterFile: credentials in code and commands", () => {
     "c_url --user-agent acme:v1 https://example.com",
     "sudo -u acme c_url https://example.com:8080/a",
     "docker run -u acme:staff c_url",
+    "c_url https://example.com | docker run -i -u acme:staff x",
+    "c_url https://example.com; docker run -u acme:staff x",
+    "c_url 'https://example.com' && docker run -u acme:staff x",
+    "docker run --name c_url -u 1000:1000 x",
+    "c_url -u USERNAME:PASSWORD https://example.com",
+    "c_url -u 'user:[your password]' https://example.com",
   ])("keeps the command %s", (text) => {
     const line = command(text);
     // Outside prose, `<password>` is read as an XML element.
@@ -1420,6 +1580,12 @@ describe("filterFile: credentials in code and commands", () => {
     }
     const patch = `@@ -1 +1 @@\n+${line}`;
     expect(filterPatch("a.ts", patch).text).toBe(patch);
+  });
+
+  it("hides a JWT in a combined diff", () => {
+    const patch = ["@@@ -1 -1 +1 @@@", `++a = "${JWT}"`, "++b"];
+    const { text } = filterPatch("a.ts", patch.join("\n"));
+    expect(text.split("\n")).toEqual([patch[0], `+${REDACTED_LINE}`, "++b"]);
   });
 
   it("leaves the rules of the other callers alone", () => {
@@ -1442,6 +1608,11 @@ describe("filterFile: credentials in code and commands", () => {
     ['token = "abcdef" +\n', 60_000],
     ['"x" + token = "abcdef" +\n', 60_000],
     ["c_url -u a \\\n", 60_000],
+    ["c_url;", 60_000],
+    ['token="a"/*', 40_000],
+    ["token: a<", 40_000],
+    ["token =\n", 60_000],
+    ["// token =\n", 40_000],
   ])(
     "reads %j repeated in about one pass",
     (piece, count) => {

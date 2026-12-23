@@ -431,21 +431,20 @@ const JWT = /\.(?<=eyJ[\w-]{5,}\.)eyJ[\w-]{5,}\.[\w-]{10,}/;
 
 /** What a command or a template fills in, also as `<user>` or `{user}`. */
 const FILLED_IN =
-  /\$?\{\{[^{}]*\}\}|\$?\{[^{}]*\}|\$\([^()]*\)|<[^<>]*>|\$(?:env:)?\w+|%\w+%|%s\b/g;
-/** The password of `-u user:password`, also as `-su…` or `--user=…`. */
-const CURL_PASSWORD =
-  /\s(?:-[\d#BGIJLMNORSVZafgijklnpqsv]{0,20}u[ \t]*|--user(?:=|[ \t]+))\\?(?:["'][^"'`:]*["']?|[^\s"'`:]*):\\?["']?([^\s"'`\\]+)/g;
+  /\$?\{\{[^{}]*\}\}|\$?\{[^{}]*\}|\$\([^()]*\)|<[^<>]*>|\[[\w \t-]*\]|\$(?:env:)?\w+|%\w+%|%s\b/g;
+/** The user and password of `-u user:password`, also `-su…` or `--user=…`. */
+const CURL_USER =
+  /\s(?:-[\d#BGIJLMNORSVZafgijklnpqsv]{0,20}u[ \t]*|--user(?:=|[ \t]+))\\?(["'][^"'`:]*["']?|[^\s"'`:]*):\\?["']?([^\s"'`\\]+)/g;
+/** What starts, quotes or ends a command; an `&amp;` ends none. */
+const COMMAND_TOKEN = /\bcurl\b|\\?["']|\\.|&#?\w{1,8};|[|;]|&&/g;
 
 function hasCurlPassword(command: string): boolean {
-  // Only `${PASS:-default}` holds a literal; `${PASS:?message}` does not.
-  const literal = command.replace(FILLED_IN, (reference) =>
-    /^\$\{\w+:[^?]/.test(reference) && isConfigSecretValue(reference)
-      ? "x"
-      : "$"
-  );
-  for (const m of literal.matchAll(CURL_PASSWORD)) {
+  for (const [, user = "", password = ""] of command.matchAll(CURL_USER)) {
+    // `-u 1000:1000` belongs to another command, as in `docker run`.
+    if (/^["']?\d+["']?$/.test(user) && /^\d+\W*$/.test(password)) continue;
+    if (isLabel(/^([\w-]+)\W*$/.exec(password)?.[1] ?? "")) continue;
     // Not only references, a mask, or what ends the command.
-    if (/[^$*.,;|&)]/.test(m[1] ?? "")) return true;
+    if (/[^$*.,;|&)]/.test(password)) return true;
   }
   return false;
 }
@@ -453,12 +452,39 @@ function hasCurlPassword(command: string): boolean {
 /** JWTs, and passwords in a `curl` command, which `\` continues below. */
 function hideShapes(lines: string[], hide: Hide): void {
   let inCurl = false;
+  let quote = "";
   lines.forEach((line, i) => {
-    const curl = inCurl ? 0 : line.search(/\bcurl\b/);
     if (JWT.test(line)) hide(i);
+    const first = inCurl ? 0 : line.search(/\bcurl\b/);
+    if (first < 0) return;
+    // Only `${PASS:-default}` holds a literal; `${PASS:?message}` does not.
+    const text = line.slice(first).replace(FILLED_IN, (reference) => {
+      if (/\bcurl\b/.test(reference)) return reference;
+      return /^\$\{\w+:[^?]/.test(reference) && isConfigSecretValue(reference)
+        ? "x"
+        : "$";
+    });
+    let from = 0;
     // The space stands for the line break before an option at column one.
-    if (curl >= 0 && hasCurlPassword(` ${line.slice(curl)}`)) hide(i);
-    inCurl = curl >= 0 && endsWithBackslash(line);
+    const check = (to: number) => {
+      if (hasCurlPassword(` ${text.slice(from, to)}`)) hide(i);
+    };
+    for (const { 0: token, index } of text.matchAll(COMMAND_TOKEN)) {
+      if (token === "curl") {
+        if (inCurl) continue;
+        inCurl = true;
+        quote = "";
+        from = index;
+      } else if (/["']$/.test(token)) {
+        if (quote === "") quote = token;
+        else if (quote === token) quote = "";
+      } else if (inCurl && quote === "" && /^(?:[|;]|&&)$/.test(token)) {
+        check(index);
+        inCurl = false;
+      }
+    }
+    if (inCurl) check(text.length);
+    inCurl &&= endsWithBackslash(line);
   });
 }
 
@@ -466,133 +492,229 @@ const STRING =
   /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'|`[^`\\]*(?:\\.[^`\\]*)*`/y;
 const UNQUOTED = /[^"'`]*/y;
 /** What stands before the text of a line, also in a comment. */
-const LINE_START = /[ \t]*(?:\/\/+|\/?\*+|#)?[ \t]*/y;
+const LINE_START = /[ \t]*(?:\/\/+|\*+(?!\/)|#)?[ \t]*/y;
+/** The end of a line's code: also a comment, or a `\` that continues it. */
+const LINE_END = /$|\/[/*]|#|\\[ \t]*$/y;
+/** How many comment and empty lines may stand before the next string. */
+const MAX_SKIPPED_LINES = 5;
+
+const TYPE_ARGUMENTS = "[\\w$.[\\], |?]{0,100}";
+const TYPE = `[A-Za-z_$][\\w$.]{0,60}(?:<${TYPE_ARGUMENTS}(?:<${TYPE_ARGUMENTS}>${TYPE_ARGUMENTS})?>|\\[[\\w$., |]{0,60}\\]){0,3}\\??`;
+/** From a name to its value: `: string | null = `, and ` string = ` in Go. */
+const TYPED = new RegExp(
+  `(?:\\??[ \\t]{0,4}:[ \\t]{0,20}${TYPE}(?:[ \\t]{0,4}\\|[ \\t]{0,4}${TYPE}){0,3}|[ \\t]{1,20}string)[ \\t]{0,20}=(?![=>])[ \\t]*`,
+  "y"
+);
+
+/** Past the spaces and comments at `at`; `open` when one goes on below. */
+function skipComments(
+  line: string,
+  at: number,
+  work: Work
+): { at: number; open: boolean } {
+  for (;;) {
+    at = skip(SPACE, line, at);
+    if (!line.startsWith("/*", at)) return { at, open: false };
+    const close = line.indexOf("*/", at + 2);
+    const end = close < 0 ? line.length : close + 2;
+    work.spend(end - at);
+    if (close < 0) return { at: end, open: true };
+    at = end;
+  }
+}
+
+function endsLine(line: string, at: number): boolean {
+  LINE_END.lastIndex = at;
+  return LINE_END.test(line);
+}
 
 type Pieces = {
+  /** The first string with its quotes, and the text of all. */
   first: string;
   text: string;
   /** Whether the last piece has a `+` after it. */
   plus: boolean;
-  /** Whether the line ends after them, but for a comment. */
+  /** Whether the line ends after them, and so in an open comment. */
   ends: boolean;
+  open: boolean;
+  /** Whether what follows ends the value on this line. */
+  closes: boolean;
 };
 
 /** The strings from `at` on that `+` joins, or null without one. */
-function stringPieces(line: string, at: number): Pieces | null {
+function stringPieces(line: string, at: number, work: Work): Pieces | null {
   const pieces: string[] = [];
   let plus = false;
+  let open = false;
   do {
     STRING.lastIndex = at;
     const piece = STRING.exec(line)?.[0];
     if (piece === undefined) break;
-    pieces.push(piece.slice(1, -1));
-    at = skip(SPACE, line, at + piece.length);
+    pieces.push(piece);
+    ({ at, open } = skipComments(line, at + piece.length, work));
     plus = line[at] === "+";
-    if (plus) at = skip(SPACE, line, at + 1);
+    if (plus) ({ at, open } = skipComments(line, at + 1, work));
   } while (plus);
   const [first] = pieces;
   if (first === undefined) return null;
-  const ends = at >= line.length || /^\/[/*]/.test(line.slice(at, at + 2));
-  return { first, text: pieces.join(""), plus, ends };
+  const text = pieces.map((piece) => piece.slice(1, -1)).join("");
+  const ends = endsLine(line, at);
+  const closes = !plus && /[;,)\]}]/.test(line[at] ?? "");
+  return { first, text, plus, ends, open, closes };
 }
 
-/** The lines on which strings are joined to those of line `i`, and all text. */
+/**
+ * The lines below `i` whose strings are joined to what `start` says of line
+ * `i`. `bracket` is true where one `(` may still open the value.
+ */
 function followJoin(
   lines: string[],
   i: number,
-  start: Pieces,
-  work: Work
-): { text: string; at: number[] } {
-  let { text, plus, ends } = start;
+  start: Pick<Pieces, "text" | "plus" | "ends" | "open">,
+  work: Work,
+  bracket = false
+): { text: string; at: number[]; first: Pieces | null } {
+  let { text, plus, ends, open } = start;
+  let first: Pieces | null = null;
+  let skipped = 0;
   const at: number[] = [];
   const limit = Math.min(lines.length, i + 1 + MAX_VALUE_LINES);
-  for (let j = i + 1; j < limit && ends; j++) {
+  for (let j = i + 1; j < limit && ends && skipped <= MAX_SKIPPED_LINES; j++) {
     const line = lines[j] ?? "";
     work.spend(line.length);
-    const from = skip(LINE_START, line, 0);
-    const leading = line[from] === "+";
-    const pieces =
-      plus || leading
-        ? stringPieces(line, leading ? skip(SPACE, line, from + 1) : from)
-        : null;
+    const close = open ? line.indexOf("*/") : 0;
+    const from = open ? close + 2 : skip(LINE_START, line, 0);
+    let next = { at: line.length, open: true };
+    if (close >= 0) next = skipComments(line, from, work);
+    const leading = line[next.at] === "+" || (bracket && line[next.at] === "(");
+    if (leading) next = skipComments(line, next.at + 1, work);
+    const pieces = plus || leading ? stringPieces(line, next.at, work) : null;
     if (pieces) {
       at.push(j);
+      first ??= pieces;
       text += pieces.text;
-      ({ plus, ends } = pieces);
-    } else if (from < line.length && !/^[ \t]*\/[/*]/.test(line)) break;
+      ({ plus, ends, open } = pieces);
+      skipped = 0;
+    } else if (
+      endsLine(line, next.at) ||
+      (!open && /[/*#]/.test(line.slice(0, from)))
+    ) {
+      open = next.open;
+      skipped++;
+    } else break;
+    if (leading) bracket = false;
   }
-  return { text, at };
+  return { text, at, first };
 }
 
 /** The literal in the default of a `${name:default}`, from its colon on. */
 function defaultLiteral(text: string): { secret: boolean; closed: boolean } {
   // Without the references in it, and with the defaults of those as its own.
   const own = text
-    .replace(/(?<!#)\$?\{[^{}:]*\}/g, "")
-    .replace(/\$\{[^{}:]*:/g, "");
+    .replace(/\$\{[^{}:]*\}/g, "")
+    .replace(/\$\{[^{}:]*:/g, "")
+    // The only brace closes the default: `{abc}` is `{abc` and its end.
+    .replace(/(?<!#)\{[^{}:]*\}(?=[^{}]*\})/g, "");
   const end = own.indexOf("}");
   const value = (end < 0 ? own : own.slice(0, end)).trim();
   // `:-`, `:=` and `:?` in a shell, where text after `?` is a message.
-  const literal = value.replace(/^[-=?+]/, "").replace(/^(?:""|'')$/, "");
+  const literal = value.replace(/^[-=?+]/, "").replace(/^(?:""|''|\[\])$/, "");
   const message = /^\?.*\s/.test(value);
+  // `#{null}` is an expression, `#{'x'}` a literal, `<x>` a placeholder.
+  const reference = /^(?:#\{(?!')|<[^<>]*>$)/.test(literal);
   return {
-    // `#{null}` is an expression, `#{'x'}` a literal.
-    secret: isLiteral(literal) && !message && !/^#\{(?!')/.test(literal),
-    closed: end >= 0,
+    secret: isLiteral(literal.replace(/^[[{<]+/, "")) && !message && !reference,
+    closed: own.replace(/\{[^{}:]*\}/g, "").includes("}"),
   };
 }
 
 /**
- * The default of a `${app.password:default}`, and a string that a key starts
- * and `+` continues on the next lines. `strict` takes the names and values
- * of the strict pass.
+ * What the code rules do not see, by the names and values of the strict pass
+ * when `strict`:
+ *
+ * - The default of a `${app.password:default}`.
+ * - A string that a key starts and `+` continues on the next lines.
+ * - In `code`, a string after a type (`password: string = "…"`), and one on
+ *   a line below its key.
  */
 function hideJoinedLiterals(
   lines: string[],
+  code: boolean,
   strict: boolean,
   hide: Hide,
   work: Work
 ): void {
+  const followDefault = (i: number, a: Assignment, before: string) => {
+    const line = lines[i] ?? "";
+    const quote = Math.max(
+      ...['"', "'", "`"].map((q) => before.lastIndexOf(q))
+    );
+    const from = a.start - before.length + quote;
+    const at = line.indexOf(":", a.start) + 1;
+    const pieces = quote < 0 ? null : stringPieces(line, from, work);
+    const text = pieces
+      ? pieces.text.slice(at - from - 1)
+      : line.slice(at, skip(UNQUOTED, line, at));
+    work.spend(text.length);
+    const joined =
+      pieces && !defaultLiteral(text).closed
+        ? followJoin(lines, i, { ...pieces, text }, work)
+        : { text, at: [] };
+    if (defaultLiteral(joined.text).secret) {
+      for (const j of [i, ...joined.at]) hide(j);
+    }
+  };
+  /** The lines of the value that starts below line `i`, after `at`. */
+  const followBelow = (i: number, at: number) => {
+    const line = lines[i] ?? "";
+    let next = skipComments(line, at, work);
+    const bracket = line[next.at] === "(";
+    if (bracket) next = skipComments(line, next.at + 1, work);
+    if (!endsLine(line, next.at)) return null;
+    const start = { text: "", plus: true, ends: true, open: next.open };
+    const below = followJoin(lines, i, start, work, !bracket);
+    const { first } = below;
+    return first && (first.ends || first.closes) ? { ...below, first } : null;
+  };
   const follow = (i: number, a: Assignment) => {
     const line = lines[i] ?? "";
     const before = line.slice(Math.max(0, a.start - 200), a.start);
+    const strong = !strict || isStrongKey(a.name);
     if (a.op.startsWith(":") && /\$\{[^\s{}"'`]*$/.test(before)) {
-      if (strict && !isStrongKey(a.name)) return;
-      const quote = Math.max(
-        ...['"', "'", "`"].map((q) => before.lastIndexOf(q))
-      );
-      const from = a.start - before.length + quote;
-      const at = line.indexOf(":", a.start) + 1;
-      const pieces = quote < 0 ? null : stringPieces(line, from);
-      const text = pieces
-        ? pieces.text.slice(at - from - 1)
-        : line.slice(at, skip(UNQUOTED, line, at));
-      work.spend(text.length);
-      const { secret, closed } = defaultLiteral(text);
-      const joined =
-        pieces && !closed
-          ? followJoin(lines, i, { ...pieces, text }, work)
-          : { text, at: [] };
-      if (secret || defaultLiteral(joined.text).secret) {
-        for (const j of [i, ...joined.at]) hide(j);
-      }
+      if (strong) followDefault(i, a, before);
       return;
     }
-    const assigned = /^(?::=?|=)$/.test(a.op);
-    if (!(/["']/.test(line[a.at] ?? "") && (strict || assigned))) return;
-    const pieces = stringPieces(line, a.at);
-    work.spend(pieces?.text.length ?? 0);
-    if (!pieces?.ends) return;
-    const { text, at } = followJoin(lines, i, pieces, work);
-    if (at.length === 0) return;
-    const named = assigned && (!strict || isStrongKey(a.name));
+    const end = a.start + a.name.length;
+    const typeEnd =
+      code && !/\bcase[ \t]+$/.test(before) ? skip(TYPED, line, end) : end;
+    const typed = typeEnd > end;
+    const from = typed ? typeEnd : a.at;
+    const assigned = typed || /^(?::=?|=)$/.test(a.op);
+    let found: { text: string; at: number[]; first: Pieces | null } | null;
+    if (/["']/.test(line[from] ?? "")) {
+      if (!(strict || assigned)) return;
+      const first = stringPieces(line, from, work);
+      if (!first) return;
+      work.spend(first.text.length);
+      const joined = followJoin(lines, i, first, work);
+      // The code rules know a string without a type on the line of its key.
+      if (!typed && joined.at.length === 0) return;
+      found = { ...joined, at: [i, ...joined.at], first };
+    } else {
+      // Not `case TOKEN:`, `ok ? token :` or `def f(token):`.
+      const entry = /(?:^|[{,])[ \t]*["'`]?$/.test(before) && line[end] !== ")";
+      if (!(code && assigned && (typed || a.op !== ":" || entry))) return;
+      found = followBelow(i, from);
+    }
+    const quoted = found?.first?.first ?? "";
+    if (!(found && /^["']/.test(quoted))) return;
     // The code rules read a value up to its first quote of either kind.
-    const first = pieces.first.replace(/["'].*/s, "");
+    const value = quoted.slice(1, -1).replace(/["'].*/s, "");
     if (
-      (named && [first, text].some(isCodeSecretValue)) ||
-      (strict && isStrictValue(line, a, true))
+      (assigned && strong && [value, found.text].some(isCodeSecretValue)) ||
+      (strict && from === a.at && isStrictValue(line, a, true))
     ) {
-      for (const j of [i, ...at]) hide(j);
+      for (const j of found.at) hide(j);
     }
   };
   lines.forEach((line, i) => {
@@ -605,6 +727,7 @@ function hideJoinedLiterals(
 
 function hideRecognized(
   lines: string[],
+  code: boolean,
   configRules: boolean,
   hide: Hide,
   work: Work
@@ -614,7 +737,7 @@ function hideRecognized(
   lines.forEach((line, i) => {
     if (isSecretLine(line, configRules)) hide(i);
   });
-  hideJoinedLiterals(lines, false, hide, work);
+  hideJoinedLiterals(lines, code, false, hide, work);
 }
 
 // --- Step 2: values on another line than their key ---
@@ -1413,7 +1536,7 @@ function hideStrictly(
       /^\s*[A-Za-z0-9+/]+={0,2}\s*$/.test(line);
     if (wrapped || isStrictLine(line, code)) hide(i);
   });
-  hideJoinedLiterals(lines, true, hide, work);
+  hideJoinedLiterals(lines, code, true, hide, work);
   if (code) return;
   new SplitValues(path, lines, isStrongKey, hide, work).run();
   hideSecretColumns(path, lines, hide, work);
@@ -1436,7 +1559,8 @@ const redactedLine = (line: string) =>
  *
  * 1. The lines the present rules recognize: the code rules for code files,
  *    those and the config rules for every other file. In both also JWTs,
- *    `curl -u` passwords, `${password:default}`, and joined strings.
+ *    `curl -u` passwords, `${password:default}`, and joined strings; in
+ *    code also strings after a type or on a line below their key.
  * 2. Not in code: values on another line than their secret-like name.
  * 3. Only when 1 or 2 hid something: the strict pass, with more names and
  *    long random words.
@@ -1465,7 +1589,7 @@ export function filterFile(
   const hide: Hide = (i) => hidden.add(i);
   try {
     const work = new Work(content.length);
-    hideRecognized(lines, !code, hide, work);
+    hideRecognized(lines, code, !code, hide, work);
     if (!code) new SplitValues(path, lines, isBaseKey, hide, work).run();
     if (hidden.size > 0) hideStrictly(path, lines, code, hide, work);
   } catch (error) {
@@ -1546,7 +1670,7 @@ export function filterPatch(
         while (top < lines.length && lines[top] === "") top++;
         const text = lines.slice(top);
         const hide: Hide = (n) => hidden.add(at[top + n] ?? -1);
-        hideRecognized(text, true, hide, work);
+        hideRecognized(text, code, true, hide, work);
         if (code) continue;
         new SplitValues(path, text, isBaseKey, hide, work).run();
         hideStrictly(path, text, code, hide, work);

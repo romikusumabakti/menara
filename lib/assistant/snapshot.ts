@@ -16,7 +16,11 @@ import type { ReadableStream as NodeWebStream } from "node:stream/web";
 import { createGunzip } from "node:zlib";
 import { HTTPException } from "hono/http-exception";
 import tar from "tar-stream";
-import { fileVerdict, isWithheldPath } from "@/lib/assistant/secret-filter";
+import {
+  FILTER_VERSION,
+  filterFile,
+  isWithheldPath,
+} from "@/lib/assistant/secret-filter";
 import type { AssistantSource } from "@/lib/assistant/sources";
 import {
   type BitbucketAuth,
@@ -39,7 +43,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const READY = ".ready";
 const USED = ".used";
 const WITHHELD = ".withheld.json";
-const RESERVED = new Set([READY, USED, WITHHELD]);
+const REDACTED = ".redacted.json";
+const RESERVED = new Set([READY, USED, WITHHELD, REDACTED]);
 const REPO_PATTERN = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const SHA_PATTERN = /^[0-9a-f]{7,64}$/;
 const REPO_DIR_PATTERN = /^[A-Za-z0-9._-]+__[A-Za-z0-9._-]+$/;
@@ -80,10 +85,12 @@ function cacheRoot(root?: string): string {
 // Concurrent callers for one snapshot share a single download.
 const inFlight = new Map<string, Promise<Snapshot>>();
 
-async function pathExists(path: string): Promise<boolean> {
+/** Whether a ready snapshot was written by today's filter rules. */
+async function isCurrent(dir: string): Promise<boolean> {
   try {
-    await stat(path);
-    return true;
+    return (
+      (await readFile(join(dir, READY), "utf8")) === String(FILTER_VERSION)
+    );
   } catch {
     return false;
   }
@@ -127,8 +134,9 @@ async function extractArchive(
   body: ReadableStream<Uint8Array>,
   dir: string,
   timeouts: SnapshotTimeouts = {}
-): Promise<string[]> {
+): Promise<{ withheld: string[]; redacted: Record<string, number> }> {
   const withheld: string[] = [];
+  const redacted = new Map<string, number>();
   const extract = tar.extract();
   const controller = new AbortController();
   const expire = (what: string) =>
@@ -180,16 +188,25 @@ async function extractArchive(
       const chunks: Buffer[] = [];
       for await (const chunk of entry) chunks.push(chunk as Buffer);
       const content = Buffer.concat(chunks);
-      if (
-        fileVerdict(rel, content.toString("utf8"), content.length) !== "allowed"
-      ) {
+      const filtered = filterFile(
+        rel,
+        content.toString("utf8"),
+        content.length
+      );
+      if (filtered.verdict === "withheld") {
         withheld.push(rel);
         continue;
       }
       const target = resolve(dir, rel);
       if (!target.startsWith(base)) continue;
       await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, content);
+      // Nothing hidden: the original bytes, whatever their encoding.
+      if (filtered.redacted === 0) {
+        await writeFile(target, content);
+      } else {
+        await writeFile(target, filtered.text);
+        redacted.set(rel, filtered.redacted);
+      }
     }
     await finished;
   } catch (error) {
@@ -200,7 +217,10 @@ async function extractArchive(
     clearTimeout(idle);
     clearTimeout(total);
   }
-  return withheld.sort();
+  return {
+    withheld: withheld.sort(),
+    redacted: Object.fromEntries(redacted),
+  };
 }
 
 async function build(
@@ -216,11 +236,12 @@ async function build(
   await mkdir(temp, { recursive: true });
   try {
     const body = await downloadArchive(auth, repoFullName, sha, fetchImpl);
-    const withheld = await extractArchive(body, temp, timeouts);
+    const { withheld, redacted } = await extractArchive(body, temp, timeouts);
     await writeFile(join(temp, WITHHELD), JSON.stringify(withheld));
+    await writeFile(join(temp, REDACTED), JSON.stringify(redacted));
     await writeFile(join(temp, USED), "");
-    await writeFile(join(temp, READY), "");
-    // A leftover without .ready is a crashed earlier build.
+    await writeFile(join(temp, READY), String(FILTER_VERSION));
+    // Replaces a snapshot of another filter version or a crashed leftover.
     await rm(dir, { recursive: true, force: true });
     await rename(temp, dir);
   } catch (error) {
@@ -269,9 +290,11 @@ export async function sourceAuth(
 }
 
 /**
- * Downloads the source at its commit into the cache (once per repo and commit)
- * and returns its directory. Withheld files (secrets) are never written; their
- * paths are listed in `<dir>/.withheld.json`.
+ * Downloads the source at its commit into the cache (once per repo, commit and
+ * filter version) and returns its directory. Withheld files (secrets) are never
+ * written; their paths are listed in `<dir>/.withheld.json`. Other files are
+ * written with their credential lines replaced; `<dir>/.redacted.json` counts
+ * those lines per path.
  */
 export async function ensureSnapshot(
   source: AssistantSource,
@@ -294,7 +317,7 @@ export async function ensureSnapshot(
   let pending = inFlight.get(dir);
   if (!pending) {
     pending = (async () => {
-      if (await pathExists(join(dir, READY))) {
+      if (await isCurrent(dir)) {
         const cached = {
           dir,
           commitSha: sha,
@@ -334,9 +357,9 @@ async function directorySize(dir: string): Promise<number> {
 }
 
 /**
- * Removes snapshots not used for 14 days, then the least recently used until
- * the cache fits in 5 GiB. Also clears abandoned partial downloads. Returns
- * the number of snapshots removed.
+ * Removes snapshots of another filter version and those not used for 14 days,
+ * then the least recently used until the cache fits in 5 GiB. Also clears
+ * abandoned partial downloads. Returns the number of snapshots removed.
  */
 export async function evictSnapshots(
   now: Date = new Date(),
@@ -379,8 +402,10 @@ export async function evictSnapshots(
         }
         continue;
       }
+      const current = await isCurrent(dir);
+      // Checked after the last await, so a rebuild that started is left alone.
       if (inFlight.has(dir)) continue;
-      if (now.getTime() - usedAt > RETENTION_DAYS * DAY_MS) {
+      if (!current || now.getTime() - usedAt > RETENTION_DAYS * DAY_MS) {
         await rm(dir, { recursive: true, force: true });
         removed++;
         continue;

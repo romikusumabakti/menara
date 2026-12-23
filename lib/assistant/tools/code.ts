@@ -86,7 +86,8 @@ export const WITHHELD_FILE_ERROR =
 
 /** Snapshot bookkeeping files at each snapshot root; never shown. */
 const WITHHELD_LIST = ".withheld.json";
-const RESERVED = new Set([".ready", ".used", WITHHELD_LIST]);
+const REDACTED_LIST = ".redacted.json";
+const RESERVED = new Set([".ready", ".used", WITHHELD_LIST, REDACTED_LIST]);
 
 /**
  * Paths (relative to the snapshot root) that `ensureSnapshot` did not write
@@ -103,6 +104,27 @@ async function loadWithheld(snap: SnapshotRef): Promise<string[]> {
       : [];
   } catch {
     return [];
+  }
+}
+
+/**
+ * How many lines of a file `ensureSnapshot` replaced because they held a
+ * credential, from `<dir>/.redacted.json`; 0 when the file is not listed.
+ */
+async function hiddenLineCount(
+  snap: SnapshotRef,
+  rel: string
+): Promise<number> {
+  try {
+    const parsed: unknown = JSON.parse(
+      await fsReadFile(join(snap.dir, REDACTED_LIST), "utf8")
+    );
+    const counts = parsed as Record<string, unknown> | null;
+    const count =
+      counts && Object.hasOwn(counts, rel) ? counts[rel] : undefined;
+    return typeof count === "number" ? count : 0;
+  } catch {
+    return 0;
   }
 }
 
@@ -451,6 +473,8 @@ export async function readFile(
     endLine: number;
     totalLines: number;
     text: string;
+    /** Lines of the whole file replaced for holding a credential. */
+    hiddenLines?: number;
   }>
 > {
   const resolved = await resolvePath(snaps, opts.path);
@@ -489,6 +513,7 @@ export async function readFile(
     last = n;
   }
   const path = opts.path;
+  const hiddenLines = await hiddenLineCount(resolved.snap, resolved.rel);
   return {
     ok: true,
     data: {
@@ -497,6 +522,7 @@ export async function readFile(
       endLine: last,
       totalLines,
       text: out.join("\n"),
+      ...(hiddenLines > 0 && { hiddenLines }),
     },
     meta: { paths: [path], ranges: [`${path}:${start}-${last}`] },
   };

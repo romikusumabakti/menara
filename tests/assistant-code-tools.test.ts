@@ -49,6 +49,7 @@ describe("listFiles", () => {
     await put(".ready", "");
     await put(".used", "");
     await put(".withheld.json", "[]");
+    await put(".redacted.json", "{}");
     await put("src/a.ts", "x");
     await put(".env", "A=1");
     const r = await listFiles([snap], "**");
@@ -351,5 +352,41 @@ describe("withheld files listed in .withheld.json", () => {
     await put(".withheld.json", "{not json");
     const r = await listFiles([snap], "**");
     expect(r.meta.withheld).toBe(0);
+  });
+});
+
+describe("redacted files listed in .redacted.json", () => {
+  beforeEach(async () => {
+    await put(".redacted.json", JSON.stringify({ "config/app.yml": 2 }));
+    await put("config/app.yml", "a: 1\nb: 2\nc: 3\n");
+    await put("constructor", "plain\n");
+  });
+
+  it("read_file reports the hidden lines of the whole file", async () => {
+    const r = await readFile([snap], {
+      path: "api/config/app.yml",
+      startLine: 3,
+    });
+    expect(r.ok && r.data).toMatchObject({ text: "3: c: 3", hiddenLines: 2 });
+  });
+
+  it("read_file leaves hiddenLines out when nothing is hidden", async () => {
+    const r = await readFile([snap], { path: "api/constructor" });
+    expect(r.ok && r.data).not.toHaveProperty("hiddenLines");
+    await put(".redacted.json", "{not json");
+    const bad = await readFile([snap], { path: "api/config/app.yml" });
+    expect(bad.ok && bad.data).not.toHaveProperty("hiddenLines");
+  });
+
+  it("never lists, searches or reads the bookkeeping file", async () => {
+    const listed = await listFiles([snap], "**");
+    expect(listed.ok && listed.data.paths).toEqual([
+      "api/config/app.yml",
+      "api/constructor",
+    ]);
+    const found = await searchCode([snap], { pattern: "app.yml" });
+    expect(found.ok && found.data.matches).toEqual([]);
+    const read = await readFile([snap], { path: "api/.redacted.json" });
+    expect(read).toEqual({ ok: false, error: "File not found.", meta: {} });
   });
 });

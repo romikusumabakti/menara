@@ -14,12 +14,18 @@ import { gzipSync } from "node:zlib";
 import { HTTPException } from "hono/http-exception";
 import tar from "tar-stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FILTER_VERSION, REDACTED_LINE } from "@/lib/assistant/secret-filter";
 import {
   ensureSnapshot,
   evictSnapshots,
   SnapshotUnavailableError,
 } from "@/lib/assistant/snapshot";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import {
+  listFiles,
+  readFile as readTool,
+  searchCode,
+} from "@/lib/assistant/tools/code";
 
 const SHA = "a".repeat(40);
 const AUTH = { username: "u", token: "t" };
@@ -282,17 +288,182 @@ describe("ensureSnapshot", () => {
   });
 });
 
+const PASSWORD = "Zq9-invented-pw-41";
+const CONFIG = "src/main/resources/application.yml";
+const CONFIG_LINES = [
+  "spring:",
+  "  datasource:",
+  "    username: acme",
+  `    password: ${PASSWORD}`,
+  "server:",
+  "  port: 8080",
+  "",
+];
+/** Latin-1 bytes: decoding them as UTF-8 and writing back would change them. */
+const LATIN1 = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
+
+async function filesContaining(dir: string, value: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(dir, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    if ((await readFile(path, "utf8")).includes(value)) found.push(path);
+  }
+  return found;
+}
+
+async function json(dir: string, name: string): Promise<unknown> {
+  return JSON.parse(await readFile(join(dir, name), "utf8"));
+}
+
+describe("filtered snapshots", () => {
+  beforeEach(async () => {
+    archive = await makeArchive([
+      { name: `repo-abc/${CONFIG}`, content: CONFIG_LINES.join("\n") },
+      { name: "repo-abc/notes.txt", content: LATIN1 },
+      { name: "repo-abc/.env", content: "A=1\n" },
+      { name: "repo-abc/.redacted.json", content: '{"notes.txt":9}' },
+    ]);
+  });
+
+  const open = async () => {
+    const out = await ensureSnapshot(source(), deps());
+    const snap = {
+      componentKey: "backend",
+      dir: out.dir,
+      commitSha: out.commitSha,
+    };
+    return { out, snap };
+  };
+
+  it("writes a config file without its password and records the path", async () => {
+    const { out } = await open();
+    expect(await readFile(join(out.dir, CONFIG), "utf8")).toContain(
+      REDACTED_LINE
+    );
+    expect(await filesContaining(out.dir, PASSWORD)).toEqual([]);
+    expect(await json(out.dir, ".redacted.json")).toEqual({ [CONFIG]: 1 });
+    expect(await json(out.dir, ".withheld.json")).toEqual([".env"]);
+  });
+
+  it("keeps the original bytes of a file with nothing to hide", async () => {
+    const { out } = await open();
+    expect(await readFile(join(out.dir, "notes.txt"))).toEqual(LATIN1);
+  });
+
+  it("reads and searches the filtered text without shifting lines", async () => {
+    const { snap } = await open();
+    const read = await readTool([snap], { path: `backend/${CONFIG}` });
+    expect(read.ok && read.data).toMatchObject({
+      hiddenLines: 1,
+      totalLines: 6,
+    });
+    expect(read.ok && read.data.text).toContain("\n6:   port: 8080");
+    expect(read.ok && read.data.text).toContain(REDACTED_LINE);
+    expect(JSON.stringify(read)).not.toContain(PASSWORD);
+    const near = await searchCode([snap], { pattern: "username" });
+    expect(near.ok && near.data.matches[0]).toMatchObject({
+      path: `backend/${CONFIG}`,
+      line: 3,
+    });
+    const secret = await searchCode([snap], { pattern: PASSWORD });
+    expect(secret.ok && secret.data.matches).toEqual([]);
+    const listed = await listFiles([snap], "**");
+    expect(listed.ok && listed.data.paths).toEqual([
+      "backend/notes.txt",
+      `backend/${CONFIG}`,
+    ]);
+  });
+});
+
+/**
+ * A ready snapshot as a build with other filter rules left it. Made by hand: a
+ * real build starts an eviction in the background, which would race the test.
+ */
+async function outdated(ready: string): Promise<string> {
+  const dir = await fakeSnapshot("acme__widgets", SHA, 1, 10, ready);
+  await writeFile(join(dir, "stale.txt"), "old rules");
+  return dir;
+}
+
+describe("snapshot filter version", () => {
+  it("marks a snapshot with the version and reuses a current one", async () => {
+    const out = await ensureSnapshot(source(), deps());
+    expect(await readFile(join(out.dir, ".ready"), "utf8")).toBe(
+      String(FILTER_VERSION)
+    );
+    await ensureSnapshot(source(), deps());
+    expect(archiveCalls).toHaveLength(1);
+  });
+
+  it.each(["", String(FILTER_VERSION - 1), String(FILTER_VERSION + 1)])(
+    "rebuilds a snapshot whose marker is %j with one download",
+    async (ready) => {
+      const dir = await outdated(ready);
+      await ensureSnapshot(source(), deps());
+      expect(archiveCalls).toHaveLength(1);
+      expect(existsSync(join(dir, "stale.txt"))).toBe(false);
+      expect(await readFile(join(dir, ".ready"), "utf8")).toBe(
+        String(FILTER_VERSION)
+      );
+    }
+  );
+
+  it("shares one rebuild between concurrent callers", async () => {
+    const dir = await outdated("");
+    const [a, b] = await Promise.all([
+      ensureSnapshot(source(), deps()),
+      ensureSnapshot(source(), deps()),
+    ]);
+    expect(archiveCalls).toHaveLength(1);
+    expect(a).toEqual(b);
+    expect(existsSync(join(dir, "stale.txt"))).toBe(false);
+  });
+
+  it("fails instead of serving an outdated snapshot when the rebuild fails", async () => {
+    await outdated("");
+    fetchImpl.mockImplementationOnce(
+      async () => new Response("no", { status: 403 })
+    );
+    await expect(ensureSnapshot(source(), deps())).rejects.toThrow();
+  });
+
+  it("is not evicted while it is being rebuilt", async () => {
+    const dir = await outdated("");
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fetchImpl.mockImplementationOnce(async () => {
+      await gate;
+      return new Response(new Uint8Array(archive));
+    });
+    const calls = fetchImpl.mock.calls.length;
+    const pending = ensureSnapshot(source(), deps());
+    await vi.waitFor(() => expect(fetchImpl.mock.calls.length).toBe(calls + 1));
+    expect(await evictSnapshots(new Date(), { root })).toBe(0);
+    expect(existsSync(join(dir, "stale.txt"))).toBe(true);
+    release();
+    await pending;
+    expect(existsSync(join(dir, "stale.txt"))).toBe(false);
+  });
+});
+
 async function fakeSnapshot(
   repo: string,
   sha: string,
   ageDays: number,
-  bytes = 10
+  bytes = 10,
+  ready = String(FILTER_VERSION)
 ) {
   const dir = join(root, repo, sha);
   const { mkdir } = await import("node:fs/promises");
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "f"), Buffer.alloc(bytes));
-  await writeFile(join(dir, ".ready"), "");
+  await writeFile(join(dir, ".ready"), ready);
   await writeFile(join(dir, ".used"), "");
   const when = new Date(Date.now() - ageDays * 86_400_000);
   await utimes(join(dir, ".used"), when, when);
@@ -335,6 +506,28 @@ describe("evictSnapshots", () => {
     expect(existsSync(join(strayDir, "2020", "dump.sql"))).toBe(true);
     expect(existsSync(join(root, "notes.txt"))).toBe(true);
     expect(existsSync(wrongChild)).toBe(true);
+  });
+
+  it("removes snapshots of another filter version and keeps current ones", async () => {
+    const empty = await fakeSnapshot(
+      "acme__widgets",
+      "1".repeat(40),
+      1,
+      10,
+      ""
+    );
+    const older = await fakeSnapshot(
+      "acme__widgets",
+      "2".repeat(40),
+      1,
+      10,
+      String(FILTER_VERSION - 1)
+    );
+    const current = await fakeSnapshot("acme__widgets", "3".repeat(40), 1);
+    expect(await evictSnapshots(new Date(), { root })).toBe(2);
+    expect(existsSync(empty)).toBe(false);
+    expect(existsSync(older)).toBe(false);
+    expect(existsSync(current)).toBe(true);
   });
 
   it("returns 0 when the cache root does not exist", async () => {

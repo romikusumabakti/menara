@@ -8,5 +8,6 @@ describe("GET /api/health", () => {
     const res = await app.request("/api/health");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, version: "1.4.0-beta.2" });
-  });
+    // Loads the whole app, about 5 s on a busy machine.
+  }, 20_000);
 });

@@ -326,6 +326,26 @@ describe("projectVersions", () => {
     expect(deps.resolveSources).toHaveBeenCalledExactlyOnceWith("e-uat");
   });
 
+  it("takes an environment's slug in capitals, and lists the slugs for a display name", async () => {
+    const { deps, versions } = setup();
+    for (const environment of ["UAT", " Uat ", "acme/UAT"]) {
+      expect(
+        await versions.sources({ environment }),
+        environment
+      ).toMatchObject({ ok: true, label: { environment: "uat" } });
+    }
+    expect(deps.resolveSources).toHaveBeenCalledExactlyOnceWith("e-uat");
+    for (const environment of ["Development", "DEVELOPMENT"]) {
+      const error = {
+        ok: false,
+        error:
+          "Unknown environment for project ACME. Its environments: dev (Development), uat (UAT), empty (Empty).",
+      };
+      expect(await versions.sources({ environment })).toEqual(error);
+      expect(await versions.snapshots({ environment })).toEqual(error);
+    }
+  });
+
   it("refuses another project's environment exactly like an unknown one", async () => {
     const { deps, versions } = setup();
     const errors = await Promise.all(

@@ -1,10 +1,12 @@
 import { existsSync } from "node:fs";
 import {
+  chmod,
   mkdtemp,
   readdir,
   readFile,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -14,7 +16,11 @@ import { gzipSync } from "node:zlib";
 import { HTTPException } from "hono/http-exception";
 import tar from "tar-stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FILTER_VERSION, REDACTED_LINE } from "@/lib/assistant/secret-filter";
+import {
+  FILTER_VERSION,
+  filterFile,
+  REDACTED_LINE,
+} from "@/lib/assistant/secret-filter";
 import {
   branchHead,
   ensureSnapshot,
@@ -27,6 +33,13 @@ import {
   readFile as readTool,
   searchCode,
 } from "@/lib/assistant/tools/code";
+
+// The real filter, wrapped so one test can make it fail.
+vi.mock("@/lib/assistant/secret-filter", async (original) => {
+  const actual =
+    await original<typeof import("@/lib/assistant/secret-filter")>();
+  return { ...actual, filterFile: vi.fn(actual.filterFile) };
+});
 
 const SHA = "a".repeat(40);
 const AUTH = { username: "u", token: "t" };
@@ -420,6 +433,74 @@ describe("filtered snapshots", () => {
   });
 });
 
+describe("files the filter cannot finish", () => {
+  it("withholds a file on which the filter fails, and logs only its path", async () => {
+    archive = await makeArchive([
+      { name: "repo-abc/bad.yml", content: "note: acme-content\n" },
+      { name: "repo-abc/good.yml", content: "note: fine\n" },
+    ]);
+    const actual = vi.mocked(filterFile).getMockImplementation();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(filterFile).mockImplementation((path, content, size) => {
+      // An error message can quote the text it failed on.
+      if (path === "bad.yml") throw new RangeError(`failed on ${content}`);
+      return actual?.(path, content, size) ?? { verdict: "withheld" };
+    });
+    try {
+      const out = await ensureSnapshot(source(), deps());
+      expect(existsSync(join(out.dir, "bad.yml"))).toBe(false);
+      expect(await readFile(join(out.dir, "good.yml"), "utf8")).toBe(
+        "note: fine\n"
+      );
+      expect(await json(out.dir, ".withheld.json")).toEqual(["bad.yml"]);
+      expect(out.withheld).toBe(1);
+      const logged = JSON.stringify(log.mock.calls);
+      expect(logged).toContain("bad.yml");
+      expect(logged).not.toContain("acme-content");
+    } finally {
+      if (actual) vi.mocked(filterFile).mockImplementation(actual);
+      log.mockRestore();
+    }
+  });
+
+  // Each hidden line is shorter than the text that replaces it.
+  // Long filler lines keep the 5 MiB case fast.
+  const grown = (bytes: number) => {
+    const secret = "password: Zq7x\n";
+    const filler = `# ${"acme note ".repeat(1000)}\n`;
+    const secrets = secret.repeat(200);
+    const rest = bytes - secrets.length;
+    return `${secrets}${filler.repeat(Math.floor(rest / filler.length))}${"#".repeat(rest % filler.length)}`;
+  };
+
+  it.each([
+    ["config/app.yml", 5],
+    ["db/seed/users.sql", 1],
+  ])(
+    "withholds %s when its replaced lines take it past %i MiB",
+    async (path, mib) => {
+      const limit = mib * 1024 * 1024;
+      const content = grown(limit);
+      expect(content.length).toBe(limit);
+      archive = await makeArchive([
+        { name: `repo-abc/${path}`, content },
+        { name: `repo-abc/small/${path}`, content: grown(20_000) },
+      ]);
+      vi.mocked(filterFile).mockClear();
+      const out = await ensureSnapshot(source(), deps());
+      // The filter itself allowed it: only the replaced text is too large.
+      const [first] = vi.mocked(filterFile).mock.results;
+      const text = (first?.value as { text?: string } | undefined)?.text ?? "";
+      expect(Buffer.byteLength(text)).toBeGreaterThan(limit);
+      expect(existsSync(join(out.dir, path))).toBe(false);
+      expect(await json(out.dir, ".withheld.json")).toEqual([path]);
+      expect(await json(out.dir, ".redacted.json")).toEqual({
+        [`small/${path}`]: 200,
+      });
+    }
+  );
+});
+
 /**
  * A ready snapshot as a build with other filter rules left it. Made by hand: a
  * real build starts an eviction in the background, which would race the test.
@@ -570,6 +651,71 @@ describe("evictSnapshots", () => {
     expect(existsSync(older)).toBe(false);
     expect(existsSync(current)).toBe(true);
   });
+
+  it("goes on after a snapshot that vanished during the sweep", async () => {
+    const old = [
+      await fakeSnapshot("acme__widgets", "1".repeat(40), 15),
+      await fakeSnapshot("acme__widgets", "3".repeat(40), 15),
+      await fakeSnapshot("beta__widgets", "1".repeat(40), 15),
+    ];
+    // Listed by readdir, gone for stat.
+    await symlink(
+      join(root, "gone"),
+      join(root, "acme__widgets", "2".repeat(40))
+    );
+    expect(await evictSnapshots(new Date(), { root })).toBe(3);
+    expect(old.filter(existsSync)).toEqual([]);
+  });
+
+  it("keeps a snapshot whose marker cannot be read, and removes one without a marker", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const unreadable = await fakeSnapshot("acme__widgets", "1".repeat(40), 15);
+    const missing = await fakeSnapshot("acme__widgets", "2".repeat(40), 1);
+    const { mkdir } = await import("node:fs/promises");
+    await rm(join(missing, ".ready"));
+    await rm(join(unreadable, ".ready"));
+    // Reading a folder fails with EISDIR, not ENOENT.
+    await mkdir(join(unreadable, ".ready"));
+    try {
+      expect(await evictSnapshots(new Date(), { root })).toBe(1);
+      expect(existsSync(unreadable)).toBe(true);
+      expect(existsSync(missing)).toBe(false);
+      expect(log).toHaveBeenCalledOnce();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  // Root may write into any folder.
+  it.skipIf(process.getuid?.() === 0)(
+    "goes on after a snapshot that cannot be removed",
+    async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const stuck = [
+        await fakeSnapshot("acme__widgets", "1".repeat(40), 15),
+        await fakeSnapshot("acme__widgets", "2".repeat(40), 5, 1000),
+      ];
+      const old = await fakeSnapshot("beta__widgets", "1".repeat(40), 15);
+      const large = await fakeSnapshot(
+        "beta__widgets",
+        "2".repeat(40),
+        3,
+        1000
+      );
+      for (const dir of stuck) await chmod(dir, 0o500);
+      try {
+        expect(await evictSnapshots(new Date(), { root, maxBytes: 500 })).toBe(
+          2
+        );
+        expect(stuck.every(existsSync)).toBe(true);
+        expect(existsSync(old)).toBe(false);
+        expect(existsSync(large)).toBe(false);
+      } finally {
+        for (const dir of stuck) await chmod(dir, 0o700);
+        log.mockRestore();
+      }
+    }
+  );
 
   it("returns 0 when the cache root does not exist", async () => {
     expect(

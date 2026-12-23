@@ -18,6 +18,8 @@ import { HTTPException } from "hono/http-exception";
 import tar from "tar-stream";
 import {
   FILTER_VERSION,
+  type FilteredFile,
+  fileVerdict,
   filterFile,
   isWithheldPath,
 } from "@/lib/assistant/secret-filter";
@@ -28,6 +30,7 @@ import {
   getBranchHead,
 } from "@/lib/ci/forges/bitbucket";
 import { CiProviderError } from "@/lib/ci/types";
+import { errorSummary } from "@/lib/error-summary";
 import { getForgeCredentials } from "@/server/services/ci-connections";
 
 const DEFAULT_ROOT = "/var/lib/menara/assistant";
@@ -86,14 +89,21 @@ function cacheRoot(root?: string): string {
 // Concurrent callers for one snapshot share a single download.
 const inFlight = new Map<string, Promise<Snapshot>>();
 
-/** Whether a ready snapshot was written by today's filter rules. */
+const isMissing = (error: unknown) =>
+  (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
+
+/**
+ * Whether a ready snapshot was written by today's filter rules; false without
+ * a marker. Any other read error is thrown: it says nothing about the version.
+ */
 async function isCurrent(dir: string): Promise<boolean> {
   try {
     return (
       (await readFile(join(dir, READY), "utf8")) === String(FILTER_VERSION)
     );
-  } catch {
-    return false;
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
   }
 }
 
@@ -129,6 +139,33 @@ function relativePath(name: string): string | null {
   // The first segment is the archive's single top-level folder.
   const rest = segments.slice(1);
   return rest.length === 0 ? null : rest.join("/");
+}
+
+/**
+ * The text of one file as the snapshot may hold it. Withheld too when the
+ * filter fails on it, and when its replacement lines take it past a size
+ * limit, as reading it would refuse it then (tools/code).
+ */
+function filterEntry(rel: string, content: Buffer): FilteredFile {
+  let filtered: FilteredFile;
+  try {
+    filtered = filterFile(rel, content.toString("utf8"), content.length);
+  } catch (error) {
+    // Only the error's name: its message can quote the content.
+    console.error(
+      `[assistant] filtering ${JSON.stringify(rel)} failed, file withheld: ${error instanceof Error ? error.name : typeof error}`
+    );
+    return { verdict: "withheld" };
+  }
+  if (filtered.verdict === "withheld" || filtered.redacted === 0) {
+    return filtered;
+  }
+  const size = Buffer.byteLength(filtered.text);
+  const refused =
+    size > MAX_ENTRY_BYTES ||
+    (size > content.length &&
+      fileVerdict(rel, filtered.text, size) === "withheld");
+  return refused ? { verdict: "withheld" } : filtered;
 }
 
 async function extractArchive(
@@ -189,11 +226,7 @@ async function extractArchive(
       const chunks: Buffer[] = [];
       for await (const chunk of entry) chunks.push(chunk as Buffer);
       const content = Buffer.concat(chunks);
-      const filtered = filterFile(
-        rel,
-        content.toString("utf8"),
-        content.length
-      );
+      const filtered = filterEntry(rel, content);
       if (filtered.verdict === "withheld") {
         withheld.push(rel);
         continue;
@@ -348,7 +381,8 @@ export async function ensureSnapshot(
   let pending = inFlight.get(dir);
   if (!pending) {
     pending = (async () => {
-      if (await isCurrent(dir)) {
+      // A marker that cannot be read is no reason to serve the snapshot.
+      if (await isCurrent(dir).catch(() => false)) {
         const cached = {
           dir,
           commitSha: sha,
@@ -387,6 +421,34 @@ async function directorySize(dir: string): Promise<number> {
   return total;
 }
 
+/** When a cached folder was last used; a partial download may have no marker. */
+async function lastUsed(dir: string): Promise<number> {
+  try {
+    return (await stat(join(dir, USED))).mtimeMs;
+  } catch (error) {
+    if (!isMissing(error)) throw error;
+    return (await stat(dir)).mtimeMs;
+  }
+}
+
+/**
+ * Runs one folder's part of an eviction. A folder that is gone or cannot be
+ * read or removed is left out, so it never ends the sweep of the others.
+ */
+async function sweepOne(
+  dir: string,
+  sweep: () => Promise<void>
+): Promise<void> {
+  try {
+    await sweep();
+  } catch (error) {
+    if (isMissing(error)) return;
+    console.error(
+      `[assistant] eviction skipped ${dir}: ${errorSummary(error)}`
+    );
+  }
+}
+
 /**
  * Removes snapshots of another filter version and those not used for 14 days,
  * then the least recently used until the cache fits in 5 GiB. Also clears
@@ -407,6 +469,24 @@ export async function evictSnapshots(
   } catch {
     return 0;
   }
+  const visit = async (dir: string, isTemp: boolean) => {
+    const usedAt = await lastUsed(dir);
+    if (isTemp) {
+      if (now.getTime() - usedAt > STALE_TEMP_MS) {
+        await rm(dir, { recursive: true, force: true });
+      }
+      return;
+    }
+    const current = await isCurrent(dir);
+    // Checked after the last await, so a rebuild that started is left alone.
+    if (inFlight.has(dir)) return;
+    if (!current || now.getTime() - usedAt > RETENTION_DAYS * DAY_MS) {
+      await rm(dir, { recursive: true, force: true });
+      removed++;
+      return;
+    }
+    items.push({ dir, usedAt, size: await directorySize(dir) });
+  };
   for (const repo of repos) {
     // Only what this module creates; anything else under the root is not ours.
     if (!REPO_DIR_PATTERN.test(repo)) continue;
@@ -421,35 +501,17 @@ export async function evictSnapshots(
       const isTemp = TEMP_DIR_PATTERN.test(name);
       if (!isTemp && !SNAPSHOT_DIR_PATTERN.test(name)) continue;
       const dir = join(repoDir, name);
-      let usedAt: number;
-      try {
-        usedAt = (await stat(join(dir, USED))).mtimeMs;
-      } catch {
-        usedAt = (await stat(dir)).mtimeMs;
-      }
-      if (isTemp) {
-        if (now.getTime() - usedAt > STALE_TEMP_MS) {
-          await rm(dir, { recursive: true, force: true });
-        }
-        continue;
-      }
-      const current = await isCurrent(dir);
-      // Checked after the last await, so a rebuild that started is left alone.
-      if (inFlight.has(dir)) continue;
-      if (!current || now.getTime() - usedAt > RETENTION_DAYS * DAY_MS) {
-        await rm(dir, { recursive: true, force: true });
-        removed++;
-        continue;
-      }
-      items.push({ dir, usedAt, size: await directorySize(dir) });
+      await sweepOne(dir, () => visit(dir, isTemp));
     }
   }
   let total = items.reduce((sum, i) => sum + i.size, 0);
   for (const item of items.sort((a, b) => a.usedAt - b.usedAt)) {
     if (total <= maxBytes) break;
-    await rm(item.dir, { recursive: true, force: true });
-    total -= item.size;
-    removed++;
+    await sweepOne(item.dir, async () => {
+      await rm(item.dir, { recursive: true, force: true });
+      total -= item.size;
+      removed++;
+    });
   }
   return removed;
 }

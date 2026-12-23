@@ -2529,6 +2529,7 @@ describe("runTurn", () => {
         commitSha: "kst0000000001",
         projectKey: "KST",
         projectName: "Kestrel Membership",
+        opened: true,
       },
     ]);
     expect(state.message.status).toBe("done");
@@ -2628,6 +2629,7 @@ describe("runTurn", () => {
         commitSha: "kst0000000001",
         projectKey: "KST",
         projectName: "Kestrel Membership",
+        opened: true,
       },
     ]);
     expect(state.message.status).toBe("done");
@@ -2672,12 +2674,14 @@ describe("runTurn", () => {
         commitSha: "kst0000000001",
         projectKey: "KST",
         projectName: "Kestrel Membership",
+        opened: true,
       },
       {
         ...OSP_SOURCE,
         commitSha: "osp0000000001",
         projectKey: "OSP",
         projectName: "Osprey",
+        opened: true,
       },
     ]);
     expect(state.message.status).toBe("done");
@@ -2711,12 +2715,14 @@ describe("runTurn", () => {
         commitSha: "kst0000000001",
         projectKey: "KST",
         projectName: "Kestrel Membership",
+        opened: true,
       },
       {
         ...OSP_SOURCE,
         commitSha: "osp0000000001",
         projectKey: "OSP",
         projectName: "Osprey",
+        opened: true,
       },
     ]);
     expect(state.toolCalls).toEqual([
@@ -2782,6 +2788,43 @@ describe("runTurn", () => {
       );
     });
 
+    it("lists the pinned environment once when a call names it", async () => {
+      const { model, calls } = mockModel([
+        {
+          toolCalls: [
+            { environment: "dev-1" },
+            { branch: "b1" },
+            { branch: "b2" },
+            { branch: "b3" },
+          ].map((input, i) => listFiles(`tu_${i}`, input)),
+          finish: "tool-calls",
+        },
+        { text: ["ok"], finish: "stop" },
+      ]);
+      await runTurn(
+        MESSAGE_ID,
+        deps(model, {
+          ...versionDeps,
+          loadEnvironments: async () => [
+            { id: "env-1", slug: "dev-1", name: "Dev 1" },
+          ],
+        })
+      );
+      expect(state.toolCalls.map((c) => c.resultMeta.version).sort()).toEqual([
+        "b1",
+        "b2",
+        "b3",
+        "dev-1",
+      ]);
+      expect(JSON.stringify(calls[1]?.prompt)).not.toContain("at most 4");
+      const sources = state.message.sources as AssistantSource[];
+      expect(sources).toHaveLength(4);
+      expect(sources[0]).toEqual(SOURCE);
+      expect(sources.slice(1)).toEqual(
+        expect.arrayContaining(["b1", "b2", "b3"].map(onBranch))
+      );
+    });
+
     it("a pinned continuation keeps the stored versions and their count", async () => {
       const stored = ["b1", "b2", "b3"].map(onBranch);
       state.turn = {
@@ -2805,7 +2848,12 @@ describe("runTurn", () => {
     it("an automatic continuation keeps the projects opened before the pause", async () => {
       const stored = [
         { ...OSP_SOURCE, commitSha: "osp0000000001", projectKey: "OSP" },
-        { ...PROJECT_SOURCE, commitSha: "kst0000000001", ...KST },
+        {
+          ...PROJECT_SOURCE,
+          commitSha: "kst0000000001",
+          ...KST,
+          opened: true as const,
+        },
         { ...onBranch("b1"), ...KST },
         { ...onBranch("b2"), ...KST },
       ];

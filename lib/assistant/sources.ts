@@ -13,7 +13,8 @@ import {
  * several projects, so each source it opened also names its project (absent
  * on pinned questions: their project is the question's).
  * A source of another version than the question's own (lib/assistant/versions)
- * names it, and says whether its snapshot was read.
+ * names it. `opened`: its snapshot was read during the answer (not set on a
+ * pinned question's own sources, which are always read up front).
  */
 export type AssistantSource = Omit<RunningSource, "tag"> & {
   projectKey?: string;

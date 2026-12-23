@@ -1050,6 +1050,17 @@ describe("reading another version", () => {
   });
 
   it("says when the component asked for is not in that version", async () => {
+    const label: VersionLabel = {
+      branch: "release",
+      components: UAT_LABEL.components,
+    };
+    const onRelease = {
+      ...ctx,
+      versions: {
+        snapshots: async () => ({ ok: true as const, value: UAT_SNAPS, label }),
+        sources: async () => ({ ok: true as const, value: [], label }),
+      },
+    };
     for (const [name, input] of [
       ["read_file", { path: "frontend/src/app.ts" }],
       ["list_commits", { path: "frontend/src/app.ts" }],
@@ -1057,13 +1068,14 @@ describe("reading another version", () => {
     ] as const) {
       const result = await executeTool(
         name,
-        { ...input, environment: "uat" },
-        ctx
+        { ...input, branch: "release" },
+        onRelease
       );
       expect(result, name).toEqual({
         ok: false,
-        error: 'Component "frontend" is missing in environment uat.',
-        meta: { version: "uat" },
+        error:
+          'Branch "release" of component "frontend" was not found, or its repository cannot be read with the connection\'s token.',
+        meta: { version: "release" },
       });
     }
   });

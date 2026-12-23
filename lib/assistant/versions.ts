@@ -30,7 +30,10 @@ export type VersionLabel = {
   components: {
     component: string;
     commit: string | null;
-    /** "missing": the component's repository has no such branch. */
+    /**
+     * "missing": the branch was not found, or the connection's token cannot
+     * see the repository (Bitbucket answers 404 to both).
+     */
     state: ComponentState;
     /** Why the component could not be read (never set on a missing one). */
     unavailable?: string;
@@ -57,6 +60,11 @@ type OpenedSources = { prompt: PromptSource[]; snaps: SnapshotRef[] };
 export type VersionOptions = {
   /** What the question's own version is: the project's branches or an environment. */
   ownKind: "branches" | "environment";
+  /**
+   * The environment the question is pinned to: naming it reads the own
+   * version. Only with `opened`.
+   */
+  ownEnvironmentId?: string;
   /** The own snapshots, when they were opened (and saved) up front. */
   opened?: OpenedSources;
   /** The project's sources saved before an approval pause: they still count. */
@@ -95,12 +103,13 @@ export function componentUnavailable(
   if (!first || entries.some((c) => c.state !== "missing" && !c.unavailable)) {
     return null;
   }
+  if (!first.unavailable) {
+    return `Branch "${label.branch}" of component "${component}" was not found, or its repository cannot be read with the connection's token.`;
+  }
   const where = label.environment
     ? `environment ${label.environment}`
     : `branch "${label.branch}"`;
-  return first.unavailable
-    ? `Component "${component}" could not be read in ${where}: ${first.unavailable}.`
-    : `Component "${component}" is missing in ${where}.`;
+  return `Component "${component}" could not be read in ${where}: ${first.unavailable}.`;
 }
 
 /** The stable reason a source could not be read; an unexpected error is logged. */
@@ -290,8 +299,9 @@ type Resolved = ({ ok: true } & Named) | { ok: false; error: string };
 
 /**
  * The versions of one project for one question (or one MCP call). Each is
- * resolved, and its snapshots opened, once however many calls name it; one
- * that failed is tried again. `onUsed` receives the sources of every version
+ * resolved, and its snapshots opened, once however many calls name it. One
+ * none of whose components could be read is tried again by the next call; a
+ * component that failed beside others stays unavailable. `onUsed` receives the sources of every version
  * used, for the answer's list, and a read waits for it.
  */
 export function projectVersions(
@@ -314,24 +324,36 @@ export function projectVersions(
   // starts, so parallel calls cannot pass the limit together.
   const slots = new Set<string>();
   if (ownOpened && ownOpened.snaps.length > 0) slots.add(OWN);
-  for (const { version, opened, commitSha } of opts.stored ?? []) {
-    // The own version's entries carry no `opened`: one with a commit counts.
-    if (version ? opened : commitSha !== null) slots.add(versionKey(version));
+  for (const { version, opened } of opts.stored ?? []) {
+    if (opened) slots.add(versionKey(version));
   }
+  // The opens in flight; each settles (never rejects) after it gave its slot
+  // back, if it did.
+  const opening = new Set<Promise<void>>();
   const limit = {
     ok: false as const,
     error: `This question already opened ${MAX_VERSIONS} versions of project ${project.key}'s code, and it can open at most ${MAX_VERSIONS} versions. Keep to those; list_commits still works for others.`,
   };
   const full = (key: string) => slots.size >= MAX_VERSIONS && !slots.has(key);
 
-  /** Runs `open` in a slot, given back when nothing was opened. */
+  /**
+   * Runs `open` in a slot, given back when nothing was opened. When every
+   * slot is taken, one in flight may still be given back: the refusal waits
+   * for those. An open in flight never waits for a slot itself.
+   */
   async function inSlot(
     key: string,
     open: () => Promise<VersionResult<SnapshotRef[]>>
   ): Promise<VersionResult<SnapshotRef[]>> {
-    if (full(key)) return limit;
+    while (full(key)) {
+      if (opening.size === 0) return limit;
+      await Promise.race(opening);
+    }
+    // No await since the check above: the slot is taken at once.
     const taken = !slots.has(key);
     slots.add(key);
+    const { promise: settled, resolve: settle } = Promise.withResolvers<void>();
+    opening.add(settled);
     let opened = false;
     try {
       const result = await open();
@@ -339,6 +361,8 @@ export function projectVersions(
       return result;
     } finally {
       if (taken && !opened) slots.delete(key);
+      opening.delete(settled);
+      settle();
     }
   }
 
@@ -372,10 +396,20 @@ export function projectVersions(
       })
     );
 
+  // Only this project's environments are ever looked at, so another
+  // project's slug is refused with the words of an unknown one.
+  const environmentsOf = new Map<string, Promise<ProjectEnvironment[]>>();
+  const loadEnvironments = () =>
+    memoised(environmentsOf, project.id, () =>
+      deps.loadEnvironments(project.id)
+    );
+  const noSources = (slug: string) => ({
+    ok: false as const,
+    error: `Environment ${slug} has no component with source code.`,
+  });
+
   async function resolveEnvironment(name: string): Promise<Resolved> {
-    // Only this project's environments are ever looked at, so another
-    // project's slug is refused with the words of an unknown one.
-    const environments = await deps.loadEnvironments(project.id);
+    const environments = await loadEnvironments();
     const environment = environments.find((e) => e.slug === name);
     if (!environment) {
       const list = environments.map((e) => `${e.slug} (${e.name})`).join(", ");
@@ -385,12 +419,7 @@ export function projectVersions(
       };
     }
     const sources = await deps.resolveSources(environment.id);
-    if (sources.length === 0) {
-      return {
-        ok: false,
-        error: `Environment ${environment.slug} has no component with source code.`,
-      };
-    }
+    if (sources.length === 0) return noSources(environment.slug);
     return {
       ok: true,
       version: {
@@ -417,14 +446,19 @@ export function projectVersions(
     if (components.every((c) => c.state === "missing")) {
       return {
         ok: false,
-        error: `No component of project ${project.key} has a branch "${name}".`,
+        error: `Branch "${name}" was not found in project ${project.key}, or its repositories cannot be read with the connection's token.`,
       };
     }
     return { ok: true, version: { kind: "branch", name }, components };
   }
 
   /** The version a call names, by its key; null is the question's own. */
-  type Wanted = { key: string; resolve: () => Promise<Resolved> } | null;
+  type Wanted = {
+    key: string;
+    /** The environment's slug, when one is named. */
+    slug?: string;
+    resolve: () => Promise<Resolved>;
+  } | null;
   function wanted(v: VersionInput): Wanted | { error: string } {
     const environment = given(v.environment);
     const branch = given(v.branch);
@@ -441,6 +475,7 @@ export function projectVersions(
         : lower;
       return {
         key: `environment:${slug}`,
+        slug,
         resolve: () => resolveEnvironment(slug),
       };
     }
@@ -513,7 +548,12 @@ export function projectVersions(
     let opened = ownOpened;
     if (!opened) {
       opened = await snapshotSources(await own(), deps.ensureSnapshot);
-      await onUsed(opened.prompt.map(storedSource));
+      await onUsed(
+        opened.prompt.map((source) => ({
+          ...storedSource(source),
+          ...(!source.unavailableReason && { opened: true as const }),
+        }))
+      );
       ownOpened = opened;
     }
     return {
@@ -521,6 +561,34 @@ export function projectVersions(
       value: opened.snaps,
       label: labelOf(undefined, ownComponents(opened.prompt)),
     };
+  }
+
+  /**
+   * The own version when the call names the pinned environment: what was read
+   * up front, its label naming the environment; null for any other version.
+   */
+  async function pinnedByName<T>(
+    want: NonNullable<Wanted>,
+    read: () => Promise<VersionResult<T[]>>
+  ): Promise<VersionResult<T[]> | null> {
+    const { opened, ownEnvironmentId } = opts;
+    if (!want.slug || !opened || !ownEnvironmentId) return null;
+    const environment = (await loadEnvironments()).find(
+      (e) => e.slug === want.slug
+    );
+    if (environment?.id !== ownEnvironmentId) return null;
+    const { slug, name } = environment;
+    if (opened.prompt.length === 0) return noSources(slug);
+    if (opened.snaps.length === 0) {
+      return unreadable(
+        { kind: "environment", slug, name },
+        ownComponents(opened.prompt)
+      );
+    }
+    const result = await read();
+    return result.ok
+      ? { ...result, label: { environment: slug, ...result.label } }
+      : result;
   }
 
   async function namedSources(
@@ -541,7 +609,8 @@ export function projectVersions(
   async function namedSnapshots(
     want: NonNullable<Wanted>
   ): Promise<VersionResult<SnapshotRef[]>> {
-    if (full(want.key)) return limit;
+    // Spares the requests of a refusal that is already certain.
+    if (full(want.key) && opening.size === 0) return limit;
     const resolved = await resolve(want);
     if (!resolved.ok) return resolved;
     return inSlot(want.key, async () => {
@@ -568,18 +637,27 @@ export function projectVersions(
     sources: async (v) => {
       const want = wanted(v);
       if (want && "error" in want) return { ok: false, error: want.error };
-      return want
-        ? memoised(sourcesOf, want.key, () => namedSources(want), isOk)
-        : ownSources();
+      if (!want) return ownSources();
+      return (
+        (await pinnedByName(want, ownSources)) ??
+        memoised(sourcesOf, want.key, () => namedSources(want), isOk)
+      );
     },
     snapshots: async (v) => {
       const want = wanted(v);
       if (want && "error" in want) return { ok: false, error: want.error };
-      return memoised(
-        snapshotsOf,
-        want?.key ?? OWN,
-        () => (want ? namedSnapshots(want) : inSlot(OWN, ownSnapshots)),
-        isOk
+      const openOwn = () =>
+        memoised(
+          snapshotsOf,
+          OWN,
+          // Opened up front: there is nothing left to take a slot for.
+          () => (ownOpened ? ownSnapshots() : inSlot(OWN, ownSnapshots)),
+          isOk
+        );
+      if (!want) return openOwn();
+      return (
+        (await pinnedByName(want, openOwn)) ??
+        memoised(snapshotsOf, want.key, () => namedSnapshots(want), isOk)
       );
     },
   };

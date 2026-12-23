@@ -116,7 +116,134 @@ const branchLabel = (component: string) => ({
   state: "branch head",
 });
 
+/** A question pinned to uat, its one snapshot opened up front. */
+const PINNED_UAT: VersionOptions = {
+  ownKind: "environment",
+  ownEnvironmentId: "e-uat",
+  opened: {
+    prompt: [running(API, sha("a"))],
+    snaps: [{ componentKey: "api", dir: "/own", commitSha: sha("a") }],
+  },
+};
+
 describe("projectVersions", () => {
+  it("reads the pinned environment named explicitly as the own version", async () => {
+    const { deps, versions, onUsed } = setup({}, PINNED_UAT);
+    const label = {
+      environment: "uat",
+      components: [{ component: "api", commit: sha("a"), state: "deployed" }],
+    };
+    for (const environment of ["uat", "ACME/uat"]) {
+      expect(await versions.snapshots({ environment })).toEqual({
+        ok: true,
+        value: [{ componentKey: "api", dir: "/own", commitSha: sha("a") }],
+        label,
+      });
+      expect(await versions.sources({ environment })).toEqual({
+        ok: true,
+        value: [running(API, sha("a"))],
+        label,
+      });
+    }
+    // Unnamed, the label names no environment.
+    expect(await versions.snapshots({})).toMatchObject({
+      label: { components: label.components },
+    });
+    // Not resolved again (a deploy may have landed) nor listed twice.
+    expect(deps.resolveSources).not.toHaveBeenCalled();
+    expect(onUsed).not.toHaveBeenCalled();
+    for (const branch of ["b1", "b2", "b3"]) {
+      expect((await versions.snapshots({ branch })).ok, branch).toBe(true);
+    }
+    expect((await versions.snapshots({ environment: "uat" })).ok).toBe(true);
+    expect((await versions.snapshots({ branch: "b4" })).ok).toBe(false);
+  });
+
+  it("says why the pinned environment could not be read when it is named", async () => {
+    const { versions } = setup(
+      {},
+      {
+        ...PINNED_UAT,
+        opened: {
+          prompt: [
+            { ...running(API, sha("a")), unavailableReason: "no-connection" },
+          ],
+          snaps: [],
+        },
+      }
+    );
+    const error = {
+      ok: false,
+      error:
+        "Environment uat of project ACME could not be read: api: no-connection.",
+    };
+    expect(await versions.snapshots({ environment: "uat" })).toEqual(error);
+    expect(await versions.sources({ environment: "uat" })).toEqual(error);
+    // It holds no slot, and four others do not change the answer.
+    for (const branch of ["b1", "b2", "b3", "b4"]) {
+      expect((await versions.snapshots({ branch })).ok, branch).toBe(true);
+    }
+    expect(await versions.snapshots({ environment: "uat" })).toEqual(error);
+  });
+
+  it("says when the pinned environment has no source code", async () => {
+    const { versions } = setup(
+      {},
+      {
+        ownKind: "environment",
+        ownEnvironmentId: "e-empty",
+        opened: { prompt: [], snaps: [] },
+      }
+    );
+    for (const read of [versions.sources, versions.snapshots]) {
+      expect(await read({ environment: "empty" })).toEqual({
+        ok: false,
+        error: "Environment empty has no component with source code.",
+      });
+    }
+  });
+
+  it("waits for a failing open before refusing the one after it", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const opened = new Set<string>();
+    let peak = 0;
+    const { versions } = setup(
+      {
+        ensureSnapshot: async (source) => {
+          opened.add(source.ref);
+          peak = Math.max(peak, opened.size);
+          await new Promise((r) => setTimeout(r, 5));
+          if (source.ref.startsWith("bad")) {
+            opened.delete(source.ref);
+            throw new Error("reset");
+          }
+          return { dir: "/d", commitSha: sha("c"), withheld: 0 };
+        },
+      },
+      PINNED_UAT
+    );
+    const open = (branches: string[]) =>
+      Promise.all(
+        branches.map(
+          async (branch) => (await versions.snapshots({ branch })).ok
+        )
+      );
+    // All fail: every one gets its own answer.
+    expect(await open(["bad1", "bad2", "bad3", "bad4", "bad5"])).toEqual(
+      Array(5).fill(false)
+    );
+    expect(await open(["bad", "b1", "b2", "b3"])).toEqual([
+      false,
+      true,
+      true,
+      true,
+    ]);
+    expect(await open(["b4", "b5"])).toEqual([false, false]);
+    // The question's own version holds the fourth slot.
+    expect(peak).toBe(MAX_VERSIONS - 1);
+    spy.mockRestore();
+  });
+
   it("reads the own version with today's requests when neither is given", async () => {
     const { deps, versions, used } = setup();
     const result = await versions.snapshots({});
@@ -132,8 +259,8 @@ describe("projectVersions", () => {
     expect(deps.loadEnvironments).not.toHaveBeenCalled();
     expect(used).toEqual([
       [
-        { ...API, commitSha: sha("f") },
-        { ...WEB, commitSha: sha("f") },
+        { ...API, commitSha: sha("f"), opened: true },
+        { ...WEB, commitSha: sha("f"), opened: true },
       ],
     ]);
   });
@@ -260,7 +387,8 @@ describe("projectVersions", () => {
     const { versions, onUsed } = setup();
     expect(await versions.sources({ branch: "nowhere" })).toEqual({
       ok: false,
-      error: 'No component of project ACME has a branch "nowhere".',
+      error:
+        'Branch "nowhere" was not found in project ACME, or its repositories cannot be read with the connection\'s token.',
     });
     expect(onUsed).not.toHaveBeenCalled();
   });
@@ -515,8 +643,8 @@ describe("projectAccess with versions", () => {
     ).toEqual(
       expect.arrayContaining([
         ["api", "environment", true],
-        ["api", undefined, undefined],
-        ["web", undefined, undefined],
+        ["api", undefined, true],
+        ["web", undefined, true],
       ])
     );
     expect(last).toHaveLength(3);
@@ -534,12 +662,27 @@ describe("projectAccess with versions", () => {
     });
   });
 
+  it("does not count an own version that was only listed before a pause", async () => {
+    const before = access();
+    await versionsOf(before.context, "ACME").sources({});
+    const listed = before.saved.at(-1) ?? [];
+    expect(listed).toHaveLength(2);
+    for (const source of listed) expect(source).not.toHaveProperty("opened");
+    const { context } = access(listed);
+    const versions = versionsOf(context, "ACME");
+    for (const branch of ["b1", "b2", "b3", "b4"]) {
+      expect((await versions.snapshots({ branch })).ok, branch).toBe(true);
+    }
+    expect((await versions.snapshots({ branch: "b5" })).ok).toBe(false);
+  });
+
   it("keeps what was stored before a pause and counts it per project", async () => {
     const own: AssistantSource = {
       ...API,
       commitSha: sha("f"),
       projectKey: "ACME",
       projectName: "ACME",
+      opened: true,
     };
     const other: AssistantSource = { ...own, projectKey: "BETA" };
     const extras = ["b1", "b2"].map(

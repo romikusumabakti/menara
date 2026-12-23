@@ -1129,6 +1129,12 @@ async function runHistory(
   let result: ToolResult<unknown>;
   if (name === "list_commits") {
     result = await runListCommits(input, sources);
+    // The answer lists the branches read, as it does for a named version (a
+    // pinned question's are on it already). Outside a chat there is no answer.
+    if (result.ok && project && ctx.mode === "auto" && ctx.conversationId) {
+      const versions = ctx.versionsFor(project);
+      if (!("error" in versions)) await versions.sources({});
+    }
   } else {
     const i = input as z.infer<typeof INPUTS.get_commit>;
     result = await getCommitTool(sources, {

@@ -36,6 +36,7 @@ vi.mock("@/lib/assistant/secret-filter", async (importOriginal) => {
 });
 
 const { executeTool } = await import("@/lib/assistant/tool-defs");
+const { projectAccess } = await import("@/lib/assistant/auto-context");
 const { createDataTurn } = await import("@/lib/assistant/tools/data");
 const { unknownProjectError } = await import(
   "@/lib/assistant/tools/data-shared"
@@ -266,6 +267,61 @@ describe("list_commits", () => {
     });
     expect(credentials.getForgeCredentials).not.toHaveBeenCalled();
     expect(bitbucket.listCommits).not.toHaveBeenCalled();
+  });
+
+  it("records the project's own branches in an automatic question", async () => {
+    bitbucket.listCommits.mockResolvedValue([commit(OLDER, "Latest")]);
+    const saved: AssistantSource[][] = [];
+    const branchHead = vi.fn(async () => RUNNING);
+    const project = {
+      id: "p1",
+      key: "ACME",
+      name: "Acme",
+      group: null,
+      description: null,
+      hasSources: true,
+    };
+    const access = projectAccess(
+      [project],
+      {
+        loadProjects: async () => [project],
+        loadEnvironments: async () => [],
+        resolveSources: async () => [],
+        resolveProjectSources: async () => [branchSource],
+        branchHead,
+        ensureSnapshot: async () => {
+          throw new Error("no snapshot is opened");
+        },
+      },
+      async (list) => {
+        saved.push(list);
+      }
+    );
+    const list = (context: { conversationId?: string }) =>
+      executeTool(
+        "list_commits",
+        { project: "ACME" },
+        { ...auto, ...access, ...context }
+      );
+    const listed = {
+      ok: true,
+      data: { revision: "main", commits: [{ hash: OLDER }] },
+      meta: { project: "ACME", component: "backend", commits: 1 },
+    };
+    // Outside a chat (MCP) there is no answer, so nothing is looked up for it.
+    expect(await list({})).toMatchObject(listed);
+    expect(branchHead).not.toHaveBeenCalled();
+    expect(await list({ conversationId: "c1" })).toMatchObject(listed);
+    expect(saved).toEqual([
+      [
+        {
+          ...branchSource,
+          commitSha: RUNNING,
+          projectKey: "ACME",
+          projectName: "Acme",
+        },
+      ],
+    ]);
   });
 
   it("reports an unsupported forge", async () => {

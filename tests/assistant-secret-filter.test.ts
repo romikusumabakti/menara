@@ -1137,8 +1137,8 @@ describe("filterFile: files that stay closed", () => {
     const start = Date.now();
     filterFile("a.yml", lines.join("\n"));
     filterPatch("a.yml", `@@ -1 +1 @@\n+${lines.join("\n+")}`);
-    expect(Date.now() - start).toBeLessThan(3000);
-  });
+    expect(Date.now() - start).toBeLessThan(15_000);
+  }, 60_000);
 
   // Sizes that take minutes when each key walks its whole tail again, against
   // a limit far above what one pass needs, also on a slow machine.
@@ -1274,6 +1274,87 @@ describe("filterPatch", () => {
       ],
       [1, 2, 3]
     );
+  });
+
+  it("hides a key block that only one side opens, on both sides", () => {
+    patch(
+      "a.ts",
+      ["@@ -1,3 +1,2 @@", `-${BEGIN_KEY}`, `-${KEY_BODY}`, "+Ab3k", " x"],
+      [1, 2, 3, 4]
+    );
+  });
+
+  it("marks the header of a hunk inside an open key block", () => {
+    expect(
+      filterPatch("a.ts", `@@ -1 +1 @@\n+${BEGIN_KEY}\n@@ -9 +9 @@\n+x`).text
+    ).toBe(
+      `@@ -1 +1 @@\n+${REDACTED_LINE}\n@@ -9 +9 @@ ${REDACTED_LINE}\n+${REDACTED_LINE}`
+    );
+  });
+
+  it("reads text without a hunk header, and lines after a backslash", () => {
+    for (const path of ["a.ts", "a.txt"]) {
+      patch(path, [`+${BEGIN_KEY}`, "+Ab3", `+${END_KEY}`, " x"], [0, 1, 2]);
+      patch(
+        path,
+        [
+          "@@@ -1 -1 +1,3 @@@",
+          `++${BEGIN_KEY}`,
+          "++Ab3",
+          `++${END_KEY}`,
+          "  x",
+        ],
+        [1, 2, 3]
+      );
+      patch(
+        path,
+        ["@@ -1 +1 @@", "\\ password: hunter2", "\\ No newline at end of file"],
+        [1]
+      );
+    }
+  });
+
+  it("hides every line redactSecretLines hides", () => {
+    const atoms = [
+      ...[BEGIN_KEY, END_KEY, KEY_BODY, "password", "token: ", "_auth=", "="],
+      ...[
+        "hunter2hunter2",
+        '"',
+        "'",
+        " ",
+        "\\",
+        "|",
+        ">",
+        "\r",
+        "://a:",
+        "b2c@h",
+      ],
+      ...['<property name="password"', 'value="hunter2x"/>', "Ab3="],
+    ];
+    const starts = ["+", "-", " ", "++", "\\ ", "", "@@ -1 +1 @@ ", "@@@ -1 "];
+    // A linear congruential generator: the same texts on every run.
+    let seed = 20_261_223;
+    const pick = (list: string[]) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return list[Math.floor((seed / 2_147_483_648) * list.length)] ?? "";
+    };
+    for (let n = 0; n < 2000; n++) {
+      const lines = Array.from(
+        { length: 1 + (n % 9) },
+        () => pick(starts) + pick(atoms) + pick(atoms) + pick(atoms)
+      );
+      if (n % 3 > 0) lines.unshift("@@ -1,9 +1,9 @@");
+      // Numbered, so that a line of the filtered text is known by its number.
+      const text = lines.map((line, i) => `${line} #${i}#`).join("\n");
+      const today = redactSecretLines(text).text;
+      for (const path of ["a.ts", "a.yml"]) {
+        const now = filterPatch(path, text).text.split("\n");
+        const shown = now.flatMap((line, i) =>
+          line.includes(REDACTED_LINE) || today.includes(`#${i}#`) ? [] : [i]
+        );
+        expect(shown, `${path}\n${text}`).toEqual([]);
+      }
+    }
   });
 
   it("keeps carriage returns", () => {

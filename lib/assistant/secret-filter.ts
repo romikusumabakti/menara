@@ -280,12 +280,34 @@ const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
 
 /**
+ * The runs of lines `redactSecretLines` hides, first and last included: a
+ * line with a literal secret (config rules), or a private key (PEM or
+ * OpenSSH) from its BEGIN line through its END line, or through the end of
+ * the text when END is missing.
+ */
+function* secretRuns(lines: string[]): Generator<[number, number]> {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const begin = line.search(PRIVATE_KEY_BEGIN);
+    if (begin < 0) {
+      if (containsSecret(line, "config")) yield [i, i];
+      continue;
+    }
+    const first = i;
+    // The END may sit on the BEGIN line itself (a key pasted unwrapped).
+    if (!PRIVATE_KEY_END.test(line.slice(begin + 1))) {
+      i++;
+      while (i < lines.length && !PRIVATE_KEY_END.test(lines[i] ?? "")) i++;
+    }
+    yield [first, Math.min(i, lines.length - 1)];
+  }
+}
+
+/**
  * Free text written by people (Jira descriptions and comments, knowledge-base
  * documents) cannot be withheld whole like a file: each line that holds a
- * literal secret (config rules) is replaced with REDACTED_LINE instead. A
- * pasted private key (PEM or OpenSSH) is replaced as one block, from its
- * BEGIN line through its END line (or the end of the text when END is
- * missing). `redacted` counts the replaced lines and key blocks.
+ * literal secret is replaced with REDACTED_LINE instead, and a pasted private
+ * key as one block. `redacted` counts the replaced lines and key blocks.
  */
 export function redactSecretLines(text: string): {
   text: string;
@@ -294,30 +316,14 @@ export function redactSecretLines(text: string): {
   const lines = text.split("\n");
   const out: string[] = [];
   let redacted = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (PRIVATE_KEY_BEGIN.test(line)) {
-      // The END may sit on the BEGIN line itself (a key pasted unwrapped).
-      const after = line.slice(line.search(PRIVATE_KEY_BEGIN) + 1);
-      if (!PRIVATE_KEY_END.test(after)) {
-        while (
-          i + 1 < lines.length &&
-          !PRIVATE_KEY_END.test(lines[i + 1] ?? "")
-        )
-          i++;
-        if (i + 1 < lines.length) i++; // the END line
-      }
-      out.push(REDACTED_LINE);
-      redacted++;
-      continue;
-    }
-    if (containsSecret(line, "config")) {
-      out.push(REDACTED_LINE);
-      redacted++;
-      continue;
-    }
-    out.push(line);
+  let next = 0;
+  for (const [first, last] of secretRuns(lines)) {
+    for (; next < first; next++) out.push(lines[next] ?? "");
+    out.push(REDACTED_LINE);
+    redacted++;
+    next = last + 1;
   }
+  for (; next < lines.length; next++) out.push(lines[next] ?? "");
   return redacted === 0
     ? { text, redacted }
     : { text: out.join("\n"), redacted };
@@ -1182,8 +1188,12 @@ const HUNK_HEADER = /^(@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)(?: (.*))?$/;
  *   always, because a patch cannot show whether the rest of its file holds a
  *   credential.
  * - Code paths: step 1 only, but with the config rules next to the code
- *   rules, unlike `filterFile`. `get_commit` matched every patch with the
- *   config rules before this filter, and a patch must not show more now.
+ *   rules, unlike `filterFile`.
+ *
+ * On every path, each line that `redactSecretLines` hides in the patch as
+ * plain text is hidden too, so a patch never shows more than with it. A
+ * private key whose END is not in the patch therefore hides the rest of the
+ * patch, on both sides and in later hunks.
  *
  * It withholds nothing: paths and seed SQL are the caller's to check. A
  * value whose key is outside the patch is found only by its shape.
@@ -1195,6 +1205,9 @@ export function filterPatch(
   const code = fileKind(path) === "code";
   const raw = patch.split("\n");
   const hidden = new Set<number>();
+  for (const [first, last] of secretRuns(raw)) {
+    for (let i = first; i <= last; i++) hidden.add(i);
+  }
   const before = { lines: [] as string[], at: [] as number[] };
   const after = { lines: [] as string[], at: [] as number[] };
   const add = (side: typeof before, text: string, i: number) => {
@@ -1210,9 +1223,7 @@ export function filterPatch(
       // Git repeats a line of the file here, which may be the credential.
       add(before, header[2] ?? "", i);
       add(after, header[2] ?? "", i);
-    } else if (!inHunk) {
-      if (isSecretLine(line, true)) hidden.add(i);
-    } else if (!line.startsWith("\\ ")) {
+    } else if (inHunk && line !== "\\ No newline at end of file") {
       const text = /^[-+ ]/.test(line) ? line.slice(1) : line;
       if (!line.startsWith("+")) add(before, text, i);
       if (!line.startsWith("-")) add(after, text, i);
@@ -1228,10 +1239,8 @@ export function filterPatch(
   let redacted = 0;
   const text = raw.map((line, i) => {
     if (!hidden.has(i)) return line;
-    const header = HUNK_HEADER.exec(withoutReturn(line));
-    // Inside a key block, a header without a heading has nothing to hide.
-    if (header && !header[2]) return line;
     redacted++;
+    const header = HUNK_HEADER.exec(withoutReturn(line));
     if (header) return `${header[1]} ${redactedLine(line)}`;
     return `${/^[-+ ]/.test(line) ? line[0] : ""}${redactedLine(line)}`;
   });

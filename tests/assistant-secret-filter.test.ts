@@ -896,6 +896,85 @@ describe("filterFile: values on another line than their key", () => {
       [3],
     ],
     [
+      "list after a brace",
+      "a.json",
+      ['{ "password": [', '  "hunter2"', "] }"],
+      [1],
+    ],
+    [
+      "value below, before a closing brace",
+      "a.json",
+      ['[{ "password":', '   "hunter2" }]'],
+      [1],
+    ],
+    [
+      "list after two braces",
+      "a.json",
+      ['{ "db": { "password": [', '  "hunter2",', '  "hunter3"', "] } }"],
+      [1, 2],
+    ],
+    [
+      "nested value after a brace",
+      "a.json",
+      ['{ "password": {', '  "value": "hunter2"', "} }"],
+      [1],
+    ],
+    [
+      "nested value after a brace on its own line",
+      "a.json",
+      ['"password":', "  {", '    "value": "hunter2"', "  }"],
+      [2],
+    ],
+    [
+      "list that starts with a list",
+      "a.yml",
+      ["password: [", "  [x1y],", "  hunter2", "]"],
+      [2],
+    ],
+    [
+      "block scalar after a brace",
+      "a.yml",
+      ["{ password: |", "  hunter2", "}"],
+      [1],
+    ],
+    [
+      "indented list after a brace",
+      "a.tf",
+      ["  { secret = [", '    "hunter2",', "  ] }"],
+      [1],
+    ],
+    [
+      "secret between a name and its block value",
+      "a.yml",
+      [
+        "- name: API_TOKEN",
+        "  password: |",
+        "    hunter2",
+        "  value: |",
+        "    hunter3",
+        "- a: b",
+      ],
+      [2, 4],
+    ],
+    [
+      "XML element closed in another case",
+      "a.xml",
+      ["<Password>", "  one1", "  hunter2", "</password>", "<a>b</a>"],
+      [1, 2],
+    ],
+    [
+      "XML element never closed",
+      "a.xml",
+      ["<password>", "  one1", "  hunter2", "<a>b</a>", "  text"],
+      [1, 2],
+    ],
+    [
+      "placeholder never closed in prose",
+      "a.md",
+      ["<password>", "is yours", "to choose"],
+      [1],
+    ],
+    [
       "placeholder that looks like an element",
       "a.md",
       ["Open host?user=acme&pass=<PASSWORD>&x=1", "Then:", "deploy it", "</a>"],
@@ -912,7 +991,7 @@ describe("filterFile: values on another line than their key", () => {
         "<key>Port</key>",
         "<string>5432</string>",
       ],
-      [3],
+      [1, 3, 5],
     ],
     [
       "JSON pair after a brace",
@@ -1149,6 +1228,9 @@ describe("filterFile: files that stay closed", () => {
     ["a.yml", nested("token:", 2500)],
     ["a.yml", nested("token: a", 2500)],
     ["a.yml", `${nested("token:", 1000)}${"\n".repeat(500_000)}`],
+    ...["<password ", "<password=", "<token a=1 ", '<password "'].map(
+      (tag): [string, string] => ["a.xml", `${tag.repeat(1900)}\n`.repeat(100)]
+    ),
   ])(
     "reads long continuations in %s once (%#)",
     (path, text) => {
@@ -1159,6 +1241,25 @@ describe("filterFile: files that stay closed", () => {
     },
     60_000
   );
+
+  // Every name reads the twenty long lines around it again.
+  const COSTLY = `name: token\n${`${"x".repeat(500)}\n`.repeat(19)}`;
+  const costly = `${"name: token\n".repeat(400)}${COSTLY.repeat(3)}`;
+
+  it("fails closed when a text takes too much work", () => {
+    const hostile = "name: token\n".repeat(5000);
+    expect(filterFile("a.yml", hostile)).toEqual({ verdict: "withheld" });
+    // The limit follows the length, and an ordinary text stays below it.
+    expect(filterFile("a.yml", costly).verdict).toBe("allowed");
+
+    const patch = `--- a/a.yml\n+++ b/a.yml\n@@ -1 +1 @@\n+${hostile.trimEnd().replaceAll("\n", "\n+")}`;
+    const result = filterPatch("a.yml", patch);
+    const [from, to, header, ...rest] = result.text.split("\n");
+    expect([from, to]).toEqual(["--- a/a.yml", "+++ b/a.yml"]);
+    expect(header).toBe(`@@ -1 +1 @@ ${REDACTED_LINE}`);
+    expect(new Set(rest)).toEqual(new Set([`+${REDACTED_LINE}`]));
+    expect(rest).toHaveLength(5000);
+  });
 });
 
 describe("filterPatch", () => {
@@ -1335,8 +1436,8 @@ describe("filterPatch", () => {
     // A linear congruential generator: the same texts on every run.
     let seed = 20_261_223;
     const pick = (list: string[]) => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return list[Math.floor((seed / 2_147_483_648) * list.length)] ?? "";
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+      return list[Math.floor((seed / 2 ** 32) * list.length)] ?? "";
     };
     for (let n = 0; n < 2000; n++) {
       const lines = Array.from(

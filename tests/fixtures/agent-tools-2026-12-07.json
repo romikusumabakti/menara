@@ -214,7 +214,7 @@
       }
     },
     "get_commit": {
-      "description": "Read one commit of a component of one project (the project given by key) by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with \"withheld\", never with content; lines holding credentials are redacted. The patch is at most 12 KiB per file and 48 KiB in all; files past a cap are marked \"truncated\".",
+      "description": "Read one commit of a component of one project (the project given by key) by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with \"withheld\", never with content; lines holding credentials are redacted. The patch is at most 12 KiB per file and 48 KiB in all; files past a cap, or whose patch cannot be shown, are marked \"truncated\".",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

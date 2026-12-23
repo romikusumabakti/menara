@@ -119,7 +119,7 @@ const sideInput = (side: "from" | "to") => ({
   ),
 });
 
-const COMPARE_RESULT = `The diff is between the two trees: "added" files and "+" lines are only in "to", "removed" files and "-" lines only in "from". Returns the commit and state of each side ("commit unknown" and "never deployed" mean the head of a branch was read, which may differ from what runs), "identical" (true when both versions are known to hold the same files; false alone does not mean that they differ: read "note"), the changed files with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. At most ${MAX_COMMIT_FILES} files ("omittedFiles" counts the rest) and ${MAX_FILE_PATCH_BYTES / 1024} KiB of patch per file, ${MAX_PATCH_BYTES / 1024} KiB in all; files past a cap are marked "truncated". Past a cap, call again with path. "note" says what was not compared or is left out: take it into account. Environment variables set in Menara are not compared (list_variables).`;
+const COMPARE_RESULT = `The diff is between the two trees: "added" files and "+" lines are only in "to", "removed" files and "-" lines only in "from". Returns the commit and state of each side ("commit unknown" and "never deployed" mean the head of a branch was read, which may differ from what runs), "identical" (true when both versions are known to hold the same files; false alone does not mean that they differ: read "note"), the changed files with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. At most ${MAX_COMMIT_FILES} files ("omittedFiles" counts the rest) and ${MAX_FILE_PATCH_BYTES / 1024} KiB of patch per file, ${MAX_PATCH_BYTES / 1024} KiB in all; files past a cap, or whose patch cannot be shown, are marked "truncated". Past a cap, call again with path. "note" says what was not compared or is left out: take it into account. Environment variables set in Menara are not compared (list_variables).`;
 
 /**
  * What the model sees in a pinned context (a project's branches or an
@@ -228,7 +228,7 @@ const DEFINITIONS = {
     }),
   },
   get_commit: {
-    description: `Read one commit of a component's repository by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. The patch is at most ${MAX_FILE_PATCH_BYTES / 1024} KiB per file and ${MAX_PATCH_BYTES / 1024} KiB in all; files past a cap are marked "truncated".`,
+    description: `Read one commit of a component's repository by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. The patch is at most ${MAX_FILE_PATCH_BYTES / 1024} KiB per file and ${MAX_PATCH_BYTES / 1024} KiB in all; files past a cap, or whose patch cannot be shown, are marked "truncated".`,
     inputSchema: z.strictObject({
       component: nullable(
         z.string(),
@@ -341,7 +341,7 @@ const AUTO_DEFINITIONS = {
     }),
   },
   get_commit: {
-    description: `Read one commit of a component of one project (the project given by key) by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. The patch is at most ${MAX_FILE_PATCH_BYTES / 1024} KiB per file and ${MAX_PATCH_BYTES / 1024} KiB in all; files past a cap are marked "truncated".`,
+    description: `Read one commit of a component of one project (the project given by key) by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. The patch is at most ${MAX_FILE_PATCH_BYTES / 1024} KiB per file and ${MAX_PATCH_BYTES / 1024} KiB in all; files past a cap, or whose patch cannot be shown, are marked "truncated".`,
     inputSchema: z.strictObject({
       project,
       ...DEFINITIONS.get_commit.inputSchema.shape,

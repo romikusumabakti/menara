@@ -146,6 +146,37 @@ describe("a copy of a row with a credential over two cells", () => {
   });
 });
 
+describe("a copy of a row with an auth scheme next to a credential", () => {
+  const TOKEN = "Zebra991abcdef";
+  const rows = [
+    ["TC-01", `Authorization: Bearer ${TOKEN}`, `password: ${SECRET}`],
+    ["TC-02", "Home", "OK"],
+  ];
+
+  it("passes whole, and is refused without the credential next to it", async () => {
+    const source = await book(rows);
+    const text = await readable(await made(source, copy(1, 2)));
+    expect(text).toContain("Home");
+    for (const value of [TOKEN, SECRET, "TC-01"]) {
+      expect(text).not.toContain(value);
+    }
+    for (const columns of [["B"], ["A", "B"]]) {
+      const error = await refusal(source, copy(1, 2, columns));
+      expect(error).toContain("in rows 1,");
+      expect(error).not.toContain(TOKEN);
+    }
+  });
+
+  it("is refused when the credential is in a note, which is not copied", async () => {
+    const source = await book([rows[0]?.slice(0, 2) ?? []], (sheet) => {
+      sheet.getCell("A1").note = `password: ${SECRET}`;
+    });
+    const error = await refusal(source, copy(1, 1));
+    expect(error).toContain("in rows 1 because of a note");
+    expect(error).not.toContain(TOKEN);
+  });
+});
+
 describe("a copy of a private key over several rows", () => {
   it("is refused for rows inside the key, naming them", async () => {
     const source = await book(keyRows);

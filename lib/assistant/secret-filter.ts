@@ -1635,9 +1635,13 @@ const COMMANDS: readonly RegExp[] = [
   /:([^\s:]{1,200})["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd\b/,
 ];
 
+/** An HTTP authentication scheme with a token that has a digit. */
+export const AUTH_SCHEME_TOKEN =
+  /\b(?:Bearer|Basic)[ \t]+(?=[A-Za-z._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{8,}/i;
+
 /** Credentials that no name announces: a scheme, an address, an option. */
 const SHAPES: readonly RegExp[] = [
-  /\b(?:Bearer|Basic)[ \t]+(?=[A-Za-z._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{8,}/i,
+  AUTH_SCHEME_TOKEN,
   /:\/\/:(?![${<]|\d{1,5}\/)[^\s@]{2,200}@/,
   /:\/\/[^\s:/@"'<>]{1,100}:(?![${<]|\d{1,5}\/)[^\s@"'<>]{2,200}@/,
   /:thin:[\w$]{1,64}\/(?![${<])[^\s@/]{1,200}@/i,

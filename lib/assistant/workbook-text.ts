@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { cellText, csvField, rowReader } from "./attachment-text";
 import {
+  AUTH_SCHEME_TOKEN,
   CONFIG_KEY_NAMES,
   closesPrivateKey,
   opensPrivateKey,
@@ -17,8 +18,9 @@ import { cellsOf, openWorkbook, rowsOf } from "./workbook-parts";
 /**
  * A workbook as numbered rows. A credential hides its cell, so the row's
  * number and its other cells stay readable; the whole row is hidden when the
- * credential may go on in another cell, or when the row is part of a private
- * key that goes over several rows. Rendered rows, joined in any selection, have
+ * credential may go on in another cell, when another cell shows a token after
+ * an auth scheme, or when the row is part of a private key that goes over
+ * several rows. Rendered rows, joined in any selection, have
  * nothing left for `redactSecretLines` to hide.
  */
 
@@ -138,7 +140,9 @@ function hideCredentials(
   );
   const hidden = keyRows(rows, suspect);
   rows.forEach(({ cells }, i) => {
-    if (suspect[i] && mayGoOn(cells, shown[i] ?? [])) hidden.add(i);
+    if (!suspect[i]) return;
+    const texts = shown[i] ?? [];
+    if (mayGoOn(cells, texts) || showsToken(texts)) hidden.add(i);
   });
 
   // The joined rows, as one text: a credential over two cells, and an END
@@ -176,6 +180,18 @@ function hideCredentials(
       hidden.has(i) || suspect[i] ? [number] : []
     ),
   };
+}
+
+/**
+ * Next to a hidden credential, a cell still shows a token after its auth
+ * scheme, in its text or its note: the filter takes one for a credential only
+ * together with another.
+ */
+function showsToken(shown: string[]): boolean {
+  return (
+    shown.includes(REDACTED_LINE) &&
+    shown.some((cell) => AUTH_SCHEME_TOKEN.test(cell))
+  );
 }
 
 /** Words, hints and signs that can stand between a key and its value. */

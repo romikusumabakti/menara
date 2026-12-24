@@ -170,6 +170,49 @@ describe("workbookSheets", () => {
     ]);
   });
 
+  const TOKEN = "Zebra991abcdef";
+
+  it.each([
+    [`Authorization: Bearer ${TOKEN}`, "password: Test123!"],
+    ["password: Test123!", "OK", `Authorization: Bearer ${TOKEN}`],
+    ["password: Test123!", `1. Open Postman\n2. Send basic ${TOKEN}`],
+    ["https://admin:Test123!@example.com/", `Bearer ${TOKEN}`],
+  ])(
+    "hides the whole row when an auth scheme with a token is next to a credential: %j, %j",
+    async (...cells) => {
+      const sheet = await readOne({ 4: cells, 5: ["TC-02", "Report"] });
+      for (const columns of [null, ["A"], ["B"], ["C"]]) {
+        expect(render(sheet, columns)[0]).toBe(hidden(4));
+      }
+      expect(sheet.hiddenRows).toEqual([4]);
+      expect(render(sheet)[1]).toBe("5: TC-02,Report");
+    }
+  );
+
+  it("hides that row also when the token or the credential is in a note", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Notes");
+    sheet.addRow(["password: Test123!", "Login"]);
+    note(sheet, "B1", `Authorization: Bearer ${TOKEN}`);
+    sheet.addRow([`Authorization: Bearer ${TOKEN}`, "Login"]);
+    note(sheet, "B2", "password: Test123!");
+    const [read] = (await workbookSheets(await toBytes(workbook))).sheets;
+    if (!read) throw new Error("no sheet");
+    expect(render(read)).toEqual([hidden(1), hidden(2)]);
+  });
+
+  it.each([
+    "Bearer token is sent",
+    "Basic authentication",
+    "Bearer authentication",
+  ])(
+    "keeps a mention of an auth scheme next to a credential: %s",
+    async (cell) => {
+      const sheet = await readOne({ 1: [cell, "password: Test123!", "OK"] });
+      expect(render(sheet)).toEqual([`1: ${cell},${REDACTED_LINE},OK`]);
+    }
+  );
+
   it("reads the asked columns in the asked order", async () => {
     const sheet = await readOne({ 1: ["a", "b", "c"], 2: ["d"] });
     expect(render(sheet, ["c", "A"])).toEqual(["1: c,a", "2: ,d"]);

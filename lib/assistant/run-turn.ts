@@ -429,9 +429,10 @@ function answerMessages(m: TurnHistoryMessage): ModelMessage[] {
 /**
  * What follows the question before the model answers it: nothing, unless a
  * retry replaced only the answer after an approval. Then it is the text of
- * the part before it and a note with the files that part made: a request may
- * not end with an assistant message. If this answer pauses too, its pending
- * turn starts with these messages, so its continuation replays them.
+ * the part before it and a note with the files that part made, since a
+ * request may not end with an assistant message. The note also covers actions
+ * whose results were discarded with the rest. If this answer pauses too, its
+ * pending turn starts with these messages, so its continuation replays them.
  */
 function keptMessages(turn: TurnContext): ModelMessage[] {
   const kept = turn.history.slice(lastQuestionIndex(turn) + 1);
@@ -446,7 +447,7 @@ function keptMessages(turn: TurnContext): ModelMessage[] {
     ...texts,
     {
       role: "user",
-      content: `(The rest of your answer to this question was discarded. Answer the question again, going on from what was kept of it.${list})`,
+      content: `(The rest of your answer to this question was discarded. Answer the question again, going on from what was kept of it. Actions the user already approved may have run: check their result before you ask for them again.${list})`,
     },
   ];
 }

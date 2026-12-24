@@ -3435,7 +3435,7 @@ describe("files made by earlier answers", () => {
       question("Merge them", 3),
     ];
     const AGAIN =
-      "The rest of your answer to this question was discarded. Answer the question again, going on from what was kept of it.";
+      "The rest of your answer to this question was discarded. Answer the question again, going on from what was kept of it. Actions the user already approved may have run: check their result before you ask for them again.";
     const files = (...ns: number[]) =>
       `\nFiles you already made for this question, usable in read_upload and create_spreadsheet:\n${ns.map(line).join("\n")}`;
     const user = (content: string) => ({ role: "user", content });

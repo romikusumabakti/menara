@@ -2,19 +2,20 @@ import ExcelJS from "exceljs";
 import { cellText, csvField, isYellowFill } from "./attachment-text";
 import {
   closesPrivateKey,
-  isKeyBody,
+  KEY_NAMES,
   opensPrivateKey,
   privateKeyTail,
   REDACTED_LINE,
   redactKeepingLines,
   redactSecretLines,
+  URL_CREDENTIALS,
 } from "./secret-filter";
 
 /**
  * A workbook as numbered rows. A credential hides its cell, so the row's
- * number and its other cells stay readable; the whole row is hidden only when
- * the credential shows across cells, or when the row is part of a private key
- * that goes over several rows. Rendered rows, joined in any selection, have
+ * number and its other cells stay readable; the whole row is hidden when the
+ * credential may go on in another cell, or when the row is part of a private
+ * key that goes over several rows. Rendered rows, joined in any selection, have
  * nothing left for `redactSecretLines` to hide.
  */
 
@@ -165,6 +166,9 @@ function hideCredentials(
       : cells
   );
   const hidden = keyRows(rows, suspect);
+  rows.forEach(({ cells }, i) => {
+    if (suspect[i] && mayGoOn(cells, shown[i] ?? [])) hidden.add(i);
+  });
 
   // The joined rows, as one text: a credential over two cells, and an END
   // without its BEGIN, which hides the key text above it.
@@ -199,60 +203,136 @@ function hideCredentials(
   };
 }
 
-/**
- * The rows (by index) of private keys that begin in one cell and go on after
- * it: through the row that holds the END, or without one while the rows are
- * the key's headers or key text. The row of the BEGIN is one of them when
- * cells follow in it.
- */
-function keyRows(rows: RawRow[], suspect: boolean[]): Set<number> {
-  const hidden = new Set<number>();
-  /** Per row, the first row after it that holds an END. */
-  const nextEnd: (number | undefined)[] = [];
-  let end: number | undefined;
-  for (let i = rows.length - 1; i >= 0; i--) {
-    nextEnd[i] = end;
-    if (suspect[i] && rows[i]?.cells.some(closesPrivateKey)) end = i;
-  }
-  for (let i = 0; i < rows.length; i++) {
-    const cells = rows[i]?.cells ?? [];
-    if (!suspect[i]) continue;
-    if (cells.slice(0, -1).some(opensPrivateKey)) hidden.add(i);
-    if (!opensPrivateKey(cells.join("\n"))) continue;
-    const last = nextEnd[i];
-    let next = i + 1;
-    while (
-      next < rows.length &&
-      (last === undefined ? isKeyRow(rows[next]) : next <= last)
-    ) {
-      hidden.add(next++);
-    }
-    // The row of the END may begin the next key.
-    if (last !== undefined) i = last - 1;
-  }
-  return hidden;
+/** Words, hints and signs that can stand between a key and its value. */
+const FILLER_PART =
+  "(?:\\([^()\\n]{0,60}\\)|\\[[^[\\]\\n]{0,60}\\]|[^\\p{L}\\p{N}]|(?:bearer|basic|digest|token|key|value|new|old|current|is|adalah|yaitu|baru|lama)(?![\\p{L}\\p{N}]))";
+const KEY = new RegExp(KEY_NAMES, "gi");
+/** From the end of a key's name to its separator. */
+const SEPARATOR = /[\w-]{0,40}["'`\])]*\s*(?:\([^()\n]{0,60}\)\s*)?[:=>]/y;
+const TO_VALUE = new RegExp(`${FILLER_PART}*`, "iuy");
+const VALUE = /[^\s,;]+/y;
+/** Goes to the end of a cell that is only the label of a value. */
+const LABEL = new RegExp(`(?:${FILLER_PART}|${KEY_NAMES})*`, "iuy");
+/** The cell stops where a value or another part follows. */
+const UNFINISHED = /(?:[:=\u2192,]|\s[&+\\|/-]|\b(?:or|and|atau|dan))$/i;
+
+/** The end of a sticky match at `at`, or -1. */
+function matchEnd(re: RegExp, text: string, at: number): number {
+  re.lastIndex = at;
+  return re.test(text) ? re.lastIndex : -1;
 }
 
-/** The headers of an encrypted key, also with the value in the next cell. */
-const KEY_HEADER = /^\s*["']?(?:Proc-Type|DEK-Info)\b/i;
-
-/** Key text in every cell that has text, or a header of the key in one. */
-function isKeyRow(row: RawRow | undefined): boolean {
-  const lines = (row?.cells ?? []).flatMap((cell) =>
-    withoutMarks(cell).split("\n")
-  );
+/**
+ * The credential in one of the row's cells may go on in another cell. Only a
+ * credential that is whole in its own cell lets the other cells be shown, and
+ * what cannot be told counts as open. `shown` has the credential cells
+ * replaced.
+ */
+function mayGoOn(cells: string[], shown: string[]): boolean {
+  // Terminal codes can join text over cells.
+  if (cells.some((cell) => cell.includes("\u001b"))) return true;
+  const texts = cells.map(withoutMarks);
   return (
-    lines.some((line) => KEY_HEADER.test(line)) ||
-    lines.every(
-      // An unwrapped key is longer than the lines isKeyBody takes.
-      (line) => line.trim() === "" || isKeyBody(line.slice(0, 1999))
+    cells.some((cell, c) => {
+      const [text, note] = texts[c] ?? ["", ""];
+      const holds = shown[c] !== cell;
+      return leavesKeyOpen(text, holds) || leavesKeyOpen(note, false);
+    }) ||
+    [",", ""].some((by) =>
+      urlCrosses(
+        texts.map(([text]) => text),
+        by
+      )
     )
   );
 }
 
-/** A cell without the highlight and the note that `cellText` adds. */
-function withoutMarks(cell: string): string {
-  const text = cell.replace(BEFORE_TEXT, "");
+/**
+ * A key in the text has no value there that is clearly whole. `holds`: the
+ * text holds a credential, so its end is read strictly.
+ */
+function leavesKeyOpen(raw: string, holds: boolean): boolean {
+  const text = raw.trim();
+  KEY.lastIndex = 0;
+  if (KEY.test(text) && matchEnd(LABEL, text, 0) === text.length) return true;
+  let at = 0;
+  /** The next text that is no filler: keys before it need not look again. */
+  let from = 0;
+  while (true) {
+    KEY.lastIndex = at;
+    if (!KEY.test(text)) break;
+    at = KEY.lastIndex;
+    const separator = matchEnd(SEPARATOR, text, at);
+    const start = Math.max(at, separator);
+    if (start >= from) from = matchEnd(TO_VALUE, text, start);
+    if (separator < 0) {
+      // A mention of the key, unless the cell ends with it.
+      if (holds && from >= text.length) return true;
+      continue;
+    }
+    const end = matchEnd(VALUE, text, from);
+    if (end < 0 || !isWholeValue(text, from, end)) return true;
+    at = end;
+  }
+  if (!holds) return false;
+  return UNFINISHED.test(text.replace(/\([^()\n]{0,60}\)$/, "").trimEnd());
+}
+
+/** `see next column` and other short words are not taken for a value. */
+function isWholeValue(text: string, from: number, end: number): boolean {
+  const value = text.slice(from, end);
+  if (value.length < 3) return false;
+  if (/\p{N}/u.test(value) || /^\p{L}+[^\p{L}]+\p{L}/u.test(value)) return true;
+  // Letters alone: long enough, and not the first word of a sentence.
+  return (
+    value.length > 4 && !/^[ \t]+[\p{L}\p{N}]/u.test(text.slice(end, end + 50))
+  );
+}
+
+/** The cells joined `by` hold a URL with a password that crosses cells. */
+function urlCrosses(cells: string[], by: string): boolean {
+  const starts: number[] = [];
+  let length = 0;
+  for (const cell of cells) {
+    starts.push(length);
+    length += cell.length + by.length;
+  }
+  let next = 0;
+  for (const match of cells.join(by).matchAll(URL_CREDENTIALS)) {
+    while ((starts[next] ?? length) <= match.index) next++;
+    if ((starts[next] ?? length) < match.index + match[0].length) return true;
+  }
+  return false;
+}
+
+/** A cell's own text and its note, without what `cellText` adds. */
+function withoutMarks(cell: string): [text: string, note: string] {
+  const text = cell.replace(/^\[highlight\] /, "");
   const note = text.endsWith("]") ? text.indexOf(" [note: ") : -1;
-  return note < 0 ? text : text.slice(0, note);
+  return note < 0
+    ? [text, ""]
+    : [text.slice(0, note), text.slice(note + " [note: ".length, -1)];
+}
+
+/**
+ * The rows (by index) of private keys that begin in one cell and go on after
+ * it: through the row that holds the END, or all rows of the sheet without
+ * one. The row of the BEGIN is one of them when cells follow in it.
+ */
+function keyRows(rows: RawRow[], suspect: boolean[]): Set<number> {
+  const hidden = new Set<number>();
+  const ends = rows.map(
+    ({ cells }, i) => suspect[i] === true && cells.some(closesPrivateKey)
+  );
+  /** Whether a key is open before the row. */
+  let open = false;
+  rows.forEach(({ cells }, i) => {
+    if (open) hidden.add(i);
+    if (open && !ends[i]) return;
+    open = false;
+    if (!suspect[i]) return;
+    if (cells.slice(0, -1).some(opensPrivateKey)) hidden.add(i);
+    open = opensPrivateKey(cells.join("\n"));
+  });
+  return hidden;
 }

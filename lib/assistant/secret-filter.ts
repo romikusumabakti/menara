@@ -156,9 +156,9 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
 ];
 
 // Anchored on the literal "://" so long runs of letters cannot cause quadratic scans.
-const URL_CREDENTIALS = /:\/\/[^\s:/@]+:([^\s@/]{3,})@/g;
+export const URL_CREDENTIALS = /:\/\/[^\s:/@]+:([^\s@/]{3,})@/g;
 
-const KEY_NAMES =
+export const KEY_NAMES =
   "(?:password|passwd|pwd|secret|client[_-]?secret|secret[_-]?key|token|auth[_-]?token|api[_-]?key|access[_-]?key(?:[_-]?id)?|private[_-]?key)";
 
 // Code: key, optional closing quote, `:`/`=`/`:=`, then a quoted literal of 6+ chars on the same line.
@@ -461,7 +461,7 @@ class Work {
 const BLOCK_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/;
 const BLOCK_END = /-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/;
 /** A line of base64 alone, also as one literal of a concatenation. */
-export const isKeyBody = (line: string) =>
+const isKeyBody = (line: string) =>
   line.length < 2000 &&
   /^\s*["']?(?=([A-Za-z0-9+/=]+))\1(?:\\[nr])*["'+,;\s]*$/.test(line);
 

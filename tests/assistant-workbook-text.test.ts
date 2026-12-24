@@ -93,6 +93,52 @@ describe("workbookSheets", () => {
     expect(render(sheet, ["A", "C"])).toEqual([hidden(5)]);
   });
 
+  it.each([
+    ["Password: [note: changed by QA]", "Zebra#991"],
+    ["Password: (new)", "Zebra#991"],
+    ["old password: Aaa#111, new password:", "Zebra#991"],
+    ["old password: Aaa#111, new password", "Zebra#991"],
+    ["password: Aaa#111, PIN (6 digits):", "Zebra#991"],
+    ["token: Bearer", "Zebra#991abcdef"],
+    ["password: see next column", "Zebra#991"],
+    ["password: Aaa#111 or", "Zebra#991"],
+    ["password=abc https://u:Zeb", "ra#991@host"],
+    ["password=Aaa#111 https://u:Zeb", "ra#991@host"],
+    ["token: (new)", "", "", "Zebra#991"],
+    ["Zebra#991", "password: (new)"],
+    ["Password:", "Zebra#991, 2", "token: Aaa#111"],
+    ["token: Aaa#111", "Password", "Zebra#991"],
+    ["token: Aaa#111", "a _x001B_]0;", "Zebra#991"],
+  ])(
+    "hides the whole row when a credential may go on in another cell: %j, %j",
+    async (...cells) => {
+      const sheet = await readOne({ 4: cells });
+      for (const columns of [null, ["A"], ["B"], ["C"], ["D"]]) {
+        expect(render(sheet, columns)).toEqual([hidden(4)]);
+      }
+    }
+  );
+
+  it.each([
+    "username admin, password: Test123!",
+    "password: password123",
+    'open "Change password", then type password: "Test123!" and save',
+    '{"password": "Test123!"}',
+    "https://admin:Test123!@example.com/",
+    `ghp_${"a".repeat(36)}`,
+  ])("keeps the other cells next to a whole credential: %s", async (cell) => {
+    const sheet = await readOne({
+      1: [cell, "OK"],
+      2: ["Forgot password", "Login page", cell],
+      3: ["TC-01", "", cell, "", "OK"],
+    });
+    expect(render(sheet)).toEqual([
+      `1: ${REDACTED_LINE},OK`,
+      `2: Forgot password,Login page,${REDACTED_LINE}`,
+      `3: TC-01,,${REDACTED_LINE},,OK`,
+    ]);
+  });
+
   it("reads the asked columns in the asked order", async () => {
     const sheet = await readOne({ 1: ["a", "b", "c"], 2: ["d"] });
     expect(render(sheet, ["c", "A"])).toEqual(["1: c,a", "2: ,d"]);
@@ -142,81 +188,21 @@ describe("workbookSheets", () => {
     expect(render(sheet)).toEqual([hidden(1), "2: TC-03,Report"]);
   });
 
-  it("hides a key without its END only while the rows are key text", async () => {
+  it("hides all rows of the sheet after a key without its END", async () => {
     const sheet = await readOne({
-      1: ["", `${BEGIN}\n${BODY[0]}`],
-      2: ["", `${BODY[1]}\n${BODY[2]}`],
-      3: [BODY.join("").repeat(20)],
-      4: ["TC-03", "Report menu"],
-      5: ["Done"],
+      1: ["TC-01", "Login"],
+      2: ["TC-02", `${BEGIN}\n${BODY[0]}`],
+      3: ["", "Proc-Type: 4,ENCRYPTED"],
+      5: ["step 2", BODY[1], "remark"],
+      6: ["TC-03", "Report menu"],
     });
     expect(render(sheet)).toEqual([
-      `1: ,${REDACTED_LINE}`,
-      hidden(2),
-      hidden(3),
-      "4: TC-03,Report menu",
-      "5: Done",
+      "1: TC-01,Login",
+      `2: TC-02,${REDACTED_LINE}`,
+      ...[3, 5, 6].map(hidden),
     ]);
-  });
-
-  it("hides the headers of an unclosed key and the key text below them", async () => {
-    const headers = [
-      "Proc-Type: 4,ENCRYPTED",
-      "DEK-Info: AES-128-CBC,0A1B2C3D",
-    ];
-    const [rows, cell, split] = await read(
-      {
-        1: [BEGIN],
-        2: [headers[0] ?? ""],
-        3: [headers[1] ?? ""],
-        5: [BODY[0]],
-        6: [BODY[1]],
-        7: ["TC-03", "Report menu"],
-        8: ["Done"],
-      },
-      {
-        1: ["", [BEGIN, ...headers, ""].join("\n")],
-        2: ["", BODY[0]],
-        3: ["", BODY[1]],
-        4: ["TC-03", "Report menu"],
-      },
-      {
-        1: [BEGIN],
-        2: ["Proc-Type", "4,ENCRYPTED"],
-        3: [`${headers[1]}\n\n${BODY[0]}`],
-        4: [BODY[1]],
-        5: ["Report menu"],
-      }
-    );
-    expect(rows && render(rows)).toEqual([
-      `1: ${REDACTED_LINE}`,
-      ...[2, 3, 5, 6].map(hidden),
-      "7: TC-03,Report menu",
-      "8: Done",
-    ]);
-    expect(cell && render(cell)).toEqual([
-      `1: ,${REDACTED_LINE}`,
-      ...[2, 3].map(hidden),
-      "4: TC-03,Report menu",
-    ]);
-    expect(split && render(split)).toEqual([
-      ...[1, 2, 3, 4].map(hidden),
-      "5: Report menu",
-    ]);
-  });
-
-  it("goes on hiding an unclosed key past a note", async () => {
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Keys");
-    for (const line of [BEGIN, BODY[0], "", BODY[1], "Report menu"]) {
-      sheet.addRow(line ? [line] : []);
-    }
-    sheet.getCell("A2").note = "from ACME";
-    note(sheet, "A3", "checked");
-    const { sheets } = await workbookSheets(await toBytes(workbook));
-    expect(sheets.map((s) => render(s))).toEqual([
-      [...[1, 2, 3, 4].map(hidden), "5: Report menu"],
-    ]);
+    expect(sheet.hiddenRows).toEqual([2, 3, 5, 6]);
+    expect(sheet.rowCount).toBe(6);
   });
 
   it("hides the key text above an END without its BEGIN", async () => {
@@ -252,15 +238,13 @@ describe("workbookSheets", () => {
     ]);
   });
 
-  it("hides highlighted key rows too", async () => {
+  it("hides highlighted key text above an END without its BEGIN", async () => {
     const workbook = new ExcelJS.Workbook();
-    const open = workbook.addWorksheet("No END");
-    for (const line of [BEGIN, BODY[0], "Report menu"]) open.addRow([line]);
-    const cut = workbook.addWorksheet("No BEGIN");
-    for (const line of ["Report menu", BODY[0], END]) cut.addRow([line]);
-    for (const sheet of [open, cut]) sheet.getCell("A2").fill = yellow;
+    const sheet = workbook.addWorksheet("Keys");
+    for (const line of ["Report menu", BODY[0], END]) sheet.addRow([line]);
+    sheet.getCell("A2").fill = yellow;
     const { sheets } = await workbookSheets(await toBytes(workbook));
-    expect(sheets.map((s) => s.rows[1]?.hidden)).toEqual([true, true]);
+    expect(sheets[0]?.hiddenRows).toEqual([2, 3]);
   });
 
   it("does not hide later sheets after an unclosed key", async () => {
@@ -279,9 +263,9 @@ describe("workbookSheets", () => {
       ...[`${BODY[0]}\n${END}`, `${BEGIN}\n${BODY[0]}\n${END}`],
       ...["password:", "Test123!", "password: Test123!", '"password":'],
       ...['"Test123!"', "a\npassword:", "Test123!\nb", "token=", "://a:"],
-      ...["abcd@example.com", "x, y", "", "", "Login", "\u001b[1mpassword"],
-      ...["\u001b[0m: Test123!", "<property name='password'", "ACME menu"],
-      ...["value='Test123!'>", "password", "=", "\u001b]0;", "\u0007"],
+      ...["abcd@example.com", "x, y", "", "", "Login", "_x001B_[1mpassword"],
+      ...["_x001B_[0m: Test123!", "<property name='password'", "ACME menu"],
+      ...["value='Test123!'>", "password", "=", "_x001B_]0;", "_x0007_"],
     ];
     let seed = 7;
     const pick = () => {
@@ -318,6 +302,111 @@ describe("workbookSheets", () => {
     }
     expect(shown).toBeGreaterThan(500);
   }, 20_000);
+
+  it("shows no credential that the filter over the whole text hides", async () => {
+    let seed = 11;
+    const below = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return (seed >> 8) % n;
+    };
+    const pick = <T>(items: readonly T[]) => items[below(items.length)] as T;
+    let marks = 0;
+    const secret = () => `Zq${marks++}#9x`;
+    const body = () => `MIIEZq${marks++}x9xAbCdEf`;
+    const key = () => pick(["password", "Password", "token", "DB_PASSWORD"]);
+    const plain = () => pick(["TC-01", "OK", "Login page", "", "step 1, 2"]);
+    const gap = () => pick([[], [], [""], ["", ""]]);
+    /** A cell whose last key has its value in another cell. */
+    const open = () =>
+      pick([
+        ...[`${key()}:`, `${key()} =`, `${key()}: (new)`, `${key()}: Bearer`],
+        ...[`${key()} (new):`, `${key()}: -`, `${key()}: see next column`],
+        ...[`old ${key()}: ${secret()}, new ${key()}:`, `${key()}: (new) =`],
+        ...[`${key()}: ${secret()}, ${key()}: Basic`, `[1] ${key()}: new`],
+      ]);
+    const row = (): string[] =>
+      pick([
+        () => [plain(), plain(), plain()],
+        () => [plain(), `${key()}: ${secret()}`, plain()],
+        () => [`user a, ${key()}=${secret()}`, plain(), plain()],
+        () => [plain(), open(), ...gap(), secret(), plain()],
+        () => [open(), ...gap(), secret(), `${key()}: ${secret()}`],
+        () => [`${key()}: ${secret()}`, plain(), open(), secret()],
+        () => [secret(), open(), plain()],
+        () => [`${key()}: ${secret()} https://u:Zeb`, `${secret()}@host`],
+        () => ["https://u:Zeb", `${secret()}@host`, `${key()}: ${secret()}`],
+        () => [plain(), `${BEGIN}\n${body()}\n${END}`, plain()],
+        () => [plain(), `${BEGIN}\n${body()}`],
+        () => [BEGIN, body(), pick([END, plain()])],
+        () => [body()],
+        () => [plain(), body(), plain()],
+        () => [`${body()}\n${body()}`, plain()],
+        () => [pick([END, `${body()}\n${END}`])],
+        () => [plain(), END],
+      ])();
+    const leaks: string[] = [];
+    let hiddenMarks = 0;
+    let shownRows = 0;
+    for (let n = 0; n < 500; n++) {
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Cases");
+      const rows = Array.from({ length: 6 }, row);
+      for (const cells of rows) sheet.addRow(cells);
+      sheet.eachRow((r) => {
+        r.eachCell((cell) => {
+          if (below(6) === 0) cell.note = pick(["changed by QA", "see ACME"]);
+          if (below(6) === 0) cell.fill = yellow;
+        });
+      });
+      const bytes = await toBytes(workbook);
+      const before = redactSecretLines((await xlsxToText(bytes)).text).text;
+      const all =
+        rows
+          .flat()
+          .join("\n")
+          .match(/Zq\d+[#x]9x/g) ?? [];
+      const marked = all.filter((mark) => !before.includes(mark));
+      hiddenMarks += marked.length;
+      const { sheets } = await workbookSheets(bytes);
+      const views = [null, ["A"], ["B"], ["C"], ["D"], ["E"], ["F"]];
+      const now = views
+        .flatMap((columns) => sheets.flatMap((s) => render(s, columns)))
+        .join("\n");
+      shownRows += sheets
+        .flatMap((s) => s.rows)
+        .filter((r) => !r.hidden).length;
+      for (const mark of marked) {
+        if (now.includes(mark))
+          leaks.push(`${mark} in ${JSON.stringify(rows)}`);
+      }
+    }
+    expect(leaks.slice(0, 5), `${leaks.length} shown`).toEqual([]);
+    expect(hiddenMarks).toBeGreaterThan(1000);
+    expect(shownRows).toBeGreaterThan(300);
+  }, 30_000);
+
+  it.each([
+    [20_000, "DEK-Info", BEGIN],
+    [20_000, BEGIN, END],
+    [20_000, END, BEGIN],
+    [100, "password: (".repeat(2000), "password".repeat(3000)],
+    [50, "token ".repeat(5000), `password: a${"!".repeat(30_000)}`],
+    [50, `password: ${"(new)".repeat(6000)} x`, "Test123!"],
+    [50, `password${" ".repeat(30_000)}x: Test123!`, "password: Test123!"],
+  ])(
+    "takes time in proportion to the text: %#",
+    async (count, ...cells) => {
+      const workbook = new ExcelJS.Workbook();
+      const rows = workbook.addWorksheet("Rows");
+      for (let r = 1; r <= count; r++) rows.addRow(cells);
+      const bytes = await toBytes(workbook);
+      const from = performance.now();
+      const { sheets } = await workbookSheets(bytes);
+      expect(performance.now() - from).toBeLessThan(5000);
+      expect(sheets[0]?.hiddenRows).toHaveLength(count);
+    },
+    120_000
+  );
 
   it("reads 50 rows from a sheet styled down to row 1048576", async () => {
     const workbook = new ExcelJS.Workbook();

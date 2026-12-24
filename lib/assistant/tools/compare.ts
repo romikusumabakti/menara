@@ -47,6 +47,8 @@ type Comparison = {
   from: Side;
   to: Side;
   identical: boolean;
+  /** Of all changed files, unless more may differ than were read. */
+  totalFiles?: number;
   files: CommitFile[];
   omittedFiles?: number;
   /** What the result leaves out, and how to get it. */
@@ -299,13 +301,16 @@ export async function compareCodeTool(
   /** `same`: the compared commits hold the same files. */
   const result = (
     commits: { from: string; to: string },
-    changes: Pick<Comparison, "files" | "omittedFiles" | "patch"> & {
+    changes: Pick<
+      Comparison,
+      "totalFiles" | "files" | "omittedFiles" | "patch"
+    > & {
       same: boolean;
       notes: string[];
       withheld: number;
     }
   ): ToolResult<Comparison> => {
-    const { withheld, same, notes: fileNotes, ...rest } = changes;
+    const { withheld, same, totalFiles, notes: fileNotes, ...rest } = changes;
     const partial = targetNotes(commits);
     const notes = [
       ...partial,
@@ -322,6 +327,7 @@ export async function compareCodeTool(
         to: sideOf(to.label, toSource, commits.to),
         // Never of a version of which only a part was compared.
         identical: same && partial.length === 0,
+        ...(partial.length === 0 && totalFiles !== undefined && { totalFiles }),
         ...rest,
         ...(notes.length > 0 && { note: notes.join(" ") }),
       },
@@ -331,7 +337,14 @@ export async function compareCodeTool(
   const sameCommit = (commit: string) =>
     result(
       { from: commit, to: commit },
-      { same: true, files: [], patch: "", notes: [], withheld: 0 }
+      {
+        same: true,
+        totalFiles: 0,
+        files: [],
+        patch: "",
+        notes: [],
+        withheld: 0,
+      }
     );
 
   // `sources` returns only components read at a commit.
@@ -387,6 +400,7 @@ export async function compareCodeTool(
       return result(target, {
         // Two commits can hold the same files; an unknown path has none.
         same: stat.length === 0 && !path,
+        ...(!cut && { totalFiles: stat.length }),
         files,
         ...(omittedFiles > 0 && { omittedFiles }),
         notes,

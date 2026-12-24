@@ -438,6 +438,7 @@ describe("get_commit", () => {
     );
     if (!result.ok) throw new Error(result.error);
     const data = result.data as {
+      totalFiles?: number;
       files: { path: string }[];
       omittedFiles?: number;
     };
@@ -445,6 +446,7 @@ describe("get_commit", () => {
     expect(data.files[0]?.path).toBe("backend/src/F0.java");
     expect(data.files[199]?.path).toBe("backend/src/F199.java");
     expect(data.omittedFiles).toBe(5);
+    expect(data.totalFiles).toBe(205);
   });
 
   it("has no omittedFiles when every file is listed", async () => {
@@ -459,6 +461,23 @@ describe("get_commit", () => {
     );
     if (!result.ok) throw new Error(result.error);
     expect(result.data).not.toHaveProperty("omittedFiles");
+    expect(result.data).toMatchObject({ totalFiles: 1 });
+  });
+
+  it("gives no total at the 500-file limit", async () => {
+    const paths = Array.from({ length: 500 }, (_, i) => `src/F${i}.java`);
+    stubCommit({
+      files: paths.map((path) => ({ path })),
+      diff: section("src/F0.java", "-a\n+b"),
+    });
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING },
+      pinned([branchSource])
+    );
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data).toMatchObject({ omittedFiles: 300 });
+    expect(result.data).not.toHaveProperty("totalFiles");
   });
 
   it("redacts secret lines and PII in messages", async () => {

@@ -6,6 +6,7 @@ import {
   getDiff,
   getDiffstat,
   listCommits,
+  MAX_DIFFSTAT_FILES,
 } from "@/lib/ci/forges/bitbucket";
 import { CiProviderError } from "@/lib/ci/types";
 import { redactPii } from "../pii-filter";
@@ -479,6 +480,8 @@ export async function getCommitTool(
     date: string;
     author: string;
     message: string;
+    /** Of all changed files, unless more may have changed than were read. */
+    totalFiles?: number;
     files: CommitFile[];
     omittedFiles?: number;
     patch: string;
@@ -518,6 +521,9 @@ export async function getCommitTool(
           date: commit.date,
           author: authorOf(commit),
           message: filterMessage(commit.message, MAX_COMMIT_MESSAGE_CHARS),
+          ...(stat.length < MAX_DIFFSTAT_FILES && {
+            totalFiles: stat.length,
+          }),
           files,
           ...(omittedFiles > 0 ? { omittedFiles } : {}),
           patch,

@@ -189,6 +189,7 @@ type Compared = {
   from: Side;
   to: Side;
   identical: boolean;
+  totalFiles?: number;
   files: { path: string; withheld?: true; truncated?: true }[];
   omittedFiles?: number;
   note?: string;
@@ -267,6 +268,7 @@ describe("compare_code: the two sides", () => {
       from: { environment: "dev", commit: DEV, state: "deployed" },
       to: { environment: "uat", commit: UAT, state: "deployed" },
       identical: false,
+      totalFiles: 1,
       files: [
         { path: "api/src/App.java", status: "modified", added: 1, removed: 1 },
       ],
@@ -413,6 +415,7 @@ describe("compare_code: the two sides", () => {
       from: { environment: "dev", commit: DEV, state: "deployed" },
       to: { environment: "twin", commit: DEV, state: "deployed" },
       identical: true,
+      totalFiles: 0,
       files: [],
       patch: "",
     });
@@ -463,6 +466,7 @@ describe("compare_code: the two sides", () => {
     expect(same.note).toBe(
       `to: component "api" has several deploy targets in this version. Compared: ${DEV}. Not compared: ${UAT}. The two compared commits have the same files.`
     );
+    expect(same).not.toHaveProperty("totalFiles");
     expect(bitbucket.getDiff).not.toHaveBeenCalled();
 
     const differs = await compare({
@@ -730,6 +734,7 @@ describe("compare_code: files and patch", () => {
     const data = await compare(DEV_TO_UAT);
     expect(data.files).toHaveLength(200);
     expect(data.omittedFiles).toBe(5);
+    expect(data.totalFiles).toBe(205);
     expect(data.note).toMatch(/Pass path/);
     expect(data.note).not.toMatch(/incomplete/);
   });
@@ -741,6 +746,8 @@ describe("compare_code: files and patch", () => {
     );
     const data = await compare(DEV_TO_UAT);
     expect(data.omittedFiles).toBe(300);
+    // More may have changed than were read.
+    expect(data).not.toHaveProperty("totalFiles");
     expect(data.note).toMatch(/500.*incomplete.*Pass path/);
   });
 

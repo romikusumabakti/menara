@@ -1635,13 +1635,9 @@ const COMMANDS: readonly RegExp[] = [
   /:([^\s:]{1,200})["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd\b/,
 ];
 
-/** An HTTP authentication scheme with a token that has a digit. */
-export const AUTH_SCHEME_TOKEN =
-  /\b(?:Bearer|Basic)[ \t]+(?=[A-Za-z._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{8,}/i;
-
 /** Credentials that no name announces: a scheme, an address, an option. */
 const SHAPES: readonly RegExp[] = [
-  AUTH_SCHEME_TOKEN,
+  /\b(?:Bearer|Basic)[ \t]+(?=[A-Za-z._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{8,}/i,
   /:\/\/:(?![${<]|\d{1,5}\/)[^\s@]{2,200}@/,
   /:\/\/[^\s:/@"'<>]{1,100}:(?![${<]|\d{1,5}\/)[^\s@"'<>]{2,200}@/,
   /:thin:[\w$]{1,64}\/(?![${<])[^\s@/]{1,200}@/i,
@@ -1731,6 +1727,13 @@ function isStrictLine(line: string, code: boolean, hit: boolean): boolean {
     hasStrictValue(line, code)
   );
 }
+
+/**
+ * A line of plain text that the filter hides in a text with another
+ * credential, but may show when it is read alone.
+ */
+export const isSecretBesideAnother = (line: string): boolean =>
+  isStrictLine(line, false, true);
 
 function hasStrictValue(line: string, code: boolean): boolean {
   for (const a of assignments(line, isStrictKey)) {

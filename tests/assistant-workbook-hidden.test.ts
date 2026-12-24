@@ -146,10 +146,10 @@ describe("a copy of a row with a credential over two cells", () => {
   });
 });
 
-describe("a copy of a row with an auth scheme next to a credential", () => {
-  const TOKEN = "Zebra991abcdef";
+describe("a copy of a row with a command next to a credential", () => {
+  const TOKEN = "Zebra991x";
   const rows = [
-    ["TC-01", `Authorization: Bearer ${TOKEN}`, `password: ${SECRET}`],
+    ["TC-01", `mysql -u root -p${TOKEN}`, `password: ${SECRET}`],
     ["TC-02", "Home", "OK"],
   ];
 

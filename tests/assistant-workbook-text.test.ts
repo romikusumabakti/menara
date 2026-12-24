@@ -170,48 +170,72 @@ describe("workbookSheets", () => {
     ]);
   });
 
-  const TOKEN = "Zebra991abcdef";
+  describe("next to a hidden credential", () => {
+    const CREDENTIAL = "password: Test123!";
+    // The filter takes these for a credential only together with another one.
+    const forms = [
+      "Authorization: Bearer Zebra991abcdef",
+      "Send basic Zebra991abcdef",
+      "sshpass -p Zebra991x ssh host",
+      "curl -u acme:Zebra991x https://example.com",
+      "redis-cli -a Zebra991x",
+      "mysql -u root -pZebra991x",
+      "kQ7xZ2pL9vT4mB8nR3wY6cD1",
+    ];
 
-  it.each([
-    [`Authorization: Bearer ${TOKEN}`, "password: Test123!"],
-    ["password: Test123!", "OK", `Authorization: Bearer ${TOKEN}`],
-    ["password: Test123!", `1. Open Postman\n2. Send basic ${TOKEN}`],
-    ["https://admin:Test123!@example.com/", `Bearer ${TOKEN}`],
-  ])(
-    "hides the whole row when an auth scheme with a token is next to a credential: %j, %j",
-    async (...cells) => {
-      const sheet = await readOne({ 4: cells, 5: ["TC-02", "Report"] });
+    it.each(forms)("hides the whole row for %s", async (form) => {
+      const steps = `1. Open the terminal\n2. ${form}\n3. See the result`;
+      const sheet = await readOne({
+        1: [form, CREDENTIAL],
+        2: [CREDENTIAL, "OK", steps],
+        3: ["https://admin:Test123!@example.com/", form],
+        4: ["TC-02", "Report"],
+      });
       for (const columns of [null, ["A"], ["B"], ["C"]]) {
-        expect(render(sheet, columns)[0]).toBe(hidden(4));
+        const rows = render(sheet, columns);
+        expect(rows.slice(0, 3)).toEqual([hidden(1), hidden(2), hidden(3)]);
       }
-      expect(sheet.hiddenRows).toEqual([4]);
-      expect(render(sheet)[1]).toBe("5: TC-02,Report");
-    }
-  );
+      expect(sheet.hiddenRows).toEqual([1, 2, 3]);
+      expect(render(sheet)[3]).toBe("4: TC-02,Report");
+    });
 
-  it("hides that row also when the token or the credential is in a note", async () => {
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Notes");
-    sheet.addRow(["password: Test123!", "Login"]);
-    note(sheet, "B1", `Authorization: Bearer ${TOKEN}`);
-    sheet.addRow([`Authorization: Bearer ${TOKEN}`, "Login"]);
-    note(sheet, "B2", "password: Test123!");
-    const [read] = (await workbookSheets(await toBytes(workbook))).sheets;
-    if (!read) throw new Error("no sheet");
-    expect(render(read)).toEqual([hidden(1), hidden(2)]);
-  });
+    it.each(forms)("hides the whole row for a note with %s", async (form) => {
+      const workbook = new ExcelJS.Workbook();
+      const notes = workbook.addWorksheet("Notes");
+      notes.addRow([CREDENTIAL, "Login"]);
+      note(notes, "B1", form);
+      notes.addRow([CREDENTIAL, "Login"]);
+      note(notes, "B2", `Changed by QA\n${form}`);
+      notes.addRow([form, "Login"]);
+      note(notes, "B3", CREDENTIAL);
+      const [read] = (await workbookSheets(await toBytes(workbook))).sheets;
+      if (!read) throw new Error("no sheet");
+      expect(render(read)).toEqual([hidden(1), hidden(2), hidden(3)]);
+    });
 
-  it.each([
-    "Bearer token is sent",
-    "Basic authentication",
-    "Bearer authentication",
-  ])(
-    "keeps a mention of an auth scheme next to a credential: %s",
-    async (cell) => {
-      const sheet = await readOne({ 1: [cell, "password: Test123!", "OK"] });
+    it.each([
+      "Bearer token is sent",
+      "Basic authentication",
+      "TC-LOGIN-001",
+      "Klik Lupa password lalu masukkan token dari email",
+      "The password field shows an error when the token is expired",
+      "Rp 1.500.000",
+      "2026-12-24 09:30",
+      "qa.user@example.com",
+      "https://example.com/reports/monthly?year=2026&page=2",
+      "#login-form > button.btn-primary",
+      "test-cases-2026.xlsx",
+      "v2.14.3",
+    ])("keeps an ordinary cell: %s", async (cell) => {
+      const sheet = await readOne({ 1: [cell, CREDENTIAL, "OK"] });
       expect(render(sheet)).toEqual([`1: ${cell},${REDACTED_LINE},OK`]);
-    }
-  );
+    });
+
+    it("keeps such a cell in a row without a hidden one", async () => {
+      const sheet = await readOne({ 1: ["mysql -u root -pZebra991x", "OK"] });
+      expect(render(sheet)).toEqual(["1: mysql -u root -pZebra991x,OK"]);
+    });
+  });
 
   it("reads the asked columns in the asked order", async () => {
     const sheet = await readOne({ 1: ["a", "b", "c"], 2: ["d"] });
@@ -472,6 +496,9 @@ describe("workbookSheets", () => {
     [50, "token ".repeat(5000), `password: a${"!".repeat(30_000)}`],
     [50, `password: ${"(new)".repeat(6000)} x`, "Test123!"],
     [50, `password${" ".repeat(30_000)}x: Test123!`, "password: Test123!"],
+    [50, "password: Test123!", "-u a:".repeat(3900)],
+    [50, "password: Test123!", "aB3".repeat(6500)],
+    [20_000, "password: Test123!", "mysql -u root --port 3306", "OK"],
   ])(
     "takes time in proportion to the text: %#",
     async (count, ...cells) => {

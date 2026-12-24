@@ -147,6 +147,7 @@ describe("a copy of a row with a credential over two cells", () => {
 });
 
 describe("a copy of a row with a random word next to a credential", () => {
+  // Read alone it is shown; a command with a password hides itself.
   const TOKEN = "kQ7xZ2pL9vT4mB8nR3wY6cD1";
   const rows = [
     ["TC-01", TOKEN, `password: ${SECRET}`],

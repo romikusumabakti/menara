@@ -3,6 +3,7 @@ import { cellText, csvField, rowReader } from "./attachment-text";
 import {
   CONFIG_KEY_NAMES,
   closesPrivateKey,
+  containsSecret,
   isSecretBesideAnother,
   opensPrivateKey,
   privateKeyTail,
@@ -21,7 +22,8 @@ import { cellsOf, openWorkbook, rowsOf } from "./workbook-parts";
  * credential may go on in another cell, when another cell may hold a second
  * one, or when the row is part of a private key that goes over several rows.
  * Rendered rows, joined in any selection, have nothing left for
- * `redactSecretLines` to hide.
+ * `redactSecretLines` to hide, but for a command that a `\` at the end of a
+ * cell continues in the next row.
  */
 
 export type SheetText = {
@@ -142,7 +144,7 @@ function hideCredentials(
   rows.forEach(({ cells }, i) => {
     if (!suspect[i]) return;
     const texts = shown[i] ?? [];
-    if (mayGoOn(cells, texts) || showsAnother(texts)) hidden.add(i);
+    if (mayGoOn(cells, texts) || holdsAnother(cells, texts)) hidden.add(i);
   });
 
   // The joined rows, as one text: a credential over two cells, and an END
@@ -183,17 +185,21 @@ function hideCredentials(
 }
 
 /**
- * Next to a hidden credential, a cell shows what the filter takes for one only
- * together with another, in a line of its text or its note.
+ * Next to a hidden credential, a cell holds what only its shape gives away, in
+ * a line of its text or its note: another cell may repeat it or go on with it.
+ * Or no cell is hidden alone, so that the credential goes over several.
  */
-function showsAnother(shown: string[]): boolean {
-  return (
-    shown.includes(REDACTED_LINE) &&
-    shown.some((cell) =>
+function holdsAnother(cells: string[], shown: string[]): boolean {
+  const others = shown.filter((cell) => cell === REDACTED_LINE).length;
+  if (others === 0) return true;
+  return cells.some(
+    (cell, c) =>
+      (shown[c] !== REDACTED_LINE || others > 1) &&
       withoutMarks(cell).some((text) =>
-        text.split("\n").some(isSecretBesideAnother)
+        text
+          .split("\n")
+          .some((line) => isSecretBesideAnother(line) && !containsSecret(line))
       )
-    )
   );
 }
 

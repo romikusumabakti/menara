@@ -455,6 +455,24 @@ describe("redactSecretLines", () => {
     "curl -u qa:Test123! https://api.example.com",
     "sqlcmd -S db.example.com -U qa -P Test123!",
     "redis-cli -h cache.example.com -a Test123! ping",
+    "redis-cli -a $PASS ping; redis-cli -a Test123! ping",
+    '{"cmd":"mysql -u root -p\\"Test123!\\" acme"}',
+    '{"cmd":"sshpass -p \\"Test123!\\" ssh qa@h"}',
+    '{"cmd":["sshpass","-p","Test123!","ssh","h"]}',
+    '{"sql":"ALTER USER qa IDENTIFIED BY \\"Test123!\\""}',
+    'TC-01,"docker login -u ci -p ""Test123!"" registry.example.com",OK',
+    'TC-01,"mysql -u root -p""Test123!"" acme",OK',
+    "docker login -u ci -p Test123! registry, then ssh -p 2222 db",
+    "docker login -u ci -p Test123! r & docker run -p 5000:5000 x",
+    "docker login -p Test123! a then docker login -p <password> b",
+    "mysql -u root -pTest123! a then mysql -u root -p<password> b",
+    "mysql -h db -u root -prahasia acme",
+    "sshpass -v -p Test123! ssh db.example.com",
+    "docker login -u ci --password Test123! registry.example.com",
+    "CREATE USER qa IDENTIFIED WITH mysql_native_password BY 'Test123!'",
+    "alter user qa identified by Test123",
+    'Authorization: Bearer "Zq25x9xAbCdEfGh"',
+    "Authorization: Basic dXNlcjpwYXNz",
     "\u001b[1mAuthorization: Bearer\u001b[0m Zq25x9xAbCdEfGh",
   ])("hides a credential that only its shape gives away: %j", (line) => {
     expect(redactSecretLines(`a\n${line}\nb`)).toEqual({
@@ -469,6 +487,25 @@ describe("redactSecretLines", () => {
     "The bearer authentication of the API",
     "Gaji basic 10.000.000 per bulan",
     "Gaji basic Rp10.000.000/bulan",
+    "Gaji basic 10jt/bulan, atau basic 5000000/bulan",
+    "Paket Basic 100GB/bulan",
+    "Fund Basic DPLK2026",
+    "Basic TC001/TC002",
+    "Login -pastikan berhasil",
+    "Halaman login -password salah, muncul error",
+    "Setelah login jalankan mkdir -p /opt/app",
+    "az login lalu kubectl logs -p mypod",
+    "docker login ghcr.io, docker run -p 127.0.0.1:8080:80 app",
+    "docker run --name mysql -p3306:3306 -d mysql:8",
+    "Backup mysql -pastikan service jalan",
+    "token_type=Bearer expires_in=3600",
+    "Bearer authentication-v2",
+    "Authorization: Bearer YOUR_TOKEN_1",
+    "Authorization: Basic Authentication",
+    "Obligasi bearer 10.000.000/lembar",
+    "sshpass -p YOUR_PASSWORD ssh db.example.com",
+    "mysql -u root -pXXXX acme",
+    'Peserta identified by "CIF" number',
     "Basic 2026-12-24T09:30",
     "sshpass -p [password] ssh qa@db.example.com",
     'sshpass -p "$PASS" ssh qa@db.example.com',
@@ -488,6 +525,13 @@ describe("redactSecretLines", () => {
     expect(redactSecretLines(line)).toEqual({ text: line, redacted: 0 });
   });
 
+  it("hides the password of a command that goes on over lines", () => {
+    const text = "docker login -u ci \\\n  -p Test123! \\\n  r.example.com";
+    expect(redactSecretLines(text).text).toBe(
+      `docker login -u ci \\\n${REDACTED_LINE}\n  r.example.com`
+    );
+  });
+
   it.each([
     ["eyJ", "eyJabcdefghijkl-"],
     ["dots", "eyJabcdefghijkl."],
@@ -495,6 +539,9 @@ describe("redactSecretLines", () => {
     ["commands", "mysql login sshpass -p "],
     ["brackets", "[<{"],
     ["addresses", "://a:"],
+    ["pipes", "echo a| login "],
+    ["statements", "identified by 'a "],
+    ["logins", "docker login -p <a> "],
   ])("takes time in proportion to a long line: %s", (_name, part) => {
     const line = part.repeat(1_000_000 / part.length);
     const from = performance.now();

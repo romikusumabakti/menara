@@ -172,9 +172,7 @@ describe("workbookSheets", () => {
 
   describe("next to a hidden credential", () => {
     const CREDENTIAL = "password: Test123!";
-    // The filter takes this for a credential only together with another one.
-    const WORD = "kQ7xZ2pL9vT4mB8nR3wY6cD1";
-    // It takes these for one also when they stand alone.
+    // The filter takes the last for a credential only together with another one.
     const forms = [
       "Authorization: Bearer Zebra991abcdef",
       "Send basic Zebra991abcdef",
@@ -182,38 +180,15 @@ describe("workbookSheets", () => {
       "curl -u acme:Zebra991x https://example.com",
       "redis-cli -a Zebra991x",
       "mysql -u root -pZebra991x",
+      "kQ7xZ2pL9vT4mB8nR3wY6cD1",
     ];
 
-    it.each(forms)("hides only the cell with %s", async (form) => {
+    it.each(forms)("hides the whole row for %s", async (form) => {
       const steps = `1. Open the terminal\n2. ${form}\n3. See the result`;
       const sheet = await readOne({
-        1: [form, CREDENTIAL, "OK"],
-        2: ["TC-02", steps, "OK"],
-      });
-      expect(render(sheet)).toEqual([
-        `1: ${REDACTED_LINE},${REDACTED_LINE},OK`,
-        `2: TC-02,${REDACTED_LINE},OK`,
-      ]);
-      expect(render(sheet, ["C"])).toEqual(["1: OK", "2: OK"]);
-      expect(sheet.hiddenRows).toEqual([1, 2]);
-    });
-
-    it.each(forms)("hides only the cell of a note with %s", async (form) => {
-      const workbook = new ExcelJS.Workbook();
-      const notes = workbook.addWorksheet("Notes");
-      notes.addRow([CREDENTIAL, "Login", "OK"]);
-      note(notes, "B1", `Changed by QA\n${form}`);
-      const [read] = (await workbookSheets(await toBytes(workbook))).sheets;
-      if (!read) throw new Error("no sheet");
-      expect(render(read)).toEqual([`1: ${REDACTED_LINE},${REDACTED_LINE},OK`]);
-    });
-
-    it("hides the whole row for a random word", async () => {
-      const steps = `1. Open the terminal\n2. ${WORD}\n3. See the result`;
-      const sheet = await readOne({
-        1: [WORD, CREDENTIAL],
+        1: [form, CREDENTIAL],
         2: [CREDENTIAL, "OK", steps],
-        3: ["https://admin:Test123!@example.com/", WORD],
+        3: ["https://admin:Test123!@example.com/", form],
         4: ["TC-02", "Report"],
       });
       for (const columns of [null, ["A"], ["B"], ["C"]]) {
@@ -224,14 +199,14 @@ describe("workbookSheets", () => {
       expect(render(sheet)[3]).toBe("4: TC-02,Report");
     });
 
-    it("hides the whole row for a note with a random word", async () => {
+    it.each(forms)("hides the whole row for a note with %s", async (form) => {
       const workbook = new ExcelJS.Workbook();
       const notes = workbook.addWorksheet("Notes");
       notes.addRow([CREDENTIAL, "Login"]);
-      note(notes, "B1", WORD);
+      note(notes, "B1", form);
       notes.addRow([CREDENTIAL, "Login"]);
-      note(notes, "B2", `Changed by QA\n${WORD}`);
-      notes.addRow([WORD, "Login"]);
+      note(notes, "B2", `Changed by QA\n${form}`);
+      notes.addRow([form, "Login"]);
       note(notes, "B3", CREDENTIAL);
       const [read] = (await workbookSheets(await toBytes(workbook))).sheets;
       if (!read) throw new Error("no sheet");
@@ -256,9 +231,24 @@ describe("workbookSheets", () => {
       expect(render(sheet)).toEqual([`1: ${cell},${REDACTED_LINE},OK`]);
     });
 
-    it("keeps such a cell in a row without a hidden one", async () => {
-      const sheet = await readOne({ 1: [WORD, "OK"] });
-      expect(render(sheet)).toEqual([`1: ${WORD},OK`]);
+    it("hides or keeps such a cell alone in a row without another", async () => {
+      const word = forms.at(-1) ?? "";
+      const sheet = await readOne({
+        1: ["mysql -u root -pZebra991x", "OK"],
+        2: [word, "OK"],
+      });
+      expect(render(sheet)).toEqual([
+        `1: ${REDACTED_LINE},OK`,
+        `2: ${word},OK`,
+      ]);
+    });
+
+    it("hides the row of a command that goes on in the next cell", async () => {
+      const sheet = await readOne({
+        1: ["curl https://example.com \\", "-u acme:Zebra991x"],
+      });
+      expect(render(sheet)).toEqual([hidden(1)]);
+      expect(sheet.hiddenRows).toEqual([1]);
     });
   });
 

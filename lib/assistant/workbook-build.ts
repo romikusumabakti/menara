@@ -643,16 +643,21 @@ export async function runWorkbookBuild(
   sources: ReadonlyMap<string, Uint8Array>,
   options: Partial<ThreadOptions> = {}
 ): Promise<BuildResult> {
-  const copies = Array.from(
-    sources,
-    ([id, bytes]) => [id, new Uint8Array(bytes)] as const
-  );
-  try {
-    return await askWorkbookWorker(
-      { kind: "build", recipe, sources: copies },
-      copies.map(([, bytes]) => bytes.buffer),
-      { timeoutMs: BUILD_TIMEOUT_MS, ...options }
+  const prepare = () => {
+    const copies = Array.from(
+      sources,
+      ([id, bytes]) => [id, new Uint8Array(bytes)] as const
     );
+    return {
+      request: { kind: "build" as const, recipe, sources: copies },
+      moved: copies.map(([, bytes]) => bytes.buffer),
+    };
+  };
+  try {
+    return await askWorkbookWorker(prepare, {
+      timeoutMs: BUILD_TIMEOUT_MS,
+      ...options,
+    });
   } catch (error) {
     if (!(error instanceof WorkbookTimeoutError)) throw error;
     return {

@@ -167,10 +167,13 @@ async function readWorkbook<
   R extends Exclude<WorkbookRequest, { kind: "build" }>,
 >(request: R, options: Partial<ThreadOptions> = {}) {
   await requireZipBounds(request.bytes);
-  // A copy, moved to the worker.
-  const bytes = new Uint8Array(request.bytes);
+  const prepare = () => {
+    // A copy, moved to the worker.
+    const bytes = new Uint8Array(request.bytes);
+    return { request: { ...request, bytes }, moved: [bytes.buffer] };
+  };
   try {
-    return await askWorkbookWorker({ ...request, bytes }, [bytes.buffer], {
+    return await askWorkbookWorker(prepare, {
       timeoutMs: WORKBOOK_TIMEOUT_MS,
       ...options,
     });

@@ -29,26 +29,95 @@ export class WorkbookTimeoutError extends Error {
   }
 }
 
+/** A large workbook takes hundreds of MB, and a CPU of its own. */
+const MAX_WORKERS = 2;
+/**
+ * A terminated thread keeps its memory, and so its place, until it has ended:
+ * a fraction of a second. One that does not end gives its place up after this.
+ */
+const MAX_CLOSE_MS = 5000;
+let running = 0;
+/** Requests that wait for a place, the oldest first. */
+const waiting: (() => void)[] = [];
+
+/** Resolves when there is a place; rejects when aborted while it waits. */
+async function takePlace(signal: AbortSignal | undefined): Promise<void> {
+  signal?.throwIfAborted();
+  if (running < MAX_WORKERS) {
+    running++;
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const start = () => {
+      signal?.removeEventListener("abort", leave);
+      resolve();
+    };
+    const leave = () => {
+      waiting.splice(waiting.indexOf(start), 1);
+      reject(signal?.reason);
+    };
+    waiting.push(start);
+    signal?.addEventListener("abort", leave, { once: true });
+  });
+}
+
+/** Gives the place to the next request, if one waits. */
+function leavePlace(): void {
+  const next = waiting.shift();
+  if (next) next();
+  else running--;
+}
+
 export type ThreadOptions = {
+  /** From the start of the worker: waiting for a place does not count. */
   timeoutMs: number;
   signal?: AbortSignal;
   workerUrl?: URL;
 };
 
+/** A request and the buffers in it that are moved to the worker. */
+export type Prepared<R extends WorkbookRequest> = {
+  request: R;
+  moved: ArrayBuffer[];
+};
+
 /**
- * The worker's answer to `request`. The thread is terminated after it, after
- * `timeoutMs` and on `signal`. `moved` are buffers of the request that the
- * caller no longer needs. Rejects with WorkbookTimeoutError, with the signal's
- * reason, and when the worker fails.
+ * The worker's answer. At most MAX_WORKERS run at once in the process, and
+ * others wait in order; `prepare` copies a request's files only when it has a
+ * place. The thread is terminated after the answer, after `timeoutMs` and on
+ * `signal`. Rejects with WorkbookTimeoutError, with the signal's reason, and
+ * when the worker fails.
  */
-export function askWorkbookWorker<R extends WorkbookRequest>(
-  request: R,
-  moved: ArrayBuffer[],
-  { timeoutMs, signal, workerUrl = WORKBOOK_WORKER_URL }: ThreadOptions
+export async function askWorkbookWorker<R extends WorkbookRequest>(
+  prepare: () => Prepared<R>,
+  options: ThreadOptions
+): Promise<WorkbookAnswer<R["kind"]>> {
+  const { signal, workerUrl = WORKBOOK_WORKER_URL } = options;
+  await takePlace(signal);
+  let closed: Promise<unknown> = Promise.resolve();
+  try {
+    signal?.throwIfAborted();
+    const prepared = prepare();
+    const worker = new Worker(workerUrl);
+    closed = new Promise((resolve) =>
+      worker.addEventListener("close", resolve)
+    );
+    return await ask(worker, prepared, options);
+  } finally {
+    // The caller does not wait for it.
+    const late = new Promise((resolve) =>
+      setTimeout(resolve, MAX_CLOSE_MS).unref()
+    );
+    Promise.race([closed, late]).then(leavePlace);
+  }
+}
+
+function ask<R extends WorkbookRequest>(
+  worker: Worker,
+  { request, moved }: Prepared<R>,
+  { timeoutMs, signal }: ThreadOptions
 ): Promise<WorkbookAnswer<R["kind"]>> {
   return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = new Worker(workerUrl);
     const done = () => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
@@ -77,6 +146,11 @@ export function askWorkbookWorker<R extends WorkbookRequest>(
       done();
       reject(new Error("the workbook worker ended without an answer"));
     });
-    worker.postMessage(request, moved);
+    try {
+      worker.postMessage(request, moved);
+    } catch (error) {
+      done();
+      reject(error);
+    }
   });
 }

@@ -246,9 +246,15 @@ describe("workbookSheets", () => {
     it("hides the row of a command that goes on in the next cell", async () => {
       const sheet = await readOne({
         1: ["curl https://example.com \\", "-u acme:Zebra991x"],
+        2: ["mysql -u root \\", "-pZebra991x", CREDENTIAL],
+        3: ["D:\\login\\", "menu -pilih", "OK"],
       });
-      expect(render(sheet)).toEqual([hidden(1)]);
-      expect(sheet.hiddenRows).toEqual([1]);
+      expect(render(sheet)).toEqual([
+        hidden(1),
+        hidden(2),
+        "3: D:\\login\\,menu -pilih,OK",
+      ]);
+      expect(sheet.hiddenRows).toEqual([1, 2]);
     });
   });
 

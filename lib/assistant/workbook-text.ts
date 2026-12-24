@@ -187,11 +187,20 @@ function hideCredentials(
 /**
  * Next to a hidden credential, a cell holds what only its shape gives away, in
  * a line of its text or its note: another cell may repeat it or go on with it.
- * Or no cell is hidden alone, so that the credential goes over several.
+ * Or the cells joined hide a line of one that is shown: a credential goes over
+ * several cells.
  */
 function holdsAnother(cells: string[], shown: string[]): boolean {
+  const joined = cells.join("\n").split("\n");
+  const kept = redactKeepingLines(cells.join("\n")).text.split("\n");
+  let at = 0;
+  for (const [c, cell] of cells.entries()) {
+    const end = at + cell.split("\n").length;
+    for (; at < end; at++) {
+      if (shown[c] !== REDACTED_LINE && kept[at] !== joined[at]) return true;
+    }
+  }
   const others = shown.filter((cell) => cell === REDACTED_LINE).length;
-  if (others === 0) return true;
   return cells.some(
     (cell, c) =>
       (shown[c] !== REDACTED_LINE || others > 1) &&

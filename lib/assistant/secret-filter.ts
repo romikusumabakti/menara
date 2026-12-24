@@ -302,14 +302,15 @@ const withoutCodes = (line: string) =>
  * the text when END is missing. An END without its BEGIN (the last lines of a
  * log) hides the base64 lines right above it. A credential that only its shape
  * gives away counts too: nothing else in the text may hint at it. A line is
- * read as it is and without its terminal codes.
+ * read as it is and without its terminal codes, and a command also with the
+ * lines that a `\` joins to it.
  */
 function* secretRuns(raw: string[]): Generator<[number, number]> {
   const lines = raw.map(withoutCodes);
   const shaped = new Set<number>();
   const hide: Hide = (i) => shaped.add(i);
   hideShapes(lines, hide);
-  hideWrappedCommands(lines, { hide, collect: () => undefined });
+  hideLoneWrapped(lines, hide);
   if (lines.some((line, i) => line !== raw[i])) hideShapes(raw, hide);
   /** The first line that is in no run yet. */
   let floor = 0;
@@ -1688,11 +1689,12 @@ function shapeValues(line: string): string[] {
 // A line that nothing else in its text confirms: `SHAPES` and `COMMANDS` would
 // also hide ordinary text there, such as "Login -pastikan berhasil".
 
+/** The first group is `sshpass`, the second a client that logs in itself. */
 const COMMAND_START =
-  /\b(?:(sshpass)|((?:mysql|mariadb)(?:-?(?:dump|admin|import|check|sh))?)|(?:docker|podman|nerdctl|buildah|skopeo|helm|oras|crane|az|oc)[ \t]+(?:registry[ \t]+)?login)\b/gi;
+  /(?<![\w.@-])(?<!\s--?\w[\w-]{0,20}[ \t=]{1,3})(?:(sshpass)|((?:mysql|mariadb)(?:-?(?:dump|admin|import|check|sh))?)|(?:docker|podman|nerdctl|buildah|skopeo|helm|oras|crane|az|oc|cf|ibmcloud)(?:\.exe)?(?:[ \t]+[^\s|;&]{1,60}){0,3}?[ \t]+login)(?:\.exe)?(?=[\s"'\\]|$)/gi;
 /** What ends a command, or starts another with a `-p` of its own. */
 const COMMAND_END =
-  /[|;]|&(?=[&\s])|\s(?:ssh|scp|mkdir|cp|kubectl|docker|podman|compose)\s/;
+  /[|;]|&(?=[&\s])|(?<!\s--?[a-z][\w-]{0,20})\s(?:ssh|scp|mkdir|cp|kubectl|docker|podman|compose|psql|npx)\s/i;
 /** Quotes may be escaped, as in JSON, or doubled, as in CSV. */
 const OPTION_VALUE = String.raw`([^\s"'\\][^\s"'\\]{0,200})`;
 const PASSWORD_OPTION = new RegExp(
@@ -1702,49 +1704,81 @@ const PASSWORD_OPTION = new RegExp(
 const ATTACHED_PASSWORD = new RegExp(
   String.raw`[\s"']-p((?:\\*["'])*)${OPTION_VALUE}`
 );
-const OTHER_OPTION = /\s(?:-[uhPD]|--\w)/;
+const OTHER_OPTION = /\s(?:-[uhPD]|--(?!password)\w)/;
 const PORT_MAPPING = /^(?:[\d.]+:)?\d{2,5}:\d{2,5}\b/;
 
+/** The first group captures the password. */
 const LONE_PASSWORDS: readonly RegExp[] = [
-  /:\/\/:(?!\d{1,5}\/)([^\s@]{2,200})@/g,
-  /:thin:[\w$]{1,64}\/([^\s@/]{1,200})@/gi,
-  /:([^\s:]{1,200})["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd\b/g,
-  ...VALUE_SHAPES.map((shape) => new RegExp(shape, "g")),
+  /:\/\/:(?!\d{1,5}\/)([^\s@]{2,200})@/dg,
+  /:thin:[\w$]{1,64}\/([^\s@/]{1,200})@/dgi,
+  /:([^\s:]{1,200})["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd\b/dg,
+  ...VALUE_SHAPES.map((shape) => new RegExp(shape, "dg")),
 ];
 const IDENTIFIED_BY = new RegExp(
   String.raw`\bidentified\s{1,20}(?:with\s{1,20}\S{1,64}\s{1,20})?by\s{1,20}(?:password\s{1,20})?((?:\\*["'])*)${OPTION_VALUE}`,
   "gi"
 );
-const USER_STATEMENT = /\b(?:create|alter)\s+user\b/i;
+const USER_STATEMENT = /\b(?:create|alter)\s+(?:user|role)\b|\bgrant\b/i;
 const LONE_TOKEN =
   /\b(Bearer|Basic)[ \t]+(?:\\*["'])*([A-Za-z0-9._~+/=-]{8,})/gi;
 
 /** A password, and no reference, mask or word that stands for one. */
 function isLonePassword(captured: string): boolean {
-  if (captured.startsWith("<")) return false;
+  if (/^(?:<|\$\()/.test(captured)) return false;
   const value = passwordIn(captured);
   if (value === undefined || /^x+\W*$/i.test(value)) return false;
   const name = value
     .replace(/^(?:your|my)[_-]/i, "")
-    .replace(/[_-]\d{1,3}$|\W+$/, "");
+    .replace(/^([A-Z_-]+)[_-]\d{1,3}$|\W+$/, "$1");
   return !isLabel(name);
 }
 
-function hasCommandPassword(line: string): boolean {
+/** Where each password ends that a command or an address on the line holds. */
+function* passwordEnds(line: string): Generator<number> {
+  for (const shape of LONE_PASSWORDS) {
+    for (const { 1: value = "", indices } of line.matchAll(shape)) {
+      if (isLonePassword(value)) yield indices?.[1]?.[1] ?? 0;
+    }
+  }
   const starts = [...line.matchAll(COMMAND_START)];
-  return starts.some(({ 0: start, 1: sshpass, 2: client, index }, n) => {
-    const rest = line.slice(index + start.length, starts[n + 1]?.index);
+  for (const [
+    n,
+    { 0: start, 1: sshpass, 2: client, index },
+  ] of starts.entries()) {
+    const from = index + start.length;
+    const rest = line.slice(from, starts[n + 1]?.index);
     const end = rest.search(COMMAND_END);
     const options = end < 0 ? rest : rest.slice(0, end);
     const option = client ? ATTACHED_PASSWORD : PASSWORD_OPTION;
     const found = option.exec(options);
-    if (!found) return false;
-    const [, before = "", value = ""] = found;
-    if (!sshpass && PORT_MAPPING.test(value)) return false;
-    // "Backup mysql -pastikan jalan" is a sentence.
-    const word = before === "" && /^[a-z]+\W*$/.test(value);
-    if (word && !OTHER_OPTION.test(options)) return false;
-    return isLonePassword(value);
+    if (!found) continue;
+    const { 0: match, 2: value = "" } = found;
+    if (!sshpass) {
+      if (PORT_MAPPING.test(value)) continue;
+      // "Backup mysql -pastikan jalan" is a sentence.
+      const word = /^[a-z]+\W*$/.test(value);
+      if (word && !OTHER_OPTION.test(options)) continue;
+    }
+    if (isLonePassword(value)) yield from + found.index + match.length;
+  }
+}
+
+/** The passwords in commands that a `\` continues on the next lines. */
+function hideLoneWrapped(lines: string[], hide: Hide): void {
+  let command = "";
+  /** Where each line of the command ends in it. */
+  let ends: number[] = [];
+  lines.forEach((line, i) => {
+    const goesOn = endsWithBackslash(line) && i < lines.length - 1;
+    if (!goesOn && ends.length === 0) return;
+    command += `${(goesOn ? line.slice(0, -1) : line).trim()} `;
+    ends.push(command.length);
+    if (goesOn) return;
+    for (const end of passwordEnds(command)) {
+      hide(i + 1 - ends.length + ends.findIndex((at) => at >= end));
+    }
+    command = "";
+    ends = [];
   });
 }
 
@@ -1755,9 +1789,8 @@ function hasIdentifiedBy(line: string): boolean {
     .some(({ 0: match, 1: quote = "", 2: value = "" }) => {
       // "Members identified by 'CIF' number" is a sentence.
       if (!sql && quote === "") return false;
-      if (!sql && !match.startsWith("IDENTIFIED") && /^[a-z]+$/i.test(value)) {
-        return false;
-      }
+      const named = match.startsWith("IDENTIFIED") || (sql && quote !== "");
+      if (!named && /^[a-z]+$/i.test(value)) return false;
       return isLonePassword(value);
     });
 }
@@ -1769,22 +1802,24 @@ function isBasicToken(token: string): boolean {
 }
 
 function hasLoneToken(line: string): boolean {
-  const header = line.search(/authorization/i);
   return line
     .matchAll(LONE_TOKEN)
     .some(({ 1: scheme = "", 2: token = "", index }) => {
-      if (!isLonePassword(token)) return false;
+      if (!isLonePassword(token.replace(/^-+/, ""))) return false;
       const basic = scheme.toLowerCase() === "basic";
       if (basic && isBasicToken(token)) return true;
       // A word, a constant's name, or `Bearer expires_in=3600`.
       if (/^(?:[A-Z]?[a-z._-]+|[A-Z._-]+)$|\w=\w/.test(token)) return false;
-      if (header >= 0 && header < index) return true;
+      const before = line.slice(Math.max(0, index - 24), index);
+      if (/authorization[^A-Za-z0-9]*$/i.test(before)) return true;
       return (
         !basic &&
         /\d/.test(token) &&
         /[A-Za-z]/.test(token) &&
-        // `authentication-v2`, `10.000.000/item`
-        !/^[A-Za-z]?[a-z]+[_-]v?\d{1,3}\W*$|^\d{1,3}(?:[.,]\d{3})+/.test(token)
+        // `authentication-v2`, `10.000.000/item`, `Rp10.000.000`
+        !/^[A-Za-z]?[a-z]+[_-]v?\d{1,3}\W*$|^(?:Rp)?\d{1,3}(?:\.\d{3})+/i.test(
+          token
+        )
       );
     });
 }
@@ -1794,12 +1829,9 @@ function isSecretAlone(line: string): boolean {
   return (
     containsSecret(line, "config") ||
     hasLoneToken(line) ||
-    hasCommandPassword(line) ||
+    !passwordEnds(line).next().done ||
     hasIdentifiedBy(line) ||
-    isCodeSecretValue(BASIC_AUTH.exec(line)?.[1] ?? "") ||
-    LONE_PASSWORDS.some((shape) =>
-      line.matchAll(shape).some(([, value = ""]) => isLonePassword(value))
-    )
+    isCodeSecretValue(BASIC_AUTH.exec(line)?.[1] ?? "")
   );
 }
 

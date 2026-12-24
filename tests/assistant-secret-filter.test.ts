@@ -473,6 +473,19 @@ describe("redactSecretLines", () => {
     "alter user qa identified by Test123",
     'Authorization: Bearer "Zq25x9xAbCdEfGh"',
     "Authorization: Basic dXNlcjpwYXNz",
+    "Authorization: Bearer -q25x9xAbCdEfGh",
+    "Authorization: Bearer secret-123",
+    "docker login mysql.example.com -u ci -p Test123!",
+    "docker login -u mysql -p Test123! registry.example.com",
+    "docker login -u docker -p Test123! registry.example.com",
+    "mysql -h db -u docker -pTest123! acme",
+    "sshpass -p mysql-Test9 ssh h",
+    "sshpass -prahasia ssh h",
+    "docker --config /x login -u ci -p Test123! registry.example.com",
+    "docker.exe login -u ci -p Test123! registry.example.com",
+    "az acr login -n registry -u ci -p Test123!",
+    "cf login -u qa -p Test123!",
+    "grant all on a.* to qa@h identified by 'rahasia'",
     "\u001b[1mAuthorization: Bearer\u001b[0m Zq25x9xAbCdEfGh",
   ])("hides a credential that only its shape gives away: %j", (line) => {
     expect(redactSecretLines(`a\n${line}\nb`)).toEqual({
@@ -506,6 +519,18 @@ describe("redactSecretLines", () => {
     "sshpass -p YOUR_PASSWORD ssh db.example.com",
     "mysql -u root -pXXXX acme",
     'Peserta identified by "CIF" number',
+    "Create user identified by email",
+    "docker login r, psql -p 5432 -h x",
+    "docker login --password flag is deprecated",
+    'sshpass -p "$(cat pw)" ssh h',
+    "mysql -u root -p$(cat x)",
+    "Bearer Rp10.000.000",
+    "Authorization menu: paket basic 10jt/bulan",
+    "docker run -d --name mysql \\\n  -p3306:3306 \\\n  mysql:8",
+    "Setelah login jalankan \\\n mkdir -p /opt/app",
+    "ssh login \\\n -p 2222 host",
+    "docker compose exec login \\\n -p 8080:80",
+    "docker login \\\n -p YOUR_PASSWORD r",
     "Basic 2026-12-24T09:30",
     "sshpass -p [password] ssh qa@db.example.com",
     'sshpass -p "$PASS" ssh qa@db.example.com',
@@ -532,6 +557,13 @@ describe("redactSecretLines", () => {
     );
   });
 
+  it("hides nothing of a wrapped command but its password's line", () => {
+    const text = "x\nmysqldump \\\n -u root \\\n -pTest123! \\\n acme\ny";
+    expect(redactKeepingLines(text).text).toBe(
+      `x\nmysqldump \\\n -u root \\\n${REDACTED_LINE}\n acme\ny`
+    );
+  });
+
   it.each([
     ["eyJ", "eyJabcdefghijkl-"],
     ["dots", "eyJabcdefghijkl."],
@@ -542,6 +574,8 @@ describe("redactSecretLines", () => {
     ["pipes", "echo a| login "],
     ["statements", "identified by 'a "],
     ["logins", "docker login -p <a> "],
+    ["words", "docker a b c "],
+    ["wrapped lines", "mysql -p<a> \\\n"],
   ])("takes time in proportion to a long line: %s", (_name, part) => {
     const line = part.repeat(1_000_000 / part.length);
     const from = performance.now();

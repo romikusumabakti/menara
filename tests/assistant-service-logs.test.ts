@@ -10,6 +10,7 @@ import {
   parseLogSince,
   SERVICE_LOG_LINES,
 } from "@/lib/assistant/tools/data";
+import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer, ProjectEntry } from "@/lib/assistant/viewer";
 import type { EnvironmentListItem } from "@/lib/db/schema";
@@ -196,6 +197,8 @@ function toolContext(getServiceLogs: ReturnType<typeof vi.fn>): ToolContext {
     uploads: [],
     nativeFiles: true,
     reading: createUploadReading(),
+    made: new Set<string>(),
+    making: createSpreadsheetCalls(),
     data: createDataTurn(viewer, { projects: async () => PROJECTS, cores }),
     mode: "auto",
     snapshotsFor: async () => ({ error: "unknown_project" }) as const,

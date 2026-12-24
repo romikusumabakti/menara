@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
+import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 
@@ -161,6 +162,8 @@ const ctxFor = (
     uploads: [],
     nativeFiles: true,
     reading: createUploadReading(),
+    made: new Set<string>(),
+    making: createSpreadsheetCalls(),
     conversationId,
     snapshotsFor: async () => ({ error: "unknown_project" as const }),
     sourcesFor: async () => ({ error: "unknown_project" as const }),
@@ -213,8 +216,8 @@ const actionNamed = (orgRole: AccessScope["orgRole"], name: string) => {
 };
 
 describe("the always-on set", () => {
-  it("has at most 32 tools: today's reads, the common writes, get_run and find_actions", () => {
-    expect(ALWAYS_ON_ACTIONS.length).toBeLessThanOrEqual(32);
+  it("has at most 33 tools: today's reads, the common writes, get_run and find_actions", () => {
+    expect(ALWAYS_ON_ACTIONS.length).toBeLessThanOrEqual(33);
     expect(new Set(ALWAYS_ON_ACTIONS).size).toBe(ALWAYS_ON_ACTIONS.length);
     for (const name of [
       "create_issue",
@@ -224,6 +227,7 @@ describe("the always-on set", () => {
       "rollback",
       "get_run",
       "find_actions",
+      "create_spreadsheet",
       ...DATA_TOOL_NAMES,
     ]) {
       expect(ALWAYS_ON_ACTIONS, name).toContain(name);
@@ -680,6 +684,7 @@ describe("chat-only actions", () => {
     for (const name of [
       "read_attachment",
       "read_upload",
+      "create_spreadsheet",
       "propose_brd_draft",
       "propose_jira_draft",
     ]) {
@@ -693,6 +698,7 @@ describe("chat-only actions", () => {
       tokenScopes: new Set(),
     } as never).map((def) => def.id);
     expect(mcp).not.toContain("attachment.read");
+    expect(mcp).not.toContain("spreadsheet.create");
     expect(mcp).not.toContain("pinnedFiles.list");
     const viaMcp = await runAgentAction(
       {

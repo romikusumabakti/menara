@@ -165,12 +165,13 @@ function base64(bytes: Uint8Array): string {
  * Read one attachment the user ticked on this message. The (issue key,
  * attachment id) pair must be one of the ticked pairs, and the tick list
  * alone is not trusted: the attachment must also be on an issue the viewer
- * can see.
+ * can see. Reading a workbook ends on `signal`.
  */
 export async function readAttachmentTool(
   viewer: AssistantViewer,
   tickedAttachments: readonly AttachmentRef[],
-  input: { issueKey: string; attachmentId: string }
+  input: { issueKey: string; attachmentId: string },
+  signal?: AbortSignal
 ): Promise<ToolResult<AttachmentContent>> {
   const attachmentId = input.attachmentId.trim();
   const issueKey = normalizeJiraKey(input.issueKey);
@@ -250,7 +251,7 @@ export async function readAttachmentTool(
 
   let text: string;
   try {
-    ({ text } = await readWorkbookText(bytes));
+    ({ text } = await readWorkbookText(bytes, undefined, { signal }));
   } catch (error) {
     if (error instanceof ExtractionLimitError) {
       return fail(

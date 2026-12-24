@@ -1202,6 +1202,7 @@ describe("MCP tools from the action registry", () => {
     expect(names).not.toContain("deploy");
     // The chat-only tools never reach MCP.
     expect(names).not.toContain("read_upload");
+    expect(names).not.toContain("create_spreadsheet");
   });
 
   it("keeps today's MCP tool titles", async () => {

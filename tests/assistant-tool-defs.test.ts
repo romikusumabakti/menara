@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type {
   VersionInput,
@@ -129,6 +130,8 @@ const ctx = {
   uploads: [],
   nativeFiles: true,
   reading: createUploadReading(),
+  made: new Set<string>(),
+  making: createSpreadsheetCalls(),
   // Every Assistant turn belongs to a conversation (its tools need it).
   conversationId: "conversation-1",
 };
@@ -164,6 +167,8 @@ const autoCtx = {
   uploads: [],
   nativeFiles: true,
   reading: createUploadReading(),
+  made: new Set<string>(),
+  making: createSpreadsheetCalls(),
   conversationId: "conversation-1",
   snapshotsFor,
   sourcesFor: async () => [],
@@ -395,6 +400,7 @@ describe("buildTools", () => {
       "compare_code",
       "propose_brd_draft",
       "propose_jira_draft",
+      "create_spreadsheet",
     ];
     expect(nonStrict(adminCtx)).toEqual([
       "get_service_logs",
@@ -458,6 +464,7 @@ describe("buildTools", () => {
       ...HISTORY_TOOLS,
       ...DRAFT_TOOLS,
       "read_upload",
+      "create_spreadsheet",
       ...ALWAYS_DATA_TOOLS,
       ...FOUND_TOOLS,
     ]);
@@ -488,17 +495,19 @@ describe("buildTools", () => {
       "search_knowledge",
       "read_knowledge",
       "read_upload",
+      "create_spreadsheet",
     ]) {
       expect(auto[name], name).toEqual(pinned[name]);
     }
   });
 
-  it("defines the seven Stage 2 tools in order, then the commit and draft tools, read_upload and Menara tools", () => {
+  it("defines the seven Stage 2 tools in order, then the commit and draft tools, the file tools and Menara tools", () => {
     expect(Object.keys(buildTools(ctx, noRecord))).toEqual([
       ...STAGE2_TOOLS,
       ...HISTORY_TOOLS,
       ...DRAFT_TOOLS,
       "read_upload",
+      "create_spreadsheet",
       ...ALWAYS_DATA_TOOLS,
       ...FOUND_TOOLS,
     ]);
@@ -545,6 +554,16 @@ describe("buildTools", () => {
   it("sends read_upload with its part inputs, all nullable but the file", async () => {
     const wire = await wireOf(buildTools(ctx, noRecord));
     expect(pick(wire, ["read_upload"])).toMatchSnapshot();
+  });
+
+  it("sends create_spreadsheet with its limits and closed objects throughout", async () => {
+    const wire = await wireOf(buildTools(ctx, noRecord));
+    expect(pick(wire, ["create_spreadsheet"])).toMatchSnapshot();
+    const description = String(wire.create_spreadsheet?.description);
+    expect(description).toContain(
+      "At most 200 new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far."
+    );
+    expect(description).toContain("report these counts");
   });
 
   it("states the 15 MiB PDF cap of read_attachment", () => {
@@ -758,6 +777,7 @@ describe("executeTool", () => {
   });
 
   it("maps snake_case and null inputs onto the tool functions", async () => {
+    const { signal } = new AbortController();
     calls.length = 0;
     await executeTool(
       "search_code",
@@ -767,7 +787,7 @@ describe("executeTool", () => {
     await executeTool(
       "read_attachment",
       { issue_key: "KST-1", attachment_id: "900" },
-      ctx
+      { ...ctx, signal }
     );
     expect(calls).toEqual([
       {
@@ -784,7 +804,12 @@ describe("executeTool", () => {
       },
       {
         fn: "readAttachmentTool",
-        args: [viewer, ticked, { issueKey: "KST-1", attachmentId: "900" }],
+        args: [
+          viewer,
+          ticked,
+          { issueKey: "KST-1", attachmentId: "900" },
+          signal,
+        ],
       },
     ]);
   });

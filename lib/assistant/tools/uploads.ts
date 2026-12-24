@@ -40,7 +40,8 @@ export async function readUploadTool(
     uploads,
     nativeFiles,
     reading,
-  }: Pick<ToolContext, "uploads" | "nativeFiles" | "reading">,
+    signal,
+  }: Pick<ToolContext, "uploads" | "nativeFiles" | "reading" | "signal">,
   input: {
     file_id: string;
     sheet: string | null;
@@ -49,8 +50,8 @@ export async function readUploadTool(
   }
 ): Promise<ToolResult<AttachmentContent>> {
   const id = input.file_id.trim();
-  // Only the files of this chat's questions (loaded for the turn, the
-  // chat owner's own): any other id is refused, existing or not.
+  // Only this chat's files (loaded for the turn, the chat owner's own, and
+  // those made in it): any other id is refused, existing or not.
   const file = uploads.find((u) => u.id === id);
   if (!file) {
     return fail(
@@ -99,7 +100,7 @@ export async function readUploadTool(
   const name = fileLabel(file.filename);
   let upload: ReadableUpload;
   try {
-    upload = await readableUpload(reading, file, kind, load);
+    upload = await readableUpload(reading, file, kind, load, signal);
   } catch (error) {
     if (error instanceof UploadStorageError) return storageFailed(error.cause);
     // A bound tripped (a PDF that does not finish in time, a ZIP that

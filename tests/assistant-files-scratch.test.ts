@@ -242,4 +242,126 @@ describe.skipIf(!enabled)("assistant uploads on a real Postgres", () => {
       [mine, "00000000-0000-7000-8000-0000000a0005"].sort()
     );
   });
+
+  it("stores a made file on the owner's running answer only, and removes it by that answer", async () => {
+    const d = drizzle({ client });
+    const store = await import("@/lib/assistant/conversation-store");
+    const files = await import("@/lib/assistant/file-store");
+    const turns = await import("@/lib/assistant/turn-store");
+    const [owner, other] = await d
+      .insert(schema.users)
+      .values([
+        {
+          id: "00000000-0000-7000-8000-00000000f003",
+          name: "Sari",
+          email: "ba@example.invalid",
+          role: "ba",
+        },
+        {
+          id: "00000000-0000-7000-8000-00000000f004",
+          name: "Dimas",
+          email: "engineer@example.invalid",
+          role: "engineer",
+        },
+      ])
+      .returning();
+    if (!owner || !other) throw new Error("users");
+    const chat = await store.insertConversation({ userId: owner.id });
+    const ask = async () => {
+      const turn = await store.insertTurn({
+        conversationId: chat,
+        text: "Make an Excel file",
+        attachmentIds: [],
+        context: { kind: "auto" },
+      });
+      if (typeof turn === "string") throw new Error(`unexpected ${turn}`);
+      return turn;
+    };
+    const { userMessageId, assistantMessageId } = await ask();
+    const file = (n: number) => {
+      const id = `00000000-0000-7000-8000-0000000b${String(n).padStart(4, "0")}`;
+      return {
+        id,
+        userId: owner.id,
+        conversationId: chat,
+        messageId: assistantMessageId,
+        storageKey: `assistant/${owner.id}/${id}`,
+        filename: "cases.xlsx",
+        mediaType: "application/x-test",
+        size: 1234,
+      };
+    };
+    const setStatus = (status: "streaming" | "failed" | "done") =>
+      d
+        .update(schema.assistantMessages)
+        .set({ status })
+        .where(eq(schema.assistantMessages.id, assistantMessageId));
+
+    // Queued, not running yet; then someone else's, and a question's.
+    expect(await files.insertMadeFile(file(1))).toBe(false);
+    expect(await turns.claimMessage(assistantMessageId)).toBe(true);
+    expect(await files.insertMadeFile({ ...file(1), userId: other.id })).toBe(
+      false
+    );
+    expect(
+      await files.insertMadeFile({ ...file(1), messageId: userMessageId })
+    ).toBe(false);
+    const elsewhere = await store.insertConversation({ userId: owner.id });
+    expect(
+      await files.insertMadeFile({ ...file(1), conversationId: elsewhere })
+    ).toBe(false);
+
+    expect(await files.insertMadeFile(file(1))).toBe(true);
+    expect(await files.insertMadeFile(file(2))).toBe(true);
+    const [row] = await d
+      .select()
+      .from(schema.assistantFiles)
+      .where(eq(schema.assistantFiles.id, file(1).id));
+    expect(row).toEqual({ ...file(1), createdAt: expect.any(Date) });
+
+    // Removed by its owner's answer only.
+    const [first, second] = [file(1), file(2)];
+    expect(
+      await files.deleteMadeFile(other.id, first.id, assistantMessageId)
+    ).toBeNull();
+    expect(
+      await files.deleteMadeFile(owner.id, first.id, userMessageId)
+    ).toBeNull();
+    expect(
+      await files.deleteMadeFile(owner.id, first.id, assistantMessageId)
+    ).toBe(first.storageKey);
+    expect(
+      await files.deleteMadeFile(owner.id, first.id, assistantMessageId)
+    ).toBeNull();
+
+    // Stopped: nothing more is stored.
+    await setStatus("failed");
+    expect(await files.insertMadeFile(file(3))).toBe(false);
+
+    // The next turn may read what the earlier answer made.
+    await setStatus("done");
+    const next = await ask();
+    expect(
+      (await turns.loadTurn(next.assistantMessageId))?.uploads.map((u) => u.id)
+    ).toEqual([second.id]);
+
+    // Stored while the chat is being deleted: it waits for the deletion and
+    // then finds the chat gone, so no object is left without a row.
+    await turns.claimMessage(next.assistantMessageId);
+    const late = { ...file(4), messageId: next.assistantMessageId };
+    const deleter = postgres(process.env.DATABASE_URL ?? "", {
+      max: 1,
+      onnotice: () => {},
+    });
+    let stored: Promise<boolean> | undefined;
+    await deleter.begin(async (tx) => {
+      await tx`select id from assistant_conversations where id = ${chat} for update`;
+      stored = files.insertMadeFile(late);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await tx`delete from assistant_conversations where id = ${chat}`;
+    });
+    expect(await stored).toBe(false);
+    await deleter.end();
+    expect(await files.insertMadeFile(late)).toBe(false);
+  });
 });

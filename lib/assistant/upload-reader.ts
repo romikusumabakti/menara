@@ -85,17 +85,21 @@ export class UploadStorageError extends Error {
   }
 }
 
-/** The file's text, extracted once per turn. A failed extraction is not kept. */
+/**
+ * The file's text, extracted once per turn. A failed extraction is not kept;
+ * a workbook's ends on `signal`.
+ */
 export function readableUpload(
   reading: UploadReading,
   file: UploadRef,
   kind: Exclude<UploadKind, "image">,
-  load: () => Promise<Uint8Array>
+  load: () => Promise<Uint8Array>,
+  signal?: AbortSignal
 ): Promise<ReadableUpload> {
   const known = reading.texts.get(file.id);
   if (known) return known;
   const made = load().then(
-    (bytes) => extract(bytes, kind),
+    (bytes) => extract(bytes, kind, signal),
     (error) => {
       throw new UploadStorageError(error);
     }
@@ -107,10 +111,11 @@ export function readableUpload(
 
 async function extract(
   bytes: Uint8Array,
-  kind: Exclude<UploadKind, "image">
+  kind: Exclude<UploadKind, "image">,
+  signal: AbortSignal | undefined
 ): Promise<ReadableUpload> {
   if (kind === "xlsx") {
-    const { sheets } = await readWorkbookSheets(bytes);
+    const { sheets } = await readWorkbookSheets(bytes, { signal });
     const labels = sheetLabels(sheets.map(({ name }) => name));
     return {
       kind: "workbook",

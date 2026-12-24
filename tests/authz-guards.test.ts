@@ -901,6 +901,14 @@ describe("lookups by client-supplied id check the caller first", () => {
     expect(body(store, "uploadsOfConversation")).toMatch(
       /eq\(assistantMessages\.conversationId, conversationId\)[\s\S]*eq\(assistantFiles\.userId, ownerId\)/
     );
+    // The Assistant stores a file on its own running answer in a chat of the
+    // user, and removes only that answer's files.
+    expect(body(store, "insertMadeFile")).toMatch(
+      /eq\(assistantMessages\.id, values\.messageId\)[\s\S]*eq\(assistantMessages\.conversationId, values\.conversationId\)[\s\S]*eq\(assistantMessages\.status, "streaming"\)[\s\S]*eq\(assistantConversations\.userId, values\.userId\)/
+    );
+    expect(body(store, "deleteMadeFile")).toMatch(
+      /eq\(assistantFiles\.userId, userId\)[\s\S]*eq\(assistantFiles\.messageId, messageId\)/
+    );
     // A question carries files of its chat's owner only, in its transaction.
     expect(
       body(
@@ -925,6 +933,15 @@ describe("lookups by client-supplied id check the caller first", () => {
         "readUploadTool"
       )
     ).toMatch(/uploads\.find\(\(u\) => u\.id === id\)[\s\S]*if \(!file\)/);
+    // A new workbook copies from the same files only.
+    expect(
+      body(
+        readFileSync("lib/assistant/tools/spreadsheets.ts", "utf8"),
+        "loadSources"
+      )
+    ).toMatch(
+      /uploads\.find\(\(u\) => u\.id === copy\.file_id\)[\s\S]*if \(!file\)[\s\S]*getObjectBytes\(file\.storageKey/
+    );
   });
   it("the attachment picker finds the issue among the caller's visible projects", () => {
     const fn = body(

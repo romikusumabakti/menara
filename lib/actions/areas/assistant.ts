@@ -9,13 +9,15 @@ import { COMMIT_TEXT, catalogReadAction, PROJECT_READ } from "./read";
 
 // The Assistant's chat-only tools as actions closed to MCP: they act on what
 // exists only in a chat (the Jira attachments ticked on a question, the
-// files uploaded with it, the draft pane, the source a question is pinned
-// to), so outside a chat turn they have nothing to act on. Each runs with
-// the turn's tool context; without one the action does not exist.
+// files uploaded with it or made in the chat, the draft pane, the source a
+// question is pinned to), so outside a chat turn they have nothing to act on.
+// Each runs with the turn's tool context; without one the action does not
+// exist.
 //
 // The draft tools count as reads: they keep a proposal in the chat for the
 // person to review and file from the draft pane; nothing in Menara changes
-// until the person does.
+// until the person does. So does create_spreadsheet: its file is the
+// answer's, and changes nothing outside the chat.
 
 const CHAT_TOOLS: Record<
   string,
@@ -30,6 +32,12 @@ const CHAT_TOOLS: Record<
     id: "upload.read",
     channelReason: "Reads only files uploaded with this chat's questions.",
     textKeys: ["text"],
+  },
+  create_spreadsheet: {
+    id: "spreadsheet.create",
+    channelReason:
+      "Copies rows of the chat's files into a new one, kept on the answer where the person downloads it.",
+    textKeys: ["filename", "name", "leftOut"],
   },
   propose_brd_draft: {
     id: "brdDraft.propose",

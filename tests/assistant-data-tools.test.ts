@@ -8,6 +8,7 @@ import {
   DEPLOY_LOG_LINES,
   STATUS_PROBES_PER_TURN,
 } from "@/lib/assistant/tools/data";
+import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer, ProjectEntry } from "@/lib/assistant/viewer";
 import type { EnvironmentListItem } from "@/lib/db/schema";
@@ -151,6 +152,8 @@ function contextFor(
     uploads: [],
     nativeFiles: true,
     reading: createUploadReading(),
+    made: new Set<string>(),
+    making: createSpreadsheetCalls(),
     data,
   };
   return mode === "auto"

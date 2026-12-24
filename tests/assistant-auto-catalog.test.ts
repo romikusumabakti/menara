@@ -63,6 +63,7 @@ describe("autoToolCatalog", () => {
         (name) =>
           ![
             "read_upload",
+            "create_spreadsheet",
             "read_attachment",
             "propose_brd_draft",
             "propose_jira_draft",

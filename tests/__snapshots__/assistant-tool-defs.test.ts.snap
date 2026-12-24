@@ -134,6 +134,167 @@ exports[`buildTools > sends compare_code and its schema in both contexts 1`] = `
 }
 `;
 
+exports[`buildTools > sends create_spreadsheet with its limits and closed objects throughout 1`] = `
+{
+  "create_spreadsheet": {
+    "description": "Make an Excel file (.xlsx) for the user from rows copied out of this chat's workbooks and new rows. Copied rows are exact and keep their formats: copy existing rows by their row numbers from read_upload, never by typing them. The file shows under your answer by itself, to download. At most 200 new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far. At most 5 files per answer. The result has the new file's file_id, for read_upload and for copy, and per sheet its rows, the rows copied per source file and the new ones: report these counts, do not count yourself. leftOut names what was not copied: tell the user. replaced lists the files made in this same answer that the new one copied from: they no longer exist. No formulas, charts or pivot tables.",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "description": "The new file's name, such as cases.xlsx.",
+          "type": "string",
+        },
+        "sheets": {
+          "description": "The sheets, 1 to 20, with at most 500,000 cells in all.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "blocks": {
+                "description": "The rows, from top to bottom. Each block sets exactly one of copy and rows, and null for the other. At most 20,000 rows and 100 columns in a sheet.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "copy": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "columns": {
+                              "anyOf": [
+                                {
+                                  "items": {
+                                    "type": [
+                                      "string",
+                                      "null",
+                                    ],
+                                  },
+                                  "type": "array",
+                                },
+                                {
+                                  "type": "null",
+                                },
+                              ],
+                              "description": "The source column's letter for each column of the new sheet, from left to right, at most 100: ["A", null, "C"] leaves the second one empty. Use it to line up files with different columns. null copies all columns in place.",
+                            },
+                            "file_id": {
+                              "description": "Id of the workbook to copy from, as listed with the files.",
+                              "type": "string",
+                            },
+                            "from_row": {
+                              "description": "First row to copy: the row number read_upload shows.",
+                              "type": "number",
+                            },
+                            "sheet": {
+                              "description": "The sheet's name as read_upload shows it, also \`[sheet 2]\`.",
+                              "type": "string",
+                            },
+                            "to_row": {
+                              "description": "Last row to copy, included.",
+                              "type": "number",
+                            },
+                          },
+                          "required": [
+                            "file_id",
+                            "sheet",
+                            "from_row",
+                            "to_row",
+                            "columns",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                      "description": "Copies rows of a workbook with their formats, or null.",
+                    },
+                    "rows": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "highlight": {
+                              "description": "Fill these rows yellow, to mark them as added.",
+                              "type": "boolean",
+                            },
+                            "values": {
+                              "description": "The rows, each a list of cell values from left to right; null for an empty cell. Text stays text, also when it starts with "=". At most 200 new rows in one call, over all sheets.",
+                              "items": {
+                                "items": {
+                                  "type": [
+                                    "string",
+                                    "number",
+                                    "boolean",
+                                    "null",
+                                  ],
+                                },
+                                "type": "array",
+                              },
+                              "type": "array",
+                            },
+                          },
+                          "required": [
+                            "values",
+                            "highlight",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                      "description": "New rows, or null.",
+                    },
+                  },
+                  "required": [
+                    "copy",
+                    "rows",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+              "header": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                    },
+                    "type": "array",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+                "description": "The header row to write; null when the first row of the blocks is the header.",
+              },
+              "name": {
+                "description": "The sheet's name: at most 31 characters, none of [ ] : * ? / \\, and no name twice.",
+                "type": "string",
+              },
+            },
+            "required": [
+              "name",
+              "header",
+              "blocks",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+      },
+      "required": [
+        "filename",
+        "sheets",
+      ],
+      "type": "object",
+    },
+  },
+}
+`;
+
 exports[`buildTools > sends read_upload with its part inputs, all nullable but the file 1`] = `
 {
   "read_upload": {

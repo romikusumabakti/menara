@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
+import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 import type { McpCaller } from "@/lib/mcp/gate";
@@ -232,6 +233,8 @@ function assistantActionIds(orgRole: OrgRole): Set<string> {
     uploads: [],
     nativeFiles: true,
     reading: createUploadReading(),
+    made: new Set<string>(),
+    making: createSpreadsheetCalls(),
     conversationId: "01900000-0000-7000-8000-00000000c001",
   };
   const auto = buildTools(
@@ -420,6 +423,7 @@ const NOT_DATA_SOURCES = new Set([
   "get_run",
   "read_attachment",
   "read_upload",
+  "create_spreadsheet",
   "propose_brd_draft",
   "propose_jira_draft",
   "rollback_transaction",

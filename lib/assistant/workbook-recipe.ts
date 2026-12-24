@@ -47,6 +47,7 @@ const valueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()], {
 const copySchema = z.strictObject({
   file_id: z
     .string()
+    .trim()
     .describe("Id of the workbook to copy from, as listed with the files."),
   sheet: z
     .string()

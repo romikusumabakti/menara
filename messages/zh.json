@@ -5162,6 +5162,7 @@
       "propose_brd_draft": "BRD 草稿",
       "propose_jira_draft": "Jira 工单草稿",
       "read_upload": "上传文件",
+      "create_spreadsheet": "Excel",
       "list_issues": "工单",
       "get_overview": "概览",
       "list_environments": "环境",
@@ -6202,6 +6203,9 @@
     },
     "upload": {
       "read": "读取上传的文件"
+    },
+    "spreadsheet": {
+      "create": "创建 Excel 文件"
     },
     "brdDraft": {
       "propose": "起草 BRD"

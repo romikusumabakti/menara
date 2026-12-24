@@ -523,6 +523,30 @@ describe("readAttachmentTool", () => {
     );
   });
 
+  it("leaves the queue when the turn is stopped", async () => {
+    const bytes = await workbook((wb) => {
+      wb.addWorksheet("Fees").addRow(["Code"]);
+    });
+    attachments = [
+      {
+        id: "906",
+        filename: "fees.xlsx",
+        mimeType: XLSX,
+        size: bytes.byteLength,
+        bytes,
+      },
+    ];
+    const input = { issueKey: "KST-10", attachmentId: "906" };
+    const ticked = parseAttachmentRefs(["KST-10:906"]);
+    const stopped = AbortSignal.abort();
+    expect(await readAttachmentTool(qa, ticked, input, stopped)).toMatchObject({
+      ok: false,
+    });
+    expect(await readAttachmentTool(qa, ticked, input)).toMatchObject({
+      ok: true,
+    });
+  });
+
   it("withholds an xlsx that contains credentials", async () => {
     const bytes = await workbook((wb) => {
       wb.addWorksheet("Env").addRow(["db.password=Sup3rS3cret!"]);

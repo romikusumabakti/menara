@@ -5162,6 +5162,7 @@
       "propose_brd_draft": "Borrador de BRD",
       "propose_jira_draft": "Borrador de ticket de Jira",
       "read_upload": "Archivo subido",
+      "create_spreadsheet": "Excel",
       "list_issues": "Incidencias",
       "get_overview": "Resumen",
       "list_environments": "Entornos",
@@ -6202,6 +6203,9 @@
     },
     "upload": {
       "read": "Leer un archivo subido"
+    },
+    "spreadsheet": {
+      "create": "Crear un archivo de Excel"
     },
     "brdDraft": {
       "propose": "Redactar un borrador de BRD"

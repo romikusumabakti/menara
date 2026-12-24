@@ -71,6 +71,11 @@ import {
   MAX_ISSUE_EVENTS,
 } from "./tools/issues";
 import type { ProjectRef } from "./tools/links";
+import {
+  createSpreadsheetTool,
+  MAX_MADE_FILES,
+  type SpreadsheetCalls,
+} from "./tools/spreadsheets";
 import { readUploadTool } from "./tools/uploads";
 import type { UploadReading } from "./upload-reader";
 import {
@@ -86,6 +91,12 @@ import {
   versionName,
 } from "./versions";
 import type { AssistantViewer } from "./viewer";
+import {
+  MAX_NEW_ROWS,
+  type Recipe,
+  recipeModelSchema,
+  recipeSchema,
+} from "./workbook-recipe";
 
 /**
  * The tools the model may call, as strict AI SDK tools, and the dispatcher
@@ -363,9 +374,9 @@ const AUTO_DEFINITIONS = {
 
 /**
  * Offered in every context, after the context's own tools: the files the
- * user uploaded with this chat's questions.
+ * user uploaded with this chat's questions, and new ones made for them.
  */
-const UPLOAD_DEFINITIONS = {
+const FILE_DEFINITIONS = {
   read_upload: {
     description: `Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most ${MAX_UPLOAD_TEXT_CHARS} characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. The last line of a part names the sheet and start to go on with, if any: call again with them and the same columns. At most ${MAX_READ_CHARS_PER_ANSWER} characters of all files per answer: ask for only the columns you need of a long workbook.`,
     inputSchema: z.strictObject({
@@ -383,6 +394,10 @@ const UPLOAD_DEFINITIONS = {
         'Workbooks: the letters of the columns to read, e.g. ["A", "C"], at most 100. Null for all columns, and for other files.'
       ),
     }),
+  },
+  create_spreadsheet: {
+    description: `Make an Excel file (.xlsx) for the user from rows copied out of this chat's workbooks and new rows. Copied rows are exact and keep their formats: copy existing rows by their row numbers from read_upload, never by typing them. The file shows under your answer by itself, to download. At most ${MAX_NEW_ROWS} new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far. At most ${MAX_MADE_FILES} files per answer. The result has the new file's file_id, for read_upload and for copy, and per sheet its rows, the rows copied per source file and the new ones: report these counts, do not count yourself. leftOut names what was not copied: tell the user. replaced lists the files made in this same answer that the new one copied from: they no longer exist. No formulas, charts or pivot tables.`,
+    inputSchema: recipeModelSchema,
   },
 } as const;
 
@@ -515,9 +530,9 @@ const MCP_EXCLUDED = new Set<string>([
  * names, order (but for compare_code, which is not always on) and
  * descriptions as buildTools, with executeTool's own validation schemas as
  * inputs (not the strict model-facing ones). Left out:
- * read_upload (no chat), read_attachment (its core reads only attachments
- * ticked on a chat message, so it can never succeed without one) and the
- * draft tools (they write to a chat).
+ * read_upload and create_spreadsheet (no chat), read_attachment (its core
+ * reads only attachments ticked on a chat message, so it can never succeed
+ * without one) and the draft tools (they write to a chat).
  */
 export function autoToolCatalog(viewer: AssistantViewer): CatalogEntry[] {
   return agentReadToolCatalog().filter(({ name }) => {
@@ -574,13 +589,14 @@ export function pinnedToolCatalog(): CatalogEntry[] {
 }
 
 /**
- * The chat-only tools (they act on a chat's attachments, uploads and
+ * The chat-only tools (they act on a chat's attachments, files and
  * drafts), with executeTool's validation schemas as inputs.
  */
 export function chatToolCatalog(): CatalogEntry[] {
   const chat = {
     read_attachment: AUTO_DEFINITIONS.read_attachment,
-    read_upload: UPLOAD_DEFINITIONS.read_upload,
+    read_upload: FILE_DEFINITIONS.read_upload,
+    create_spreadsheet: FILE_DEFINITIONS.create_spreadsheet,
     propose_brd_draft: AUTO_DEFINITIONS.propose_brd_draft,
     propose_jira_draft: AUTO_DEFINITIONS.propose_jira_draft,
   };
@@ -660,6 +676,7 @@ const STRICT_LAST = new Set<string>([
   "compare_code",
   "propose_brd_draft",
   "propose_jira_draft",
+  "create_spreadsheet",
 ]);
 
 /**
@@ -793,6 +810,7 @@ const INPUTS = {
     start: z.number().nullish(),
     columns: z.array(z.string()).nullish(),
   }),
+  create_spreadsheet: recipeSchema,
 } as const;
 
 /** The automatic context's inputs: the code tools also name the project. */
@@ -811,6 +829,7 @@ const AUTO_INPUTS = {
   propose_brd_draft: INPUTS.propose_brd_draft,
   propose_jira_draft: INPUTS.propose_jira_draft,
   read_upload: INPUTS.read_upload,
+  create_spreadsheet: INPUTS.create_spreadsheet,
 } as const;
 
 export type ToolName = keyof typeof AUTO_INPUTS | DataToolName;
@@ -829,14 +848,25 @@ type BaseToolContext = {
   data: DataTurn;
   /** Jira attachments the user ticked on the message being answered. */
   attachments: AttachmentRef[];
-  /** Files uploaded with the chat's questions so far (read_upload). */
+  /**
+   * The chat's files so far (read_upload, create_spreadsheet): uploaded with
+   * its questions, or made in it. One made in this turn is added.
+   */
   uploads: UploadRef[];
   /** The model reads images and PDFs as file parts (providers.ts). */
   nativeFiles: boolean;
   /** What read_upload gave the model in this turn, and the files' text. */
   reading: UploadReading;
+  /** Ids of the files made in this answer that still exist. */
+  made: Set<string>;
+  /** The turn's create_spreadsheet calls. */
+  making: SpreadsheetCalls;
   /** The chat the turn belongs to; unset outside a chat (MCP). */
   conversationId?: string;
+  /** The answer the turn writes; unset outside a chat (MCP). */
+  messageId?: string;
+  /** Aborts when the turn is stopped; unset outside a chat (MCP). */
+  signal?: AbortSignal;
 };
 
 /**
@@ -1225,10 +1255,12 @@ async function run(
     }
     case "read_attachment": {
       const i = data as z.infer<typeof INPUTS.read_attachment>;
-      return readAttachmentTool(ctx.viewer, ctx.attachments, {
-        issueKey: i.issue_key,
-        attachmentId: i.attachment_id,
-      });
+      return readAttachmentTool(
+        ctx.viewer,
+        ctx.attachments,
+        { issueKey: i.issue_key, attachmentId: i.attachment_id },
+        ctx.signal
+      );
     }
     case "search_knowledge": {
       const i = data as z.infer<typeof INPUTS.search_knowledge>;
@@ -1267,6 +1299,8 @@ async function run(
         columns: i.columns ?? null,
       });
     }
+    case "create_spreadsheet":
+      return createSpreadsheetTool(ctx, data as Recipe);
   }
   return { ok: false, error: `unknown tool: ${name}`, meta: {} };
 }

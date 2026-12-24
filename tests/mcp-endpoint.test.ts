@@ -1021,6 +1021,7 @@ describe("MCP read tools", () => {
     expect(names).toContain("list_tables");
     expect(names).not.toContain("read_attachment");
     expect(names).not.toContain("read_upload");
+    expect(names).not.toContain("create_spreadsheet");
     for (const write of WRITE_TOOLS) expect(names).toContain(write);
   });
 

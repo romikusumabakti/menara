@@ -5,6 +5,7 @@ import {
   SnapshotUnavailableError,
 } from "@/lib/assistant/snapshot";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import {
   MAX_VERSIONS,
@@ -145,6 +146,8 @@ function setup(
     uploads: [],
     nativeFiles: false,
     reading: createUploadReading(),
+    made: new Set<string>(),
+    making: createSpreadsheetCalls(),
     data: createDataTurn(viewer, { projects: async () => [], cores: {} }),
   };
   const pinned = {

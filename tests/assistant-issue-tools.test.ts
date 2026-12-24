@@ -17,6 +17,7 @@ import {
   listIssuesTool,
   resolveDateBound,
 } from "@/lib/assistant/tools/issues";
+import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer, ProjectEntry } from "@/lib/assistant/viewer";
 import type { EnvironmentListItem } from "@/lib/db/schema";
@@ -379,6 +380,8 @@ describe("list_issues", () => {
       uploads: [],
       nativeFiles: true,
       reading: createUploadReading(),
+      made: new Set<string>(),
+      making: createSpreadsheetCalls(),
       snapshotsFor: async () => ({ error: "unknown_project" }) as const,
       sourcesFor: async () => ({ error: "unknown_project" }) as const,
       versionsFor: () => ({ error: "unknown_project" }) as const,

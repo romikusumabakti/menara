@@ -1,12 +1,18 @@
 import { and, asc, count, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { assistantFiles, assistantMessages } from "@/lib/db/schema";
+import {
+  assistantConversations,
+  assistantFiles,
+  assistantMessages,
+} from "@/lib/db/schema";
+import { pgErrorCode } from "@/lib/domains/errors";
 import { deleteObject } from "@/lib/storage";
 
 /**
- * The Postgres side of a question's uploaded files (assistant_files). An
- * upload is its uploader's alone: unsent (message_id null) until a question
- * carries it, then part of that question's chat, deleted with it.
+ * The Postgres side of a chat's files (assistant_files). An upload is its
+ * uploader's alone: unsent (message_id null) until a question carries it,
+ * then part of that question's chat, deleted with it. A file on an answer
+ * was made by the Assistant (create_spreadsheet), for the chat's owner.
  */
 
 /** What the chat shows of a file: never its storage key. */
@@ -99,6 +105,82 @@ export async function uploadStorageKeysOfUser(
   return rows.map((r) => r.storageKey);
 }
 
+/**
+ * Stores a file on the user's own answer. False (nothing written) when the
+ * answer is gone or no longer streaming: its chat was deleted, or it was
+ * stopped. The checks and the insert are one statement, and a chat that is
+ * being deleted fails the foreign key once it is gone.
+ */
+export async function insertMadeFile(values: {
+  id: string;
+  userId: string;
+  conversationId: string;
+  messageId: string;
+  storageKey: string;
+  filename: string;
+  mediaType: string;
+  size: number;
+}): Promise<boolean> {
+  try {
+    const inserted = await db
+      .insert(assistantFiles)
+      .select(
+        db
+          .select({
+            id: sql<string>`${values.id}::uuid`.as("id"),
+            userId: assistantConversations.userId,
+            conversationId: assistantMessages.conversationId,
+            messageId: assistantMessages.id,
+            storageKey: sql<string>`${values.storageKey}`.as("storage_key"),
+            filename: sql<string>`${values.filename}`.as("filename"),
+            mediaType: sql<string>`${values.mediaType}`.as("media_type"),
+            size: sql<number>`${values.size}::integer`.as("size"),
+          })
+          .from(assistantMessages)
+          .innerJoin(
+            assistantConversations,
+            eq(assistantConversations.id, assistantMessages.conversationId)
+          )
+          .where(
+            and(
+              eq(assistantMessages.id, values.messageId),
+              eq(assistantMessages.conversationId, values.conversationId),
+              eq(assistantMessages.role, "assistant"),
+              eq(assistantMessages.status, "streaming"),
+              eq(assistantConversations.userId, values.userId)
+            )
+          )
+      )
+      .returning({ id: assistantFiles.id });
+    return inserted.length > 0;
+  } catch (error) {
+    if (pgErrorCode(error) === "23503") return false;
+    throw error;
+  }
+}
+
+/**
+ * Deletes a file the user's answer `messageId` made; its storage key, or
+ * null when that answer has no such file.
+ */
+export async function deleteMadeFile(
+  userId: string,
+  fileId: string,
+  messageId: string
+): Promise<string | null> {
+  const [row] = await db
+    .delete(assistantFiles)
+    .where(
+      and(
+        eq(assistantFiles.id, fileId),
+        eq(assistantFiles.userId, userId),
+        eq(assistantFiles.messageId, messageId)
+      )
+    )
+    .returning({ storageKey: assistantFiles.storageKey });
+  return row?.storageKey ?? null;
+}
+
 /** The row is gone already: an object that cannot be removed is logged. */
 export async function removeStoredUpload(storageKey: string): Promise<void> {
   try {
@@ -112,7 +194,7 @@ export async function removeStoredUpload(storageKey: string): Promise<void> {
 }
 
 /**
- * The uploads on the user messages of a conversation up to (excluding)
+ * The files on the messages of a conversation up to (excluding)
  * `beforeMessageId`, of the conversation's owner only, oldest first.
  */
 export async function uploadsOfConversation(

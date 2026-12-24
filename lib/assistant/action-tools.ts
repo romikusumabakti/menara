@@ -58,7 +58,7 @@ export const FIND_ACTIONS = "find_actions";
 
 /**
  * The tools every turn starts with, in the order the model is sent them
- * (≤ 32): the context, chat and data reads the Assistant has always had,
+ * (≤ 33): the context, chat and data reads the Assistant has always had,
  * the common writes, get_run and find_actions. The database reads and every
  * other action are found with find_actions.
  */
@@ -76,6 +76,7 @@ export const ALWAYS_ON_ACTIONS: readonly string[] = [
   "propose_brd_draft",
   "propose_jira_draft",
   "read_upload",
+  "create_spreadsheet",
   ...DATA_TOOL_NAMES,
   "create_issue",
   "update_issue",

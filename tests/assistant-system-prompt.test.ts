@@ -74,6 +74,16 @@ describe("buildSystemPrompt", () => {
     );
   });
 
+  it("says when and how to make an Excel file", () => {
+    const text = buildSystemPrompt(ctx());
+    expect(text).toContain(
+      "Call it when the user asks for Excel, or for a table too long to copy from the chat."
+    );
+    expect(text).toContain("Copy existing rows with `copy`, never by typing");
+    expect(text).toContain("set `highlight` for rows you add");
+    expect(text).toContain("Never write a download link");
+  });
+
   it("tells the model not to quote tool fields or raw JSON", () => {
     const text = buildSystemPrompt(ctx());
     expect(text).toContain("Never quote tool field names");

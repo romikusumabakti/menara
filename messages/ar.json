@@ -5162,6 +5162,7 @@
       "propose_brd_draft": "مسودة BRD",
       "propose_jira_draft": "مسودة تذكرة Jira",
       "read_upload": "ملف مرفوع",
+      "create_spreadsheet": "Excel",
       "list_issues": "المشكلات",
       "get_overview": "نظرة عامة",
       "list_environments": "البيئات",
@@ -6202,6 +6203,9 @@
     },
     "upload": {
       "read": "قراءة ملف مرفوع"
+    },
+    "spreadsheet": {
+      "create": "إنشاء ملف Excel"
     },
     "brdDraft": {
       "propose": "صياغة مسودة BRD"

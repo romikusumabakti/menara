@@ -11,6 +11,7 @@ import {
 import type { ListedProject, ToolContext } from "./tool-defs";
 import { createDataTurn } from "./tools/data";
 import { projectRef } from "./tools/links";
+import { createSpreadsheetCalls } from "./tools/spreadsheets";
 import { createUploadReading } from "./upload-reader";
 import {
   memoised,
@@ -167,6 +168,8 @@ export async function createAutoToolContext(
     uploads: [],
     nativeFiles: false,
     reading: createUploadReading(),
+    made: new Set(),
+    making: createSpreadsheetCalls(),
     data: createDataTurn(viewer, {
       projects: async () => projects,
       timeZone: opts.timeZone,

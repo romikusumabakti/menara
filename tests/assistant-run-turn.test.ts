@@ -1290,6 +1290,132 @@ describe("runTurn", () => {
     expect(JSON.stringify(state.toolCalls)).not.toContain("XXXX");
   });
 
+  it("audits a new workbook's filename, source file ids and row counts, no cell", async () => {
+    const copy = {
+      file_id: "file-1",
+      sheet: "Login",
+      from_row: 1,
+      to_row: 300,
+      columns: null,
+    };
+    const { model } = mockModel([
+      {
+        toolCalls: [
+          {
+            id: "tu_1",
+            name: "create_spreadsheet",
+            input: {
+              filename: "../Q3 cases",
+              sheets: [
+                {
+                  name: "Login",
+                  header: ["Secret header"],
+                  blocks: [
+                    { copy, rows: null },
+                    {
+                      copy: null,
+                      rows: { values: [["Secret cell"], [1]], highlight: true },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+          // Invalid for its schema, and in a text jsonb refuses.
+          {
+            id: "tu_2",
+            name: "create_spreadsheet",
+            input: {
+              filename: 7,
+              sheets: [
+                "Secret sheet",
+                {
+                  name: "Lo\u0000gin\ud800",
+                  blocks: [
+                    null,
+                    { copy: { file_id: "file-2", from_row: "Secret row" } },
+                    { rows: { values: "Secret values" } },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        finish: "tool-calls",
+      },
+      { text: ["ok"], finish: "stop" },
+    ]);
+    await runTurn(MESSAGE_ID, deps(model));
+    const inputs = state.toolCalls.map((c) => c.input);
+    expect(inputs).toHaveLength(2);
+    expect(inputs).toContainEqual({
+      filename: "Q3 cases.xlsx",
+      sheets: [
+        {
+          name: "Login",
+          copied: [{ file_id: "file-1", from_row: 1, to_row: 300 }],
+          new: 2,
+        },
+      ],
+    });
+    expect(inputs).toContainEqual({
+      filename: null,
+      sheets: [
+        { name: null, copied: [], new: 0 },
+        {
+          name: "Lo_gin_",
+          copied: [{ file_id: "file-2", from_row: null, to_row: null }],
+          new: 0,
+        },
+      ],
+    });
+    expect(JSON.stringify(state.toolCalls)).not.toContain("Secret");
+    expect(JSON.stringify(state.partsWrites)).not.toContain("Secret");
+  });
+
+  it("gives the tools the answer they write and the signal that stops it", async () => {
+    const { model } = mockModel([
+      {
+        toolCalls: [
+          {
+            id: "tu_1",
+            name: "read_file",
+            input: {
+              path: "backend/src/Iuran.java",
+              start_line: null,
+              end_line: null,
+            },
+          },
+          {
+            id: "tu_2",
+            name: "read_file",
+            input: {
+              path: "backend/src/Iuran.java",
+              start_line: null,
+              end_line: null,
+            },
+          },
+        ],
+        finish: "tool-calls",
+      },
+    ]);
+    const contexts: ToolContext[] = [];
+    const executeTool = vi.fn(
+      async (_name: string, _input: unknown, ctx: ToolContext) => {
+        contexts.push(ctx);
+        // The chat is deleted while the tools run.
+        state.gone = true;
+        return { ok: true as const, data: {}, meta: {} };
+      }
+    );
+    await runTurn(MESSAGE_ID, deps(model, { executeTool }));
+    const [first, second] = contexts;
+    expect(first).toMatchObject({ messageId: MESSAGE_ID });
+    expect(first?.made.size).toBe(0);
+    expect(second?.making).toBe(first?.making);
+    expect(first?.signal?.aborted).toBe(true);
+  });
+
   it("keeps the partial text and meters an estimate when the stream fails", async () => {
     const overloaded = new StreamProviderError({
       message: "Overloaded",
@@ -1332,12 +1458,12 @@ describe("runTurn", () => {
     expect(String(volatile?.content)).not.toContain("Environment:");
     const tools = toolsOf(call);
     // The seven Stage 2 tools, the two commit tools, the two draft tools,
-    // read_upload, then the nine data tools every role gets; then the
+    // the two file tools, then the nine data tools every role gets; then the
     // always-on writes a QA may do, get_run and find_actions (the cache
     // breakpoint). Everything else is sent deferred, after these.
     const loaded = tools.filter((t) => !isDeferred(t));
     expect(tools.slice(0, loaded.length)).toEqual(loaded);
-    expect(loaded.slice(21).map((t) => t.name)).toEqual([
+    expect(loaded.slice(22).map((t) => t.name)).toEqual([
       "create_issue",
       "update_issue",
       "add_issue_comment",

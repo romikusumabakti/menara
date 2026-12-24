@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "@/lib/assistant/tool-defs";
+import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 
@@ -38,6 +39,8 @@ const ctx = {
   uploads: [],
   nativeFiles: false,
   reading: createUploadReading(),
+  made: new Set<string>(),
+  making: createSpreadsheetCalls(),
   data: {} as ToolContext["data"],
   snapshotsFor: async () => [],
   sourcesFor: async () => [],

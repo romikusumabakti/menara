@@ -5199,6 +5199,7 @@ describe("assistant messages", () => {
       ...TOOL_NAMES,
       "list_projects",
       "read_upload",
+      "create_spreadsheet",
       ...DATA_TOOL_NAMES,
       "list_tables",
       "query_database",

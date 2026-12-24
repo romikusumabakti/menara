@@ -194,6 +194,9 @@ const { executeTool, toolModelOutput } = await import(
 );
 const { buildHistory } = await import("@/lib/assistant/run-turn");
 const { createUploadReading } = await import("@/lib/assistant/upload-reader");
+const { createSpreadsheetCalls } = await import(
+  "@/lib/assistant/tools/spreadsheets"
+);
 const { REDACTED_LINE, redactSecretLines } = await import(
   "@/lib/assistant/secret-filter"
 );
@@ -533,6 +536,8 @@ function toolContext(
     uploads,
     nativeFiles,
     reading: createUploadReading(),
+    made: new Set<string>(),
+    making: createSpreadsheetCalls(),
   };
 }
 

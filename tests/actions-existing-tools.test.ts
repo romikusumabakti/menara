@@ -151,6 +151,9 @@ const CHAT_ONLY = [
   "propose_jira_draft",
 ];
 
+/** Chat-only tools added since the fixture (tests/assistant-spreadsheet-tool). */
+const NEW_CHAT_ONLY = ["create_spreadsheet"];
+
 const jsonSchemaOf = (schema: z.ZodType) =>
   z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
 
@@ -542,7 +545,7 @@ describe("the existing agent tools as actions", () => {
     }
     // The 45, the new DB client, database, deploy, environment, issue, run,
     // clock, knowledge, variable, people, project, server, Proxmox, tunnel, file,
-    // command, setup, provisioning, service catalog and admin tools, and the
+    // command, setup, provisioning, service catalog, admin and chat tools, and the
     // pinned-context variants of six Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
@@ -563,6 +566,7 @@ describe("the existing agent tools as actions", () => {
         NEW_SETUP_CATALOG_TOOLS.length +
         NEW_ADMIN_TOOLS.length +
         NEW_CATALOG_TOOLS.length +
+        NEW_CHAT_ONLY.length +
         PINNED_VARIANTS.length
     );
   });
@@ -646,18 +650,21 @@ describe("the existing agent tools as actions", () => {
   });
 
   it("keeps the chat-only tools to the Assistant, each with a reason", () => {
-    for (const name of CHAT_ONLY) {
+    const chatOnly = [...CHAT_ONLY, ...NEW_CHAT_ONLY];
+    for (const name of chatOnly) {
       const action = actionFor(name);
       expect(action.channels, name).toEqual(["assistant"]);
       expect(action.channelReason, name).toMatch(/\S/);
-      expect(action.description, name).toBe(
+    }
+    for (const name of CHAT_ONLY) {
+      expect(actionFor(name).description, name).toBe(
         fixture.assistantOnly[name]?.description
       );
     }
     const restricted = AGENT_ACTIONS.filter(
       (a) => a.channels && !a.assistant?.modes?.includes("pinned")
     ).map((a) => a.mcpName);
-    expect(restricted.sort()).toEqual([...CHAT_ONLY].sort());
+    expect(restricted.sort()).toEqual(chatOnly.sort());
   });
 
   it("gives every action exactly the tool names it had (deploy and rollback keep theirs)", () => {
@@ -708,6 +715,7 @@ const CLASSIFICATION: Record<
       "recent_activity",
       "get_run",
       ...CHAT_ONLY,
+      ...NEW_CHAT_ONLY,
     ].map((name) => [name, { risk: "read", environment: "none" }])
   ),
   ...Object.fromEntries(
@@ -925,6 +933,13 @@ describe("running the actions", () => {
   it("has no chat-only action outside a chat turn", async () => {
     await expect(
       actionFor("read_upload").run(engineer, { file_id: "f" }, ctx)
+    ).rejects.toMatchObject({ code: "actionNotFound" });
+    await expect(
+      actionFor("create_spreadsheet").run(
+        engineer,
+        { filename: "cases.xlsx", sheets: [] },
+        ctx
+      )
     ).rejects.toMatchObject({ code: "actionNotFound" });
   });
 });

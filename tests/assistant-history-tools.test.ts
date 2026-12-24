@@ -4,6 +4,7 @@ import {
   redactSecretLines,
 } from "@/lib/assistant/secret-filter";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { ProjectVersions } from "@/lib/assistant/versions";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
@@ -94,6 +95,8 @@ const shared = {
   uploads: [],
   nativeFiles: false,
   reading: createUploadReading(),
+  made: new Set<string>(),
+  making: createSpreadsheetCalls(),
   data: createDataTurn(viewer, { projects: async () => [], cores: {} }),
 };
 /** Every version named reads `sources`, as environment "uat" would. */

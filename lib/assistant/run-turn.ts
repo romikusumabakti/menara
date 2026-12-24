@@ -70,6 +70,10 @@ import type { SnapshotRef } from "./tools/code";
 import { createDataTurn, type DataCores } from "./tools/data";
 import { projectRef } from "./tools/links";
 import {
+  createSpreadsheetCalls,
+  spreadsheetFilename,
+} from "./tools/spreadsheets";
+import {
   adaptFoundTools,
   continuationMessages,
   type PendingTurn,
@@ -664,7 +668,8 @@ const DRAFT_AUDIT_CHARS = 120;
 /**
  * The input stored with a tool call in the audit log. A draft tool's input is
  * the whole draft (kept with the chat, its id in the result metadata), so only
- * its kind and a truncated title or summary are recorded; an action's
+ * its kind and a truncated title or summary are recorded; a new workbook's is
+ * its rows, so only where they come from and how many they are; an action's
  * write-only inputs are masked.
  */
 function auditInput(tool: string, input: unknown): Record<string, unknown> {
@@ -681,7 +686,55 @@ function auditInput(tool: string, input: unknown): Record<string, unknown> {
         typeof value === "string" ? auditText(value, DRAFT_AUDIT_CHARS) : null,
     };
   }
+  if (tool === "create_spreadsheet") return auditSpreadsheet(record ?? {});
   return record ? (maskWriteOnly(tool, record) as typeof record) : { input };
+}
+
+const AUDIT_SHEET_NAME_CHARS = 100;
+const AUDIT_FILE_ID_CHARS = 100;
+
+/**
+ * A create_spreadsheet input without a cell. The model may have sent any
+ * shape (an invalid call is audited too): what is not as expected is null or
+ * left out.
+ */
+function auditSpreadsheet(
+  input: Record<string, unknown>
+): Record<string, unknown> {
+  const listOf = (value: unknown) =>
+    (Array.isArray(value) ? value : []) as Record<string, unknown>[];
+  // jsonb takes neither NUL nor a lone surrogate.
+  const textOf = (value: unknown, maxChars: number) =>
+    typeof value === "string"
+      ? auditText(value.replace(/[\p{Cc}\p{Cs}]/gu, "_"), maxChars)
+      : null;
+  const numberOf = (value: unknown) =>
+    typeof value === "number" ? value : null;
+  const { filename } = input;
+  return {
+    filename:
+      typeof filename === "string" ? spreadsheetFilename(filename) : null,
+    sheets: listOf(input.sheets).map((sheet) => {
+      const blocks = listOf(sheet?.blocks);
+      return {
+        name: textOf(sheet?.name, AUDIT_SHEET_NAME_CHARS),
+        copied: blocks.flatMap((block) => {
+          const copy = block?.copy as Record<string, unknown> | null;
+          return copy
+            ? {
+                file_id: textOf(copy.file_id, AUDIT_FILE_ID_CHARS),
+                from_row: numberOf(copy.from_row),
+                to_row: numberOf(copy.to_row),
+              }
+            : [];
+        }),
+        new: blocks.reduce((sum, block) => {
+          const rows = block?.rows as Record<string, unknown> | null;
+          return sum + listOf(rows?.values).length;
+        }, 0),
+      };
+    }),
+  };
 }
 
 /**
@@ -1134,7 +1187,11 @@ async function runClaimedTurn(
     uploads: turn.uploads,
     nativeFiles: readsFilesNatively(runtime.provider),
     reading: createUploadReading(),
+    made: new Set<string>(),
+    making: createSpreadsheetCalls(),
     conversationId: turn.conversationId,
+    messageId: turn.messageId,
+    signal: stop.controller.signal,
   };
   const toolContext: ToolContext =
     resolved.pinned === null

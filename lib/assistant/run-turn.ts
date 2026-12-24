@@ -93,6 +93,7 @@ import {
   saveParts,
   saveSources,
   type TurnContext,
+  type TurnHistoryMessage,
 } from "./turn-store";
 import { publishTurnStream } from "./turn-stream";
 import { createUploadReading } from "./upload-reader";
@@ -391,14 +392,6 @@ export function madeFilesNote(files: readonly UploadSummary[]): string {
   return `\n\n(Files you made in the answer before this question, usable in read_upload and create_spreadsheet:\n${fileLines(files)})`;
 }
 
-/**
- * The files made by the answers to this question that a retry kept: those
- * before an approval, when only the answer after it was replaced.
- */
-function keptFilesNote(files: readonly UploadSummary[]): string {
-  return `(Files you already made for this question, usable in read_upload and create_spreadsheet:\n${fileLines(files)})`;
-}
-
 const fileLines = (files: readonly UploadSummary[]) =>
   files
     .map(
@@ -411,6 +404,55 @@ const STOPPED_CODE = "assistant.stopped";
 /** Added to a stopped answer's partial text in the history. */
 const STOPPED_MARKER =
   "\n\n(Stopped by the user before the answer was finished.)";
+
+/** An earlier answer as history: its text, or nothing without any. */
+function answerMessages(m: TurnHistoryMessage): ModelMessage[] {
+  if (
+    m.status !== "done" &&
+    m.status !== "failed" &&
+    m.status !== "awaiting_approval"
+  ) {
+    return [];
+  }
+  if (m.content.trim() === "") return [];
+  return [
+    {
+      role: "assistant",
+      content:
+        m.errorCode === STOPPED_CODE
+          ? `${m.content}${STOPPED_MARKER}`
+          : m.content,
+    },
+  ];
+}
+
+/**
+ * What follows the question before the model answers it: nothing, unless a
+ * retry replaced only the answer after an approval. Then it is the text of
+ * the part before it and a note with the files that part made: a request may
+ * not end with an assistant message. If this answer pauses too, its pending
+ * turn starts with these messages, so its continuation replays them.
+ */
+function keptMessages(turn: TurnContext): ModelMessage[] {
+  const kept = turn.history.slice(lastQuestionIndex(turn) + 1);
+  const texts = kept.flatMap(answerMessages);
+  const files = kept.flatMap((m) => m.files);
+  if (texts.length === 0 && files.length === 0) return [];
+  const list =
+    files.length > 0
+      ? `\nFiles you already made for this question, usable in read_upload and create_spreadsheet:\n${fileLines(files)}`
+      : "";
+  return [
+    ...texts,
+    {
+      role: "user",
+      content: `(The rest of your answer to this question was discarded. Answer the question again, going on from what was kept of it.${list})`,
+    },
+  ];
+}
+
+const lastQuestionIndex = ({ history }: TurnContext) =>
+  history.findLastIndex((m) => m.role === "user");
 
 /**
  * Prior messages as plain text turns. Failed assistant messages without any
@@ -425,31 +467,14 @@ export function buildHistory(
   sourceNote: string
 ): ModelMessage[] {
   const messages: ModelMessage[] = [];
-  const lastUserIndex = turn.history.findLastIndex((m) => m.role === "user");
+  const lastUserIndex = lastQuestionIndex(turn);
   const ticked = parseAttachmentRefs(turn.attachmentIds);
   // Of every answer since the last question, one without text included.
   let made: UploadSummary[] = [];
-  turn.history.forEach((m, index) => {
+  turn.history.slice(0, lastUserIndex + 1).forEach((m, index) => {
     if (m.role === "assistant") {
       made.push(...m.files);
-      // A continuation replays what was said after the question from its
-      // own state (tool calls and results included), not from the rows.
-      if (turn.continuation && index > lastUserIndex) return;
-      if (
-        m.status !== "done" &&
-        m.status !== "failed" &&
-        m.status !== "awaiting_approval"
-      ) {
-        return;
-      }
-      if (m.content.trim() === "") return;
-      messages.push({
-        role: "assistant",
-        content:
-          m.errorCode === STOPPED_CODE
-            ? `${m.content}${STOPPED_MARKER}`
-            : m.content,
-      });
+      messages.push(...answerMessages(m));
       return;
     }
     const files = uploadsNote(m.files) + madeFilesNote(made);
@@ -478,12 +503,13 @@ export function buildHistory(
       ],
     });
   });
-  if (turn.continuation) {
-    messages.push(...continuationMessages(turn.continuation));
-  } else if (made.length > 0) {
-    // Last, so the question and all before it stay as they are without it.
-    messages.push({ role: "user", content: keptFilesNote(made) });
-  }
+  // A continuation replays what was said after the question from its own
+  // state (tool calls and results included), not from the rows.
+  messages.push(
+    ...(turn.continuation
+      ? continuationMessages(turn.continuation)
+      : keptMessages(turn))
+  );
   return messages;
 }
 
@@ -1552,7 +1578,9 @@ async function runClaimedTurn(
     const messages = await result.responseMessages;
     return {
       messages: [
-        ...(continuation ? continuationMessages(continuation) : []),
+        ...(continuation
+          ? continuationMessages(continuation)
+          : keptMessages(turn)),
         ...withApprovalIds(messages, approvalIds),
       ],
       approvals: requested,

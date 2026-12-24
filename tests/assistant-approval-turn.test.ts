@@ -642,6 +642,126 @@ describe("a call that needs the person's approval", () => {
     ).toEqual(["call-find", "call-shred", "call-shred-2"]);
   });
 
+  /** The messages of a request, without the system ones. */
+  const sent = (call: LanguageModelV4CallOptions | undefined) =>
+    (call?.prompt ?? []).filter((m) => m.role !== "system");
+  const kept = (content: string, withFile: boolean) => ({
+    role: "assistant" as const,
+    content,
+    status: "done" as const,
+    context: null,
+    files: withFile
+      ? [
+          {
+            id: "0198a000-0000-7000-8000-0000000000f1",
+            filename: "cases.xlsx",
+            mediaType: "application/x-test",
+            size: 1,
+          },
+        ]
+      : [],
+  });
+
+  it.each([
+    ["text", "I will shred it.", false],
+    ["a file", "", true],
+    ["text and a file", "I will shred it.", true],
+  ])(
+    "replays what a retry kept (%s) through a second and a third approval, once",
+    async (_label, text, withFile) => {
+      const part = kept(text, withFile);
+      const run = async (
+        continuation: PendingTurn | null,
+        later: TurnContext["history"],
+        steps: Step[]
+      ) => {
+        const { model, calls } = mockModel(steps);
+        const turn = turnWith(continuation);
+        state.turn = { ...turn, history: [...turn.history, part, ...later] };
+        state.status = "queued";
+        await runTurn(MESSAGE_ID, deps(model));
+        return { calls, pending: state.finished.at(-1)?.pendingTurn };
+      };
+      const shred = (n: number) => ({
+        toolCalls: [
+          { id: `call-${n}`, name: "shred_widget", input: { name: `w${n}` } },
+        ],
+      });
+      const approve = (pending: PendingTurn | undefined, n: number) => {
+        const row = store.rows[n];
+        if (!pending || !row) throw new Error("expected an approval");
+        row.status = "approved";
+        // Through the database's JSON.
+        return withDecision(
+          JSON.parse(JSON.stringify(pending)),
+          row.id,
+          "approved"
+        );
+      };
+
+      const retry = await run(
+        null,
+        [],
+        [
+          {
+            toolCalls: [
+              {
+                id: "call-find",
+                name: "find_actions",
+                input: { query: "shred widget", area: null },
+              },
+            ],
+          },
+          shred(0),
+        ]
+      );
+      const asked = sent(retry.calls[0]);
+      expect(asked.at(-1)?.role).toBe("user");
+      expect(asked).toHaveLength(text ? 3 : 2);
+
+      // The rows of the answers in between are not replayed as well.
+      const paused = kept("Asking.", false);
+      const second = await run(approve(retry.pending, 0), [paused], [shred(1)]);
+      const third = await run(
+        approve(second.pending, 1),
+        [paused, paused],
+        [shred(2)]
+      );
+      const last = await run(
+        approve(third.pending, 2),
+        [paused, paused, paused],
+        [{ text: "Done." }]
+      );
+      let before = sent(retry.calls[1]);
+      expect(before.slice(0, asked.length)).toEqual(asked);
+      for (const { calls } of [second, third, last]) {
+        const request = sent(calls[0]);
+        // All the model saw before, then its call and the tool's result.
+        expect(request.slice(0, before.length)).toEqual(before);
+        expect(
+          request.slice(before.length).map((message) => message.role)
+        ).toEqual(["assistant", "tool"]);
+        before = request;
+      }
+      const all = JSON.stringify(before);
+      expect(all.split("was discarded")).toHaveLength(2);
+      expect(all.split("cases.xlsx")).toHaveLength(withFile ? 2 : 1);
+      expect(all.split("I will shred it.")).toHaveLength(text ? 2 : 1);
+      expect(
+        toolResultsOf(last.calls[0])
+          .filter((result) => result.type === "tool-result")
+          .map((result) => result.toolCallId)
+      ).toEqual(["call-find", "call-0", "call-1", "call-2"]);
+      expect(shredRuns).toHaveBeenCalledTimes(3);
+    }
+  );
+
+  it("stores nothing before the responses of an answer that kept nothing", async () => {
+    const { pending } = await askToShred();
+    expect(pending.messages[0]?.role).toBe("assistant");
+    expect(JSON.stringify(pending)).not.toContain("discarded");
+  });
+
   it("keeps a found tool loaded through every continuation of a turn that did not defer it", async () => {
     const { pending } = await askToShred();
     const [first] = store.rows;

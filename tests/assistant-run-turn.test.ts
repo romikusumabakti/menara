@@ -1438,14 +1438,14 @@ describe("runTurn", () => {
     expect(state.usage[0]).toMatchObject({ estimated: true });
   });
 
-  it("sends the note of a retry without a cache breakpoint of its own", async () => {
+  it("sends what a retry kept without a cache breakpoint of its own", async () => {
     const file = {
       id: "0197f3a0-1b2c-7def-8000-0000000b0001",
       filename: "cases.xlsx",
       mediaType: "application/x-test",
       size: 1,
     };
-    const promptOf = async (files: (typeof file)[]) => {
+    const promptOf = async (kept: TurnContext["history"]) => {
       const { model, calls } = mockModel([{ text: ["Ok"], finish: "stop" }]);
       state.message = {
         status: "queued",
@@ -1455,24 +1455,24 @@ describe("runTurn", () => {
       };
       state.turn = {
         ...baseTurn(),
-        history: [
-          ...baseTurn().history,
-          {
-            role: "assistant",
-            content: "Text",
-            status: "done",
-            context: null,
-            files,
-          },
-        ],
+        history: [...baseTurn().history, ...kept],
       };
       await runTurn(MESSAGE_ID, deps(model));
       const [call] = calls;
       if (!call) throw new Error("no request");
       return call;
     };
-    const [plain, noted] = [await promptOf([]), await promptOf([file])];
-    expect(noted.prompt.slice(0, -1)).toEqual(plain.prompt);
+    const plain = await promptOf([]);
+    const noted = await promptOf([
+      {
+        role: "assistant",
+        content: "Text",
+        status: "done",
+        context: null,
+        files: [file],
+      },
+    ]);
+    expect(noted.prompt.slice(0, -2)).toEqual(plain.prompt);
     expect(noted.prompt.at(-1)?.role).toBe("user");
     expect(noted.prompt.at(-1)?.providerOptions).toBeUndefined();
     // The growing conversation's breakpoint is the request's, as before.
@@ -3428,34 +3428,64 @@ describe("files made by earlier answers", () => {
     expect(lastText(fourth)).toBe("Four");
   });
 
-  it.each(["Before the approval", ""])(
-    "tells a retry after an approval of the files the kept answer (%j) made",
-    (text) => {
-      const asked = [
-        question("Before", 1),
-        answer("Done", "done", 2),
-        question("Merge them", 3),
-      ];
-      const kept = (...files: number[]) =>
-        historyOf([
-          ...asked,
-          answer(text, "done", ...files),
+  describe("a retry that keeps an earlier part of the answer", () => {
+    const asked = [
+      question("Before", 1),
+      answer("Done", "done", 2),
+      question("Merge them", 3),
+    ];
+    const AGAIN =
+      "The rest of your answer to this question was discarded. Answer the question again, going on from what was kept of it.";
+    const files = (...ns: number[]) =>
+      `\nFiles you already made for this question, usable in read_upload and create_spreadsheet:\n${ns.map(line).join("\n")}`;
+    const user = (content: string) => ({ role: "user", content });
+
+    it.each([
+      ["text", [answer("Kept", "done")], ["Kept"], `(${AGAIN})`],
+      [
+        "text and files",
+        [answer("Kept", "done", 4, 5)],
+        ["Kept"],
+        `(${AGAIN}${files(4, 5)})`,
+      ],
+      ["files alone", [answer("", "done", 4)], [], `(${AGAIN}${files(4)})`],
+      [
+        "two parts",
+        [answer("One", "done", 4), answer("Two", "done")],
+        ["One", "Two"],
+        `(${AGAIN}${files(4)})`,
+      ],
+      ["a failed part", [answer("Kept", "failed")], ["Kept"], `(${AGAIN})`],
+      [
+        "a stopped part",
+        [
+          { ...answer("Kept", "failed"), errorCode: "assistant.stopped" },
           answer("", "failed"),
-        ]);
-      const messages = kept(4, 5);
-      // The last message, after everything that is sent without files.
-      expect(messages.at(-1)).toEqual({
-        role: "user",
-        content: `(Files you already made for this question, usable in read_upload and create_spreadsheet:\n${line(4)}\n${line(5)})`,
-      });
-      expect(JSON.stringify(messages.slice(0, -1))).toBe(
-        JSON.stringify(kept())
+        ],
+        ["Kept\n\n(Stopped by the user before the answer was finished.)"],
+        `(${AGAIN})`,
+      ],
+    ])("ends with a user message after %s", (_label, kept, texts, note) => {
+      const messages = historyOf([...asked, ...kept]);
+      const plain = historyOf(asked);
+      expect(JSON.stringify(messages.slice(0, plain.length))).toBe(
+        JSON.stringify(plain)
       );
-      expect(JSON.stringify(messages.slice(0, 3))).toBe(
-        JSON.stringify(historyOf(asked))
+      expect(messages.slice(plain.length)).toEqual([
+        ...texts.map((content) => ({ role: "assistant", content })),
+        user(note),
+      ]);
+    });
+
+    it("adds nothing to a first answer, a plain retry or a part without text and files", () => {
+      const plain = historyOf(asked);
+      expect(plain).toHaveLength(3);
+      expect(lastText(plain)).toBe(
+        `Merge them\n\n(Files uploaded with this question, readable with read_upload:\n${line(3)})${madeNote(2)}`
       );
-    }
-  );
+      expect(historyOf([...asked, answer(" ", "done")])).toEqual(plain);
+    });
+  });
 
   it("tells a continuation of the paused answer's files only by its tool results", () => {
     const paused: PendingTurn = {
@@ -3479,7 +3509,9 @@ describe("files made by earlier answers", () => {
       [question("Merge them"), answer("Text", "awaiting_approval", 1)],
       { continuation: paused }
     );
-    expect(JSON.stringify(messages)).not.toMatch(/Files you (already )?made/);
+    expect(JSON.stringify(messages)).not.toMatch(
+      /Files you (already )?made|discarded/
+    );
     expect(JSON.stringify(messages).split(file(1).id)).toHaveLength(2);
     expect(messages.slice(1)).toEqual(
       buildHistory(

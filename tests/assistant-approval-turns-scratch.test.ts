@@ -1,4 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { simulateReadableStream } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -369,6 +371,150 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
     expect(retried).toMatchObject({ storageKeys: [`assistant/${OWNER}/2`] });
     const left = await d.select().from(schema.assistantFiles);
     expect(left.map((f) => f.messageId)).toEqual([answerId]);
+  });
+
+  it("replays what a retry kept after its own approval, as the retry sent it", async () => {
+    const { registerActions } = await import("@/lib/actions/registry");
+    registerActions([shred]);
+    const { setRateLimitConnectionForTests } = await import("@/lib/rate-limit");
+    setRateLimitConnectionForTests({
+      multi() {
+        const chain = {
+          incrby: () => chain,
+          expire: () => chain,
+          exec: async () => [
+            [null, 1],
+            [null, 1],
+          ],
+        };
+        return chain;
+      },
+    } as never);
+    const { runTurn } = await import("@/lib/assistant/run-turn");
+    const { PROVIDERS } = await import("@/lib/assistant/providers");
+    const { replaceLastAnswer } = await import(
+      "@/lib/assistant/conversation-store"
+    );
+
+    type Call = { id: string; name: string; input: unknown };
+    /** Answers with each step in turn; the prompts it was sent. */
+    const run = async (messageId: string, steps: (Call | string)[]) => {
+      const model = new MockLanguageModelV4({
+        doStream: async () => {
+          const step = steps.shift();
+          if (step === undefined) throw new Error("no scripted step left");
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                ...(typeof step === "string"
+                  ? [
+                      { type: "text-start" as const, id: "t" },
+                      { type: "text-delta" as const, id: "t", delta: step },
+                      { type: "text-end" as const, id: "t" },
+                    ]
+                  : [
+                      {
+                        type: "tool-call" as const,
+                        toolCallId: step.id,
+                        toolName: step.name,
+                        input: JSON.stringify(step.input),
+                      },
+                    ]),
+                {
+                  type: "finish" as const,
+                  finishReason: {
+                    unified:
+                      typeof step === "string"
+                        ? ("stop" as const)
+                        : ("tool-calls" as const),
+                    raw: undefined,
+                  },
+                  usage: {
+                    inputTokens: {
+                      total: 1,
+                      noCache: 1,
+                      cacheRead: 0,
+                      cacheWrite: 0,
+                    },
+                    outputTokens: { total: 1, text: 1, reasoning: undefined },
+                  },
+                },
+              ],
+            }),
+          };
+        },
+      });
+      await runTurn(messageId, {
+        model,
+        loadRuntime: async () =>
+          ({
+            model: "unused",
+            provider: PROVIDERS[0],
+            modelId: "configured-model",
+            effort: "medium",
+            prices: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+            dailyCapUsd: 100,
+            orgContext: null,
+          }) as never,
+        loadViewer: async () => ({
+          userId: OWNER,
+          orgRole: "admin",
+          projectIds: [],
+          canManageKnowledge: true,
+          scope,
+        }),
+        loadProjects: async () => [],
+        publishStream: (_id, stream) => stream.pipeTo(new WritableStream()),
+        generateTitle: async () => undefined,
+      });
+      return model.doStreamCalls.map(({ prompt }) =>
+        prompt.filter((m) => m.role !== "system")
+      );
+    };
+
+    // An answer paused, was approved, and its second part is retried.
+    const approval = await ask("w0");
+    await awaiting([approval.id]);
+    await decisions.decideApproval(session, approval.id, "approve");
+    await d
+      .update(schema.assistantMessages)
+      .set({ status: "done", content: "Shredded.", continuation: null })
+      .where(eq(schema.assistantMessages.status, "queued"));
+    const retried = await replaceLastAnswer(CONVERSATION);
+    if (typeof retried === "string") throw new Error(retried);
+
+    // The retry asks for an approval itself.
+    const requests = await run(retried.assistantMessageId, [
+      {
+        id: "call-find",
+        name: "find_actions",
+        input: { query: "shred widget", area: null },
+      },
+      { id: "call-new", name: "shred_widget", input: { name: "w1" } },
+    ]);
+    expect(requests).toHaveLength(2);
+    const [asked, before] = requests;
+    expect(asked?.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(JSON.stringify(asked?.slice(1))).toMatch(
+      /I will shred them\..*was discarded/
+    );
+    const paused = (await answers()).at(-1);
+    expect(paused?.status).toBe("awaiting_approval");
+    const again = paused?.pendingTurn?.approvals[0]?.approvalId ?? "";
+    await decisions.decideApproval(session, again, "approve");
+
+    const continuation = (await answers()).at(-1);
+    expect(continuation?.status).toBe("queued");
+    const [replayed] = await run(continuation?.id ?? "", ["Done."]);
+    expect(replayed?.slice(0, before?.length)).toEqual(before ?? []);
+    expect(replayed?.slice(before?.length).map((m) => m.role)).toEqual([
+      "assistant",
+      "tool",
+    ]);
+    expect((await answers()).at(-1)).toMatchObject({
+      status: "done",
+      content: "Done.",
+    });
   });
 
   it("waits for every approval of the answer before continuing", async () => {

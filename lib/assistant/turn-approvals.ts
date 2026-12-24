@@ -31,7 +31,10 @@ export type TurnApproval = {
 
 /** What a turn awaiting approval keeps, and what its continuation replays. */
 export type PendingTurn = {
-  /** Every model message after the question, oldest first. */
+  /**
+   * Every message after the question, oldest first: what a retry kept of the
+   * answer before (none in a turn an older release stored), then the model's.
+   */
   messages: ModelMessage[];
   approvals: TurnApproval[];
   /** Tools find_actions activated so far (they stay active). */

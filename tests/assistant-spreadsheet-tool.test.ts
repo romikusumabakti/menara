@@ -353,8 +353,8 @@ describe("create_spreadsheet", () => {
     expect(await refusal(ctx, append)).toContain(`by file ${third.file_id}`);
   });
 
-  it("copies from at most 40 MiB of files in one call, before it loads one", async () => {
-    expect(MAX_SOURCE_BYTES).toBe(40 * 1024 * 1024);
+  it("copies from at most 20 MiB of files in one call, before it loads one", async () => {
+    expect(MAX_SOURCE_BYTES).toBe(20 * 1024 * 1024);
     const upload = await casesUpload();
     const half = { ...upload, size: MAX_SOURCE_BYTES / 2 };
     const other = {
@@ -363,7 +363,7 @@ describe("create_spreadsheet", () => {
     };
     const both = recipe([copyOf(CASES, 1), copyOf(NOTES, 1)]);
     const error = await refusal(context([half, other]), both);
-    expect(error).toContain("at most 40 MiB");
+    expect(error).toContain("at most 20 MiB");
     expect(error).toContain("copy from fewer files");
     expect(storage.getObjectBytes).not.toHaveBeenCalled();
     // Exactly the limit, and a file named twice counts once.

@@ -30,7 +30,7 @@ import type { ToolResult } from "./code";
 export const MAX_MADE_FILES = 5;
 
 /** Stored bytes of all files one call copies from: they are open at once. */
-export const MAX_SOURCE_BYTES = 40 * MiB;
+export const MAX_SOURCE_BYTES = 20 * MiB;
 
 export type SpreadsheetCalls = {
   /** How many made a file. */

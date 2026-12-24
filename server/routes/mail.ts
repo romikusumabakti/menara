@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { accessScopeFromSession } from "@/lib/access-scope";
+import { attachmentDisposition } from "@/lib/content-disposition";
 import {
   getMailpitMessage,
   getMailpitPart,
@@ -7,11 +8,7 @@ import {
   mailpitAuthHeaders,
   mailpitEventsUrl,
 } from "@/lib/mailpit/client";
-import {
-  attachmentDisposition,
-  DOWNLOAD_HEADERS,
-  mailpitErrorResponse,
-} from "@/lib/mailpit/download";
+import { DOWNLOAD_HEADERS, mailpitErrorResponse } from "@/lib/mailpit/download";
 import { mailEventType } from "@/lib/mailpit/events";
 import { authorizeMailRoute } from "@/lib/mailpit/route";
 import {

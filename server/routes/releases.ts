@@ -1,5 +1,6 @@
 import { Readable } from "node:stream";
 import { z } from "zod";
+import { attachmentDispositionWithFallback } from "@/lib/content-disposition";
 import { uuidSchema } from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
 import {
@@ -13,12 +14,6 @@ import {
   updateReleaseNotesSchema,
 } from "@/server/services/releases";
 import { json, param, query } from "@/server/validation";
-
-/** A download Content-Disposition that a hostile file name cannot break out of. */
-function attachmentHeader(fileName: string): string {
-  const quoted = fileName.replace(/["\\\r\n]/g, "_");
-  return `attachment; filename="${quoted}"; filename*=UTF-8''${encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
-}
 
 const idParam = param(z.object({ id: uuidSchema }));
 
@@ -100,7 +95,7 @@ export const releasesRouter = sessionRouter()
           ? "application/java-archive"
           : "application/zip",
         "Content-Length": String(sizeBytes),
-        "Content-Disposition": attachmentHeader(fileName),
+        "Content-Disposition": attachmentDispositionWithFallback(fileName),
         "Cache-Control": "private, no-store",
       },
     });

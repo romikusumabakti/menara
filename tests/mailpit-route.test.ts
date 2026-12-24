@@ -1,23 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MailpitError } from "@/lib/mailpit/client";
-import {
-  attachmentDisposition,
-  mailpitErrorResponse,
-} from "@/lib/mailpit/download";
-
-describe("attachmentDisposition", () => {
-  it("is always an attachment with an RFC 5987 filename", () => {
-    expect(attachmentDisposition("invoice.pdf")).toBe(
-      "attachment; filename*=UTF-8''invoice.pdf"
-    );
-  });
-
-  it("encodes non-ASCII and header-breaking characters", () => {
-    expect(attachmentDisposition('fac"tura\r\nñ.pdf')).toBe(
-      "attachment; filename*=UTF-8''fac%22tura%0D%0A%C3%B1.pdf"
-    );
-  });
-});
+import { mailpitErrorResponse } from "@/lib/mailpit/download";
 
 describe("mailpitErrorResponse", () => {
   it("passes 404 through", () => {

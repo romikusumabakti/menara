@@ -339,6 +339,28 @@ describe("GET /api/releases/:id/download", () => {
     expect(store.read).toHaveBeenCalledWith(OBJECT_KEY);
   });
 
+  it.each([
+    [
+      `say "hi" (1)'s.zip`,
+      "say _hi_ (1)'s.zip",
+      "say%20%22hi%22%20%281%29%27s.zip",
+    ],
+    ["cut \ud83d.zip", "cut _.zip", "cut%20%EF%BF%BD.zip"],
+    [
+      "rilis é ملف.zip",
+      "rilis _ ___.zip",
+      "rilis%20%C3%A9%20%D9%85%D9%84%D9%81.zip",
+    ],
+  ])("sends a valid header for %j", async (fileName, quoted, encoded) => {
+    store.read.mockResolvedValue(Readable.from([Buffer.from("zip")]));
+    repo.getRelease.mockResolvedValue({ ...release, fileName, sizeBytes: 3 });
+    const res = await send("GET", downloadPath);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Disposition")).toBe(
+      `attachment; filename="${quoted}"; filename*=UTF-8''${encoded}`
+    );
+  });
+
   it("passes a bounded source through without draining it, and releases it on abort", async () => {
     const TOTAL = 64;
     let yielded = 0;

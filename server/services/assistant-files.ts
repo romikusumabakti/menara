@@ -17,7 +17,7 @@ import {
   uploadLimit,
 } from "@/lib/assistant/upload-types";
 import { zipWithinBounds } from "@/lib/assistant/zip-bounds";
-import { attachmentDisposition } from "@/lib/mailpit/download";
+import { attachmentDisposition } from "@/lib/content-disposition";
 import { getObject, putObject } from "@/lib/storage";
 import { isObjectMissing } from "@/lib/storage-errors";
 import { uuidSchema } from "@/lib/validation";

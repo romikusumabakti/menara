@@ -1,19 +1,8 @@
 import { MailpitError } from "./client";
 
-// Same encoding as the explorer download route. Always `attachment`: email
-// parts are attacker-controlled, so they must never render on our origin.
-export function attachmentDisposition(filename: string): string {
-  // Half a surrogate pair makes encodeURIComponent throw, and it leaves
-  // some characters that the header's grammar (RFC 8187) does not take.
-  const encoded = encodeURIComponent(filename.toWellFormed()).replace(
-    /['()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
-  );
-  return `attachment; filename*=UTF-8''${encoded}`;
-}
-
-// Forced octet-stream for the same reason: nothing from an email is ever
-// sniffed or rendered as HTML/SVG by the browser.
+// Email parts are attacker-controlled: forced octet-stream, and always sent as
+// an attachment (lib/content-disposition.ts), so the browser never sniffs or
+// renders one as HTML/SVG on our origin.
 export const DOWNLOAD_HEADERS = {
   "Content-Type": "application/octet-stream",
   "Cache-Control": "private, no-store",

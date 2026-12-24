@@ -1,3 +1,4 @@
+import ExcelJS from "exceljs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   docxBytes,
@@ -192,6 +193,10 @@ const { executeTool, toolModelOutput } = await import(
   "@/lib/assistant/tool-defs"
 );
 const { buildHistory } = await import("@/lib/assistant/run-turn");
+const { createUploadReading } = await import("@/lib/assistant/upload-reader");
+const { REDACTED_LINE, redactSecretLines } = await import(
+  "@/lib/assistant/secret-filter"
+);
 const { MODEL_NO_IMAGES } = await import("@/lib/assistant/tools/uploads");
 const fileText = await import("@/lib/assistant/file-text");
 
@@ -527,6 +532,7 @@ function toolContext(
     attachments: [],
     uploads,
     nativeFiles,
+    reading: createUploadReading(),
   };
 }
 
@@ -667,23 +673,620 @@ describe("read_upload", () => {
       value: expect.stringContaining("slow.pdf is too large or too complex"),
     });
   });
+});
 
-  it("marks a text file cut at the limit", async () => {
+// --- read_upload in parts ---------------------------------------------------
+
+const XLSX =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const BOOK = "0197f3a0-1b2c-7def-8000-0000000a0004";
+const BOOK2 = "0197f3a0-1b2c-7def-8000-0000000a0005";
+const PART = 100_000;
+const BUDGET = 400_000;
+
+type Cells = (string | number)[][];
+
+async function bookRef(
+  id: string,
+  filename: string,
+  sheets: Record<string, Cells>
+) {
+  const workbook = new ExcelJS.Workbook();
+  for (const [name, rows] of Object.entries(sheets)) {
+    workbook.addWorksheet(name).addRows(rows);
+  }
+  const bytes = new Uint8Array(await workbook.xlsx.writeBuffer());
+  return uploadRef(id, filename, XLSX, bytes);
+}
+
+const textRef = (id: string, filename: string, text: string) =>
+  uploadRef(id, filename, "text/plain", new TextEncoder().encode(text));
+
+type Ctx = ReturnType<typeof toolContext>;
+type Input = {
+  sheet?: string | null;
+  start?: number | null;
+  columns?: string[] | null;
+};
+
+/** The text of one part, checked against what holds for every part. */
+async function part(ctx: Ctx, id: string, input: Input = {}) {
+  const before = ctx.reading.spent;
+  const result = await executeTool(
+    "read_upload",
+    { file_id: id, ...input },
+    ctx
+  );
+  if (!result.ok) throw new Error(result.error);
+  const { text } = result.data as { text: string };
+  expect(text.length).toBeLessThanOrEqual(PART);
+  expect(ctx.reading.spent - before).toBe(text.length);
+  // The action registry filters it once more: nothing may be left to hide.
+  expect(redactSecretLines(text)).toEqual({ text, redacted: 0 });
+  return { text, meta: result.meta };
+}
+
+async function refusal(ctx: Ctx, id: string, input: Input = {}) {
+  const before = ctx.reading.spent;
+  const result = await executeTool(
+    "read_upload",
+    { file_id: id, ...input },
+    ctx
+  );
+  expect(ctx.reading.spent).toBe(before);
+  if (result.ok) throw new Error("expected an error");
+  return result.error;
+}
+
+function nextOf(text: string): Input | null {
+  const last = text.split("\n").at(-1) ?? "";
+  const next =
+    /^\[next: (?:sheet "(.+)", )?start (\d+)\. The file is not read to its end\.\]$/.exec(
+      last
+    );
+  return next ? { sheet: next[1] ?? null, start: Number(next[2]) } : null;
+}
+
+/** Follows `next` until there is none. */
+async function readAll(ctx: Ctx, id: string, input: Input = {}) {
+  const texts: string[] = [];
+  let at: Input | null = input;
+  while (at) {
+    const { text } = await part(ctx, id, { ...input, ...at });
+    texts.push(text);
+    at = nextOf(text);
+  }
+  return texts;
+}
+
+const rowNumbers = (texts: string[]) =>
+  texts.flatMap((text) =>
+    [...text.matchAll(/^(\d+): /gm)].map((match) => Number(match[1]))
+  );
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+const testCases = (rows: number, chars: number): Cells =>
+  upTo(rows).map((n) => [n, `Menu ${n}`, "s".repeat(chars)]);
+
+describe("read_upload in parts", () => {
+  beforeEach(() => {
+    storage.getObjectBytes.mockClear();
+  });
+
+  it("reads two 400-row workbooks to the end in parts, every row once", async () => {
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "acme.xlsx", { Login: testCases(400, 250) }),
+        await bookRef(BOOK2, "beta.xlsx", { Login: testCases(400, 250) }),
+      ],
+      true
+    );
+    let spent = 0;
+    for (const id of [BOOK, BOOK2]) {
+      const texts = await readAll(ctx, id);
+      expect(texts.length).toBeGreaterThan(1);
+      expect(rowNumbers(texts)).toEqual(upTo(400));
+      expect(texts.at(-1)?.endsWith('\n[end of sheet "Login"]')).toBe(true);
+      spent += texts.join("").length;
+    }
+    expect(ctx.reading.spent).toBe(spent);
+  });
+
+  it("gives a small workbook whole, in the documented shape", async () => {
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", {
+          Login: [
+            ["No", "Menu", "Steps"],
+            [1, "Login", "password: Test123!"],
+            [2, "Report, daily", "Open it"],
+          ],
+          Empty: [],
+          Report: [["No"]],
+        }),
+      ],
+      true
+    );
+    const { text, meta } = await part(ctx, BOOK);
+    expect(text).toBe(
+      [
+        "# cases.xlsx",
+        'Sheets: "Login" (3 rows), "Empty" (0 rows), "Report" (1 row)',
+        "",
+        "## Sheet: Login",
+        "1: No,Menu,Steps",
+        `2: 1,Login,${REDACTED_LINE}`,
+        '3: 2,"Report, daily",Open it',
+        "",
+        "## Sheet: Empty",
+        "(no rows)",
+        "",
+        "## Sheet: Report",
+        "1: No",
+        "[Rows with something hidden: Login 2. They exist; they are not missing.]",
+        "[end of file]",
+      ].join("\n")
+    );
+    expect(meta).toEqual({ fileIds: [BOOK], withheld: 1 });
+  });
+
+  it("lists the sheets only in the first part", async () => {
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", {
+          Login: testCases(300, 500),
+          Report: testCases(20, 10),
+        }),
+      ],
+      true
+    );
+    const first = await part(ctx, BOOK);
+    expect(first.text).toContain(
+      '\nSheets: "Login" (300 rows), "Report" (20 rows)\n'
+    );
+    expect(first.meta).toEqual({ fileIds: [BOOK], truncated: true });
+    const next = nextOf(first.text);
+    expect(next?.sheet).toBe("Login");
+    const second = await part(ctx, BOOK, next ?? {});
+    expect(second.text).not.toContain("Sheets: ");
+    expect(second.text).toMatch(
+      new RegExp(`^# cases\\.xlsx\\n\\n## Sheet: Login\\n${next?.start}: `)
+    );
+    // The rest of its own sheet, not the one after it.
+    expect(second.text).not.toContain("Report");
+    expect(second.meta).toEqual({ fileIds: [BOOK] });
+  });
+
+  it("goes on in a later sheet when a part ends there", async () => {
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", {
+          Login: testCases(100, 500),
+          Report: testCases(200, 500),
+        }),
+      ],
+      true
+    );
+    const texts = await readAll(ctx, BOOK);
+    expect(nextOf(texts[0] ?? "")?.sheet).toBe("Report");
+    expect(rowNumbers(texts)).toEqual([...upTo(100), ...upTo(200)]);
+  });
+
+  it("reads one sheet, and only the asked columns", async () => {
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", {
+          Login: [["No", "Menu", "Steps"]],
+          Report: [
+            ["No", "Menu", "Steps"],
+            [1, "Daily", "Open"],
+            [2, "Password:", "Zebra#991"],
+          ],
+        }),
+      ],
+      true
+    );
+    const { text } = await part(ctx, BOOK, {
+      sheet: "report",
+      columns: ["c", "A"],
+    });
+    expect(text).toBe(
+      [
+        "# cases.xlsx",
+        "",
+        "## Sheet: Report",
+        "1: Steps,No",
+        "2: Open,1",
+        `3: ${REDACTED_LINE}`,
+        "[Rows with something hidden: Report 3. They exist; they are not missing.]",
+        '[end of sheet "Report"]',
+      ].join("\n")
+    );
+    // Asking for the value alone does not show it; a column past the last
+    // one is named.
+    const value = await part(ctx, BOOK, {
+      sheet: "Report",
+      columns: ["C", "F", "ZZ"],
+    });
+    expect(value.text).not.toContain("Zebra");
+    expect(value.text).toContain(
+      "\n[No readable row of this sheet has a column F, ZZ.]\n1: Steps\n"
+    );
+  });
+
+  it("refuses what is no column letter, naming it, and more than 100", async () => {
+    const ctx = toolContext(
+      [await bookRef(BOOK, "cases.xlsx", { Login: [["No"]] })],
+      true
+    );
+    for (const bad of ["B2", "1", "", "Menu", "A-B"]) {
+      expect(await refusal(ctx, BOOK, { columns: ["A", bad] })).toContain(
+        `"${bad}" is not a column`
+      );
+    }
+    expect(
+      await refusal(ctx, BOOK, { columns: Array(101).fill("A") })
+    ).toContain("at most 100 columns");
+  });
+
+  it("continues a text file by line, with a key block across the cut hidden", async () => {
+    const lines = upTo(1500).map((n) => `line ${n} ${"x".repeat(100)}`);
+    // The first part ends inside the block.
+    lines[860] = "-----BEGIN PRIVATE KEY-----";
+    for (let i = 861; i < 1100; i++) lines[i] = `MIIE${"k".repeat(96)}`;
+    lines[1100] = "-----END PRIVATE KEY-----";
+    lines[1200] = "DB_PASSWORD=hunter2hunter2";
+    const ctx = toolContext(
+      [textRef(DOC, "app.log", `${lines.join("\n")}\n`)],
+      true
+    );
+    const first = await part(ctx, DOC);
+    const start = nextOf(first.text)?.start ?? 0;
+    expect(start).toBeGreaterThan(861);
+    expect(start).toBeLessThan(1101);
+    expect(first.text.startsWith("# app.log\n\nline 1 x")).toBe(true);
+    expect(first.meta).toEqual({
+      fileIds: [DOC],
+      truncated: true,
+      withheld: start - 861,
+    });
+    const second = await part(ctx, DOC, { start });
+    expect(second.text.endsWith("\n[end of file]")).toBe(true);
+    const shown = [first.text, second.text].flatMap((text) =>
+      text.split("\n").slice(2, -1)
+    );
+    expect(shown).toEqual(
+      lines.map((line, i) =>
+        (i >= 860 && i <= 1100) || i === 1200 ? REDACTED_LINE : line
+      )
+    );
+  });
+
+  it("reads a Word document and a PDF's text by line", async () => {
     const ctx = toolContext(
       [
         uploadRef(
           DOC,
-          "big.log",
-          "text/plain",
-          new TextEncoder().encode("a".repeat(100_010))
+          "brief.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          await docxBytes(["One", "Two", "Three"])
         ),
+        uploadRef(PDF, "a.pdf", "application/pdf", pdfBytes(["One", "Two"])),
+      ],
+      false
+    );
+    const word = await part(ctx, DOC, { start: 3 });
+    expect(word.text).toBe("# brief.docx\n\nTwo\n\nThree\n\n[end of file]");
+    const pdf = await part(ctx, PDF, { start: 2 });
+    expect(pdf.text).toBe("# a.pdf\n\nTwo\n[end of file]");
+  });
+
+  it("cuts and marks a single row longer than a part, and goes on after it", async () => {
+    // 5 cells, since a cell holds at most 32,767 characters.
+    const long = Array(5).fill("y".repeat(30_000));
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", {
+          Login: [["first"], long, ["last"]],
+        }),
       ],
       true
     );
-    const result = await executeTool("read_upload", { file_id: DOC }, ctx);
-    expect(result.meta).toEqual({ fileIds: [DOC], truncated: true });
-    expect(JSON.stringify(toolModelOutput("read_upload", result))).toContain(
-      "[truncated: the file's text exceeds 100000 characters]"
+    const texts = await readAll(ctx, BOOK);
+    expect(texts.length).toBe(3);
+    expect(rowNumbers(texts)).toEqual([1, 2, 3]);
+    expect(texts[1]).toContain(
+      "\n[The rest of row 2 is not shown: it is too long for one part. Ask for fewer columns to see more of it.]\n"
+    );
+    expect(texts[1]?.length).toBeGreaterThan(PART - 5000);
+    const cut = await part(ctx, BOOK, { sheet: "Login", start: 2 });
+    expect(cut.meta.truncated).toBe(true);
+  });
+
+  it.each([
+    ["an emoji", "😀".repeat(80_000)],
+    ["an emoji, one character on", `a${"😀".repeat(80_000)}`],
+  ])("never cuts a line inside %s", async (_, line) => {
+    const ctx = toolContext([textRef(DOC, "a.txt", `${line}\nend`)], true);
+    const [first = "", second] = await readAll(ctx, DOC);
+    expect(first.isWellFormed()).toBe(true);
+    expect(first).toContain("\n[The rest of line 1 is not shown");
+    expect(second).toBe("# a.txt\n\nend\n[end of file]");
+  });
+
+  it("does not make a credential out of a value by cutting it", async () => {
+    // Every line holds `password: true`, which is none; `tru` would be one.
+    for (let shift = 0; shift < 16; shift++) {
+      const line = `${"z".repeat(shift)}${"password: true ".repeat(8000)}`;
+      const ctx = toolContext([textRef(DOC, "a.txt", line)], true);
+      const { text } = await part(ctx, DOC);
+      expect(text).toContain("password: true password: true");
+      expect(text).toContain("[The rest of line 1 is not shown");
+    }
+  });
+
+  it("refuses an unknown sheet, naming the sheets, and a start past the end, naming the last row", async () => {
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", {
+          Login: testCases(12, 5),
+          Report: testCases(3, 5),
+        }),
+        textRef(DOC, "a.txt", "one\ntwo\n"),
+      ],
+      true
+    );
+    expect(await refusal(ctx, BOOK, { sheet: "Logon" })).toContain(
+      'Sheets: "Login" (12 rows), "Report" (3 rows)'
+    );
+    expect(await refusal(ctx, BOOK, { sheet: "Report", start: 4 })).toContain(
+      'the last row of sheet "Report" is 3'
+    );
+    expect(await refusal(ctx, BOOK, { start: 13 })).toContain(
+      'the last row of sheet "Login" is 12'
+    );
+    expect(await refusal(ctx, DOC, { start: 3 })).toContain(
+      "the last line of a.txt is 2"
+    );
+    for (const start of [0, -1, 1.5]) {
+      expect(await refusal(ctx, DOC, { start })).toContain(
+        "a whole number from 1"
+      );
+    }
+  });
+
+  it("refuses columns or a sheet for a file that is not a workbook", async () => {
+    const ctx = toolContext([textRef(DOC, "a.txt", "one")], true);
+    for (const input of [{ sheet: "Login" }, { columns: ["A"] }]) {
+      expect(await refusal(ctx, DOC, input)).toContain(
+        "for workbooks (.xlsx) only"
+      );
+    }
+  });
+
+  it("stops at 400,000 characters per answer, says what was not read and suggests columns", async () => {
+    const ctx = toolContext(
+      [await bookRef(BOOK, "cases.xlsx", { Login: testCases(1200, 500) })],
+      true
+    );
+    let next: Input | null = {};
+    let error = "";
+    const texts: string[] = [];
+    while (next && !error) {
+      const result = await executeTool(
+        "read_upload",
+        { file_id: BOOK, ...next },
+        ctx
+      );
+      if (result.ok) {
+        const { text } = result.data as { text: string };
+        texts.push(text);
+        next = nextOf(text);
+      } else error = result.error;
+    }
+    expect(texts.join("").length).toBe(ctx.reading.spent);
+    expect(ctx.reading.spent).toBeLessThanOrEqual(BUDGET);
+    expect(ctx.reading.spent).toBeGreaterThan(BUDGET - 5000);
+    expect(rowNumbers(texts)).toEqual(upTo((next?.start ?? 0) - 1));
+    expect(error).toContain("400,000 characters");
+    expect(error).toContain(
+      `Not read: cases.xlsx, sheet "Login" from row ${next?.start}.`
+    );
+    expect(error).toContain("with columns");
+  });
+
+  it("shortens a part to what is left of the budget", async () => {
+    const ctx = toolContext(
+      [await bookRef(BOOK, "cases.xlsx", { Login: testCases(100, 500) })],
+      true
+    );
+    ctx.reading.spent = BUDGET - 10_000;
+    const { text } = await part(ctx, BOOK);
+    expect(text.length).toBeLessThanOrEqual(10_000);
+    expect(nextOf(text)?.start).toBeGreaterThan(10);
+    ctx.reading.spent = BUDGET;
+    expect(await refusal(ctx, BOOK, { sheet: "Login", start: 7 })).toContain(
+      'sheet "Login" from row 7'
+    );
+  });
+
+  it("holds the budget when two parts are read at once", async () => {
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "acme.xlsx", { Login: testCases(400, 500) }),
+        await bookRef(BOOK2, "beta.xlsx", { Login: testCases(400, 500) }),
+      ],
+      true
+    );
+    ctx.reading.spent = BUDGET - 120_000;
+    const results = await Promise.all(
+      [BOOK, BOOK2, BOOK, BOOK2].map((id) =>
+        executeTool("read_upload", { file_id: id }, ctx)
+      )
+    );
+    const given = results.flatMap((result) =>
+      result.ok ? [(result.data as { text: string }).text.length] : []
+    );
+    expect(given.length).toBeGreaterThan(1);
+    expect(given.length).toBeLessThan(4);
+    const sum = given.reduce((a, b) => a + b, 0);
+    expect(sum).toBeLessThanOrEqual(120_000);
+    expect(ctx.reading.spent).toBe(BUDGET - 120_000 + sum);
+  });
+
+  it("ignores the three inputs for images and native PDFs, which spend nothing", async () => {
+    const ctx = toolContext(
+      [
+        uploadRef(IMG, "shot.png", "image/png", pngBytes()),
+        uploadRef(PDF, "report.pdf", "application/pdf", pdfBytes("Acme")),
+      ],
+      true
+    );
+    ctx.reading.spent = BUDGET;
+    for (const [id, kind] of [
+      [IMG, "image"],
+      [PDF, "document"],
+    ] as const) {
+      const result = await executeTool(
+        "read_upload",
+        { file_id: id, sheet: "Login", start: 0, columns: ["1"] },
+        ctx
+      );
+      expect(result).toMatchObject({ ok: true, data: { kind } });
+    }
+    expect(ctx.reading.spent).toBe(BUDGET);
+  });
+
+  it("reads a workbook once per turn, however many parts", async () => {
+    const ctx = toolContext(
+      [await bookRef(BOOK, "cases.xlsx", { Login: testCases(400, 500) })],
+      true
+    );
+    expect((await readAll(ctx, BOOK)).length).toBeGreaterThan(2);
+    expect(storage.getObjectBytes).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries again after a file could not be fetched", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ctx = toolContext([textRef(DOC, "a.txt", "one")], true);
+    storage.getObjectBytes.mockRejectedValueOnce(new Error("down"));
+    expect(await refusal(ctx, DOC)).toBe(
+      "the file could not be read from storage"
+    );
+    expect((await part(ctx, DOC)).text).toContain("one");
+    error.mockRestore();
+  });
+
+  it("hides a credential in the name of a sheet or the file", async () => {
+    const book = async (names: string[]) => {
+      const workbook = new ExcelJS.Workbook();
+      for (const [i, name] of names.entries()) {
+        const sheet = workbook.addWorksheet(`S${i + 1}`);
+        sheet.addRow([`row of ${i + 1}`]);
+        // Past the setter, which refuses some of them.
+        (sheet as unknown as { _name: string })._name = name;
+      }
+      return new Uint8Array(await workbook.xlsx.writeBuffer());
+    };
+    const ctx = toolContext(
+      [
+        uploadRef(
+          BOOK,
+          "-----BEGIN PRIVATE KEY-----.xlsx",
+          XLSX,
+          await book([
+            "password=Test123!",
+            "token=",
+            "-----BEGIN PRIVATE KEY-----",
+            "two\u2028lines",
+            "Login",
+          ])
+        ),
+        // exceljs opens no workbook with a colon in a sheet's name.
+        uploadRef(BOOK2, "b.xlsx", XLSX, await book(["password: Test123!"])),
+      ],
+      true
+    );
+    const { text } = await part(ctx, BOOK);
+    expect(text).toContain(
+      `# ${REDACTED_LINE}\nSheets: "[sheet 1]" (1 row), "[sheet 2]" (1 row), "[sheet 3]" (1 row), "[sheet 4]" (1 row), "Login" (1 row)\n`
+    );
+    expect(text).toContain("## Sheet: Login\n1: row of 5\n[end of file]");
+    const one = await part(ctx, BOOK, { sheet: "[sheet 1]" });
+    expect(one.text).toContain("\n1: row of 1\n");
+    const error = await refusal(ctx, BOOK, { sheet: "none" });
+    expect(error).not.toContain("Test123");
+    expect(redactSecretLines(error).redacted).toBe(0);
+    expect(await refusal(ctx, BOOK2)).toBe(
+      "the file b.xlsx could not be read as xlsx"
+    );
+  });
+
+  it("names hidden rows as ranges, only those of the part, and bounds the line", async () => {
+    const secret = ["password: Test123!"];
+    const rows = upTo(300).map((n) =>
+      n === 12 || (n >= 40 && n <= 212) ? secret : ["ok"]
+    );
+    // Every second row: no two of them make a range.
+    const spread = upTo(3000).map((n) => (n % 2 ? secret : ["ok"]));
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", { Login: rows, Report: [secret] }),
+        await bookRef(BOOK2, "beta.xlsx", { Login: spread }),
+      ],
+      true
+    );
+    expect((await part(ctx, BOOK)).text).toContain(
+      "\n[Rows with something hidden: Login 12, 40-212; Report 1. They exist; they are not missing.]\n"
+    );
+    expect(
+      (await part(ctx, BOOK, { sheet: "Login", start: 200 })).text
+    ).toContain("[Rows with something hidden: Login 200-212. ");
+    const { text } = await part(ctx, BOOK2);
+    const line = text.split("\n").at(-2) ?? "";
+    expect(line.length).toBeLessThan(1200);
+    const named = [...line.matchAll(/\d+(?=,|\.)/g)].length;
+    const more = Number(/and (\d+) more rows\./.exec(line)?.[1]);
+    expect(more).toBeGreaterThan(1000);
+    expect(named + more).toBe(1500);
+  });
+
+  it("says that the rest cannot be read past 5,000,000 characters", async () => {
+    const line = "w".repeat(1000);
+    const ctx = toolContext(
+      [
+        textRef(DOC, "big.log", `${line}\n`.repeat(5100)),
+        await bookRef(BOOK, "big.xlsx", {
+          First: [["one"]],
+          Big: upTo(180).map(() => Array(30).fill("w".repeat(1000))),
+          Last: [["three"]],
+        }),
+      ],
+      true
+    );
+    const text = await part(ctx, DOC, { start: 4990 });
+    const lastLine = Number(
+      /\n\[The file cannot be read past line (\d+): it is longer than 5,000,000 characters/.exec(
+        text.text
+      )?.[1]
+    );
+    expect(lastLine).toBe(4995);
+    expect(text.text).not.toContain("[end of file]");
+    expect(text.meta.truncated).toBe(true);
+    // Only whole lines: the last one the bound cut is left out.
+    expect(text.text.split("\n").at(-2)).toBe(line);
+    expect(await refusal(ctx, DOC, { start: 5000 })).toContain(
+      "cannot be read past line 4995"
+    );
+
+    const past = /The file cannot be read past row 166 of sheet "Big"/;
+    const book = await part(ctx, BOOK, { sheet: "Big", start: 166 });
+    expect(book.text.split("\n").at(-1)).toMatch(past);
+    expect(await refusal(ctx, BOOK, { sheet: "Big", start: 170 })).toMatch(
+      past
+    );
+    expect(await refusal(ctx, BOOK, { sheet: "Last" })).toContain(
+      'cannot be read from the start of sheet "Last"'
     );
   });
 });

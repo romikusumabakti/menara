@@ -17,6 +17,7 @@ import {
   listIssuesTool,
   resolveDateBound,
 } from "@/lib/assistant/tools/issues";
+import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer, ProjectEntry } from "@/lib/assistant/viewer";
 import type { EnvironmentListItem } from "@/lib/db/schema";
 import { APP_TIMEZONE } from "@/lib/timezone";
@@ -377,6 +378,7 @@ describe("list_issues", () => {
       attachments: [],
       uploads: [],
       nativeFiles: true,
+      reading: createUploadReading(),
       snapshotsFor: async () => ({ error: "unknown_project" }) as const,
       sourcesFor: async () => ({ error: "unknown_project" }) as const,
       versionsFor: () => ({ error: "unknown_project" }) as const,

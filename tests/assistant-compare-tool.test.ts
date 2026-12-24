@@ -5,6 +5,7 @@ import {
   SnapshotUnavailableError,
 } from "@/lib/assistant/snapshot";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import { createUploadReading } from "@/lib/assistant/upload-reader";
 import {
   MAX_VERSIONS,
   projectVersions,
@@ -143,6 +144,7 @@ function setup(
     attachments: [],
     uploads: [],
     nativeFiles: false,
+    reading: createUploadReading(),
     data: createDataTurn(viewer, { projects: async () => [], cores: {} }),
   };
   const pinned = {

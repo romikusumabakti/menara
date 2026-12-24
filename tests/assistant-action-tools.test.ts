@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
+import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 
 // The Assistant's tools from the action registry (lib/assistant/
@@ -159,6 +160,7 @@ const ctxFor = (
     data: createDataTurn(viewer, { projects: async () => [], cores: {} }),
     uploads: [],
     nativeFiles: true,
+    reading: createUploadReading(),
     conversationId,
     snapshotsFor: async () => ({ error: "unknown_project" as const }),
     sourcesFor: async () => ({ error: "unknown_project" as const }),

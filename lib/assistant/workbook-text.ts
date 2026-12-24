@@ -10,6 +10,7 @@ import {
   redactSecretLines,
   URL_CREDENTIALS,
 } from "./secret-filter";
+import { MAX_EXTRACTED_CHARS } from "./upload-types";
 
 /**
  * A workbook as numbered rows. A credential hides its cell, so the row's
@@ -18,9 +19,6 @@ import {
  * key that goes over several rows. Rendered rows, joined in any selection, have
  * nothing left for `redactSecretLines` to hide.
  */
-
-/** Characters read from one workbook at most. */
-export const MAX_EXTRACTED_CHARS = 5_000_000;
 
 export type SheetText = {
   name: string;
@@ -102,7 +100,7 @@ export function renderRow(
 const numbered = (number: number, line: string) => `${number}: ${line}`;
 
 /** `A` is 0, `AB` is 27. */
-function columnIndex(letters: string): number {
+export function columnIndex(letters: string): number {
   let index = 0;
   for (const letter of letters.toUpperCase()) {
     index = index * 26 + letter.charCodeAt(0) - 64;

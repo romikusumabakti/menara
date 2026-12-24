@@ -8,6 +8,7 @@ import {
   DEPLOY_LOG_LINES,
   STATUS_PROBES_PER_TURN,
 } from "@/lib/assistant/tools/data";
+import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer, ProjectEntry } from "@/lib/assistant/viewer";
 import type { EnvironmentListItem } from "@/lib/db/schema";
 import type { EnvironmentHealth } from "@/lib/health/types";
@@ -149,6 +150,7 @@ function contextFor(
     attachments: [],
     uploads: [],
     nativeFiles: true,
+    reading: createUploadReading(),
     data,
   };
   return mode === "auto"

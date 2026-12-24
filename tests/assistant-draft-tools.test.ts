@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolContext } from "@/lib/assistant/tool-defs";
+import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 
 // propose_brd_draft / propose_jira_draft: the model writes the draft as the
@@ -36,6 +37,7 @@ const ctx = {
   attachments: [],
   uploads: [],
   nativeFiles: false,
+  reading: createUploadReading(),
   data: {} as ToolContext["data"],
   snapshotsFor: async () => [],
   sourcesFor: async () => [],

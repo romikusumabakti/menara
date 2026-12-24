@@ -91,6 +91,7 @@ import {
   type TurnContext,
 } from "./turn-store";
 import { publishTurnStream } from "./turn-stream";
+import { createUploadReading } from "./upload-reader";
 import { recordUsage, reportedUsage, spentTodayUsd } from "./usage";
 import {
   projectVersions,
@@ -1132,6 +1133,7 @@ async function runClaimedTurn(
     data,
     uploads: turn.uploads,
     nativeFiles: readsFilesNatively(runtime.provider),
+    reading: createUploadReading(),
     conversationId: turn.conversationId,
   };
   const toolContext: ToolContext =

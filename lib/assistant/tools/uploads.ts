@@ -1,13 +1,15 @@
 import { getObjectBytes } from "@/lib/storage";
 import type { ImageMediaType } from "../attachment-text";
-import type { UploadRef } from "../file-store";
-import { ExtractionLimitError, extractUploadText } from "../file-text";
-import { redactSecretLines } from "../secret-filter";
+import { ExtractionLimitError } from "../file-text";
+import type { ToolContext } from "../tool-defs";
 import {
-  kindOfMediaType,
-  MAX_UPLOAD_TEXT_CHARS,
-  uploadLimit,
-} from "../upload-types";
+  fileLabel,
+  type ReadableUpload,
+  readableUpload,
+  readPart,
+  UploadStorageError,
+} from "../upload-reader";
+import { kindOfMediaType, uploadLimit } from "../upload-types";
 import type { ToolMeta, ToolResult } from "./code";
 import type { AttachmentContent } from "./context";
 
@@ -15,8 +17,8 @@ import type { AttachmentContent } from "./context";
  * read_upload: one file uploaded with a question of this chat. Images and
  * PDFs go to a model that reads files natively as file parts; a model that
  * cannot (an OpenAI-compatible endpoint) gets a PDF's text and, for an
- * image, MODEL_NO_IMAGES. Other files are read as text, at most
- * MAX_UPLOAD_TEXT_CHARS, with lines holding credentials redacted.
+ * image, MODEL_NO_IMAGES. Other files are read as text in parts, without
+ * the credentials in them (upload-reader.ts).
  */
 
 /** The tool text an OpenAI-compatible model gets for an image. */
@@ -34,11 +36,19 @@ function base64(bytes: Uint8Array): string {
 }
 
 export async function readUploadTool(
-  uploads: readonly UploadRef[],
-  nativeFiles: boolean,
-  fileId: string
+  {
+    uploads,
+    nativeFiles,
+    reading,
+  }: Pick<ToolContext, "uploads" | "nativeFiles" | "reading">,
+  input: {
+    file_id: string;
+    sheet: string | null;
+    start: number | null;
+    columns: string[] | null;
+  }
 ): Promise<ToolResult<AttachmentContent>> {
-  const id = fileId.trim();
+  const id = input.file_id.trim();
   // Only the files of this chat's questions (loaded for the turn, the
   // chat owner's own): any other id is refused, existing or not.
   const file = uploads.find((u) => u.id === id);
@@ -54,63 +64,63 @@ export async function readUploadTool(
     return { ok: true, data: { kind: "text", text: MODEL_NO_IMAGES }, meta };
   }
 
-  let bytes: Uint8Array;
-  try {
-    bytes = await getObjectBytes(file.storageKey, uploadLimit(kind));
-  } catch (error) {
+  const load = () => getObjectBytes(file.storageKey, uploadLimit(kind));
+  const storageFailed = (error: unknown) => {
     console.error(`[assistant] could not read upload ${file.id}:`, error);
     return fail("the file could not be read from storage", meta);
-  }
+  };
 
-  if (kind === "image") {
+  if (kind === "image" || (kind === "pdf" && nativeFiles)) {
+    let bytes: Uint8Array;
+    try {
+      bytes = await load();
+    } catch (error) {
+      return storageFailed(error);
+    }
     return {
       ok: true,
-      data: {
-        kind: "image",
-        // Sniffed at upload (upload-types.ts): png, jpeg, gif or webp.
-        mediaType: file.mediaType as ImageMediaType,
-        base64: base64(bytes),
-      },
+      data:
+        kind === "image"
+          ? {
+              kind: "image",
+              // Sniffed at upload (upload-types.ts): png, jpeg, gif or webp.
+              mediaType: file.mediaType as ImageMediaType,
+              base64: base64(bytes),
+            }
+          : {
+              kind: "document",
+              mediaType: "application/pdf",
+              base64: base64(bytes),
+            },
       meta,
     };
   }
-  if (kind === "pdf" && nativeFiles) {
-    return {
-      ok: true,
-      data: {
-        kind: "document",
-        mediaType: "application/pdf",
-        base64: base64(bytes),
-      },
-      meta,
-    };
-  }
 
-  let extracted: { text: string; truncated: boolean };
+  const name = fileLabel(file.filename);
+  let upload: ReadableUpload;
   try {
-    extracted = await extractUploadText(bytes, kind);
+    upload = await readableUpload(reading, file, kind, load);
   } catch (error) {
+    if (error instanceof UploadStorageError) return storageFailed(error.cause);
     // A bound tripped (a PDF that does not finish in time, a ZIP that
     // inflates too far): a tool error the model words, not a failed turn.
     if (error instanceof ExtractionLimitError) {
       return fail(
-        `the file ${file.filename} is too large or too complex to read; ask the user for a smaller file or the part that matters`,
+        `the file ${name} is too large or too complex to read; ask the user for a smaller file or the part that matters`,
         meta
       );
     }
-    return fail(`the file ${file.filename} could not be read as ${kind}`, meta);
+    return fail(`the file ${name} could not be read as ${kind}`, meta);
   }
-  const { text, redacted } = redactSecretLines(extracted.text);
-  const note = extracted.truncated
-    ? `\n\n[truncated: the file's text exceeds ${MAX_UPLOAD_TEXT_CHARS} characters]`
-    : "";
+  const part = readPart(reading, name, upload, input);
+  if (!part.ok) return fail(part.error, meta);
   return {
     ok: true,
-    data: { kind: "text", text: `# ${file.filename}\n\n${text}${note}` },
+    data: { kind: "text", text: part.text },
     meta: {
       ...meta,
-      ...(extracted.truncated ? { truncated: true } : {}),
-      ...(redacted > 0 ? { withheld: redacted } : {}),
+      ...(part.truncated ? { truncated: true } : {}),
+      ...(part.hidden > 0 ? { withheld: part.hidden } : {}),
     },
   };
 }

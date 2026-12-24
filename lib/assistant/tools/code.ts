@@ -40,7 +40,7 @@ export type ToolMeta = {
   checked?: boolean;
   /** read_upload: the uploaded file read (audit). */
   fileIds?: string[];
-  /** read_upload: the file's text was cut at the limit. */
+  /** read_upload: more of what was asked for follows, or cannot be read. */
   truncated?: boolean;
   /** query_database: why it was refused (a gate reason or "notEnabled"). */
   reason?: string;

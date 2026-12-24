@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type {
   VersionInput,
   VersionLabel,
@@ -127,6 +128,7 @@ const ctx = {
   data: dataFor(viewer),
   uploads: [],
   nativeFiles: true,
+  reading: createUploadReading(),
   // Every Assistant turn belongs to a conversation (its tools need it).
   conversationId: "conversation-1",
 };
@@ -161,6 +163,7 @@ const autoCtx = {
   data: dataFor(viewer),
   uploads: [],
   nativeFiles: true,
+  reading: createUploadReading(),
   conversationId: "conversation-1",
   snapshotsFor,
   sourcesFor: async () => [],
@@ -375,8 +378,8 @@ describe("buildTools", () => {
 
   it("ranks the history and draft tools after the older ones in the strict budget", () => {
     // The code tools' nullable environment and branch use six of the budget's
-    // union parameters, so a few data tools no longer fit. No request is
-    // affected: the only provider with a budget is sent deferred tools, none
+    // union parameters and read_upload's inputs three, so some data tools no
+    // longer fit. No request is affected: the only provider with a budget is sent deferred tools, none
     // strict (defersTools).
     const nonStrict = (ctx: typeof adminCtx) =>
       Object.entries(buildTools(ctx, noRecord, { strictBudget: STRICT_BUDGET }))
@@ -394,6 +397,8 @@ describe("buildTools", () => {
       "propose_jira_draft",
     ];
     expect(nonStrict(adminCtx)).toEqual([
+      "get_service_logs",
+      "list_deploys",
       "list_builds",
       "list_issues",
       "list_people",
@@ -403,6 +408,8 @@ describe("buildTools", () => {
     ]);
     const qa = viewerAs("qa");
     expect(nonStrict({ ...adminCtx, viewer: qa, data: dataFor(qa) })).toEqual([
+      "get_service_logs",
+      "list_deploys",
       "list_builds",
       "list_issues",
       "list_people",
@@ -533,6 +540,11 @@ describe("buildTools", () => {
       pinned: pick(pinned, FOUND_TOOLS),
       auto: pick(auto, FOUND_TOOLS),
     }).toMatchSnapshot();
+  });
+
+  it("sends read_upload with its part inputs, all nullable but the file", async () => {
+    const wire = await wireOf(buildTools(ctx, noRecord));
+    expect(pick(wire, ["read_upload"])).toMatchSnapshot();
   });
 
   it("states the 15 MiB PDF cap of read_attachment", () => {

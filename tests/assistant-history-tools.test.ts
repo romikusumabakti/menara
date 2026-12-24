@@ -4,6 +4,7 @@ import {
   redactSecretLines,
 } from "@/lib/assistant/secret-filter";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { ProjectVersions } from "@/lib/assistant/versions";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 import { CiProviderError } from "@/lib/ci/types";
@@ -92,6 +93,7 @@ const shared = {
   attachments: [],
   uploads: [],
   nativeFiles: false,
+  reading: createUploadReading(),
   data: createDataTurn(viewer, { projects: async () => [], cores: {} }),
 };
 /** Every version named reads `sources`, as environment "uat" would. */

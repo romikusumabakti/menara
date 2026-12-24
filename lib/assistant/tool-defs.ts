@@ -72,7 +72,11 @@ import {
 } from "./tools/issues";
 import type { ProjectRef } from "./tools/links";
 import { readUploadTool } from "./tools/uploads";
-import { MAX_UPLOAD_TEXT_CHARS } from "./upload-types";
+import type { UploadReading } from "./upload-reader";
+import {
+  MAX_READ_CHARS_PER_ANSWER,
+  MAX_UPLOAD_TEXT_CHARS,
+} from "./upload-types";
 import {
   componentUnavailable,
   namesVersion,
@@ -363,9 +367,21 @@ const AUTO_DEFINITIONS = {
  */
 const UPLOAD_DEFINITIONS = {
   read_upload: {
-    description: `Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, spreadsheets (CSV text per sheet) and text files as text of at most ${MAX_UPLOAD_TEXT_CHARS} characters, marked when truncated.`,
+    description: `Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most ${MAX_UPLOAD_TEXT_CHARS} characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. A part ends with [next: …] when more follows: call again with that sheet and start, and the same columns, until [end of file]. With a sheet given, the reading ends at [end of sheet …]: go on with the next sheet of the list. At most ${MAX_READ_CHARS_PER_ANSWER} characters of all files per answer: ask for only the columns you need of a long workbook.`,
     inputSchema: z.strictObject({
       file_id: str("The file_id listed with the question's uploaded files."),
+      sheet: nullable(
+        z.string(),
+        "Workbooks: read only the sheet with this name. Null for all sheets from the first, and for other files."
+      ),
+      start: nullable(
+        z.number(),
+        "The row (workbook) or line (other text) to read from, as given by [next: …]. In a workbook a row of the sheet, or of the first sheet when sheet is null. Null for the beginning."
+      ),
+      columns: nullable(
+        z.array(z.string()),
+        'Workbooks: the letters of the columns to read, e.g. ["A", "C"], at most 100. Null for all columns, and for other files.'
+      ),
     }),
   },
 } as const;
@@ -770,7 +786,13 @@ const INPUTS = {
   // strict model-facing schema.
   propose_brd_draft: brdDraftSchema,
   propose_jira_draft: jiraDraftSchema,
-  read_upload: z.strictObject({ file_id: z.string() }),
+  // Checked by the tool: images and native PDFs ignore all but the file_id.
+  read_upload: z.strictObject({
+    file_id: z.string(),
+    sheet: z.string().nullish(),
+    start: z.number().nullish(),
+    columns: z.array(z.string()).nullish(),
+  }),
 } as const;
 
 /** The automatic context's inputs: the code tools also name the project. */
@@ -811,6 +833,8 @@ type BaseToolContext = {
   uploads: UploadRef[];
   /** The model reads images and PDFs as file parts (providers.ts). */
   nativeFiles: boolean;
+  /** What read_upload gave the model in this turn, and the files' text. */
+  reading: UploadReading;
   /** The chat the turn belongs to; unset outside a chat (MCP). */
   conversationId?: string;
 };
@@ -1235,7 +1259,12 @@ async function run(
       return proposeDraftTool(ctx, "jira", data as Record<string, unknown>);
     case "read_upload": {
       const i = data as z.infer<typeof INPUTS.read_upload>;
-      return readUploadTool(ctx.uploads, ctx.nativeFiles, i.file_id);
+      return readUploadTool(ctx, {
+        file_id: i.file_id,
+        sheet: i.sheet ?? null,
+        start: i.start ?? null,
+        columns: i.columns ?? null,
+      });
     }
   }
   return { ok: false, error: `unknown tool: ${name}`, meta: {} };

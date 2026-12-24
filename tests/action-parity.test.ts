@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
+import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 import type { McpCaller } from "@/lib/mcp/gate";
 import {
@@ -230,6 +231,7 @@ function assistantActionIds(orgRole: OrgRole): Set<string> {
     data: createDataTurn(viewer, { projects: async () => [], cores: {} }),
     uploads: [],
     nativeFiles: true,
+    reading: createUploadReading(),
     conversationId: "01900000-0000-7000-8000-00000000c001",
   };
   const auto = buildTools(

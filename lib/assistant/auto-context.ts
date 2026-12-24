@@ -11,6 +11,7 @@ import {
 import type { ListedProject, ToolContext } from "./tool-defs";
 import { createDataTurn } from "./tools/data";
 import { projectRef } from "./tools/links";
+import { createUploadReading } from "./upload-reader";
 import {
   memoised,
   type ProjectVersions,
@@ -165,6 +166,7 @@ export async function createAutoToolContext(
     attachments: [],
     uploads: [],
     nativeFiles: false,
+    reading: createUploadReading(),
     data: createDataTurn(viewer, {
       projects: async () => projects,
       timeZone: opts.timeZone,

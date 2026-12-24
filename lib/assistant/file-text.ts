@@ -127,7 +127,8 @@ export async function docxToText(bytes: Uint8Array): Promise<string> {
   return value;
 }
 
-async function requireZipBounds(bytes: Uint8Array): Promise<void> {
+/** Throws ExtractionLimitError for a ZIP outside zip-bounds.ts. */
+export async function requireZipBounds(bytes: Uint8Array): Promise<void> {
   if (!(await zipWithinBounds(bytes))) throw new ExtractionLimitError("zip");
 }
 

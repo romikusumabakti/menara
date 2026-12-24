@@ -68,6 +68,12 @@ describe("buildSystemPrompt", () => {
     expect(text).not.toContain("Never request any other attachment");
   });
 
+  it("asks to read an upload to its end before calling something missing", () => {
+    expect(buildSystemPrompt(ctx())).toContain(
+      "Before you say that something is missing from an uploaded file, read it until [end of file], or say which part you did not read. A row with something hidden is not missing."
+    );
+  });
+
   it("tells the model not to quote tool fields or raw JSON", () => {
     const text = buildSystemPrompt(ctx());
     expect(text).toContain("Never quote tool field names");

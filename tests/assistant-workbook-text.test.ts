@@ -5,8 +5,8 @@ import {
   REDACTED_LINE,
   redactSecretLines,
 } from "@/lib/assistant/secret-filter";
+import { MAX_EXTRACTED_CHARS } from "@/lib/assistant/upload-types";
 import {
-  MAX_EXTRACTED_CHARS,
   renderRow,
   type SheetText,
   workbookSheets,

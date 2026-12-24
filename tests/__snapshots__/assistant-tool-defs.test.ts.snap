@@ -134,6 +134,59 @@ exports[`buildTools > sends compare_code and its schema in both contexts 1`] = `
 }
 `;
 
+exports[`buildTools > sends read_upload with its part inputs, all nullable but the file 1`] = `
+{
+  "read_upload": {
+    "description": "Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most 100000 characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. A part ends with [next: …] when more follows: call again with that sheet and start, and the same columns, until [end of file]. With a sheet given, the reading ends at [end of sheet …]: go on with the next sheet of the list. At most 400000 characters of all files per answer: ask for only the columns you need of a long workbook.",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "Workbooks: the letters of the columns to read, e.g. ["A", "C"], at most 100. Null for all columns, and for other files.",
+        },
+        "file_id": {
+          "description": "The file_id listed with the question's uploaded files.",
+          "type": "string",
+        },
+        "sheet": {
+          "description": "Workbooks: read only the sheet with this name. Null for all sheets from the first, and for other files.",
+          "type": [
+            "string",
+            "null",
+          ],
+        },
+        "start": {
+          "description": "The row (workbook) or line (other text) to read from, as given by [next: …]. In a workbook a row of the sheet, or of the first sheet when sheet is null. Null for the beginning.",
+          "type": [
+            "number",
+            "null",
+          ],
+        },
+      },
+      "required": [
+        "file_id",
+        "sheet",
+        "start",
+        "columns",
+      ],
+      "type": "object",
+    },
+  },
+}
+`;
+
 exports[`buildTools > sends the Stage 2 tool set and schemas in a pinned context 1`] = `
 {
   "get_issue": {

@@ -17,8 +17,14 @@ export const UPLOAD_LIMITS = {
   other: 20 * MiB,
 } as const;
 
-/** The most characters of a file's text the model reads (read_upload). */
+/** The most characters of a file's text in one part (read_upload). */
 export const MAX_UPLOAD_TEXT_CHARS = 100_000;
+
+/** The most characters of all files read_upload gives for one answer. */
+export const MAX_READ_CHARS_PER_ANSWER = 400_000;
+
+/** The most characters extracted from one file, for reading it in parts. */
+export const MAX_EXTRACTED_CHARS = 5_000_000;
 
 /** The largest file of any kind; the upload route's body limit is above it. */
 export const MAX_UPLOAD_BYTES = UPLOAD_LIMITS.other;

@@ -368,6 +368,31 @@ describe("redactSecretLines", () => {
     });
   });
 
+  it("hides the rest of a key whose BEGIN is cut off, and nothing above", () => {
+    const text = ["Build log:", ...body, "-----END RSA PRIVATE KEY-----", "ok"];
+    expect(redactSecretLines(text.join("\n"))).toEqual({
+      text: `Build log:\n${REDACTED_LINE}\nok`,
+      redacted: 1,
+    });
+  });
+
+  it.each([
+    "\u001b[1mDB_PASSWORD\u001b[0m=hunter2hunter",
+    '\u001b[34;1m"password"\u001b[0m: \u001b[32m"hunter2hunter"\u001b[0m',
+    `ghp_${"a".repeat(18)}\u001b[0m${"a".repeat(18)}`,
+    "\u001b]0;build\u0007password\u001b[0m: hunter2hunter",
+    "password:\rhunter2hunter",
+  ])("reads through terminal codes: %j", (line) => {
+    expect(redactSecretLines(`a\n${line}\nb`).text).toBe(
+      `a\n${REDACTED_LINE}\nb`
+    );
+  });
+
+  it("keeps terminal codes on the lines it shows", () => {
+    const text = "\u001b[32mBUILD SUCCESSFUL\u001b[0m in 12s\r\nok";
+    expect(redactSecretLines(text)).toEqual({ text, redacted: 0 });
+  });
+
   it("replaces a whole OpenSSH block with one marker", () => {
     const text = [
       "-----BEGIN OPENSSH PRIVATE KEY-----",

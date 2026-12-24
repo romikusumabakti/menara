@@ -520,6 +520,7 @@ const jiraActions = [
   issueAreaAction({
     id: "jira.get",
     mcpName: "get_jira_link",
+    outputFilter: { secretLines: ["lastSyncError"] },
     mcpTitle: "Get Jira link",
     description:
       "A project's Jira link, for org integration admins (as the project settings show it): the Jira site's name, the Jira project key, the JQL filter, whether sync and push are on, the last sweep's time and outcome, and the status map (Jira status to Menara status). null when the project is not linked.",

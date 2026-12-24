@@ -9,6 +9,7 @@ import type {
   ActionEnvironment,
   ActionPermission,
   ActionRisk,
+  AgentOutputFilter,
   EnvironmentKind,
   PerInputPermission,
   TargetEnvironment,
@@ -254,6 +255,7 @@ type SetupSpec<I extends z.ZodType, O> = {
   projectOf?: (input: z.infer<I>) => { projectId: string };
   writeOnlyInputs?: readonly string[];
   idempotent?: boolean;
+  outputFilter?: AgentOutputFilter;
   params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
   /** The approval's target (ActionDefinition.summaryTarget). */
   summaryTarget?: (input: z.infer<I>) => Promise<string | null>;
@@ -282,6 +284,7 @@ function setupAction<I extends z.ZodType, O>(
     mcpName: spec.mcpName,
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
+    ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
     ...(spec.writeOnlyInputs && { writeOnlyInputs: spec.writeOnlyInputs }),
     ...(reach && {
       environmentOf: (input: In, scope: AccessScope) =>
@@ -386,6 +389,7 @@ const NEW_ENVIRONMENT_INPUT =
 
 const getProvisioning = setupAction({
   id: "provisioning.get",
+  outputFilter: { secretLines: ["lastError"] },
   mcpName: "get_provisioning",
   mcpTitle: "Get an environment's provisioning",
   description:

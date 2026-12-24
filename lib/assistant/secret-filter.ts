@@ -284,18 +284,42 @@ export const REDACTED_LINE = "[disembunyikan: berisi kredensial]";
 const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
 
+/** Terminal colors and other control sequences, which split a name or token. */
+const ESC = "\\u001b";
+const TERMINAL_CODES = new RegExp(
+  `${ESC}(?:\\[[0-?]*[ -/]*[@-~]|\\][^\\u0007${ESC}]*(?:\\u0007|${ESC}\\\\)?|[@-Z\\\\^_])`,
+  "g"
+);
+const withoutCodes = (line: string) =>
+  line.replace(TERMINAL_CODES, "").replaceAll("\r", "");
+
 /**
  * The runs of lines `redactSecretLines` hides, first and last included: a
  * line with a literal secret (config rules), or a private key (PEM or
  * OpenSSH) from its BEGIN line through its END line, or through the end of
- * the text when END is missing.
+ * the text when END is missing. An END without its BEGIN (the last lines of a
+ * log) hides the base64 lines right above it. A line is read as it is and
+ * without its terminal codes.
  */
-function* secretRuns(lines: string[]): Generator<[number, number]> {
+function* secretRuns(raw: string[]): Generator<[number, number]> {
+  const lines = raw.map(withoutCodes);
+  /** The first line that is in no run yet. */
+  let floor = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
     const begin = line.search(PRIVATE_KEY_BEGIN);
     if (begin < 0) {
-      if (containsSecret(line, "config")) yield [i, i];
+      const ends = PRIVATE_KEY_END.test(line);
+      const text = raw[i] ?? "";
+      const hit =
+        ends ||
+        containsSecret(line, "config") ||
+        (text !== line && containsSecret(text, "config"));
+      if (!hit) continue;
+      let from = i;
+      while (ends && from > floor && isKeyBody(lines[from - 1] ?? "")) from--;
+      yield [from, i];
+      floor = i + 1;
       continue;
     }
     const first = i;
@@ -305,6 +329,7 @@ function* secretRuns(lines: string[]): Generator<[number, number]> {
       while (i < lines.length && !PRIVATE_KEY_END.test(lines[i] ?? "")) i++;
     }
     yield [first, Math.min(i, lines.length - 1)];
+    floor = i + 1;
   }
 }
 
@@ -398,7 +423,7 @@ const BLOCK_END = /-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/;
 /** A line of base64 alone, also as one literal of a concatenation. */
 const isKeyBody = (line: string) =>
   line.length < 2000 &&
-  /^\s*["']?[A-Za-z0-9+/=]+(?:\\[nr])*["'+,;\s]*$/.test(line);
+  /^\s*["']?(?=([A-Za-z0-9+/=]+))\1(?:\\[nr])*["'+,;\s]*$/.test(line);
 
 /**
  * Private key blocks, line by line: from BEGIN through END, or through the

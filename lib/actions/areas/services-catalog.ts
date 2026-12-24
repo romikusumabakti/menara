@@ -8,11 +8,13 @@ import type {
   ActionContext,
   ActionPermission,
   ActionRisk,
+  AgentOutputFilter,
   EnvironmentKind,
   PerInputPermission,
   TargetEnvironment,
 } from "@/lib/actions/types";
 import { componentTargetBranches, environmentsBuiltFrom } from "@/lib/apps";
+import { serviceLogTail } from "@/lib/assistant/tools/data";
 import { buildSpecSchema } from "@/lib/ci/build-spec";
 import { registerServicesSchema } from "@/lib/ci/registration";
 import { branchSchema, componentKeySchema } from "@/lib/deploy/validation";
@@ -36,6 +38,7 @@ import {
   getComponentPipelineLogFor,
   listComponentPipelinesFor,
   restartComponentPipelineFor,
+  UI_LOG_LINES,
 } from "@/server/services/ci-pipelines";
 import { definedParams, strictestKind, writeViaOf } from "./shared";
 
@@ -124,6 +127,7 @@ type CatalogSpec<I extends z.ZodType, O> = {
   strong: boolean | ((input: z.infer<I>) => boolean);
   risk: ActionRisk;
   idempotent?: boolean;
+  outputFilter?: AgentOutputFilter;
   projectOf?: (
     input: z.infer<I>,
     scope: AccessScope
@@ -150,6 +154,7 @@ function catalogAction<I extends z.ZodType, O>(
     mcpName: spec.mcpName,
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
+    ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
     // A project read names no project: any visible one will do.
     projectOf: spec.projectOf ?? (async () => null),
     summary: (input: In) => ({
@@ -268,9 +273,23 @@ const pipelineRunPermission = {
 const viaIntegrationManager = (input: { asIntegrationManager?: boolean }) =>
   input.asIntegrationManager === true;
 
+/** What people and commands wrote into a pipeline. */
+const PIPELINE_TEXT: AgentOutputFilter = {
+  secretLines: [
+    "message",
+    "errorMessage",
+    "error",
+    "name",
+    "currentStep",
+    "url",
+  ],
+  pii: ["message", "errorMessage", "error", "author"],
+};
+
 const pipelines = catalogAction({
   id: "builds.pipelines",
   area: "deploys",
+  outputFilter: PIPELINE_TEXT,
   mcpName: "list_build_pipelines",
   mcpTitle: "List a branch's CI pipelines",
   description:
@@ -291,6 +310,7 @@ const pipelines = catalogAction({
 const pipeline = catalogAction({
   id: "builds.pipeline",
   area: "deploys",
+  outputFilter: PIPELINE_TEXT,
   mcpName: "get_build_pipeline",
   mcpTitle: "Get a CI pipeline",
   description:
@@ -319,7 +339,7 @@ const stepLog = catalogAction({
   area: "deploys",
   mcpName: "get_build_step_log",
   mcpTitle: "Get a CI step's log",
-  description: `The last ${AGENT_LOG_LINES} lines of a step's log of a CI pipeline (a tail: truncated says whether lines were cut off at the start). Needs deploy:view in a project with a deploy target of the service on that branch, or integration:manage with asIntegrationManager (any branch; reads under a strong-read grant).`,
+  description: `The last ${AGENT_LOG_LINES} lines of a step's log of a CI pipeline (a tail: truncated says whether lines were cut off at the start), with credential lines and personal data hidden. Needs deploy:view in a project with a deploy target of the service on that branch, or integration:manage with asIntegrationManager (any branch; reads under a strong-read grant).`,
   input: z.object({
     componentKey,
     branch,
@@ -330,16 +350,23 @@ const stepLog = catalogAction({
   permission: pipelineReadPermission,
   strong: viaIntegrationManager,
   risk: "read",
-  run: async (scope, input, ctx) =>
-    getComponentPipelineLogFor(
+  run: async (scope, input, ctx) => {
+    const step = await getComponentPipelineLogFor(
       scope,
       input.componentKey,
       input.branch,
       input.number,
       input.stepId,
-      AGENT_LOG_LINES,
+      UI_LOG_LINES,
       writeViaOf(ctx)
-    ),
+    );
+    // Filtered before the cut to an agent's lines, like a service's log.
+    const tail = serviceLogTail(step.lines.join("\n"), AGENT_LOG_LINES);
+    return {
+      lines: tail.log === "" ? [] : tail.log.split("\n"),
+      truncated: step.truncated || tail.truncated,
+    };
+  },
 });
 
 // --- writes ------------------------------------------------------------------------

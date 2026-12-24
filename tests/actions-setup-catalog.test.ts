@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
+import { REDACTED_LINE } from "@/lib/assistant/secret-filter";
 import type { OrgRole, ProjectRole } from "@/lib/permissions";
 
 // Provisioning, the setup wizard and the service catalog for agents (batch
@@ -1291,7 +1292,10 @@ describe("CI pipelines of a branch", () => {
 
   it("caps a step log at 300 lines for an agent", async () => {
     provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
-    provider.getStepLog.mockResolvedValue({ lines: ["boom"], truncated: true });
+    provider.getStepLog.mockResolvedValue({
+      lines: Array.from({ length: 301 }, (_, i) => `line ${i}`),
+      truncated: false,
+    });
     const result = await run(engineer, "builds.stepLog", {
       ...input,
       number: 8,
@@ -1299,9 +1303,106 @@ describe("CI pipelines of a branch", () => {
     });
     expect(result).toEqual({
       status: "ok",
-      output: { lines: ["boom"], truncated: true },
+      output: {
+        lines: Array.from({ length: 300 }, (_, i) => `line ${i + 1}`),
+        truncated: true,
+      },
     });
-    expect(provider.getStepLog).toHaveBeenCalledWith("7", 8, 9, 300);
+    // The whole log is read, to be filtered before it is cut.
+    expect(provider.getStepLog).toHaveBeenCalledWith("7", 8, 9, 5000);
+  });
+
+  it("hides credentials and personal data in a step log", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
+    provider.getStepLog.mockResolvedValue({
+      lines: [
+        // The cut of the log can fall inside a key.
+        "c2VjcmV0LWtleS1ib2R5LW9uZQ==",
+        "-----END PRIVATE KEY-----",
+        "+ ./gradlew build",
+        "DB_PASSWORD=hunter2hunter",
+        "-----BEGIN PRIVATE KEY-----",
+        "c2VjcmV0LWtleS1ib2R5LXR3bw==",
+        "-----END PRIVATE KEY-----",
+        "notified dev@example.com",
+        "BUILD FAILED in 12s",
+      ],
+      truncated: true,
+    });
+    const result = await run(engineer, "builds.stepLog", {
+      ...input,
+      number: 8,
+      stepId: 9,
+    });
+    expect(result).toEqual({
+      status: "ok",
+      output: {
+        lines: [
+          REDACTED_LINE,
+          "+ ./gradlew build",
+          REDACTED_LINE,
+          REDACTED_LINE,
+          expect.stringMatching(/^notified (?!dev@example\.com)/),
+          "BUILD FAILED in 12s",
+        ],
+        truncated: true,
+      },
+    });
+  });
+
+  it("hides a key that starts above the cut, and colored credentials", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
+    provider.getStepLog.mockResolvedValue({
+      lines: [
+        "#12 0.3 -----BEGIN PRIVATE KEY-----",
+        ...Array.from({ length: 20 }, () => "#12 0.3 c2VjcmV0LWtleQ=="),
+        "#12 0.3 -----END PRIVATE KEY-----",
+        "\u001b[1mDB_PASSWORD\u001b[0m=hunter2hunter",
+        ...Array.from({ length: 290 }, (_, i) => `line ${i}`),
+      ],
+      truncated: false,
+    });
+    const text = JSON.stringify(
+      await run(engineer, "builds.stepLog", { ...input, number: 8, stepId: 9 })
+    );
+    expect(text).toContain("line 289");
+    expect(text).not.toContain("c2VjcmV0");
+    expect(text).not.toContain("hunter2");
+  });
+
+  it("keeps an empty step log empty", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
+    provider.getStepLog.mockResolvedValue({ lines: [], truncated: false });
+    expect(
+      await run(engineer, "builds.stepLog", { ...input, number: 8, stepId: 9 })
+    ).toEqual({ status: "ok", output: { lines: [], truncated: false } });
+  });
+
+  it("hides credentials and addresses in what a pipeline says", async () => {
+    const said = {
+      message: "Fix login\npassword: hunter2hunter",
+      author: "dev@example.com",
+      errors: ["token: hunter2hunter"],
+    };
+    const broken = detail(8, "error");
+    for (const step of broken.workflows[0]?.steps ?? []) {
+      Object.assign(step, { error: "secret: hunter2hunter" });
+    }
+    provider.listPipelines.mockResolvedValue([
+      { ...pipeline(8, "error"), ...said },
+    ]);
+    provider.getPipelineDetail.mockResolvedValue({ ...broken, ...said });
+    for (const [id, more] of [
+      ["builds.pipelines", {}],
+      ["builds.pipeline", { number: 8 }],
+    ] as const) {
+      const text = JSON.stringify(
+        await run(engineer, id, { ...input, ...more })
+      );
+      expect(text, id).toContain("Fix login");
+      expect(text, id).not.toContain("hunter2");
+      expect(text, id).not.toContain("dev@example.com");
+    }
   });
 
   it("cancels a running pipeline without an approval and records it", async () => {

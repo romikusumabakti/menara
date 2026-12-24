@@ -431,14 +431,19 @@ function answerMessages(m: TurnHistoryMessage): ModelMessage[] {
  * retry replaced only the answer after an approval. Then it is the text of
  * the part before it and a note with the files that part made, since a
  * request may not end with an assistant message. The note also covers actions
- * whose results were discarded with the rest. If this answer pauses too, its
- * pending turn starts with these messages, so its continuation replays them.
+ * whose results were discarded with the rest, so it comes after a part without
+ * text and files too. If this answer pauses too, its pending turn starts with
+ * these messages, so its continuation replays them.
  */
 function keptMessages(turn: TurnContext): ModelMessage[] {
   const kept = turn.history.slice(lastQuestionIndex(turn) + 1);
+  if (kept.length === 0) return [];
   const texts = kept.flatMap(answerMessages);
   const files = kept.flatMap((m) => m.files);
-  if (texts.length === 0 && files.length === 0) return [];
+  const again =
+    texts.length > 0 || files.length > 0
+      ? "The rest of your answer to this question was discarded. Answer the question again, going on from what was kept of it."
+      : "Your answer to this question was discarded. Answer the question again.";
   const list =
     files.length > 0
       ? `\nFiles you already made for this question, usable in read_upload and create_spreadsheet:\n${fileLines(files)}`
@@ -447,7 +452,7 @@ function keptMessages(turn: TurnContext): ModelMessage[] {
     ...texts,
     {
       role: "user",
-      content: `(The rest of your answer to this question was discarded. Answer the question again, going on from what was kept of it. Actions the user already approved may have run: check their result before you ask for them again.${list})`,
+      content: `(${again} Actions the user already approved may have run: check their result before you ask for them again.${list})`,
     },
   ];
 }

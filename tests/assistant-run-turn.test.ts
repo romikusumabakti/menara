@@ -3477,13 +3477,31 @@ describe("files made by earlier answers", () => {
       ]);
     });
 
-    it("adds nothing to a first answer, a plain retry or a part without text and files", () => {
+    it.each([
+      ["one", [answer("", "done")]],
+      ["a blank one", [answer(" ", "done")]],
+      ["two", [answer("", "done"), answer("", "done")]],
+    ])(
+      "warns of approved actions after a part without text and files: %s",
+      (_label, kept) => {
+        // An action asked for at once, with nothing said before it.
+        const plain = historyOf(asked);
+        const messages = historyOf([...asked, ...kept]);
+        expect(messages.slice(0, plain.length)).toEqual(plain);
+        expect(messages.slice(plain.length)).toEqual([
+          user(
+            "(Your answer to this question was discarded. Answer the question again. Actions the user already approved may have run: check their result before you ask for them again.)"
+          ),
+        ]);
+      }
+    );
+
+    it("adds nothing to a first answer or a plain retry", () => {
       const plain = historyOf(asked);
       expect(plain).toHaveLength(3);
       expect(lastText(plain)).toBe(
         `Merge them\n\n(Files uploaded with this question, readable with read_upload:\n${line(3)})${madeNote(2)}`
       );
-      expect(historyOf([...asked, answer(" ", "done")])).toEqual(plain);
     });
   });
 

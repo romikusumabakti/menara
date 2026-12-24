@@ -87,8 +87,7 @@ export async function buildWorkbook(
   const hidden = new Map<string, HiddenIn>();
   for (const fileId of opened.keys()) {
     try {
-      const bytes = sources.get(fileId) ?? new Uint8Array();
-      hidden.set(fileId, await hiddenCells(bytes));
+      hidden.set(fileId, await hiddenCells(knownOf(sources, fileId)));
     } catch {
       return { ok: false, error: unreadable(fileId) };
     }
@@ -107,7 +106,7 @@ export async function buildWorkbook(
       error: `the file would be larger than ${MAX_WORKBOOK_BYTES / 1024 / 1024} MiB: ${SMALLER}`,
     };
   }
-  const revealed = await revealedBy(bytes, plans, notes.copies);
+  const revealed = await revealedBy(bytes, sources, plans, notes.copies);
   if (revealed.length > 0) return { ok: false, error: problemText(revealed) };
   return {
     ok: true,
@@ -144,7 +143,7 @@ type HiddenCopy = {
   block: number;
   row: number;
   column: number;
-  sourceRow: number;
+  source: { row: number; column: number };
 };
 
 /** Notes on the copies, made while they are written. */
@@ -160,26 +159,60 @@ const MAX_NAMED_RANGES = 20;
 /** The blocks whose copy would show what is hidden in the source. */
 async function revealedBy(
   bytes: Uint8Array,
+  sources: ReadonlyMap<string, Uint8Array>,
   plans: SheetPlan[],
   copies: HiddenCopy[]
 ): Promise<string[]> {
   if (copies.length === 0) return [];
   const isShown = await shownCells(bytes);
-  const rows = new Map<CopyPlan, { where: string; rows: Set<number> }>();
-  for (const { sheet, block, row, column, sourceRow } of copies) {
+  type Revealed = { where: string; rows: Set<number>; byNote: Set<number> };
+  const blocks = new Map<CopyPlan, Revealed>();
+  const withoutNotes = new Map<string, HiddenIn>();
+  for (const { sheet, block, row, column, source } of copies) {
     const plan = plans[sheet];
     const copy = plan?.blocks[block];
     if (copy?.kind !== "copy" || !isShown(sheet, row, column)) continue;
-    const where = `sheet "${plan?.name}", block ${block + 1}`;
-    const known = rows.get(copy) ?? { where, rows: new Set() };
-    known.rows.add(sourceRow);
-    rows.set(copy, known);
+    const { fileId } = copy;
+    const isHidden =
+      withoutNotes.get(fileId) ??
+      (await hiddenCells(knownOf(sources, fileId), { notes: false }));
+    withoutNotes.set(fileId, isHidden);
+    const known = blocks.get(copy) ?? {
+      where: `sheet "${plan?.name}", block ${block + 1}`,
+      rows: new Set(),
+      byNote: new Set(),
+    };
+    blocks.set(copy, known);
+    // A note is not copied: no copy of the row can hide what it hides.
+    const why = isHidden(copy.source.label, source.row, source.column)
+      ? known.rows
+      : known.byNote;
+    why.add(source.row);
   }
   return Array.from(
-    rows,
-    ([{ fileId, source, highlight }, { where, rows }]) =>
-      `${where}: in "${source.label}" of file ${fileId}, read_upload hides a credential or private key in rows ${rangesOf([...rows])}, and this copy would show part of it. Copy the rows with all their columns in place and, for a private key, every hidden row from its first to its last, or leave these rows out${highlight ? "; if they are whole already, set highlight to false" : ""}`
+    blocks,
+    ([{ fileId, source, highlight }, { where, rows, byNote }]) => {
+      const reasons: string[] = [];
+      if (rows.size > 0) {
+        reasons.push(
+          `in rows ${rangesOf([...rows])}, and this copy would show part of it. Copy the rows with all their columns in place and, for a private key, every hidden row from its first to its last, or leave these rows out${highlight ? "; if they are whole already, set highlight to false" : ""}`
+        );
+      }
+      if (byNote.size > 0) {
+        reasons.push(
+          `in rows ${rangesOf([...byNote])} because of a note, and notes are not copied. Leave these rows out`
+        );
+      }
+      return `${where}: in "${source.label}" of file ${fileId}, read_upload hides a credential or private key ${reasons.join(". It also hides one ")}`;
+    }
   );
+}
+
+/** What was prepared for each file of the recipe. */
+function knownOf<T>(files: ReadonlyMap<string, T>, fileId: string): T {
+  const known = files.get(fileId);
+  if (known === undefined) throw new Error("a source was not prepared");
+  return known;
 }
 
 /** `3-5, 9`, the first ones when there are many. */
@@ -542,7 +575,7 @@ function writeCopy(
   { leftOut, hidden, copies }: CopyNotes
 ): void {
   const { merges, instead, cutBelow } = mergesOf(source, from, to, columns);
-  const isHidden = hidden.get(fileId);
+  const isHidden = knownOf(hidden, fileId);
   /** Cells with the same format go on sharing it. */
   const yellow = new Map<unknown, Partial<ExcelJS.Style>>();
   const styleOf = (style: Partial<ExcelJS.Style>) => {
@@ -570,12 +603,9 @@ function writeCopy(
       write(at.row, at.column, value, styleOf(cell.style));
       if (covered) return;
       leftOut.add(fileId, source.label, cell.lost);
-      const sourceRow = master?.top ?? r;
-      if (
-        value !== null &&
-        isHidden?.(source.label, sourceRow, master?.left ?? column)
-      ) {
-        copies.push({ ...place, ...at, sourceRow });
+      const origin = { row: master?.top ?? r, column: master?.left ?? column };
+      if (value !== null && isHidden(source.label, origin.row, origin.column)) {
+        copies.push({ ...place, ...at, source: origin });
       }
     });
   }

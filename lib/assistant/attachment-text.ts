@@ -106,7 +106,8 @@ const HIGHLIGHT = "[highlight] ";
  * made for it: a row can be 16384 columns wide.
  */
 export function rowReader(
-  sheet: ExcelJS.Worksheet
+  sheet: ExcelJS.Worksheet,
+  notes = true
 ): (row: ExcelJS.Row) => string[] {
   const highlighted = (sheet.columns ?? []).flatMap(({ fill, number }) =>
     isYellowFill(fill) && number ? [number] : []
@@ -122,7 +123,7 @@ export function rowReader(
     }
     for (const cell of cellsOf(row)) {
       // A link's text can be an object in exceljs, whatever its types say.
-      texts.set(Number(cell.col), String(cellText(cell)));
+      texts.set(Number(cell.col), String(cellText(cell, notes)));
     }
     let end = 0;
     for (const [c, text] of texts) if (text !== "" && c > end) end = c;
@@ -130,7 +131,7 @@ export function rowReader(
   };
 }
 
-export function cellText(cell: ExcelJS.Cell): string {
+export function cellText(cell: ExcelJS.Cell, notes = true): string {
   // A merged range shows its value once, at the master cell.
   if (cell.isMerged && cell.master !== cell) return "";
   let text: string;
@@ -140,7 +141,7 @@ export function cellText(cell: ExcelJS.Cell): string {
     text = String(cell.value ?? "");
   }
   if (isYellowFill(cell.fill)) text = `${HIGHLIGHT}${text}`;
-  const note = noteText(cell.note);
+  const note = notes && noteText(cell.note);
   if (note) text = `${text} [note: ${note}]`;
   return text;
 }

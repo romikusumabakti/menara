@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import { MAX_EXTRACTED_CHARS } from "@/lib/assistant/upload-types";
 import { buildWorkbook } from "@/lib/assistant/workbook-build";
+import { hiddenCells } from "@/lib/assistant/workbook-hidden";
 import type { Recipe } from "@/lib/assistant/workbook-recipe";
 import {
   renderRow,
@@ -244,8 +245,29 @@ describe("cells that may be copied alone", () => {
       sheet.getCell("B1").note = note;
     });
     expect(await readable(source)).not.toContain(SECRET);
-    await refusal(source, copy(1, 1, ["B"]));
-    await refusal(source, copy(1, 1));
+    for (const columns of [null, ["A", "B", "C"], ["B"]]) {
+      const error = await refusal(source, copy(1, 1, columns));
+      // The copy was whole, or could not be mended by being whole.
+      expect(error).toContain(
+        "in rows 1 because of a note, and notes are not copied. Leave these rows out"
+      );
+      expect(error).not.toContain("all their columns");
+    }
+  });
+
+  it("advises to leave out only the rows hidden because of a note", async () => {
+    const source = await book(
+      [
+        ["TC-01", SECRET],
+        ["password:", SECRET],
+      ],
+      (sheet) => {
+        sheet.getCell("B1").note = "password: see the cell";
+      }
+    );
+    const error = await refusal(source, copy(1, 2, ["B"]));
+    expect(error).toContain("in rows 1 because of a note");
+    expect(error).toContain("in rows 2, and this copy would show part of it");
   });
 
   it("hides a text that only looks like it has a note", async () => {
@@ -255,12 +277,24 @@ describe("cells that may be copied alone", () => {
   });
 });
 
+describe("hiddenCells", () => {
+  it("fails for a sheet it does not know instead of calling it shown", async () => {
+    const isHidden = await hiddenCells(await book(split));
+    expect(isHidden("Login", 2, 2)).toBe(true);
+    expect(isHidden("Login", 3, 2)).toBe(false);
+    expect(() => isHidden("Other", 2, 2)).toThrow("Other");
+  });
+});
+
 describe("random copies of random sheets", () => {
   it("never show a marked value that is hidden in the source", async () => {
+    // mulberry32.
     let seed = 23;
     const below = (n: number) => {
-      seed = (seed * 1103515245 + 12345) % 2 ** 31;
-      return (seed >> 8) % n;
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) % n;
     };
     const pick = <T>(items: readonly T[]) => items[below(items.length)] as T;
     let marks = 0;

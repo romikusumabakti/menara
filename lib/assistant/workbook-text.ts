@@ -46,11 +46,12 @@ type RawRow = { number: number; cells: string[] };
 /**
  * Every sheet of the workbook, through `maxChars` characters. Past
  * them `truncated` is set, and the sheets only have their name and row count.
+ * Without `notes` the cells are read as if they had none.
  * The caller checks the bytes against zip-bounds.ts first.
  */
 export async function workbookSheets(
   bytes: Uint8Array,
-  maxChars = MAX_EXTRACTED_CHARS
+  { maxChars = MAX_EXTRACTED_CHARS, notes = true } = {}
 ): Promise<{ sheets: SheetText[]; truncated: boolean }> {
   const workbook = await openWorkbook(bytes);
   let left = maxChars;
@@ -58,7 +59,7 @@ export async function workbookSheets(
   const sheets = workbook.worksheets.map((sheet) => {
     const rows: RawRow[] = [];
     let rowCount = 0;
-    const textsOf = rowReader(sheet);
+    const textsOf = rowReader(sheet, notes);
     for (const row of rowsOf(sheet)) {
       const existing = cellsOf(row);
       // A row with only notes is read. One with only highlights is left out:

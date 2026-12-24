@@ -1311,10 +1311,11 @@ describe("runTurn", () => {
                   name: "Login",
                   header: ["Secret header"],
                   blocks: [
-                    { copy, rows: null },
+                    { copy, rows: null, highlight: true },
                     {
                       copy: null,
-                      rows: { values: [["Secret cell"], [1]], highlight: true },
+                      rows: [["Secret cell"], [1]],
+                      highlight: true,
                     },
                   ],
                 },
@@ -1334,7 +1335,7 @@ describe("runTurn", () => {
                   blocks: [
                     null,
                     { copy: { file_id: "file-2", from_row: "Secret row" } },
-                    { rows: { values: "Secret values" } },
+                    { rows: "Secret values" },
                   ],
                 },
               ],

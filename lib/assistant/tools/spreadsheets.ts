@@ -62,16 +62,25 @@ type MadeSpreadsheet = {
   filename: string;
   /** Files of this answer with the same name that this one replaced. */
   replaced: string[];
+  /** Those that could not be removed: they still show. */
+  notReplaced: string[];
 } & Pick<Extract<BuildResult, { ok: true }>, "sheets" | "leftOut">;
 
 function fail(error: string): ToolResult<never> {
   return { ok: false, error, meta: {} };
 }
 
-/** The name the file is stored under: cleaned, and always `.xlsx`. */
+/**
+ * The name the file is stored under: cleaned, and always `.xlsx`. The model
+ * gives no path, so a slash is part of the name (a date).
+ */
 export function spreadsheetFilename(name: string): string {
-  const clean = uploadFilename(name);
-  return /.\.xlsx$/i.test(clean) ? clean : uploadFilename(`${clean}.xlsx`);
+  const clean = uploadFilename(name.replace(/[\\/]+/g, "-"));
+  const extension = /\.xlsx$/i.exec(clean)?.[0] ?? "";
+  const base = clean
+    .slice(0, clean.length - extension.length)
+    .replace(/^[-. ]+/, "");
+  return uploadFilename(`${base || "file"}${extension || ".xlsx"}`);
 }
 
 /**
@@ -132,6 +141,8 @@ async function makeSpreadsheet(
     );
   } catch (error) {
     console.error("[assistant] could not store a made file:", error);
+    // It may have been written all the same.
+    await removeStoredUpload(file.storageKey);
     return fail(NOT_STORED);
   }
   let kept = false;
@@ -156,7 +167,7 @@ async function makeSpreadsheet(
   ctx.making.succeeded++;
   ctx.uploads.push(file);
   ctx.made.add(id);
-  const replaced = await removeReplaced(ctx, file, messageId, [
+  const removed = await removeReplaced(ctx, file, messageId, [
     ...loaded.sources.keys(),
   ]);
   return {
@@ -166,7 +177,7 @@ async function makeSpreadsheet(
       filename: fileLabel(file.filename),
       sheets: built.sheets,
       leftOut: built.leftOut,
-      replaced,
+      ...removed,
     },
     meta: { madeFileId: id },
   };
@@ -200,7 +211,7 @@ async function loadSources(
     if (!file) {
       const newer = replacementOf(making, fileId);
       if (newer) {
-        return `${where}: file ${fileId} was replaced in this answer by file ${newer}: copy from that one`;
+        return `${where}: ${replacedError(fileId, newer)}: copy from that one`;
       }
       return `${where}: there is no file "${fileId.slice(0, 100)}" in this chat to copy from`;
     }
@@ -236,8 +247,11 @@ async function loadSources(
   return { sources };
 }
 
+export const replacedError = (id: string, newer: string) =>
+  `file ${id} was replaced in this answer by file ${newer}`;
+
 /** The file that stands for a replaced one now, after any number of times. */
-function replacementOf(
+export function replacementOf(
   { replacedBy }: SpreadsheetCalls,
   id: string
 ): string | undefined {
@@ -254,15 +268,17 @@ const sameFilename = (a: string, b: string) =>
 /**
  * Removes the files among `sourceIds` that this answer made under the new
  * file's name, and returns the ids that no longer exist. One whose row cannot
- * be deleted stays a file of the answer: the new file is stored either way.
+ * be deleted stays a file of the answer (`notReplaced`): the new file is
+ * stored either way.
  */
 async function removeReplaced(
   ctx: SpreadsheetContext,
   made: UploadRef,
   messageId: string,
   sourceIds: string[]
-): Promise<string[]> {
+): Promise<Pick<MadeSpreadsheet, "replaced" | "notReplaced">> {
   const replaced: string[] = [];
+  const notReplaced: string[] = [];
   const old = ctx.uploads.filter(
     ({ id, filename }) =>
       sourceIds.includes(id) &&
@@ -277,17 +293,19 @@ async function removeReplaced(
       console.error(
         `[assistant] could not remove replaced file ${id}: ${errorSummary(error)}`
       );
+      notReplaced.push(id);
       continue;
     }
-    if (storageKey) await removeStoredUpload(storageKey);
     ctx.uploads.splice(
       ctx.uploads.findIndex((u) => u.id === id),
       1
     );
     ctx.made.delete(id);
     ctx.reading.texts.delete(id);
+    // Before the object goes: a read that finds it missing looks here.
     ctx.making.replacedBy.set(id, made.id);
+    if (storageKey) await removeStoredUpload(storageKey);
     replaced.push(id);
   }
-  return replaced;
+  return { replaced, notReplaced };
 }

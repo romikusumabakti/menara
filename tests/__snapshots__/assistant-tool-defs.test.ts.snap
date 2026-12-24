@@ -137,7 +137,7 @@ exports[`buildTools > sends compare_code and its schema in both contexts 1`] = `
 exports[`buildTools > sends create_spreadsheet with its limits and closed objects throughout 1`] = `
 {
   "create_spreadsheet": {
-    "description": "Make an Excel file (.xlsx) for the user from rows copied out of this chat's workbooks and new rows. Copied rows are exact and keep their formats: copy existing rows by their row numbers from read_upload, never by typing them. The file shows under your answer by itself, to download. At most 200 new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far. To add more rows to a file you just made, call again with the same filename and copy it: the new file replaces it, and replaced has its file_id; another filename makes a second file, and both stay. At most 5 calls that make a file per answer, and 40 MiB of files to copy from per call. The result has the new file's file_id, for read_upload and for copy, and per sheet its rows, the rows copied per source file and the new ones: report these counts, do not count yourself. leftOut names what was not copied: tell the user. No formulas, charts or pivot tables.",
+    "description": "Make an Excel file (.xlsx) for the user from rows copied out of this chat's workbooks and new rows. Copied rows are exact and keep their formats: copy existing rows by their row numbers from read_upload, never by typing them. The file shows under your answer by itself, to download. At most 200 new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far. To add more rows to a file you just made, call again with the same filename and copy it: the new file replaces it, and replaced has its file_id (notReplaced when it could not be removed, and still shows: tell the user); another filename makes a second file, and both stay. A copy must keep hidden what read_upload hides: copy such rows with all their columns, and a private key from its first row to its last, or leave them out. At most 5 calls that make a file per answer, and 40 MiB of files to copy from per call. The result has the new file's file_id, for read_upload and for copy, and per sheet its rows, the rows copied per source file and the new ones: report these counts, do not count yourself. leftOut names what was not copied: tell the user. No formulas, charts or pivot tables.",
     "schema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
@@ -210,47 +210,37 @@ exports[`buildTools > sends create_spreadsheet with its limits and closed object
                       ],
                       "description": "Copies rows of a workbook with their formats, or null.",
                     },
+                    "highlight": {
+                      "description": "Fill the block's rows yellow, copied or new, to mark them as added.",
+                      "type": "boolean",
+                    },
                     "rows": {
                       "anyOf": [
                         {
-                          "additionalProperties": false,
-                          "properties": {
-                            "highlight": {
-                              "description": "Fill these rows yellow, to mark them as added.",
-                              "type": "boolean",
+                          "items": {
+                            "items": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null",
+                              ],
                             },
-                            "values": {
-                              "description": "The rows, each a list of cell values from left to right; null for an empty cell. Text stays text, also when it starts with "=". At most 200 new rows in one call, over all sheets.",
-                              "items": {
-                                "items": {
-                                  "type": [
-                                    "string",
-                                    "number",
-                                    "boolean",
-                                    "null",
-                                  ],
-                                },
-                                "type": "array",
-                              },
-                              "type": "array",
-                            },
+                            "type": "array",
                           },
-                          "required": [
-                            "values",
-                            "highlight",
-                          ],
-                          "type": "object",
+                          "type": "array",
                         },
                         {
                           "type": "null",
                         },
                       ],
-                      "description": "New rows, or null.",
+                      "description": "New rows, each a list of cell values from left to right, null for an empty cell; or null. Text stays text, also when it starts with "=". At most 200 new rows in one call, over all sheets.",
                     },
                   },
                   "required": [
                     "copy",
                     "rows",
+                    "highlight",
                   ],
                   "type": "object",
                 },
@@ -298,7 +288,7 @@ exports[`buildTools > sends create_spreadsheet with its limits and closed object
 exports[`buildTools > sends read_upload with its part inputs, all nullable but the file 1`] = `
 {
   "read_upload": {
-    "description": "Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most 100000 characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. The last line of a part names the sheet and start to go on with, if any: call again with them and the same columns. At most 400000 characters of all files per answer: ask for only the columns you need of a long workbook.",
+    "description": "Read one file of this chat (files of other chats are refused): one the user uploaded with a question, by the file_id listed with that question, or one made with create_spreadsheet, by the file_id of its result. Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most 100000 characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. The last line of a part names the sheet and start to go on with, if any: call again with them and the same columns. At most 400000 characters of all files per answer: ask for only the columns you need of a long workbook.",
     "schema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
@@ -318,7 +308,7 @@ exports[`buildTools > sends read_upload with its part inputs, all nullable but t
           "description": "Workbooks: the letters of the columns to read, e.g. ["A", "C"], at most 100. Null for all columns, and for other files.",
         },
         "file_id": {
-          "description": "The file_id listed with the question's uploaded files.",
+          "description": "The file_id listed with the question's uploaded files, or returned by create_spreadsheet.",
           "type": "string",
         },
         "sheet": {

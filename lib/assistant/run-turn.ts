@@ -728,10 +728,7 @@ function auditSpreadsheet(
               }
             : [];
         }),
-        new: blocks.reduce((sum, block) => {
-          const rows = block?.rows as Record<string, unknown> | null;
-          return sum + listOf(rows?.values).length;
-        }, 0),
+        new: blocks.reduce((sum, block) => sum + listOf(block?.rows).length, 0),
       };
     }),
   };

@@ -380,9 +380,11 @@ const AUTO_DEFINITIONS = {
  */
 const FILE_DEFINITIONS = {
   read_upload: {
-    description: `Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most ${MAX_UPLOAD_TEXT_CHARS} characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. The last line of a part names the sheet and start to go on with, if any: call again with them and the same columns. At most ${MAX_READ_CHARS_PER_ANSWER} characters of all files per answer: ask for only the columns you need of a long workbook.`,
+    description: `Read one file of this chat (files of other chats are refused): one the user uploaded with a question, by the file_id listed with that question, or one made with create_spreadsheet, by the file_id of its result. Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most ${MAX_UPLOAD_TEXT_CHARS} characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. The last line of a part names the sheet and start to go on with, if any: call again with them and the same columns. At most ${MAX_READ_CHARS_PER_ANSWER} characters of all files per answer: ask for only the columns you need of a long workbook.`,
     inputSchema: z.strictObject({
-      file_id: str("The file_id listed with the question's uploaded files."),
+      file_id: str(
+        "The file_id listed with the question's uploaded files, or returned by create_spreadsheet."
+      ),
       sheet: nullable(
         z.string(),
         "Workbooks: read only the sheet with this name. Null for all sheets from the first, and for other files."
@@ -398,7 +400,7 @@ const FILE_DEFINITIONS = {
     }),
   },
   create_spreadsheet: {
-    description: `Make an Excel file (.xlsx) for the user from rows copied out of this chat's workbooks and new rows. Copied rows are exact and keep their formats: copy existing rows by their row numbers from read_upload, never by typing them. The file shows under your answer by itself, to download. At most ${MAX_NEW_ROWS} new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far. To add more rows to a file you just made, call again with the same filename and copy it: the new file replaces it, and replaced has its file_id; another filename makes a second file, and both stay. At most ${MAX_MADE_FILES} calls that make a file per answer, and ${MAX_SOURCE_BYTES / MiB} MiB of files to copy from per call. The result has the new file's file_id, for read_upload and for copy, and per sheet its rows, the rows copied per source file and the new ones: report these counts, do not count yourself. leftOut names what was not copied: tell the user. No formulas, charts or pivot tables.`,
+    description: `Make an Excel file (.xlsx) for the user from rows copied out of this chat's workbooks and new rows. Copied rows are exact and keep their formats: copy existing rows by their row numbers from read_upload, never by typing them. The file shows under your answer by itself, to download. At most ${MAX_NEW_ROWS} new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far. To add more rows to a file you just made, call again with the same filename and copy it: the new file replaces it, and replaced has its file_id (notReplaced when it could not be removed, and still shows: tell the user); another filename makes a second file, and both stay. A copy must keep hidden what read_upload hides: copy such rows with all their columns, and a private key from its first row to its last, or leave them out. At most ${MAX_MADE_FILES} calls that make a file per answer, and ${MAX_SOURCE_BYTES / MiB} MiB of files to copy from per call. The result has the new file's file_id, for read_upload and for copy, and per sheet its rows, the rows copied per source file and the new ones: report these counts, do not count yourself. leftOut names what was not copied: tell the user. No formulas, charts or pivot tables.`,
     inputSchema: recipeModelSchema,
   },
 } as const;

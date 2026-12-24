@@ -21,7 +21,7 @@ import { openpyxlBytes, unzip, zip } from "./support/upload-fixtures";
 
 type Sheet = Recipe["sheets"][number];
 type Block = Sheet["blocks"][number];
-type Values = NonNullable<Block["rows"]>["values"];
+type Values = NonNullable<Block["rows"]>;
 type Sources = Record<string, Uint8Array>;
 
 const YELLOW: ExcelJS.Fill = {
@@ -68,11 +68,13 @@ const copy = (
 ): Block => ({
   copy: { file_id, sheet, from_row, to_row, columns },
   rows: null,
+  highlight: false,
 });
 
 const rows = (values: Values, highlight = false): Block => ({
   copy: null,
-  rows: { values, highlight },
+  rows: values,
+  highlight,
 });
 
 const sheetOf = (
@@ -520,6 +522,38 @@ describe("new rows and layout", () => {
     ]);
   });
 
+  it("fills copied rows yellow over their own fill, and keeps their format", async () => {
+    const source = await book((sheet) => {
+      sheet.addRow(["No", "Steps", "Result"]);
+      sheet.addRow(["TC-1", "step 1", "OK"]);
+      sheet.addRow(["TC-2", null, "OK"]);
+      sheet.getCell("A2").fill = BLUE;
+      sheet.getCell("A2").font = { bold: true };
+      sheet.mergeCells("B2:C2");
+    });
+    const { sheet, result } = await made(
+      recipeOf(
+        sheetOf([
+          copy(1, 1),
+          { ...copy(2, 3), highlight: true },
+          copy(2, 2),
+          rows([["a", "b", "c", "wide"]]),
+        ])
+      ),
+      { a: source }
+    );
+    for (const row of [2, 3]) {
+      for (const column of [1, 2, 3, 4]) {
+        expect(sheet.getCell(row, column).fill).toMatchObject(YELLOW);
+      }
+    }
+    expect(sheet.getCell("A2").font?.bold).toBe(true);
+    expect(sheet.model.merges).toEqual(["B2:C2", "B4:C4"]);
+    expect(sheet.getCell("A1").fill).not.toMatchObject(YELLOW);
+    expect(sheet.getCell("A4").fill).toMatchObject(BLUE);
+    expect(result.sheets).toMatchObject([{ rows: 5, new: 1 }]);
+  });
+
   it("writes text that starts with = as text", async () => {
     const texts = ["=1+1", "=HYPERLINK(1)", "+1", "@x"];
     const { sheet } = await made(recipeOf(sheetOf([rows([texts])], ["=A1"])));
@@ -600,8 +634,12 @@ describe("what is refused", () => {
   });
 
   it("refuses from after to, both or neither, and bad positions", async () => {
-    const both: Block = { copy: copy(1, 1).copy, rows: rows([[1]]).rows };
-    const neither: Block = { copy: null, rows: null };
+    const both: Block = {
+      copy: copy(1, 1).copy,
+      rows: rows([[1]]).rows,
+      highlight: false,
+    };
+    const neither: Block = { copy: null, rows: null, highlight: false };
     const error = await errorOf(
       recipeOf(
         sheetOf([copy(5, 2), both]),

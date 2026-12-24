@@ -80,9 +80,7 @@ const { createSpreadsheetCalls, MAX_MADE_FILES, MAX_SOURCE_BYTES } =
   await import("@/lib/assistant/tools/spreadsheets");
 
 type Copy = NonNullable<Recipe["sheets"][number]["blocks"][number]["copy"]>;
-type Rows = NonNullable<
-  Recipe["sheets"][number]["blocks"][number]["rows"]
->["values"];
+type Rows = NonNullable<Recipe["sheets"][number]["blocks"][number]["rows"]>;
 
 const copyOf = (
   file_id: string,
@@ -98,10 +96,12 @@ const copyOf = (
     ...extra,
   },
   rows: null,
+  highlight: false,
 });
 const newRows = (...values: Rows) => ({
   copy: null,
-  rows: { values, highlight: true },
+  rows: values,
+  highlight: true,
 });
 const recipe = (
   blocks: Recipe["sheets"][number]["blocks"],
@@ -164,6 +164,7 @@ type Made = {
   sheets: unknown[];
   leftOut: string[];
   replaced: string[];
+  notReplaced: string[];
 };
 
 const create = (ctx: ToolContext, input: Recipe) =>
@@ -226,6 +227,7 @@ describe("create_spreadsheet", () => {
       ],
       leftOut: [],
       replaced: [],
+      notReplaced: [],
     });
     expect(result.meta).toEqual({ madeFileId: data.file_id });
 
@@ -278,8 +280,32 @@ describe("create_spreadsheet", () => {
     // Its text, read before, is gone with it.
     expect(
       await executeTool("read_upload", { file_id: first.file_id }, ctx)
-    ).toMatchObject({ ok: false });
+    ).toMatchObject({
+      ok: false,
+      error: `file ${first.file_id} was replaced in this answer by file ${second.file_id}: read that one`,
+    });
     expect(ctx.reading.texts.has(first.file_id)).toBe(false);
+  });
+
+  it("names the newer file when the older one goes while it is loading", async () => {
+    const ctx = context([]);
+    const first = await made(ctx, recipe([newRows(["Menu"])]));
+    let newer = "";
+    storage.getObjectBytes.mockImplementationOnce(async () => {
+      const second = await made(ctx, recipe([copyOf(first.file_id, 1)]));
+      newer = second.file_id;
+      throw new Error("NoSuchKey");
+    });
+    const read = await executeTool(
+      "read_upload",
+      { file_id: first.file_id },
+      ctx
+    );
+    expect(newer).not.toBe("");
+    expect(read).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(`by file ${newer}: read that one`),
+    });
   });
 
   it.each([
@@ -478,6 +504,40 @@ describe("create_spreadsheet", () => {
     logged.mockRestore();
   });
 
+  it("leaves no object when storing it fails after it was written", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ctx = context([await casesUpload()]);
+    storage.putObject.mockImplementationOnce(async (key, bytes, type) => {
+      state.objects.set(key, {
+        bytes: new Uint8Array(bytes),
+        contentType: type,
+      });
+      throw new Error("timeout");
+    });
+    const error = await refusal(ctx, recipe([copyOf(CASES, 3)]));
+    expect(error).toContain("could not be stored");
+    expect(objectIds()).toEqual([CASES]);
+    logged.mockRestore();
+  });
+
+  it("answers a copy that would show a hidden password with an error, and stores nothing", async () => {
+    const secret = "Zx9!kq-Demo";
+    const bytes = await workbook([...caseRows, ["password:", secret]]);
+    const ctx = context([stored(CASES, "a.xlsx", XLSX_MEDIA_TYPE, bytes)]);
+    const error = await refusal(
+      ctx,
+      recipe([copyOf(CASES, 4, { columns: ["B"] })])
+    );
+    expect(error).toContain("read_upload hides");
+    expect(error).not.toContain(secret);
+    expect(objectIds()).toEqual([CASES]);
+
+    const { file_id } = await made(ctx, recipe([copyOf(CASES, 4)]));
+    const read = await executeTool("read_upload", { file_id }, ctx);
+    expect(read.ok).toBe(true);
+    expect(JSON.stringify(read)).not.toContain(secret);
+  });
+
   it("keeps the call when the replaced file cannot be removed", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const ctx = context([]);
@@ -486,6 +546,7 @@ describe("create_spreadsheet", () => {
     const second = await made(ctx, recipe([copyOf(first.file_id, 1)]));
     // Its row is still there, so it still exists.
     expect(second.replaced).toEqual([]);
+    expect(second.notReplaced).toEqual([first.file_id]);
     expect(ctx.uploads.map((u) => u.id)).toEqual([
       first.file_id,
       second.file_id,
@@ -508,6 +569,27 @@ describe("create_spreadsheet", () => {
     const long = await nameOf("n".repeat(300));
     expect(long).toHaveLength(200);
     expect(long.endsWith(".xlsx")).toBe(true);
+  });
+
+  it.each([
+    ["Cases 24/12/2026", "Cases 24-12-2026.xlsx"],
+    ["Cases 24\\12\\2026.xlsx", "Cases 24-12-2026.xlsx"],
+    [".xlsx", "file.xlsx"],
+    ["/", "file.xlsx"],
+  ])("makes a usable name of %j", async (given, expected) => {
+    const result = await made(context([]), recipe([newRows(["Menu"])], given));
+    expect(result.filename).toBe(expected);
+  });
+
+  it("does not take two dates with slashes for the same name", async () => {
+    const ctx = context([]);
+    const first = await made(ctx, recipe([newRows(["a"])], "Cases 24/12/2026"));
+    const second = await made(
+      ctx,
+      recipe([copyOf(first.file_id, 1)], "Cases 25/12/2026")
+    );
+    expect(second.replaced).toEqual([]);
+    expect(objectIds()).toEqual([first.file_id, second.file_id]);
   });
 
   it("runs as the chat's action, with the model's spaces around an id", async () => {

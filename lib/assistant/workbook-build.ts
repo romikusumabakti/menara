@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { sameName, sheetList } from "./sheet-labels";
 import { UPLOAD_LIMITS } from "./upload-types";
 import { columnIndex, columnLetters } from "./workbook-address";
+import { hiddenCells, shownCells } from "./workbook-hidden";
 import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
@@ -24,7 +25,8 @@ import {
 /**
  * A new workbook from a recipe (workbook-recipe.ts): rows copied from the
  * chat's workbooks with their formats, and new rows. The whole recipe is
- * checked and its cells are counted before the first one is written.
+ * checked and its cells are counted before the first one is written. A copy
+ * that would show what read_upload hides in its source is refused.
  */
 
 export type BuildResult =
@@ -82,9 +84,21 @@ export async function buildWorkbook(
   if (problems.length === 0) problems.push(...sizeProblems(plans));
   if (problems.length > 0) return { ok: false, error: problemText(problems) };
 
+  const hidden = new Map<string, HiddenIn>();
+  for (const fileId of opened.keys()) {
+    try {
+      const bytes = sources.get(fileId) ?? new Uint8Array();
+      hidden.set(fileId, await hiddenCells(bytes));
+    } catch {
+      return { ok: false, error: unreadable(fileId) };
+    }
+  }
+
   const workbook = new ExcelJS.Workbook();
-  const leftOut = new LeftOut();
-  for (const plan of plans) writeSheet(workbook, plan, leftOut);
+  const notes = { leftOut: new LeftOut(), hidden, copies: [] as HiddenCopy[] };
+  plans.forEach((plan, s) => {
+    writeSheet(workbook, plan, s, notes);
+  });
   keepLinkTargets(workbook);
   const bytes = new Uint8Array(await workbook.xlsx.writeBuffer());
   if (bytes.byteLength > (options.maxBytes ?? MAX_WORKBOOK_BYTES)) {
@@ -93,6 +107,8 @@ export async function buildWorkbook(
       error: `the file would be larger than ${MAX_WORKBOOK_BYTES / 1024 / 1024} MiB: ${SMALLER}`,
     };
   }
+  const revealed = await revealedBy(bytes, plans, notes.copies);
+  if (revealed.length > 0) return { ok: false, error: problemText(revealed) };
   return {
     ok: true,
     bytes,
@@ -113,8 +129,72 @@ export async function buildWorkbook(
         new: added,
       };
     }),
-    leftOut: leftOut.lines(),
+    leftOut: notes.leftOut.lines(),
   };
+}
+
+// --- hidden cells -----------------------------------------------------------
+
+type HiddenIn = Awaited<ReturnType<typeof hiddenCells>>;
+
+/** A cell that read_upload hides in its source, and where it was copied. */
+type HiddenCopy = {
+  /** Of the new workbook, by index. */
+  sheet: number;
+  block: number;
+  row: number;
+  column: number;
+  sourceRow: number;
+};
+
+/** Notes on the copies, made while they are written. */
+type CopyNotes = {
+  leftOut: LeftOut;
+  hidden: ReadonlyMap<string, HiddenIn>;
+  copies: HiddenCopy[];
+};
+
+/** Ranges of rows named for one block. */
+const MAX_NAMED_RANGES = 20;
+
+/** The blocks whose copy would show what is hidden in the source. */
+async function revealedBy(
+  bytes: Uint8Array,
+  plans: SheetPlan[],
+  copies: HiddenCopy[]
+): Promise<string[]> {
+  if (copies.length === 0) return [];
+  const isShown = await shownCells(bytes);
+  const rows = new Map<CopyPlan, { where: string; rows: Set<number> }>();
+  for (const { sheet, block, row, column, sourceRow } of copies) {
+    const plan = plans[sheet];
+    const copy = plan?.blocks[block];
+    if (copy?.kind !== "copy" || !isShown(sheet, row, column)) continue;
+    const where = `sheet "${plan?.name}", block ${block + 1}`;
+    const known = rows.get(copy) ?? { where, rows: new Set() };
+    known.rows.add(sourceRow);
+    rows.set(copy, known);
+  }
+  return Array.from(
+    rows,
+    ([{ fileId, source, highlight }, { where, rows }]) =>
+      `${where}: in "${source.label}" of file ${fileId}, read_upload hides a credential or private key in rows ${rangesOf([...rows])}, and this copy would show part of it. Copy the rows with all their columns in place and, for a private key, every hidden row from its first to its last, or leave these rows out${highlight ? "; if they are whole already, set highlight to false" : ""}`
+  );
+}
+
+/** `3-5, 9`, the first ones when there are many. */
+function rangesOf(rows: number[]): string {
+  const ranges: [number, number][] = [];
+  for (const row of rows.sort((a, b) => a - b)) {
+    const last = ranges.at(-1);
+    if (last && last[1] === row - 1) last[1] = row;
+    else ranges.push([row, row]);
+  }
+  const more = ranges.length - MAX_NAMED_RANGES;
+  const named = ranges
+    .slice(0, MAX_NAMED_RANGES)
+    .map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`));
+  return `${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
 }
 
 // --- checking ---------------------------------------------------------------
@@ -127,6 +207,7 @@ type CopyPlan = {
   to: number;
   /** The source's column for each column written. */
   columns: (number | null)[];
+  highlight: boolean;
 };
 type RowsPlan = {
   kind: "rows";
@@ -144,9 +225,7 @@ type SheetPlan = {
 const rowsOf = ({ header, blocks }: RecipeSheet) =>
   blocks.reduce(
     (sum, { copy, rows }) =>
-      sum +
-      (copy ? copy.to_row - copy.from_row + 1 : 0) +
-      (rows?.values.length ?? 0),
+      sum + (copy ? copy.to_row - copy.from_row + 1 : 0) + (rows?.length ?? 0),
     header ? 1 : 0
   );
 
@@ -155,7 +234,7 @@ const widthsOf = ({ header, blocks }: RecipeSheet) => [
   header?.length ?? 0,
   ...blocks.flatMap(({ copy, rows }) => [
     copy ? copy.columns?.length || 1 : 0,
-    ...(rows?.values ?? []).map((values) => values.length),
+    ...(rows ?? []).map((values) => values.length),
   ]),
 ];
 
@@ -184,11 +263,11 @@ function planSheet(
 ): { plan: SheetPlan; errors: string[] } {
   const errors: string[] = [];
   const blocks = sheet.blocks.flatMap(
-    ({ copy, rows }, b): CopyPlan | RowsPlan | [] => {
-      if (rows) return { kind: "rows", ...rows };
+    ({ copy, rows, highlight }, b): CopyPlan | RowsPlan | [] => {
+      if (rows) return { kind: "rows", values: rows, highlight };
       if (!copy) return [];
       const plan = planCopy(copy, opened);
-      if (typeof plan !== "string") return plan;
+      if (typeof plan !== "string") return { ...plan, highlight };
       errors.push(`sheet "${sheet.name}", block ${b + 1}: ${plan}`);
       return [];
     }
@@ -205,14 +284,12 @@ function planSheet(
 function planCopy(
   copy: NonNullable<RecipeSheet["blocks"][number]["copy"]>,
   opened: ReadonlyMap<string, SourceSheet[] | null>
-): CopyPlan | string {
+): Omit<CopyPlan, "highlight"> | string {
   const { file_id: fileId, from_row: from, to_row: to } = copy;
   const sheets = opened.get(fileId);
   const file = fileId.slice(0, 100);
   if (sheets === undefined) return `there is no file "${file}" to copy from`;
-  if (sheets === null) {
-    return `file ${file} cannot be read as a workbook (.xlsx), or is too large to copy from`;
-  }
+  if (sheets === null) return unreadable(file);
   const source = sheets.find(
     ({ label }) => sameName(label) === sameName(copy.sheet)
   );
@@ -224,7 +301,7 @@ function planCopy(
     return `rows ${from} to ${to} are outside "${label}" (${rowCount} ${rowCount === 1 ? "row" : "rows"})`;
   }
   const base = { kind: "copy" as const, fileId, source, from, to };
-  const checked = (columns: (number | null)[]): CopyPlan | string => {
+  const checked = (columns: (number | null)[]) => {
     const plan = { ...base, columns };
     const bad = badDateIn(plan);
     return bad
@@ -248,8 +325,16 @@ function planCopy(
   return checked(columns);
 }
 
+const unreadable = (file: string) =>
+  `file ${file} cannot be read as a workbook (.xlsx), or is too large to copy from`;
+
 /** The first cell of the copy with a date that cannot be read exactly. */
-function badDateIn({ source, from, to, columns }: CopyPlan): string | null {
+function badDateIn({
+  source,
+  from,
+  to,
+  columns,
+}: Omit<CopyPlan, "highlight">): string | null {
   if (source.badDates.length === 0) return null;
   const { instead } = mergesOf(source, from, to, columns);
   const read = new Set(
@@ -272,6 +357,7 @@ const YELLOW: ExcelJS.Fill = {
   pattern: "solid",
   fgColor: { argb: "FFFFFF00" },
 };
+const ONLY_YELLOW = { fill: YELLOW };
 /** exceljs's own; a bold font has to name it again. */
 const DEFAULT_FONT = { name: "Calibri", size: 11 };
 /** Bounds of a column's width that comes from its content. */
@@ -284,7 +370,8 @@ const MAX_NUMBER_WIDTH = 20;
 function writeSheet(
   workbook: ExcelJS.Workbook,
   { name, header, blocks, rows, width }: SheetPlan,
-  leftOut: LeftOut
+  index: number,
+  notes: CopyNotes
 ): void {
   const sheet = workbook.addWorksheet(name, {
     views: [{ state: "frozen", ySplit: 1 }],
@@ -328,16 +415,17 @@ function writeSheet(
     next++;
   };
   if (header) writeNew(header);
-  for (const block of blocks) {
+  blocks.forEach((block, b) => {
     if (block.kind === "rows") {
       for (const values of block.values) {
         writeNew(values, block.highlight ? YELLOW : undefined);
       }
-      continue;
+      return;
     }
-    writeCopy(sheet, block, next, write, leftOut);
+    const place = { sheet: index, block: b, top: next, width };
+    writeCopy(sheet, block, place, write, notes);
     next += block.to - block.from + 1;
-  }
+  });
 
   const first = blocks.find((block) => block.kind === "copy");
   longest.forEach((length, c) => {
@@ -439,19 +527,36 @@ function textOf(value: unknown): string {
 /** The block's rows, from row `top` of the new sheet down. */
 function writeCopy(
   sheet: ExcelJS.Worksheet,
-  { fileId, source, from, to, columns }: CopyPlan,
-  top: number,
+  { fileId, source, from, to, columns, highlight }: CopyPlan,
+  {
+    top,
+    width,
+    ...place
+  }: { sheet: number; block: number; top: number; width: number },
   write: (
     row: number,
     column: number,
     value: ExcelJS.CellValue,
     style: Partial<ExcelJS.Style>
   ) => void,
-  leftOut: LeftOut
+  { leftOut, hidden, copies }: CopyNotes
 ): void {
   const { merges, instead, cutBelow } = mergesOf(source, from, to, columns);
+  const isHidden = hidden.get(fileId);
+  /** Cells with the same format go on sharing it. */
+  const yellow = new Map<unknown, Partial<ExcelJS.Style>>();
+  const styleOf = (style: Partial<ExcelJS.Style>) => {
+    if (!highlight) return style;
+    const known = yellow.get(style) ?? { ...style, fill: YELLOW };
+    yellow.set(style, known);
+    return known;
+  };
   for (let r = from; r <= to; r++) {
     const row = source.row(r);
+    if (highlight) {
+      for (let c = 1; c <= width; c++)
+        write(top + r - from, c, null, ONLY_YELLOW);
+    }
     columns.forEach((column, c) => {
       if (column === null) return;
       const master = instead.get(keyOf(r, c));
@@ -460,8 +565,18 @@ function writeCopy(
         : row(column);
       if (!cell) return;
       const covered = master === null;
-      write(top + r - from, c + 1, covered ? null : cell.value, cell.style);
-      if (!covered) leftOut.add(fileId, source.label, cell.lost);
+      const at = { row: top + r - from, column: c + 1 };
+      const value = covered ? null : cell.value;
+      write(at.row, at.column, value, styleOf(cell.style));
+      if (covered) return;
+      leftOut.add(fileId, source.label, cell.lost);
+      const sourceRow = master?.top ?? r;
+      if (
+        value !== null &&
+        isHidden?.(source.label, sourceRow, master?.left ?? column)
+      ) {
+        copies.push({ ...place, ...at, sourceRow });
+      }
     });
   }
   for (const { row, column, bottom, right } of merges) {

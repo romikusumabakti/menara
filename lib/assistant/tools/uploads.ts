@@ -12,9 +12,10 @@ import {
 import { kindOfMediaType, uploadLimit } from "../upload-types";
 import type { ToolMeta, ToolResult } from "./code";
 import type { AttachmentContent } from "./context";
+import { replacedError, replacementOf } from "./spreadsheets";
 
 /**
- * read_upload: one file uploaded with a question of this chat. Images and
+ * read_upload: one file of this chat, uploaded or made in it. Images and
  * PDFs go to a model that reads files natively as file parts; a model that
  * cannot (an OpenAI-compatible endpoint) gets a PDF's text and, for an
  * image, MODEL_NO_IMAGES. Other files are read as text in parts, without
@@ -41,7 +42,11 @@ export async function readUploadTool(
     nativeFiles,
     reading,
     signal,
-  }: Pick<ToolContext, "uploads" | "nativeFiles" | "reading" | "signal">,
+    making,
+  }: Pick<
+    ToolContext,
+    "uploads" | "nativeFiles" | "reading" | "signal" | "making"
+  >,
   input: {
     file_id: string;
     sheet: string | null;
@@ -53,9 +58,16 @@ export async function readUploadTool(
   // Only this chat's files (loaded for the turn, the chat owner's own, and
   // those made in it): any other id is refused, existing or not.
   const file = uploads.find((u) => u.id === id);
+  const replaced = (): ToolResult<never> | null => {
+    const newer = replacementOf(making, id);
+    return newer ? fail(`${replacedError(id, newer)}: read that one`) : null;
+  };
   if (!file) {
-    return fail(
-      `file ${id} was not uploaded in this chat; use a file_id listed with a question`
+    return (
+      replaced() ??
+      fail(
+        `file ${id} was not uploaded or made in this chat; use a file_id listed with a question or returned by create_spreadsheet`
+      )
     );
   }
   const meta: ToolMeta = { fileIds: [file.id] };
@@ -102,7 +114,10 @@ export async function readUploadTool(
   try {
     upload = await readableUpload(reading, file, kind, load, signal);
   } catch (error) {
-    if (error instanceof UploadStorageError) return storageFailed(error.cause);
+    if (error instanceof UploadStorageError) {
+      // Replaced, and removed, while it was loading.
+      return replaced() ?? storageFailed(error.cause);
+    }
     // A bound tripped (a PDF that does not finish in time, a ZIP that
     // inflates too far): a tool error the model words, not a failed turn.
     if (error instanceof ExtractionLimitError) {

@@ -80,7 +80,9 @@ describe("buildSystemPrompt", () => {
       "Call it when the user asks for Excel, or for a table too long to copy from the chat."
     );
     expect(text).toContain("Copy existing rows with `copy`, never by typing");
-    expect(text).toContain("set `highlight` for rows you add");
+    expect(text).toContain(
+      "set `highlight` for rows you add to someone's file, copied or new"
+    );
     expect(text).toContain("Never write a download link");
   });
 

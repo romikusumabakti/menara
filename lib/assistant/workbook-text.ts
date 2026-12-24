@@ -30,7 +30,13 @@ export type SheetText = {
    * The rows with content. A cell with a credential is REDACTED_LINE; a row
    * that is `hidden` whole has no cells here.
    */
-  rows: { number: number; cells: string[]; hidden: boolean }[];
+  rows: {
+    number: number;
+    cells: string[];
+    hidden: boolean;
+    /** Cells (by index) hidden only for a whole credential in their note. */
+    onlyNoteHidden?: number[];
+  }[];
   /** Every row with something hidden, a cell or the whole row. */
   hiddenRows: number[];
 };
@@ -38,15 +44,16 @@ export type SheetText = {
 type RawRow = { number: number; cells: string[] };
 
 /**
- * Every sheet of the workbook, through MAX_EXTRACTED_CHARS characters. Past
+ * Every sheet of the workbook, through `maxChars` characters. Past
  * them `truncated` is set, and the sheets only have their name and row count.
  * The caller checks the bytes against zip-bounds.ts first.
  */
 export async function workbookSheets(
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  maxChars = MAX_EXTRACTED_CHARS
 ): Promise<{ sheets: SheetText[]; truncated: boolean }> {
   const workbook = await openWorkbook(bytes);
-  let left = MAX_EXTRACTED_CHARS;
+  let left = maxChars;
   let truncated = false;
   const sheets = workbook.worksheets.map((sheet) => {
     const rows: RawRow[] = [];
@@ -155,11 +162,15 @@ function hideCredentials(
   });
 
   return {
-    rows: rows.map(({ number }, i) => ({
-      number,
-      cells: hidden.has(i) ? [] : (shown[i] ?? []),
-      hidden: hidden.has(i),
-    })),
+    rows: rows.map(({ number, cells }, i) => {
+      if (hidden.has(i)) return { number, cells: [], hidden: true };
+      const row = { number, cells: shown[i] ?? [], hidden: false };
+      if (!suspect[i]) return row;
+      const onlyNoteHidden = cells.flatMap((cell, c) =>
+        row.cells[c] !== cell && onlyNoteHolds(cell) ? c : []
+      );
+      return onlyNoteHidden.length > 0 ? { ...row, onlyNoteHidden } : row;
+    }),
     hiddenRows: rows.flatMap(({ number }, i) =>
       hidden.has(i) || suspect[i] ? [number] : []
     ),
@@ -285,6 +296,22 @@ function urlCrosses(cells: string[], by: string): boolean {
     if ((starts[next] ?? length) < match.index + match[0].length) return true;
   }
   return false;
+}
+
+/**
+ * The cell's note holds a whole credential, and its own text none. Asked for
+ * a row that `mayGoOn` lets show, so no key there has its value elsewhere. A
+ * text that only looks like it has a note holds the credential itself, and is
+ * hidden wherever it stands.
+ */
+function onlyNoteHolds(cell: string): boolean {
+  const [text, note] = withoutMarks(cell);
+  return (
+    redactSecretLines(text).redacted === 0 &&
+    redactSecretLines(note).redacted > 0 &&
+    !opensPrivateKey(note) &&
+    privateKeyTail(note) === null
+  );
 }
 
 /** A cell's own text and its note, without what `cellText` adds. */

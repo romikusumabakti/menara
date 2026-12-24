@@ -22,7 +22,7 @@ const MAX_PROBLEMS = 10;
 
 const count = (n: number) => n.toLocaleString("en-US");
 
-/** `sheets, 0, blocks, 1, rows, values, 2, 3` as places counted from 1. */
+/** `sheets, 0, blocks, 1, rows, 2, 3` as places counted from 1. */
 function placeOf(path: PropertyKey[]): string {
   const [sheet, block, row, column] = path.filter(
     (part) => typeof part === "number"
@@ -66,22 +66,21 @@ const copySchema = z.strictObject({
     ),
 });
 
-const rowsSchema = z.strictObject({
-  values: z
-    .array(z.array(valueSchema))
-    .describe(
-      `The rows, each a list of cell values from left to right; null for an empty cell. Text stays text, also when it starts with "=". At most ${MAX_NEW_ROWS} new rows in one call, over all sheets.`
-    ),
-  highlight: z
-    .boolean()
-    .describe("Fill these rows yellow, to mark them as added."),
-});
-
 const blockSchema = z.strictObject({
   copy: copySchema
     .nullable()
     .describe("Copies rows of a workbook with their formats, or null."),
-  rows: rowsSchema.nullable().describe("New rows, or null."),
+  rows: z
+    .array(z.array(valueSchema))
+    .nullable()
+    .describe(
+      `New rows, each a list of cell values from left to right, null for an empty cell; or null. Text stays text, also when it starts with "=". At most ${MAX_NEW_ROWS} new rows in one call, over all sheets.`
+    ),
+  highlight: z
+    .boolean()
+    .describe(
+      "Fill the block's rows yellow, copied or new, to mark them as added."
+    ),
 });
 
 const sheetSchema = z.strictObject({
@@ -148,7 +147,7 @@ function recipeProblems({ sheets }: Recipe): string[] {
   });
   const added = sheets
     .flatMap(({ blocks }) => blocks)
-    .reduce((sum, { rows }) => sum + (rows?.values.length ?? 0), 0);
+    .reduce((sum, { rows }) => sum + (rows?.length ?? 0), 0);
   if (added > MAX_NEW_ROWS) {
     problems.push(
       `${count(added)} new rows: at most ${MAX_NEW_ROWS} in one call. Make the file with the first ones, then copy it and add the next`
@@ -181,7 +180,7 @@ function headerProblem(header: string[]): string | null {
 function blockProblem({ copy, rows }: RecipeBlock): string | null {
   if (copy && rows) return ONE_OF;
   if (rows) {
-    for (const [r, values] of rows.values.entries()) {
+    for (const [r, values] of rows.entries()) {
       if (values.length > MAX_SHEET_COLUMNS) {
         return `row ${r + 1} ${tooWide("has", values.length)}`;
       }

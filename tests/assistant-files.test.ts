@@ -556,7 +556,7 @@ describe("read_upload", () => {
     );
     expect(result.ok).toBe(false);
     expect(result.ok ? "" : result.error).toContain(
-      "not uploaded in this chat"
+      "not uploaded or made in this chat"
     );
     expect(storage.getObjectBytes).not.toHaveBeenCalled();
   });

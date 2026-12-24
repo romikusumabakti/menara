@@ -30,7 +30,8 @@ const CHAT_TOOLS: Record<
   },
   read_upload: {
     id: "upload.read",
-    channelReason: "Reads only files uploaded with this chat's questions.",
+    channelReason:
+      "Reads only files uploaded with this chat's questions or made in the chat.",
     textKeys: ["text"],
   },
   create_spreadsheet: {

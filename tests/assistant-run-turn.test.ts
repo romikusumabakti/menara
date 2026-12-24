@@ -1419,6 +1419,105 @@ describe("runTurn", () => {
     expect(first?.signal?.aborted).toBe(true);
   });
 
+  it.each([
+    ["a continuation after an approval", true],
+    ["a retry that kept a part", false],
+  ])(
+    "goes on with the files of the same answer in %s",
+    async (_, continued) => {
+      const part = (
+        role: "user" | "assistant",
+        ids: string[]
+      ): TurnContext["history"][number] => ({
+        role,
+        content: "Text",
+        status: "done",
+        context: null,
+        files: ids.map((id) => ({
+          id,
+          filename: "cases.xlsx",
+          mediaType: "application/x-test",
+          size: 1,
+        })),
+      });
+      state.turn = {
+        ...baseTurn(),
+        history: [
+          part("user", ["upload-1"]),
+          part("assistant", ["made-1"]),
+          part("user", ["upload-2"]),
+          part("assistant", ["made-2", "made-3"]),
+          part("assistant", ["made-4"]),
+        ],
+        continuation: continued
+          ? {
+              messages: [
+                {
+                  role: "assistant",
+                  content: [
+                    {
+                      type: "tool-call",
+                      toolCallId: "call-1",
+                      toolName: "query_database",
+                      input: {},
+                    },
+                    {
+                      type: "tool-approval-request",
+                      approvalId: "approval-1",
+                      toolCallId: "call-1",
+                    },
+                  ],
+                },
+              ],
+              approvals: [
+                {
+                  approvalId: "approval-1",
+                  toolCallId: "call-1",
+                  toolName: "query_database",
+                  input: {},
+                  decision: { approved: false, reason: "approvalDenied" },
+                },
+              ],
+              activeTools: ["query_database"],
+            }
+          : null,
+      };
+      const { model } = mockModel([
+        {
+          toolCalls: [
+            {
+              id: "tu_1",
+              name: "read_upload",
+              input: {
+                file_id: "made-2",
+                sheet: null,
+                start: null,
+                columns: null,
+              },
+            },
+          ],
+          finish: "tool-calls",
+        },
+        { text: ["Ok"], finish: "stop" },
+      ]);
+      const contexts: ToolContext[] = [];
+      const executeTool = vi.fn(
+        async (_name: string, _input: unknown, ctx: ToolContext) => {
+          contexts.push(ctx);
+          const data = { kind: "text", text: "Menu" };
+          return { ok: true as const, data, meta: {} };
+        }
+      );
+      await runTurn(MESSAGE_ID, deps(model, { executeTool }));
+      expect(Array.from(contexts[0]?.made ?? [])).toEqual([
+        "made-2",
+        "made-3",
+        "made-4",
+      ]);
+      expect(contexts[0]?.making.succeeded).toBe(3);
+    }
+  );
+
   it("keeps the partial text and meters an estimate when the stream fails", async () => {
     const overloaded = new StreamProviderError({
       message: "Overloaded",

@@ -26,7 +26,10 @@ import type { ToolResult } from "./code";
  * when the new one copies from it: the new one replaces it.
  */
 
-/** Successful calls in one run of an answer, replaced files included. */
+/**
+ * Successful calls in one answer, replaced files included. Of its parts before
+ * an approval only the files they still have count.
+ */
 export const MAX_MADE_FILES = 5;
 
 /** Stored bytes of all files one call copies from: they are open at once. */
@@ -41,8 +44,9 @@ export type SpreadsheetCalls = {
   replacedBy: Map<string, string>;
 };
 
-export function createSpreadsheetCalls(): SpreadsheetCalls {
-  return { succeeded: 0, last: Promise.resolve(), replacedBy: new Map() };
+/** `succeeded`: the files of the answer's parts before this one. */
+export function createSpreadsheetCalls(succeeded = 0): SpreadsheetCalls {
+  return { succeeded, last: Promise.resolve(), replacedBy: new Map() };
 }
 
 type SpreadsheetContext = Pick<
@@ -167,9 +171,12 @@ async function makeSpreadsheet(
   ctx.making.succeeded++;
   ctx.uploads.push(file);
   ctx.made.add(id);
-  const removed = await removeReplaced(ctx, file, messageId, [
-    ...loaded.sources.keys(),
-  ]);
+  const removed = await removeReplaced(
+    ctx,
+    file,
+    { conversationId, messageId },
+    [...loaded.sources.keys()]
+  );
   return {
     ok: true,
     data: {
@@ -274,7 +281,7 @@ const sameFilename = (a: string, b: string) =>
 async function removeReplaced(
   ctx: SpreadsheetContext,
   made: UploadRef,
-  messageId: string,
+  answer: { conversationId: string; messageId: string },
   sourceIds: string[]
 ): Promise<Pick<MadeSpreadsheet, "replaced" | "notReplaced">> {
   const replaced: string[] = [];
@@ -288,7 +295,11 @@ async function removeReplaced(
   for (const { id } of old) {
     let storageKey: string | null;
     try {
-      storageKey = await deleteMadeFile(ctx.viewer.userId, id, messageId);
+      storageKey = await deleteMadeFile({
+        ...answer,
+        userId: ctx.viewer.userId,
+        fileId: id,
+      });
     } catch (error) {
       console.error(
         `[assistant] could not remove replaced file ${id}: ${errorSummary(error)}`

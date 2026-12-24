@@ -1,4 +1,16 @@
-import { and, asc, count, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   assistantConversations,
@@ -160,21 +172,47 @@ export async function insertMadeFile(values: {
 }
 
 /**
- * Deletes a file the user's answer `messageId` made; its storage key, or
- * null when that answer has no such file.
+ * Deletes a file the user's answer `messageId` made, in it or in a part of it
+ * before an approval: any answer after the last question. Its storage key, or
+ * null when there is no such file.
  */
-export async function deleteMadeFile(
-  userId: string,
-  fileId: string,
-  messageId: string
-): Promise<string | null> {
+export async function deleteMadeFile(values: {
+  userId: string;
+  conversationId: string;
+  messageId: string;
+  fileId: string;
+}): Promise<string | null> {
+  // Ids are uuidv7: in the order of the chat.
+  const question = db
+    .select({ id: assistantMessages.id })
+    .from(assistantMessages)
+    .where(
+      and(
+        eq(assistantMessages.conversationId, values.conversationId),
+        eq(assistantMessages.role, "user"),
+        lte(assistantMessages.id, values.messageId)
+      )
+    )
+    .orderBy(desc(assistantMessages.id))
+    .limit(1);
+  const parts = db
+    .select({ id: assistantMessages.id })
+    .from(assistantMessages)
+    .where(
+      and(
+        eq(assistantMessages.conversationId, values.conversationId),
+        eq(assistantMessages.role, "assistant"),
+        lte(assistantMessages.id, values.messageId),
+        gt(assistantMessages.id, question)
+      )
+    );
   const [row] = await db
     .delete(assistantFiles)
     .where(
       and(
-        eq(assistantFiles.id, fileId),
-        eq(assistantFiles.userId, userId),
-        eq(assistantFiles.messageId, messageId)
+        eq(assistantFiles.id, values.fileId),
+        eq(assistantFiles.userId, values.userId),
+        inArray(assistantFiles.messageId, parts)
       )
     )
     .returning({ storageKey: assistantFiles.storageKey });

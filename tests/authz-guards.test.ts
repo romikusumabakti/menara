@@ -910,12 +910,22 @@ describe("lookups by client-supplied id check the caller first", () => {
       /eq\(assistantMessages\.conversationId, conversationId\)[\s\S]*eq\(assistantFiles\.userId, ownerId\)/
     );
     // The Assistant stores a file on its own running answer in a chat of the
-    // user, and removes only that answer's files.
+    // user, and removes only files of that answer, its parts before an
+    // approval included.
     expect(body(store, "insertMadeFile")).toMatch(
       /eq\(assistantMessages\.id, values\.messageId\)[\s\S]*eq\(assistantMessages\.conversationId, values\.conversationId\)[\s\S]*eq\(assistantMessages\.status, "streaming"\)[\s\S]*eq\(assistantConversations\.userId, values\.userId\)/
     );
-    expect(body(store, "deleteMadeFile")).toMatch(
-      /eq\(assistantFiles\.userId, userId\)[\s\S]*eq\(assistantFiles\.messageId, messageId\)/
+    const remove = body(store, "deleteMadeFile");
+    expect(remove).toMatch(
+      /eq\(assistantMessages\.role, "assistant"\),\s*lte\(assistantMessages\.id, values\.messageId\),\s*gt\(assistantMessages\.id, question\)/
+    );
+    expect(
+      remove.match(
+        /eq\(assistantMessages\.conversationId, values\.conversationId\)/g
+      )
+    ).toHaveLength(2);
+    expect(remove).toMatch(
+      /eq\(assistantFiles\.userId, values\.userId\),\s*inArray\(assistantFiles\.messageId, parts\)/
     );
     // A question carries files of its chat's owner only, in its transaction.
     expect(

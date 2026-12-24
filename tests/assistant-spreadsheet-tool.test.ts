@@ -56,10 +56,18 @@ const store = vi.hoisted(() => ({
     return true;
   }),
   deleteMadeFile: vi.fn(
-    async (userId: string, fileId: string, messageId: string) => {
+    async (of: {
+      userId: string;
+      conversationId: string;
+      messageId: string;
+      fileId: string;
+    }) => {
       const row = state.rows.find(
         (r) =>
-          r.id === fileId && r.userId === userId && r.messageId === messageId
+          r.id === of.fileId &&
+          r.userId === of.userId &&
+          r.conversationId === of.conversationId &&
+          r.messageId === of.messageId
       );
       state.rows = state.rows.filter((r) => r !== row);
       return row?.storageKey ?? null;

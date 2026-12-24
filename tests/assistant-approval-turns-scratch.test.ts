@@ -43,6 +43,22 @@ vi.mock("@/lib/queue", async (importOriginal) => ({
 vi.mock("@/lib/notifications/bus", () => ({
   publishNotification: async () => {},
 }));
+// Made files are kept here, not in a bucket.
+const objects = vi.hoisted(() => new Map<string, Uint8Array>());
+vi.mock("@/lib/storage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/storage")>()),
+  putObject: async (key: string, bytes: Uint8Array) => {
+    objects.set(key, new Uint8Array(bytes));
+  },
+  deleteObject: async (key: string) => {
+    objects.delete(key);
+  },
+  getObjectBytes: async (key: string) => {
+    const bytes = objects.get(key);
+    if (!bytes) throw new Error("NoSuchKey");
+    return bytes;
+  },
+}));
 const turns = vi.hoisted(() => ({ queued: [] as string[], fail: false }));
 vi.mock("@/lib/assistant/queue", () => ({
   enqueueAssistantTurn: async (messageId: string) => {
@@ -98,6 +114,8 @@ const scope: AccessScope = {
   seesAllProjects: false,
 };
 const via = { channel: "assistant", conversationId: CONVERSATION } as const;
+
+type Call = { id: string; name: string; input: unknown };
 
 type DecidingSession = Parameters<
   typeof import("@/lib/approvals/decide").decideApproval
@@ -186,6 +204,100 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
     if (!answer) throw new Error("expected an answer");
     return answer.id;
   };
+  /**
+   * Runs a queued answer whose model answers with each step in turn; the
+   * prompts it was sent.
+   */
+  const run = async (messageId: string, steps: (Call | string)[]) => {
+    const { setRateLimitConnectionForTests } = await import("@/lib/rate-limit");
+    setRateLimitConnectionForTests({
+      multi() {
+        const chain = {
+          incrby: () => chain,
+          expire: () => chain,
+          exec: async () => [
+            [null, 1],
+            [null, 1],
+          ],
+        };
+        return chain;
+      },
+    } as never);
+    const { runTurn } = await import("@/lib/assistant/run-turn");
+    const { PROVIDERS } = await import("@/lib/assistant/providers");
+
+    const model = new MockLanguageModelV4({
+      doStream: async () => {
+        const step = steps.shift();
+        if (step === undefined) throw new Error("no scripted step left");
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              ...(typeof step === "string"
+                ? [
+                    { type: "text-start" as const, id: "t" },
+                    { type: "text-delta" as const, id: "t", delta: step },
+                    { type: "text-end" as const, id: "t" },
+                  ]
+                : [
+                    {
+                      type: "tool-call" as const,
+                      toolCallId: step.id,
+                      toolName: step.name,
+                      input: JSON.stringify(step.input),
+                    },
+                  ]),
+              {
+                type: "finish" as const,
+                finishReason: {
+                  unified:
+                    typeof step === "string"
+                      ? ("stop" as const)
+                      : ("tool-calls" as const),
+                  raw: undefined,
+                },
+                usage: {
+                  inputTokens: {
+                    total: 1,
+                    noCache: 1,
+                    cacheRead: 0,
+                    cacheWrite: 0,
+                  },
+                  outputTokens: { total: 1, text: 1, reasoning: undefined },
+                },
+              },
+            ],
+          }),
+        };
+      },
+    });
+    await runTurn(messageId, {
+      model,
+      loadRuntime: async () =>
+        ({
+          model: "unused",
+          provider: PROVIDERS[0],
+          modelId: "configured-model",
+          effort: "medium",
+          prices: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+          dailyCapUsd: 100,
+          orgContext: null,
+        }) as never,
+      loadViewer: async () => ({
+        userId: OWNER,
+        orgRole: "admin",
+        projectIds: [],
+        canManageKnowledge: true,
+        scope,
+      }),
+      loadProjects: async () => [],
+      publishStream: (_id, stream) => stream.pipeTo(new WritableStream()),
+      generateTitle: async () => undefined,
+    });
+    return model.doStreamCalls.map(({ prompt }) =>
+      prompt.filter((m) => m.role !== "system")
+    );
+  };
   const answers = () =>
     d
       .select()
@@ -240,6 +352,8 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
       .values({ id: CONVERSATION, userId: OWNER });
     store = await import("@/lib/approvals/store");
     decisions = await import("@/lib/approvals/decide");
+    const { registerActions } = await import("@/lib/actions/registry");
+    registerActions([shred]);
   }, 120_000);
 
   afterAll(async () => {
@@ -254,6 +368,7 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
     await d.delete(schema.agentApprovals);
     await d.delete(schema.notifications);
     await d.delete(schema.activityLog);
+    objects.clear();
     turns.queued.length = 0;
     turns.fail = false;
     vi.restoreAllMocks();
@@ -374,103 +489,9 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
   });
 
   it("replays what a retry kept after its own approval, as the retry sent it", async () => {
-    const { registerActions } = await import("@/lib/actions/registry");
-    registerActions([shred]);
-    const { setRateLimitConnectionForTests } = await import("@/lib/rate-limit");
-    setRateLimitConnectionForTests({
-      multi() {
-        const chain = {
-          incrby: () => chain,
-          expire: () => chain,
-          exec: async () => [
-            [null, 1],
-            [null, 1],
-          ],
-        };
-        return chain;
-      },
-    } as never);
-    const { runTurn } = await import("@/lib/assistant/run-turn");
-    const { PROVIDERS } = await import("@/lib/assistant/providers");
     const { replaceLastAnswer } = await import(
       "@/lib/assistant/conversation-store"
     );
-
-    type Call = { id: string; name: string; input: unknown };
-    /** Answers with each step in turn; the prompts it was sent. */
-    const run = async (messageId: string, steps: (Call | string)[]) => {
-      const model = new MockLanguageModelV4({
-        doStream: async () => {
-          const step = steps.shift();
-          if (step === undefined) throw new Error("no scripted step left");
-          return {
-            stream: simulateReadableStream({
-              chunks: [
-                ...(typeof step === "string"
-                  ? [
-                      { type: "text-start" as const, id: "t" },
-                      { type: "text-delta" as const, id: "t", delta: step },
-                      { type: "text-end" as const, id: "t" },
-                    ]
-                  : [
-                      {
-                        type: "tool-call" as const,
-                        toolCallId: step.id,
-                        toolName: step.name,
-                        input: JSON.stringify(step.input),
-                      },
-                    ]),
-                {
-                  type: "finish" as const,
-                  finishReason: {
-                    unified:
-                      typeof step === "string"
-                        ? ("stop" as const)
-                        : ("tool-calls" as const),
-                    raw: undefined,
-                  },
-                  usage: {
-                    inputTokens: {
-                      total: 1,
-                      noCache: 1,
-                      cacheRead: 0,
-                      cacheWrite: 0,
-                    },
-                    outputTokens: { total: 1, text: 1, reasoning: undefined },
-                  },
-                },
-              ],
-            }),
-          };
-        },
-      });
-      await runTurn(messageId, {
-        model,
-        loadRuntime: async () =>
-          ({
-            model: "unused",
-            provider: PROVIDERS[0],
-            modelId: "configured-model",
-            effort: "medium",
-            prices: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-            dailyCapUsd: 100,
-            orgContext: null,
-          }) as never,
-        loadViewer: async () => ({
-          userId: OWNER,
-          orgRole: "admin",
-          projectIds: [],
-          canManageKnowledge: true,
-          scope,
-        }),
-        loadProjects: async () => [],
-        publishStream: (_id, stream) => stream.pipeTo(new WritableStream()),
-        generateTitle: async () => undefined,
-      });
-      return model.doStreamCalls.map(({ prompt }) =>
-        prompt.filter((m) => m.role !== "system")
-      );
-    };
 
     // An answer paused, was approved, and its second part is retried.
     const approval = await ask("w0");
@@ -516,6 +537,113 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
       content: "Done.",
     });
   });
+
+  it("replaces a file made before the approval, and goes on counting", async () => {
+    const spreadsheet = (
+      id: string,
+      filename: string,
+      copy: string | null = null
+    ): Call => ({
+      id,
+      name: "create_spreadsheet",
+      input: {
+        filename,
+        sheets: [
+          {
+            name: "Cases",
+            header: null,
+            blocks: [
+              ...(copy
+                ? [
+                    {
+                      copy: {
+                        file_id: copy,
+                        sheet: "Cases",
+                        from_row: 1,
+                        to_row: 1,
+                        columns: null,
+                      },
+                      rows: null,
+                      highlight: false,
+                    },
+                  ]
+                : []),
+              { copy: null, rows: [[id]], highlight: false },
+            ],
+          },
+        ],
+      },
+    });
+    const filesNow = () =>
+      d
+        .select()
+        .from(schema.assistantFiles)
+        .orderBy(asc(schema.assistantFiles.id));
+    const store2 = await import("@/lib/assistant/conversation-store");
+    const asked = await store2.insertTurn({
+      conversationId: CONVERSATION,
+      text: "Make the file, then shred w1.",
+      attachmentIds: [],
+      context: { kind: "auto" },
+    });
+    if (typeof asked === "string") throw new Error(asked);
+
+    // The answer makes two files and pauses.
+    await run(asked.assistantMessageId, [
+      spreadsheet("one", "cases.xlsx"),
+      spreadsheet("two", "other.xlsx"),
+      {
+        id: "call-find",
+        name: "find_actions",
+        input: { query: "shred widget", area: null },
+      },
+      { id: "call-shred", name: "shred_widget", input: { name: "w1" } },
+    ]);
+    const [first, other] = await filesNow();
+    if (!first || !other) throw new Error("expected two files");
+    const paused = (await answers()).at(-1);
+    expect(paused?.status).toBe("awaiting_approval");
+    await decisions.decideApproval(
+      session,
+      paused?.pendingTurn?.approvals[0]?.approvalId ?? "",
+      "approve"
+    );
+
+    // The rest of it adds to the first file under the same name.
+    const continuation = (await answers()).at(-1);
+    const requests = await run(continuation?.id ?? "", [
+      spreadsheet("three", "cases.xlsx", first.id),
+      {
+        id: "gone",
+        name: "read_upload",
+        input: { file_id: first.id, sheet: null, start: null, columns: null },
+      },
+      spreadsheet("four", "third.xlsx"),
+      spreadsheet("five", "fourth.xlsx"),
+      spreadsheet("six", "fifth.xlsx"),
+      "Done.",
+    ]);
+    const rows = await filesNow();
+    expect(rows.map((f) => [f.filename, f.messageId])).toEqual([
+      ["other.xlsx", asked.assistantMessageId],
+      ["cases.xlsx", continuation?.id],
+      ["third.xlsx", continuation?.id],
+      ["fourth.xlsx", continuation?.id],
+    ]);
+    expect([...objects.keys()].sort()).toEqual(
+      rows.map((f) => f.storageKey).sort()
+    );
+    const sent = JSON.stringify(requests.at(-1));
+    expect(sent).toContain(
+      `file ${first.id} was replaced in this answer by file ${rows[1]?.id}`
+    );
+    // Two before the approval and three after it.
+    expect(sent.match(/at most 5 files can be made/g)).toHaveLength(1);
+    expect((await answers()).at(-1)).toMatchObject({
+      status: "done",
+      content: "Done.",
+    });
+  }, 20_000);
 
   it("waits for every approval of the answer before continuing", async () => {
     const first = await ask("w0");

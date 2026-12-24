@@ -436,7 +436,7 @@ function answerMessages(m: TurnHistoryMessage): ModelMessage[] {
  * these messages, so its continuation replays them.
  */
 function keptMessages(turn: TurnContext): ModelMessage[] {
-  const kept = turn.history.slice(lastQuestionIndex(turn) + 1);
+  const kept = keptParts(turn);
   if (kept.length === 0) return [];
   const texts = kept.flatMap(answerMessages);
   const files = kept.flatMap((m) => m.files);
@@ -456,6 +456,10 @@ function keptMessages(turn: TurnContext): ModelMessage[] {
     },
   ];
 }
+
+/** The parts of the running answer before it: up to an approval. */
+const keptParts = (turn: TurnContext) =>
+  turn.history.slice(lastQuestionIndex(turn) + 1);
 
 const lastQuestionIndex = ({ history }: TurnContext) =>
   history.findLastIndex((m) => m.role === "user");
@@ -1237,6 +1241,7 @@ async function runClaimedTurn(
     timeZone: turn.timeZone,
     probeTimeoutMs: deps.probeTimeoutMs,
   });
+  const madeBefore = keptParts(turn).flatMap((m) => m.files);
   const shared = {
     viewer,
     attachments,
@@ -1244,8 +1249,8 @@ async function runClaimedTurn(
     uploads: turn.uploads,
     nativeFiles: readsFilesNatively(runtime.provider),
     reading: createUploadReading(),
-    made: new Set<string>(),
-    making: createSpreadsheetCalls(),
+    made: new Set(madeBefore.map((f) => f.id)),
+    making: createSpreadsheetCalls(madeBefore.length),
     conversationId: turn.conversationId,
     messageId: turn.messageId,
     signal: stop.controller.signal,

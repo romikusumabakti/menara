@@ -335,19 +335,22 @@ describe.skipIf(!enabled)("assistant uploads on a real Postgres", () => {
     await files.deleteUnsentUpload(owner.id, unsent.id);
 
     // Removed by its owner's answer only.
-    const [first, second] = [file(1), file(2)];
-    expect(
-      await files.deleteMadeFile(other.id, first.id, assistantMessageId)
-    ).toBeNull();
-    expect(
-      await files.deleteMadeFile(owner.id, first.id, userMessageId)
-    ).toBeNull();
-    expect(
-      await files.deleteMadeFile(owner.id, first.id, assistantMessageId)
-    ).toBe(first.storageKey);
-    expect(
-      await files.deleteMadeFile(owner.id, first.id, assistantMessageId)
-    ).toBeNull();
+    const first = file(1);
+    const of = {
+      userId: owner.id,
+      conversationId: chat,
+      messageId: assistantMessageId,
+      fileId: first.id,
+    };
+    for (const wrong of [
+      { userId: other.id },
+      { conversationId: elsewhere },
+      { messageId: userMessageId },
+    ]) {
+      expect(await files.deleteMadeFile({ ...of, ...wrong })).toBeNull();
+    }
+    expect(await files.deleteMadeFile(of)).toBe(first.storageKey);
+    expect(await files.deleteMadeFile(of)).toBeNull();
 
     // Stopped: nothing more is stored.
     await setStatus("failed");
@@ -358,7 +361,18 @@ describe.skipIf(!enabled)("assistant uploads on a real Postgres", () => {
     const next = await ask();
     expect(
       (await turns.loadTurn(next.assistantMessageId))?.uploads.map((u) => u.id)
-    ).toEqual([second.id]);
+    ).toEqual([file(2).id]);
+    // Not by the answer to a later question, and never an upload.
+    const later = { ...of, messageId: next.assistantMessageId };
+    await d.insert(schema.assistantFiles).values({
+      ...file(5),
+      messageId: next.userMessageId,
+    });
+    for (const n of [2, 5]) {
+      expect(
+        await files.deleteMadeFile({ ...later, fileId: file(n).id })
+      ).toBeNull();
+    }
 
     // Stored while the chat is being deleted: it waits for the deletion and
     // then finds the chat gone, so no object is left without a row.

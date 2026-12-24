@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  closesPrivateKey,
   containsSecret,
   FILTER_VERSION,
   fileKind,
@@ -11,7 +12,10 @@ import {
   filterPatch,
   isSeedSqlPath,
   isWithheldPath,
+  opensPrivateKey,
+  privateKeyTail,
   REDACTED_LINE,
+  redactKeepingLines,
   redactSecretLines,
 } from "@/lib/assistant/secret-filter";
 
@@ -438,6 +442,53 @@ describe("redactSecretLines", () => {
     const result = redactSecretLines(text);
     expect(result.redacted).toBe(0);
     expect(result.text).toBe(text);
+  });
+});
+
+describe("redactKeepingLines", () => {
+  it("keeps the line count of a key block", () => {
+    const lines = [
+      "Key used on SIT:",
+      "-----BEGIN PRIVATE KEY-----",
+      "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePz",
+      "-----END PRIVATE KEY-----",
+      "kept",
+      "DB_PASSWORD=Sup3rS3cret!",
+    ];
+    expect(redactKeepingLines(lines.join("\n"))).toEqual({
+      text: [
+        "Key used on SIT:",
+        ...Array(3).fill(REDACTED_LINE),
+        "kept",
+        REDACTED_LINE,
+      ].join("\n"),
+      redacted: 4,
+    });
+  });
+
+  it("leaves normal text untouched", () => {
+    const text = "password policy: 12 chars\r\nok\n";
+    expect(redactKeepingLines(text)).toEqual({ text, redacted: 0 });
+  });
+});
+
+describe("opensPrivateKey, closesPrivateKey and privateKeyTail", () => {
+  const begin = "-----BEGIN PRIVATE KEY-----";
+  const end = "-----END PRIVATE KEY-----";
+
+  it.each([
+    [begin, true, null],
+    [`a\n${begin}\nMIIE`, true, null],
+    ["\u001b[1m-----BEGIN \u001b[0mPRIVATE KEY-----", true, null],
+    [`${begin}\nMIIE\n${end}`, false, null],
+    [`${begin}MIIE${end}`, false, null],
+    [`MIIE\n${end} b\nc`, false, `MIIE\n${end}`],
+    [`${end}${begin}`, true, end],
+    ["plain", false, null],
+  ])("%j", (text, opens, tail) => {
+    expect(opensPrivateKey(text)).toBe(opens);
+    expect(closesPrivateKey(text)).toBe(text.includes("END"));
+    expect(privateKeyTail(text)).toBe(tail);
   });
 });
 

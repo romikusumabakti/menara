@@ -65,7 +65,7 @@ function ascii(bytes: Uint8Array, start: number, end: number): string {
   return String.fromCharCode(...bytes.subarray(start, end));
 }
 
-function csvField(value: string): string {
+export function csvField(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
@@ -97,7 +97,7 @@ function noteText(note: ExcelJS.Cell["note"] | undefined): string | null {
   return trimmed.length > 0 ? trimmed.replace(/\s+/g, " ") : null;
 }
 
-function cellText(cell: ExcelJS.Cell): string {
+export function cellText(cell: ExcelJS.Cell): string {
   // A merged range shows its value once, at the master cell.
   if (cell.isMerged && cell.master !== cell) return "";
   let text: string;

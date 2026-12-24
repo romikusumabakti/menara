@@ -359,6 +359,46 @@ export function redactSecretLines(text: string): {
     : { text: out.join("\n"), redacted };
 }
 
+/** `redactSecretLines` with one REDACTED_LINE per hidden line: no line moves. */
+export function redactKeepingLines(text: string): {
+  text: string;
+  redacted: number;
+} {
+  const lines = text.split("\n");
+  let redacted = 0;
+  for (const [first, last] of secretRuns([...lines])) {
+    lines.fill(REDACTED_LINE, first, last + 1);
+    redacted += last - first + 1;
+  }
+  return redacted === 0
+    ? { text, redacted }
+    : { text: lines.join("\n"), redacted };
+}
+
+/** The text holds a private key's BEGIN with no END after it. */
+export function opensPrivateKey(text: string): boolean {
+  const lines = text.split("\n").map(withoutCodes).join("\n");
+  const [, ...keys] = lines.split(PRIVATE_KEY_BEGIN);
+  const last = keys.at(-1);
+  return last !== undefined && !PRIVATE_KEY_END.test(last);
+}
+
+/** The text holds a private key's END. */
+export function closesPrivateKey(text: string): boolean {
+  return text
+    .split("\n")
+    .some((line) => PRIVATE_KEY_END.test(withoutCodes(line)));
+}
+
+/** The text through its first END when no BEGIN is before that, else null. */
+export function privateKeyTail(text: string): string | null {
+  const lines = text.split("\n").map(withoutCodes).join("\n");
+  const end = PRIVATE_KEY_END.exec(lines);
+  if (!end) return null;
+  const tail = lines.slice(0, end.index + end[0].length);
+  return PRIVATE_KEY_BEGIN.test(tail) ? null : tail;
+}
+
 export type FilteredFile =
   | { verdict: "allowed"; text: string; redacted: number }
   | { verdict: "withheld" };
@@ -421,7 +461,7 @@ class Work {
 const BLOCK_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/;
 const BLOCK_END = /-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/;
 /** A line of base64 alone, also as one literal of a concatenation. */
-const isKeyBody = (line: string) =>
+export const isKeyBody = (line: string) =>
   line.length < 2000 &&
   /^\s*["']?(?=([A-Za-z0-9+/=]+))\1(?:\\[nr])*["'+,;\s]*$/.test(line);
 

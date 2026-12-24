@@ -31,6 +31,7 @@ import {
   RuntimeConfigError,
   resolveRuntimeConfig,
 } from "@/lib/runtime-config/resolve";
+import { isObjectMissing } from "@/lib/storage-errors";
 import { uuidSchema } from "@/lib/validation";
 import { listEnvironmentServiceKeys } from "@/lib/variables/repository";
 import { CodedHTTPException } from "@/server/errors";
@@ -573,15 +574,6 @@ export async function releaseDownloadFor(
     sha256: release.sha256,
     downloadUrl: `${instanceOrigin()}/api/releases/${encodeURIComponent(release.id)}/download`,
   };
-}
-
-/** An S3 GetObject refusal for a key that does not exist. */
-function isObjectMissing(error: unknown): boolean {
-  const e = error as
-    | { name?: unknown; $metadata?: { httpStatusCode?: number } }
-    | null
-    | undefined;
-  return e?.name === "NoSuchKey" || e?.$metadata?.httpStatusCode === 404;
 }
 
 /** The stored file of a `ready` release, as a stream (engineers only). */

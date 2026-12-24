@@ -779,12 +779,17 @@ class FilesGone extends Error {
  * nothing written either way. Otherwise it is deleted (its tool calls go
  * with it, its usage rows stay with message_id null) and a new queued
  * assistant message takes its place; its id is newer than the question's, so
- * the turn re-answers the same question.
+ * the turn re-answers the same question. `storageKeys` are of the files the
+ * old answer made, for the caller to remove after the commit.
  */
 export async function replaceLastAnswer(
   conversationId: string,
   now: Date = new Date()
-): Promise<{ assistantMessageId: string } | "busy" | "nothing_to_retry"> {
+): Promise<
+  | { assistantMessageId: string; storageKeys: string[] }
+  | "busy"
+  | "nothing_to_retry"
+> {
   return await db.transaction(async (tx) => {
     const [conversation] = await tx
       .select({ id: assistantConversations.id })
@@ -806,6 +811,7 @@ export async function replaceLastAnswer(
     if (last?.role !== "assistant") return "nothing_to_retry";
     if (last.status === "queued" || last.status === "streaming") return "busy";
 
+    const storageKeys = await deleteFilesOf(tx, [last.id]);
     await tx.delete(assistantMessages).where(eq(assistantMessages.id, last.id));
     const [answer] = await tx
       .insert(assistantMessages)
@@ -816,8 +822,25 @@ export async function replaceLastAnswer(
       .update(assistantConversations)
       .set({ updatedAt: now })
       .where(eq(assistantConversations.id, conversationId));
-    return { assistantMessageId: answer.id };
+    return { assistantMessageId: answer.id, storageKeys };
   });
+}
+
+/**
+ * Deletes the files of messages about to be deleted; their storage keys. The
+ * chat is locked, so a file being stored is either seen here or finds its
+ * answer gone.
+ */
+async function deleteFilesOf(
+  tx: Pick<typeof db, "delete">,
+  messageIds: string[]
+): Promise<string[]> {
+  if (messageIds.length === 0) return [];
+  const files = await tx
+    .delete(assistantFiles)
+    .where(inArray(assistantFiles.messageId, messageIds))
+    .returning({ storageKey: assistantFiles.storageKey });
+  return files.map((f) => f.storageKey);
 }
 
 /**
@@ -830,14 +853,19 @@ export async function replaceLastAnswer(
  * its usage rows stay with message_id null). An only question titled from
  * it, or by the auto title made from it, gets the title of its new text (and
  * the auto title runs again after the new answer); a title the user gave
- * stays.
+ * stays. `storageKeys` as for replaceLastAnswer.
  */
 export async function editLastQuestion(
   userId: string,
   conversationId: string,
   text: string,
   now: Date = new Date()
-): Promise<CreatedTurn | "not_found" | "busy" | "nothing_to_edit"> {
+): Promise<
+  | (CreatedTurn & { storageKeys: string[] })
+  | "not_found"
+  | "busy"
+  | "nothing_to_edit"
+> {
   return await db.transaction(async (tx) => {
     const [conversation] = await tx
       .select({ titleSource: assistantConversations.titleSource })
@@ -874,10 +902,11 @@ export async function editLastQuestion(
       .update(assistantMessages)
       .set({ content: text, finishedAt: now })
       .where(eq(assistantMessages.id, question.id));
-    // Every answer after the question (there is one at most).
+    // Every answer after the question (an approval splits one into two).
     const answers = messages
       .filter((m) => m.role === "assistant" && m.id > question.id)
       .map((m) => m.id);
+    const storageKeys = await deleteFilesOf(tx, answers);
     if (answers.length > 0) {
       await tx
         .delete(assistantMessages)
@@ -898,7 +927,11 @@ export async function editLastQuestion(
           : {}),
       })
       .where(eq(assistantConversations.id, conversationId));
-    return { userMessageId: question.id, assistantMessageId: answer.id };
+    return {
+      userMessageId: question.id,
+      assistantMessageId: answer.id,
+      storageKeys,
+    };
   });
 }
 

@@ -200,8 +200,10 @@ vi.mock("@/lib/assistant/title", () => ({
 
 const {
   runTurn,
+  buildHistory,
   classifyError,
   isThinkingPrefixError,
+  madeFilesNote,
   TurnError,
   MAX_ITERATIONS,
   STEP_LIMIT_NOTE,
@@ -3283,6 +3285,137 @@ describe("classifyError", () => {
     ],
   ])("%s", (_label, error, code) => {
     expect(classifyError(error)).toBe(code);
+  });
+});
+
+describe("files made by earlier answers", () => {
+  const file = (n: number) => ({
+    id: `0197f3a0-1b2c-7def-8000-0000000b000${n}`,
+    filename: `cases ${n}.xlsx`,
+    mediaType: "application/x-test",
+    size: 100 + n,
+  });
+  const line = (n: number) =>
+    `- file_id ${file(n).id}: cases ${n}.xlsx (application/x-test, ${100 + n} bytes)`;
+  const madeNote = (...ns: number[]) =>
+    `\n\n(Files you made in the answer before this question, usable in read_upload and create_spreadsheet:\n${ns.map(line).join("\n")})`;
+  const auto = { kind: "auto" } as const;
+  const question = (content: string, ...files: number[]) => ({
+    role: "user" as const,
+    content,
+    status: "done" as const,
+    context: auto,
+    files: files.map(file),
+  });
+  const answer = (
+    content: string,
+    status: "done" | "failed" | "awaiting_approval",
+    ...files: number[]
+  ) => ({
+    role: "assistant" as const,
+    content,
+    status,
+    context: null,
+    files: files.map(file),
+  });
+  const historyOf = (
+    history: TurnContext["history"],
+    extra: Partial<TurnContext> = {}
+  ) => buildHistory({ ...baseTurn(), history, ...extra }, "source note");
+  /** The text of the question being answered. */
+  const lastText = (messages: ReturnType<typeof buildHistory>) =>
+    (messages.at(-1)?.content as { text: string }[] | undefined)?.[1]?.text;
+
+  it("writes nothing for no file", () => {
+    expect(madeFilesNote([])).toBe("");
+    expect(madeFilesNote([file(1)])).toBe(madeNote(1));
+  });
+
+  it("lists them with the next question, also from both answers around an approval", () => {
+    const messages = historyOf([
+      question("Merge them", 1),
+      answer("Before the approval", "awaiting_approval", 2),
+      answer("After it", "done", 3),
+      question("One more row", 4),
+    ]);
+    expect(lastText(messages)).toBe(
+      `One more row\n\n(Files uploaded with this question, readable with read_upload:\n${line(4)})${madeNote(2, 3)}`
+    );
+    // Not in the answers, nor with the question they answered.
+    expect(messages[1]?.content).toBe("Before the approval");
+    expect(messages[2]?.content).toBe("After it");
+    expect(JSON.stringify(messages[0])).not.toContain("Files you made");
+  });
+
+  it.each(["done", "failed"] as const)(
+    "lists those of a %s answer without any text",
+    (status) => {
+      const messages = historyOf([
+        question("Merge them"),
+        answer("", status, 1),
+        question("And now?"),
+      ]);
+      expect(messages).toHaveLength(2);
+      expect(lastText(messages)).toBe(`And now?${madeNote(1)}`);
+    }
+  );
+
+  it("keeps messages before the previous question byte-identical from turn to turn", () => {
+    const history = [
+      question("One", 1),
+      answer("First", "done", 2),
+      question("Two"),
+      answer("Second", "done", 3),
+      question("Three"),
+      answer("Third", "done"),
+      question("Four"),
+    ];
+    const at = (end: number) => historyOf(history.slice(0, end));
+    const [second, third, fourth] = [at(3), at(5), at(7)];
+    expect(JSON.stringify(third.slice(0, 2))).toBe(
+      JSON.stringify(second.slice(0, 2))
+    );
+    expect(JSON.stringify(fourth.slice(0, 4))).toBe(
+      JSON.stringify(third.slice(0, 4))
+    );
+    // As history, a question keeps the note it had when it was asked.
+    expect(third[2]?.content).toContain(`Two${madeNote(2)}`);
+    expect(fourth[2]).toEqual(third[2]);
+    expect(lastText(third)).toBe(`Three${madeNote(3)}`);
+    // No file since the question before: no note.
+    expect(lastText(fourth)).toBe("Four");
+  });
+
+  it("tells a continuation of the paused answer's files only by its tool results", () => {
+    const paused: PendingTurn = {
+      messages: [
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call-1",
+              toolName: "create_spreadsheet",
+              output: { type: "json", value: { file_id: file(1).id } },
+            },
+          ],
+        },
+      ],
+      approvals: [],
+      activeTools: [],
+    };
+    const messages = historyOf(
+      [question("Merge them"), answer("Text", "awaiting_approval", 1)],
+      { continuation: paused }
+    );
+    expect(JSON.stringify(messages)).not.toContain("Files you made");
+    expect(JSON.stringify(messages).split(file(1).id)).toHaveLength(2);
+    expect(messages.slice(1)).toEqual(
+      buildHistory(
+        { ...baseTurn(), continuation: paused },
+        "source note"
+      ).slice(1)
+    );
   });
 });
 

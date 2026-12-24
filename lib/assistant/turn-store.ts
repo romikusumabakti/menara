@@ -34,7 +34,7 @@ export type TurnHistoryMessage = {
   errorCode?: string | null;
   /** User messages: the context asked about; null on assistant messages. */
   context: StoredQuestionContext | null;
-  /** User messages: the files uploaded with the question. */
+  /** The files uploaded with a question, or made by an answer. */
   files: UploadSummary[];
 };
 
@@ -69,8 +69,8 @@ export type TurnContext = {
   /** Attachment ids ticked on the user message this turn answers. */
   attachmentIds: string[];
   /**
-   * Every file uploaded with the chat's questions up to this turn: what
-   * read_upload may read.
+   * Every file uploaded with the chat's questions or made by its answers up
+   * to this turn: what read_upload may read and create_spreadsheet copy.
    */
   uploads: UploadRef[];
   /**

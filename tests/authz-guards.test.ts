@@ -893,6 +893,14 @@ describe("lookups by client-supplied id check the caller first", () => {
       /requireAssistantGate\(\)[\s\S]*deleteUnsentUpload\(session\.user\.id, fileId\)[\s\S]*if \(!storageKey\) notFound\(\)/
     );
     const store = readFileSync("lib/assistant/file-store.ts", "utf8");
+    // A download is the owner's file, looked up behind the gate, and always
+    // an attachment.
+    expect(body(service, "downloadFile")).toMatch(
+      /requireAssistantGate\(\)[\s\S]*findOwnFile\(session\.user\.id, fileId\)[\s\S]*if \(!file\) notFound\(\)[\s\S]*getObject\(file\.storageKey\)[\s\S]*attachmentDisposition\(file\.filename\)/
+    );
+    expect(body(store, "findOwnFile")).toMatch(
+      /eq\(assistantFiles\.id, fileId\)[\s\S]*eq\(assistantFiles\.userId, userId\)/
+    );
     for (const fn of ["deleteUnsentUpload", "attachUploads"]) {
       expect(body(store, fn), fn).toMatch(
         /eq\(assistantFiles\.userId, (userId|params\.userId)\)[\s\S]*isNull\(assistantFiles\.messageId\)/

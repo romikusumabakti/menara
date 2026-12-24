@@ -703,6 +703,136 @@ describe.skipIf(!enabled)(
       expect(await turns.claimMessage(queued)).toBe(false);
     });
 
+    it("a retry and an edit delete the answers' files and return their keys, keeping the uploads", async () => {
+      const d = drizzle({ client });
+      const store = await import("@/lib/assistant/conversation-store");
+      const files = await import("@/lib/assistant/file-store");
+      const turns = await import("@/lib/assistant/turn-store");
+      const user = one(
+        await d
+          .insert(schema.users)
+          .values({
+            id: "00000000-0000-7000-8000-00000000c0f1",
+            name: "Farida",
+            email: "files@example.invalid",
+            role: "qa",
+          })
+          .returning()
+      );
+      const chat = await store.insertConversation({ userId: user.id });
+      const file = (name: string) => {
+        const id = Bun.randomUUIDv7();
+        return {
+          id,
+          userId: user.id,
+          storageKey: `assistant/${user.id}/${name}`,
+          filename: `${name}.xlsx`,
+          mediaType: "application/x-test",
+          size: 1,
+        };
+      };
+      const make = async (messageId: string, name: string) => {
+        const row = { ...file(name), conversationId: chat, messageId };
+        expect(await files.insertMadeFile(row)).toBe(true);
+        return row.storageKey;
+      };
+      const end = (id: string) =>
+        client`update assistant_messages set status = 'done' where id = ${id}`;
+      const ask = async (text: string, fileIds: string[]) => {
+        const turn = await store.insertTurn({
+          conversationId: chat,
+          text,
+          attachmentIds: [],
+          fileIds,
+          context: { kind: "auto" },
+        });
+        if (typeof turn === "string") throw new Error(turn);
+        await turns.claimMessage(turn.assistantMessageId);
+        return turn;
+      };
+      /** A second answer to the question, as after an approval. */
+      const goOn = async () => {
+        const row = one(
+          await d
+            .insert(schema.assistantMessages)
+            .values({
+              conversationId: chat,
+              role: "assistant",
+              status: "streaming",
+            })
+            .returning()
+        );
+        return row.id;
+      };
+      const left = async () =>
+        (
+          await client`select storage_key from assistant_files where user_id = ${user.id} order by storage_key`
+        ).map((row) => String(row.storage_key).split("/").at(-1));
+
+      const earlierUpload = file("upload-1");
+      await files.insertUpload(earlierUpload);
+      const earlier = await ask("Merge", [earlierUpload.id]);
+      await make(earlier.assistantMessageId, "earlier");
+      await end(earlier.assistantMessageId);
+
+      const upload = file("upload-2");
+      await files.insertUpload(upload);
+      const turn = await ask("Again", [upload.id]);
+      const before = await make(turn.assistantMessageId, "before");
+      // Busy while it runs: nothing is deleted.
+      expect(await store.replaceLastAnswer(chat)).toBe("busy");
+      expect(await store.editLastQuestion(user.id, chat, "No")).toBe("busy");
+      await end(turn.assistantMessageId);
+      const second = await goOn();
+      const after = await make(second, "after");
+      const more = await make(second, "more");
+      await end(second);
+
+      // A retry after an approval keeps the file made before it.
+      const retried = await store.replaceLastAnswer(chat);
+      if (typeof retried === "string") throw new Error(retried);
+      expect(retried.storageKeys.sort()).toEqual([after, more].sort());
+      expect(await left()).toEqual([
+        "before",
+        "earlier",
+        "upload-1",
+        "upload-2",
+      ]);
+
+      // An edit replaces both answers.
+      await turns.claimMessage(retried.assistantMessageId);
+      const anew = await make(retried.assistantMessageId, "anew");
+      await end(retried.assistantMessageId);
+      const edited = await store.editLastQuestion(user.id, chat, "Better");
+      if (typeof edited === "string") throw new Error(edited);
+      expect(edited.storageKeys.sort()).toEqual([anew, before].sort());
+      expect(await left()).toEqual(["earlier", "upload-1", "upload-2"]);
+      expect(
+        (await turns.loadTurn(edited.assistantMessageId))?.history.map((m) =>
+          m.files.map((f) => f.filename)
+        )
+      ).toEqual([["upload-1.xlsx"], ["earlier.xlsx"], ["upload-2.xlsx"]]);
+
+      // Stored while a retry runs: it waits, and finds its answer gone.
+      await turns.claimMessage(edited.assistantMessageId);
+      const late = {
+        ...file("late"),
+        conversationId: chat,
+        messageId: edited.assistantMessageId,
+      };
+      const other = postgres(process.env.DATABASE_URL ?? "", { max: 1 });
+      let stored: Promise<boolean> | undefined;
+      await other.begin(async (tx) => {
+        await tx`select id from assistant_conversations where id = ${chat} for update`;
+        stored = files.insertMadeFile(late);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await tx`delete from assistant_messages where id = ${edited.assistantMessageId}`;
+      });
+      expect(await stored).toBe(false);
+      await other.end();
+      expect(await left()).toEqual(["earlier", "upload-1", "upload-2"]);
+    });
+
     it("replaces the last answer for a retry", async () => {
       const d = drizzle({ client });
       const store = await import("@/lib/assistant/conversation-store");
@@ -1262,13 +1392,26 @@ describe.skipIf(!enabled)(
         mediaType: "text/plain",
         size: 3,
       });
+      // One the Assistant made goes with the chat too.
+      await d.insert(schema.assistantFiles).values({
+        userId: user.id,
+        conversationId: stale.id,
+        messageId: stale.turn.assistantMessageId,
+        storageKey: `assistant/${user.id}/made-file`,
+        filename: "cases.xlsx",
+        mediaType: "application/x-test",
+        size: 3,
+      });
 
       // Earlier tests' temporary chats are idle at `now` too: they go as well.
       const before =
         await client`select count(*)::int as n from assistant_conversations where temporary and updated_at < ${new Date(now.getTime() - DAY)}`;
       const pruned = await store.deleteStaleTemporaryConversations(now);
       expect(pruned.count).toBe(one(before).n);
-      expect(pruned.storageKeys).toEqual([`assistant/${user.id}/stale-file`]);
+      expect(pruned.storageKeys.sort()).toEqual([
+        `assistant/${user.id}/made-file`,
+        `assistant/${user.id}/stale-file`,
+      ]);
       const left =
         await client`select id from assistant_conversations where user_id = ${user.id} order by id`;
       expect(left.map((r) => r.id).sort()).toEqual([fresh.id, kept.id].sort());

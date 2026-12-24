@@ -161,6 +161,12 @@ vi.mock("@/lib/assistant/file-store", async (importOriginal) => ({
     state.files = state.files.filter((f) => !stale.includes(f));
     return stale.map((f) => f.storageKey);
   }),
+  findOwnFile: vi.fn(async (userId: string, id: string) => {
+    const f = state.files.find((x) => x.id === id && x.userId === userId);
+    if (!f) return null;
+    const { filename, mediaType, size, storageKey } = f;
+    return { id, filename, mediaType, size, storageKey };
+  }),
 }));
 
 vi.mock("@/lib/assistant/file-text", async (importOriginal) => {
@@ -182,10 +188,23 @@ const storage = vi.hoisted(() => ({
     if (object.bytes.byteLength > max) throw new Error("too large");
     return new Uint8Array(object.bytes);
   }),
+  getObject: vi.fn(async (key: string) => {
+    const object = state.objects.get(key);
+    if (!object) {
+      throw Object.assign(new Error("gone"), { name: "NoSuchKey" });
+    }
+    return {
+      body: new Response(new Uint8Array(object.bytes)).body as ReadableStream,
+      contentType: object.contentType,
+      contentLength: object.bytes.byteLength as number | undefined,
+    };
+  }),
 }));
 vi.mock("@/lib/storage", () => storage);
 
 const { app } = await import("@/server/app");
+const { requireSession } = await import("@/lib/auth-session");
+const { HTTPException } = await import("hono/http-exception");
 const { pruneUnsentUploads, pruneTemporaryConversations } = await import(
   "@/lib/assistant/upload-prune"
 );
@@ -401,6 +420,124 @@ describe("DELETE /upload/:id", () => {
     expect((await remove("not-a-uuid")).status).toBe(404);
     expect(state.files).toHaveLength(1);
     expect(storage.deleteObject).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /files/:id", () => {
+  const download = (id: string) => app.request(`${BASE}/files/${id}`);
+  /** A file of the user, on an answer of the chat. */
+  const madeFile = (filename: string, userId = QA) => {
+    const id = Bun.randomUUIDv7();
+    const storageKey = `assistant/${userId}/${id}`;
+    const bytes = Buffer.from("made");
+    state.objects.set(storageKey, { bytes, contentType: "text/html" });
+    state.files.push({
+      id,
+      userId,
+      storageKey,
+      filename,
+      mediaType: "application/x-test",
+      size: bytes.byteLength,
+      messageId: "0197f3a0-1b2c-7def-8000-0000000d0001",
+      conversationId: CONV,
+      createdAt: new Date(),
+    });
+    return id;
+  };
+
+  it("downloads an own upload, sent or not, and an own made file as an attachment", async () => {
+    const image = await uploaded("Screen shot.png");
+    const check = async () => {
+      const res = await download(image.id);
+      expect(res.status).toBe(200);
+      expect(Object.fromEntries(res.headers)).toMatchObject({
+        "content-type": "image/png",
+        "content-disposition": "attachment; filename*=UTF-8''Screen%20shot.png",
+        "content-length": "64",
+        "x-content-type-options": "nosniff",
+        "cache-control": "private, no-store",
+      });
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(
+        new Uint8Array(pngBytes())
+      );
+    };
+    await check();
+    expect((await send(CONV, [image.id])).status).toBe(200);
+    await check();
+
+    const made = await download(madeFile("cases.xlsx"));
+    expect(await made.text()).toBe("made");
+    expect(made.headers.get("content-type")).toBe("application/x-test");
+    expect(made.headers.get("content-disposition")).toBe(
+      "attachment; filename*=UTF-8''cases.xlsx"
+    );
+  });
+
+  it("answers the same 404 for another user's file, an unknown id and one that is no UUID", async () => {
+    const foreign = madeFile("theirs.xlsx", OTHER);
+    const bodies = new Set<string>();
+    for (const id of [foreign, Bun.randomUUIDv7(), "not-a-uuid", "%00"]) {
+      const res = await download(id);
+      expect(res.status, id).toBe(404);
+      bodies.add(await res.text());
+    }
+    expect(bodies.size).toBe(1);
+    expect(storage.getObject).not.toHaveBeenCalled();
+    // Its owner gets it.
+    state.userId = OTHER;
+    expect((await download(foreign)).status).toBe(200);
+  });
+
+  it("is a 404 when the object is gone, a 502 when storage fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const id = madeFile("cases.xlsx");
+    storage.getObject.mockRejectedValueOnce(new Error("refused:3900"));
+    const failed = await download(id);
+    expect(failed.status).toBe(502);
+    expect(await failed.text()).not.toContain("3900");
+    state.objects.clear();
+    expect((await download(id)).status).toBe(404);
+    log.mockRestore();
+  });
+
+  it("is behind the assistant's gate, and 401 signed out", async () => {
+    const id = madeFile("cases.xlsx");
+    state.limits.enabled = false;
+    expect((await download(id)).status).toBe(503);
+    state.limits.enabled = true;
+    vi.mocked(requireSession).mockRejectedValue(
+      new HTTPException(401, { message: "Unauthorized" })
+    );
+    expect((await download(id)).status).toBe(401);
+    vi.mocked(requireSession).mockReset();
+    expect(storage.getObject).not.toHaveBeenCalled();
+  });
+
+  it("leaves the length out when storage does not say it", async () => {
+    storage.getObject.mockResolvedValueOnce({
+      body: new Response("made").body as ReadableStream,
+      contentType: "x",
+      contentLength: undefined,
+    });
+    const res = await download(madeFile("cases.xlsx"));
+    expect(res.headers.has("content-length")).toBe(false);
+    expect(await res.text()).toBe("made");
+  });
+
+  it.each([
+    ['say "hi".xlsx', "say%20%22hi%22.xlsx"],
+    ["it's (1)*.xlsx", "it%27s%20%281%29%2A.xlsx"],
+    ["a/b\\c.xlsx", "a%2Fb%5Cc.xlsx"],
+    ["a\r\nX-Evil: 1.xlsx", "a%0D%0AX-Evil%3A%201.xlsx"],
+    ["حالات.xlsx", "%D8%AD%D8%A7%D9%84%D8%A7%D8%AA.xlsx"],
+    ["cut \ud83d.xlsx", "cut%20%EF%BF%BD.xlsx"],
+  ])("sends a valid header for %j", async (filename, encoded) => {
+    const res = await download(madeFile(filename));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toBe(
+      `attachment; filename*=UTF-8''${encoded}`
+    );
+    expect(res.headers.has("x-evil")).toBe(false);
   });
 });
 

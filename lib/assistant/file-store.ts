@@ -181,6 +181,27 @@ export async function deleteMadeFile(
   return row?.storageKey ?? null;
 }
 
+/** The user's own file, sent or not, uploaded or made; null for any other. */
+export async function findOwnFile(
+  userId: string,
+  fileId: string
+): Promise<UploadRef | null> {
+  const [row] = await db
+    .select({
+      id: assistantFiles.id,
+      filename: assistantFiles.filename,
+      mediaType: assistantFiles.mediaType,
+      size: assistantFiles.size,
+      storageKey: assistantFiles.storageKey,
+    })
+    .from(assistantFiles)
+    .where(
+      and(eq(assistantFiles.id, fileId), eq(assistantFiles.userId, userId))
+    )
+    .limit(1);
+  return row ?? null;
+}
+
 /** The row is gone already: an object that cannot be removed is logged. */
 export async function removeStoredUpload(storageKey: string): Promise<void> {
   try {

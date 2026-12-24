@@ -378,14 +378,26 @@ export function isThinkingPrefixError(error: unknown): boolean {
  */
 export function uploadsNote(files: readonly UploadSummary[]): string {
   if (files.length === 0) return "";
-  const list = files
+  return `\n\n(Files uploaded with this question, readable with read_upload:\n${fileLines(files)})`;
+}
+
+/**
+ * The files made by the answers between the question before and this one,
+ * after its own uploads. It stays with this question like they do; the
+ * answers themselves do not repeat it.
+ */
+export function madeFilesNote(files: readonly UploadSummary[]): string {
+  if (files.length === 0) return "";
+  return `\n\n(Files you made in the answer before this question, usable in read_upload and create_spreadsheet:\n${fileLines(files)})`;
+}
+
+const fileLines = (files: readonly UploadSummary[]) =>
+  files
     .map(
       (f) =>
         `- file_id ${f.id}: ${f.filename} (${f.mediaType}, ${f.size} bytes)`
     )
     .join("\n");
-  return `\n\n(Files uploaded with this question, readable with read_upload:\n${list})`;
-}
 
 const STOPPED_CODE = "assistant.stopped";
 /** Added to a stopped answer's partial text in the history. */
@@ -407,8 +419,11 @@ export function buildHistory(
   const messages: ModelMessage[] = [];
   const lastUserIndex = turn.history.findLastIndex((m) => m.role === "user");
   const ticked = parseAttachmentRefs(turn.attachmentIds);
+  // Of every answer since the last question, one without text included.
+  let made: UploadSummary[] = [];
   turn.history.forEach((m, index) => {
     if (m.role === "assistant") {
+      made.push(...m.files);
       // A continuation replays what was said after the question from its
       // own state (tool calls and results included), not from the rows.
       if (turn.continuation && index > lastUserIndex) return;
@@ -429,14 +444,16 @@ export function buildHistory(
       });
       return;
     }
+    const files = uploadsNote(m.files) + madeFilesNote(made);
+    made = [];
     if (index !== lastUserIndex) {
       messages.push({
         role: "user",
-        content: `${questionContextLabel(m.context)}\n${m.content}${uploadsNote(m.files)}`,
+        content: `${questionContextLabel(m.context)}\n${m.content}${files}`,
       });
       return;
     }
-    let text = m.content + uploadsNote(m.files);
+    let text = m.content + files;
     if (ticked.length > 0) {
       const list = ticked
         .map(

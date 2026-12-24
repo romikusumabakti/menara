@@ -319,6 +319,21 @@ describe.skipIf(!enabled)("assistant uploads on a real Postgres", () => {
       .where(eq(schema.assistantFiles.id, file(1).id));
     expect(row).toEqual({ ...file(1), createdAt: expect.any(Date) });
 
+    // Found by its owner alone, whether made, sent or not sent yet.
+    const { messageId: _m, conversationId: _c, userId: _u, ...ref } = file(1);
+    expect(await files.findOwnFile(owner.id, ref.id)).toEqual(ref);
+    expect(await files.findOwnFile(other.id, ref.id)).toBeNull();
+    const unsent = { ...ref, id: file(9).id, storageKey: file(9).storageKey };
+    expect(await files.findOwnFile(owner.id, unsent.id)).toBeNull();
+    await files.insertUpload({ ...unsent, userId: owner.id });
+    expect(await files.findOwnFile(owner.id, unsent.id)).toEqual(unsent);
+    expect(await files.findOwnFile(other.id, unsent.id)).toBeNull();
+    // Read before the user is deleted, made files included.
+    expect((await files.uploadStorageKeysOfUser(owner.id)).sort()).toEqual(
+      [file(1), file(2), file(9)].map((f) => f.storageKey)
+    );
+    await files.deleteUnsentUpload(owner.id, unsent.id);
+
     // Removed by its owner's answer only.
     const [first, second] = [file(1), file(2)];
     expect(

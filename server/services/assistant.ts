@@ -54,6 +54,7 @@ import {
   ASSISTANT_ERROR_MESSAGE_KEYS,
   type AssistantErrorCodeKey,
 } from "@/lib/assistant/errors";
+import { removeStoredUpload } from "@/lib/assistant/file-store";
 import { enqueueAssistantTurn } from "@/lib/assistant/queue";
 import {
   clearRating,
@@ -471,7 +472,8 @@ async function enqueueOrFail(assistantMessageId: string): Promise<void> {
 
 /**
  * Retry: replaces the caller's last answer (done or failed, a stopped one
- * included) with a new queued one that answers the same question. Counts
+ * included) with a new queued one that answers the same question; the files
+ * the old one made go with it, objects included. Counts
  * against the daily allowance like a send.
  */
 export async function retryAnswer(
@@ -494,9 +496,11 @@ export async function retryAnswer(
   if (result === "nothing_to_retry") {
     throw await refusal(409, "assistant.nothing_to_retry");
   }
+  const { storageKeys, ...turn } = result;
+  await Promise.all(storageKeys.map(removeStoredUpload));
   await lapseSupersededApprovals(conversation.id, userId, awaited);
-  await enqueueOrFail(result.assistantMessageId);
-  return result;
+  await enqueueOrFail(turn.assistantMessageId);
+  return turn;
 }
 
 export const editQuestionInputSchema = z.object({
@@ -506,7 +510,8 @@ export const editQuestionInputSchema = z.object({
 
 /**
  * Edit of the last question: its text is replaced and its answer with a new
- * queued one, then the turn is queued. Checked like a retry: the daily
+ * queued one (the files the old one made go, as for a retry), then the turn is
+ * queued. Checked like a retry: the daily
  * allowance, and the question's context must still be usable. Refused while
  * the answer runs (assistant.busy: stop it first) and before any question.
  */
@@ -532,9 +537,11 @@ export async function editQuestion(
   if (result === "nothing_to_edit") {
     throw await refusal(409, "assistant.nothing_to_edit");
   }
+  const { storageKeys, ...turn } = result;
+  await Promise.all(storageKeys.map(removeStoredUpload));
   await lapseSupersededApprovals(conversation.id, userId, awaited);
-  await enqueueOrFail(result.assistantMessageId);
-  return result;
+  await enqueueOrFail(turn.assistantMessageId);
+  return turn;
 }
 
 /**

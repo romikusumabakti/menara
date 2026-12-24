@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import {
   countUnsentUploads,
   deleteUnsentUpload,
+  findOwnFile,
   insertUpload,
   removeStoredUpload,
   type UploadSummary,
@@ -16,7 +17,9 @@ import {
   uploadLimit,
 } from "@/lib/assistant/upload-types";
 import { zipWithinBounds } from "@/lib/assistant/zip-bounds";
-import { putObject } from "@/lib/storage";
+import { attachmentDisposition } from "@/lib/mailpit/download";
+import { getObject, putObject } from "@/lib/storage";
+import { isObjectMissing } from "@/lib/storage-errors";
 import { uuidSchema } from "@/lib/validation";
 import { notFound } from "@/server/errors";
 import { refusal, requireAssistantGate } from "@/server/services/assistant";
@@ -127,6 +130,37 @@ export async function uploadFile(
     throw error;
   }
   return upload;
+}
+
+/**
+ * One of the caller's own files as a download: an upload, sent or not, or a
+ * file the Assistant made for them. Any other id, malformed ones included,
+ * is the same 404. Never shown inline: its bytes and type are not trusted.
+ */
+export async function downloadFile(fileId: string): Promise<Response> {
+  const session = await requireAssistantGate();
+  if (!uuidSchema.safeParse(fileId).success) notFound();
+  const file = await findOwnFile(session.user.id, fileId);
+  if (!file) notFound();
+  let object: Awaited<ReturnType<typeof getObject>>;
+  try {
+    object = await getObject(file.storageKey);
+  } catch (error) {
+    console.error(`[assistant] could not read file ${file.id}:`, error);
+    if (isObjectMissing(error)) notFound();
+    throw await refusal(502, "assistant.unavailable");
+  }
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": file.mediaType,
+      "Content-Disposition": attachmentDisposition(file.filename),
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+      ...(object.contentLength === undefined
+        ? {}
+        : { "Content-Length": String(object.contentLength) }),
+    },
+  });
 }
 
 /** Removes the caller's own unsent upload; anything else is a 404. */

@@ -118,6 +118,7 @@ const BINARY = excluded(
     "GET /api/releases/:id/download",
     "POST /api/assistant/upload",
     "DELETE /api/assistant/upload/:id",
+    "GET /api/assistant/files/:id",
     "POST /api/knowledge/asset",
     "GET /api/knowledge/asset/:id",
     "GET /api/avatars/:userId/:hash",

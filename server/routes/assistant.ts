@@ -35,6 +35,7 @@ import {
 } from "@/server/services/assistant";
 import {
   deleteUpload,
+  downloadFile,
   fileTooLarge,
   UPLOAD_BODY_LIMIT,
   uploadFile,
@@ -153,6 +154,8 @@ export const assistantRouter = sessionRouter()
     await deleteUpload(id);
     return c.json({ id });
   })
+  // The caller's own file of a chat, uploaded or made in it, as a download.
+  .get("/files/:id", (c) => downloadFile(c.req.param("id")))
   // Drafts: saved by the assistant's draft tools, edited by the user, and
   // (Jira drafts) created as an issue on an explicit request.
   // The projects a draft can be filed in, each with its push switch.

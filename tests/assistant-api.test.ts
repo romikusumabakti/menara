@@ -87,7 +87,11 @@ const store = vi.hoisted(() => ({
   // A retry deletes the answer right after the rating's check found it.
   answerVanishes: false,
   // Uploaded files of a chat, by their storage key.
-  files: [] as { conversationId: string; storageKey: string }[],
+  files: [] as {
+    conversationId: string;
+    storageKey: string;
+    messageId?: string;
+  }[],
   // draft id -> the Jira issue an earlier failed create left unlinked.
   unlinked: {} as Record<
     string,
@@ -241,6 +245,12 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
     store.toolCalls
       .filter((t) => t.messageId === messageId)
       .map((t) => ({ tool: t.tool, meta: t.meta }));
+  /** The files that go with a deleted answer, by their storage keys. */
+  const takeFiles = (messageId: string) => {
+    const gone = store.files.filter((f) => f.messageId === messageId);
+    store.files = store.files.filter((f) => !gone.includes(f));
+    return gone.map((f) => f.storageKey);
+  };
   const lastQuestion = (conversationId: string) =>
     store.messages.findLast(
       (m) => m.conversationId === conversationId && m.role === "user"
@@ -352,6 +362,7 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
       const question = mine.findLast((x) => x.role === "user");
       if (!question) return "nothing_to_edit";
       question.content = text;
+      const storageKeys = last?.role === "assistant" ? takeFiles(last.id) : [];
       if (last?.role === "assistant") {
         store.messages = store.messages.filter((x) => x !== last);
       }
@@ -369,7 +380,11 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
         attachmentIds: [],
       };
       store.messages.push(answer);
-      return { userMessageId: question.id, assistantMessageId: answer.id };
+      return {
+        userMessageId: question.id,
+        assistantMessageId: answer.id,
+        storageKeys,
+      };
     },
     findConversation: async (id: string) =>
       owner(store.conversations.find((c) => c.id === id)),
@@ -512,6 +527,7 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
         return "busy";
       store.messages = store.messages.filter((x) => x !== last);
       store.toolCalls = store.toolCalls.filter((t) => t.messageId !== last.id);
+      const storageKeys = takeFiles(last.id);
       const answer: Message = {
         conversationId,
         errorCode: null,
@@ -526,7 +542,7 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
         attachmentIds: [],
       };
       store.messages.push(answer);
-      return { assistantMessageId: answer.id };
+      return { assistantMessageId: answer.id, storageKeys };
     },
     stopPendingAnswer: async (conversationId: string) => {
       const m = store.messages.find(
@@ -1321,6 +1337,79 @@ describe("conversation ownership", () => {
     );
     expect(jira.list).not.toHaveBeenCalled();
   });
+});
+
+describe("the files of a replaced answer", () => {
+  const replaceBy = {
+    "retry-answer": (id: string) =>
+      post("/retry-answer", { conversationId: id }),
+    "edit-last-question": (id: string) =>
+      post("/edit-last-question", { conversationId: id, text: "Lagi" }),
+  };
+  const answered = async () => {
+    const id = await newConversation();
+    await send(id);
+    const [question, answer] = store.messages;
+    if (!question || !answer) throw new Error("no turn");
+    answer.status = "done";
+    store.files.push(
+      {
+        conversationId: id,
+        messageId: question.id,
+        storageKey: "assistant/up",
+      },
+      { conversationId: id, messageId: answer.id, storageKey: "assistant/a" },
+      { conversationId: id, messageId: answer.id, storageKey: "assistant/b" }
+    );
+    queue.enqueue.mockClear();
+    storage.deleteObject.mockClear();
+    return { id, answer };
+  };
+
+  it.each(Object.entries(replaceBy))(
+    "%s removes their objects before the new answer is queued, not the question's",
+    async (_name, replace) => {
+      const { id } = await answered();
+      const res = await replace(id);
+      expect(res.status).toBe(200);
+      expect(storage.deleteObject.mock.calls).toEqual([
+        ["assistant/a"],
+        ["assistant/b"],
+      ]);
+      expect(
+        Math.max(...storage.deleteObject.mock.invocationCallOrder)
+      ).toBeLessThan(queue.enqueue.mock.invocationCallOrder[0] ?? 0);
+      // Storage keys are not for the client.
+      expect(JSON.stringify(await res.json())).not.toContain("storageKeys");
+    }
+  );
+
+  it.each(Object.entries(replaceBy))(
+    "%s goes on when an object cannot be removed",
+    async (_name, replace) => {
+      const { id } = await answered();
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      storage.deleteObject.mockRejectedValueOnce(new Error("storage down"));
+      expect((await replace(id)).status).toBe(200);
+      expect(storage.deleteObject).toHaveBeenCalledTimes(2);
+      expect(queue.enqueue).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalled();
+      log.mockRestore();
+    }
+  );
+
+  it.each(Object.entries(replaceBy))(
+    "%s removes nothing while the answer runs",
+    async (_name, replace) => {
+      const { id, answer } = await answered();
+      for (const status of ["queued", "streaming"] as const) {
+        answer.status = status;
+        expect((await replace(id)).status).toBe(409);
+      }
+      expect(storage.deleteObject).not.toHaveBeenCalled();
+      expect(store.files).toHaveLength(3);
+    }
+  );
 });
 
 describe("retry-answer", () => {

@@ -332,6 +332,45 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
     expect(turns.queued).toEqual([continuation?.id]);
   });
 
+  it("lets the continuation read a file made before the approval, which a retry keeps", async () => {
+    const files = await import("@/lib/assistant/file-store");
+    const { claimMessage, loadTurn } = await import(
+      "@/lib/assistant/turn-store"
+    );
+    const { replaceLastAnswer } = await import(
+      "@/lib/assistant/conversation-store"
+    );
+    const approval = await ask("w0");
+    const answerId = await awaiting([approval.id]);
+    const made = (n: number, messageId: string) => ({
+      id: `00000000-0000-7000-8000-00000000f00${n}`,
+      userId: OWNER,
+      conversationId: CONVERSATION,
+      messageId,
+      storageKey: `assistant/${OWNER}/${n}`,
+      filename: "cases.xlsx",
+      mediaType: "application/x-test",
+      size: 1,
+    });
+    await d.insert(schema.assistantFiles).values(made(1, answerId));
+    await decisions.decideApproval(session, approval.id, "approve");
+    const continuationId = (await answers())[1]?.id ?? "";
+    const turn = await loadTurn(continuationId);
+    expect(turn?.continuation).not.toBeNull();
+    expect(turn?.uploads.map((u) => u.id)).toEqual([made(1, answerId).id]);
+
+    expect(await claimMessage(continuationId)).toBe(true);
+    expect(await files.insertMadeFile(made(2, continuationId))).toBe(true);
+    await d
+      .update(schema.assistantMessages)
+      .set({ status: "done" })
+      .where(eq(schema.assistantMessages.id, continuationId));
+    const retried = await replaceLastAnswer(CONVERSATION);
+    expect(retried).toMatchObject({ storageKeys: [`assistant/${OWNER}/2`] });
+    const left = await d.select().from(schema.assistantFiles);
+    expect(left.map((f) => f.messageId)).toEqual([answerId]);
+  });
+
   it("waits for every approval of the answer before continuing", async () => {
     const first = await ask("w0");
     const second = await ask("w1");

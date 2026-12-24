@@ -359,6 +359,12 @@ describe("adapter parity", () => {
     ).toBeDefined();
   });
 
+  it("leaves downloading a file of an Assistant chat to the person", () => {
+    expect(exclusionFor("GET /api/assistant/files/:id")?.reason).toMatch(
+      /^Binary uploads and downloads/
+    );
+  });
+
   it("names find_actions as the Assistant's one adapter meta-tool", () => {
     expect(adapterToolExclusions.map((e) => e.tool)).toEqual(["find_actions"]);
     expect(adapterToolExclusions[0]?.reason.length).toBeGreaterThan(20);

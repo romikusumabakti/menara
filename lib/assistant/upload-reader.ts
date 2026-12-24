@@ -23,7 +23,7 @@ import {
   MAX_UPLOAD_TEXT_CHARS,
   type UploadKind,
 } from "./upload-types";
-import { columnIndex } from "./workbook-address";
+import { columnIndex, isColumn } from "./workbook-address";
 import { renderRow, type SheetText } from "./workbook-text";
 
 /**
@@ -52,13 +52,13 @@ export function createUploadReading(): UploadReading {
   return { spent: 0, texts: new Map() };
 }
 
-export type PartInput = {
+type PartInput = {
   sheet: string | null;
   start: number | null;
   columns: string[] | null;
 };
 
-export type UploadPart =
+type UploadPart =
   | {
       ok: true;
       text: string;
@@ -260,7 +260,7 @@ function workbookPlan(
   if (given && given.length > MAX_COLUMNS) {
     return { error: `at most ${MAX_COLUMNS} columns can be asked for` };
   }
-  const bad = given?.find((letters) => !/^\s*[A-Z]{1,3}\s*$/i.test(letters));
+  const bad = given?.find((letters) => !isColumn(letters));
   if (bad !== undefined) {
     return {
       error: `${JSON.stringify(bad.slice(0, 20))} is not a column: give letters such as "A" or "AB"`,

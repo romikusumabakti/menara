@@ -492,7 +492,7 @@ export type ConversationMessage = {
    */
   parts: AssistantPart[] | null;
   attachmentIds: string[];
-  /** User messages: the files uploaded with the question. */
+  /** The files uploaded with a question, or made by an answer. */
   files: UploadSummary[];
   /** User messages: the context the question asked about; null on answers. */
   context: MessageContext | null;

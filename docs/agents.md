@@ -31,7 +31,8 @@ Every capability an agent has is one action in the registry
 Only the Assistant's chat tools (reading a chat attachment or upload,
 drafting a BRD or a Jira issue, the pinned-source reads) are restricted to
 the Assistant, each with a reason: they act on objects that exist only in a
-chat.
+chat. There the Assistant reads long uploads in parts and makes Excel files,
+which only the chat's owner can download.
 
 ### Parity with the UI
 

@@ -47,7 +47,7 @@ export type BuildResult =
 
 export const MAX_WORKBOOK_BYTES = UPLOAD_LIMITS.other;
 /** Wall-clock bound of one build; the worker is then killed. */
-export const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 60_000;
 
 const SMALLER = "copy fewer rows or columns, or make two files";
 const count = (n: number) => n.toLocaleString("en-US");

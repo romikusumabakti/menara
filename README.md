@@ -102,6 +102,8 @@ Work is organized as **projects**, each with **environments** (Dev, QA, Demo,
   ([`docs/agents.md`](docs/agents.md)). Secret values are never shown to the
   model.
 - Turns a conversation into a BRD section or a Jira issue draft.
+- Reads long uploads in parts, and makes Excel files to download, with rows
+  copied from uploaded workbooks or written by it.
 - Runs on Anthropic, OpenAI, Google or any OpenAI-compatible endpoint with
   your API key. Daily usage is metered per user against the prices you set.
 

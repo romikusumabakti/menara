@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isColumn } from "./workbook-address";
 
 /**
  * What a new workbook is made of: sheets with rows copied from the chat's
@@ -8,7 +9,7 @@ import { z } from "zod";
  * workbook-build.ts.
  */
 
-export const MAX_SHEETS = 20;
+const MAX_SHEETS = 20;
 export const MAX_SHEET_ROWS = 20_000;
 export const MAX_SHEET_COLUMNS = 100;
 export const MAX_WORKBOOK_CELLS = 500_000;
@@ -199,9 +200,7 @@ function blockProblem({ copy, rows }: RecipeBlock): string | null {
   }
   if (!columns) return null;
   if (columns.length > MAX_SHEET_COLUMNS) return tooWide("", columns.length);
-  const bad = columns.find(
-    (letters) => letters !== null && !/^\s*[A-Z]{1,3}\s*$/i.test(letters)
-  );
+  const bad = columns.find((letters) => letters !== null && !isColumn(letters));
   return bad == null
     ? null
     : `${JSON.stringify(bad.slice(0, 20))} is not a column: give letters such as "A" or "AB", or null`;

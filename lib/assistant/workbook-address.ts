@@ -8,6 +8,9 @@ export type Range = {
   right: number;
 };
 
+/** `A` to `ZZZ` in any case, also with spaces around it. */
+export const isColumn = (text: string) => /^\s*[A-Z]{1,3}\s*$/i.test(text);
+
 /** `A` is 0, `AB` is 27. */
 export function columnIndex(letters: string): number {
   let index = 0;

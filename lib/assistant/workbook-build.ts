@@ -799,7 +799,7 @@ export async function runWorkbookBuild(
     };
   };
   try {
-    return await askWorkbookWorker(prepare, {
+    return await askWorkbookWorker("build", prepare, {
       timeoutMs: BUILD_TIMEOUT_MS,
       ...options,
     });

@@ -173,7 +173,7 @@ async function readWorkbook<
     return { request: { ...request, bytes }, moved: [bytes.buffer] };
   };
   try {
-    return await askWorkbookWorker(prepare, {
+    return await askWorkbookWorker(request.kind, prepare, {
       timeoutMs: WORKBOOK_TIMEOUT_MS,
       ...options,
     });

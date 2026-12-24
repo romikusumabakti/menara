@@ -815,6 +815,76 @@ describe("read_upload", () => {
       value: expect.stringContaining("slow.pdf is too large or too complex"),
     });
   });
+
+  it("does not try a file again that was past a bound", async () => {
+    const zip = await docxBytes(["Hi"]);
+    const ctx = toolContext(
+      [
+        uploadRef(
+          DOC,
+          "bomb.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          withClaimedSizes(zip, 60 * MiB)
+        ),
+        uploadRef(PDF, "slow.pdf", "application/pdf", pdfBytes("Slow")),
+      ],
+      false
+    );
+    const extract = vi.mocked(fileText.extractUploadText);
+    extract.mockClear();
+    storage.getObjectBytes.mockClear();
+    for (const id of [DOC, PDF]) {
+      if (id === PDF) {
+        extract.mockRejectedValueOnce(
+          new fileText.ExtractionLimitError("timeout")
+        );
+      }
+      const first = await executeTool("read_upload", { file_id: id }, ctx);
+      expect(first.ok ? "" : first.error).toContain("too large or too complex");
+      expect(await executeTool("read_upload", { file_id: id }, ctx)).toEqual(
+        first
+      );
+    }
+    expect(extract).toHaveBeenCalledTimes(2);
+    expect(storage.getObjectBytes).toHaveBeenCalledTimes(2);
+    // Another turn tries again.
+    const later = await executeTool(
+      "read_upload",
+      { file_id: PDF },
+      { ...ctx, reading: createUploadReading() }
+    );
+    expect(later.ok).toBe(true);
+  });
+
+  it.each([
+    [
+      "a storage error",
+      () => storage.getObjectBytes.mockRejectedValueOnce(new Error("down")),
+    ],
+    [
+      "an abort",
+      () =>
+        vi
+          .mocked(fileText.extractUploadText)
+          .mockRejectedValueOnce(new DOMException("stopped", "AbortError")),
+    ],
+    [
+      "another failure",
+      () =>
+        vi
+          .mocked(fileText.extractUploadText)
+          .mockRejectedValueOnce(new Error("the worker failed")),
+    ],
+  ])("tries again after %s", async (_, failOnce) => {
+    const ctx = toolContext(
+      [uploadRef(PDF, "report.pdf", "application/pdf", pdfBytes("Acme"))],
+      false
+    );
+    failOnce();
+    const read = () => executeTool("read_upload", { file_id: PDF }, ctx);
+    expect((await read()).ok).toBe(false);
+    expect((await read()).ok).toBe(true);
+  });
 });
 
 // --- read_upload in parts ---------------------------------------------------

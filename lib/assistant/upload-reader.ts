@@ -1,5 +1,6 @@
 import type { UploadRef } from "./file-store";
 import {
+  ExtractionLimitError,
   extractUploadText,
   MAX_PDF_PAGES,
   readWorkbookSheets,
@@ -86,8 +87,9 @@ export class UploadStorageError extends Error {
 }
 
 /**
- * The file's text, extracted once per turn. A failed extraction is not kept;
- * a workbook's ends on `signal`.
+ * The file's text, extracted once per turn. So is a file past a bound, which
+ * would only take its time again; any other failure is not kept. A workbook's
+ * extraction ends on `signal`.
  */
 export function readableUpload(
   reading: UploadReading,
@@ -105,7 +107,9 @@ export function readableUpload(
     }
   );
   reading.texts.set(file.id, made);
-  made.catch(() => reading.texts.delete(file.id));
+  made.catch((error) => {
+    if (!(error instanceof ExtractionLimitError)) reading.texts.delete(file.id);
+  });
   return made;
 }
 

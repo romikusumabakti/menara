@@ -1111,7 +1111,7 @@ describe("read_upload in parts", () => {
     }
   });
 
-  it("stops at 400,000 characters per answer, says what was not read and suggests columns", async () => {
+  it("stops at 400,000 characters per answer, says what was not read", async () => {
     const ctx = toolContext(
       [await bookRef(BOOK, "cases.xlsx", { Login: testCases(1200, 500) })],
       true
@@ -1137,9 +1137,98 @@ describe("read_upload in parts", () => {
     expect(rowNumbers(texts)).toEqual(upTo((next?.start ?? 0) - 1));
     expect(error).toContain("400,000 characters");
     expect(error).toContain(
-      `Not read: cases.xlsx, sheet "Login" from row ${next?.start}.`
+      `Not read: cases.xlsx, sheet "Login" from row ${next?.start} to its end.`
     );
-    expect(error).toContain("with columns");
+    // Less than a header and its last lines is left: columns cannot help.
+    expect(error).toContain("Nothing more can be read in this answer");
+    expect(error).not.toContain("columns");
+  });
+
+  it("names all that was asked for and not read, and suggests columns while they can help", async () => {
+    const many = Object.fromEntries(
+      upTo(400).map((n) => [`Sheet number ${n}`, [["ok"]] as Cells])
+    );
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", {
+          A: testCases(3, 9000),
+          "token=": [["ok"]],
+          C: [["ok"]],
+        }),
+        await bookRef(BOOK2, "many.xlsx", many),
+        textRef(DOC, "a.txt", "one\ntwo\nthree"),
+      ],
+      true
+    );
+    ctx.reading.spent = BUDGET - 8000;
+    const early = await refusal(ctx, BOOK);
+    expect(early).toContain(
+      'Not read: cases.xlsx, sheet "A" from row 1 to its end, and the sheets after it: "[sheet 2]", "C". Say so'
+    );
+    expect(early).toContain("with sheet and columns");
+    // The advice holds.
+    const { text } = await part(ctx, BOOK, { sheet: "A", columns: ["A", "B"] });
+    expect(rowNumbers([text])).toEqual([1, 2, 3]);
+
+    ctx.reading.spent = BUDGET - 1000;
+    const named = await refusal(ctx, BOOK, { sheet: "A", start: 2 });
+    expect(named).toContain(
+      'Not read: cases.xlsx, sheet "A" from row 2 to its end. This call does not cover the sheets after it: "[sheet 2]", "C". Nothing more can be read in this answer'
+    );
+    expect(named).not.toContain("columns");
+    expect(await refusal(ctx, BOOK, { sheet: "C" })).toContain(
+      'sheet "C" from row 1 to its end. Nothing more'
+    );
+    expect(await refusal(ctx, DOC, { start: 2 })).toContain(
+      "Not read: a.txt from line 2 to its end. Nothing more"
+    );
+    const long = await refusal(ctx, BOOK2);
+    expect(long.length).toBeLessThan(6000);
+    const listed = long.match(/"Sheet number \d+"/g)?.length ?? 0;
+    const more = Number(/, and (\d+) more\./.exec(long)?.[1]);
+    expect(listed + more).toBe(400);
+  });
+
+  it("says in the last line that a row or line was cut", async () => {
+    const long = Array(5).fill("y".repeat(30_000));
+    const ctx = toolContext(
+      [
+        textRef(DOC, "a.txt", "x".repeat(150_000)),
+        await bookRef(BOOK, "cases.xlsx", { Login: [long], Report: [long] }),
+        await bookRef(BOOK2, "one.xlsx", { Login: [long] }),
+      ],
+      true
+    );
+    const lastOf = async (id: string, input?: Input) =>
+      (await part(ctx, id, input)).text.split("\n").at(-1);
+    expect(await lastOf(DOC)).toBe(
+      "[end of file; the rest of line 1 was not shown]"
+    );
+    expect(await lastOf(BOOK2)).toBe(
+      "[end of file; the rest of row 1 was not shown]"
+    );
+    expect(await lastOf(BOOK, { sheet: "Login" })).toBe(
+      '[end of sheet "Login"; the rest of row 1 was not shown. Next sheet: "Report", start 1.]'
+    );
+    ctx.reading.spent = 0;
+    expect(await lastOf(BOOK, { sheet: "Report" })).toBe(
+      '[end of sheet "Report", the last sheet; the rest of row 1 was not shown.]'
+    );
+  });
+
+  it("takes a blank sheet name for none", async () => {
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", { A: [["one"]], B: [["two"]] }),
+        textRef(DOC, "a.txt", "one"),
+      ],
+      true
+    );
+    for (const sheet of ["", "  "]) {
+      const { text } = await part(ctx, BOOK, { sheet });
+      expect(text).toContain("## Sheet: B\n1: two\n[end of file]");
+      expect((await part(ctx, DOC, { sheet })).text).toContain("one");
+    }
   });
 
   it("shortens a part to what is left of the budget", async () => {

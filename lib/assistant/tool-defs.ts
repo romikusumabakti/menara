@@ -1261,7 +1261,8 @@ async function run(
       const i = data as z.infer<typeof INPUTS.read_upload>;
       return readUploadTool(ctx, {
         file_id: i.file_id,
-        sheet: i.sheet ?? null,
+        // A blank name stands for none.
+        sheet: i.sheet?.trim() ? i.sheet : null,
         start: i.start ?? null,
         columns: i.columns ?? null,
       });

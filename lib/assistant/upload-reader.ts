@@ -71,6 +71,8 @@ const MAX_HIDDEN_NOTE_CHARS = 1000;
 const MAX_SHEET_LIST_CHARS = 5000;
 const MAX_LABEL_CHARS = 100;
 const MAX_COLUMNS = 100;
+/** With less room than this, not even a few short rows fit in a part. */
+const MIN_ROOM = TAIL_CHARS + 1000;
 
 const count = (n: number) => n.toLocaleString("en-US");
 const isClean = (text: string) => redactSecretLines(text).redacted === 0;
@@ -157,6 +159,7 @@ export function fileLabel(filename: string): string {
 
 /** A row or line of the file, by the sheet's label in a workbook. */
 type Place = { sheet: string | null; number: number };
+const unitOf = ({ sheet }: Place) => (sheet === null ? "line" : "row");
 /** `heading` goes above the text and is not cut. */
 type Item = { place: Place; heading: string; text: string };
 
@@ -183,7 +186,7 @@ export function readPart(
   );
   const filled = fill(plan.head, plan.items, room);
   if ("unread" in filled) {
-    return { ok: false, error: budgetError(filename, filled.unread) };
+    return { ok: false, error: budgetError(plan.unread(filled.unread), room) };
   }
   const { next, hidden } = filled;
   const text = [
@@ -193,24 +196,26 @@ export function readPart(
       : []),
     next
       ? `[next: ${next.sheet === null ? "" : `sheet "${next.sheet}", `}start ${next.number}. The file is not read to its end.]`
-      : (plan.unreadable ?? plan.end),
+      : (plan.unreadable ?? plan.end(cutNote(filled.cut))),
   ].join("\n");
   reading.spent += text.length;
   return {
     ok: true,
     text,
     hidden: hidden.length,
-    truncated: filled.cut || next !== null || plan.unreadable !== null,
+    truncated: filled.cut !== null || next !== null || plan.unreadable !== null,
   };
 }
 
 type Plan = {
   head: string;
   items: Iterable<Item>;
-  /** The last line when nothing follows. */
-  end: string;
+  /** The last line when nothing follows; `cut` is cutNote's. */
+  end: (cut: string) => string;
   /** The last line instead, when the rest is past the extraction bound. */
   unreadable: string | null;
+  /** All that is left out of what was asked for when nothing fits from here. */
+  unread: (from: Place) => string;
 };
 
 function textPlan(
@@ -244,8 +249,9 @@ function textPlan(
   return {
     head: `# ${filename}\n`,
     items: items(),
-    end: "[end of file]",
+    end: fileEnd,
     unreadable,
+    unread: ({ number }) => `${filename} from line ${number} to its end.`,
   };
 }
 
@@ -317,8 +323,18 @@ function workbookPlan(
   return {
     head: `# ${filename}${listed ? `\n${sheetList(sheets)}` : ""}`,
     items: items(),
-    end: sheet === null || !first ? "[end of file]" : sheetEnd(sheets, first),
+    end: (cut) =>
+      sheet === null || !first ? fileEnd(cut) : sheetEnd(sheets, first, cut),
     unreadable,
+    unread: ({ sheet: label, number }) => {
+      const rest = `${filename}, sheet "${label}" from row ${number} to its end`;
+      const at = sheets.findIndex((s) => s.label === label);
+      const after = sheets.slice(at + 1).map((s) => `"${s.label}"`);
+      if (after.length === 0) return `${rest}.`;
+      return sheet === null
+        ? `${rest}, and the sheets after it: ${bounded(after)}.`
+        : `${rest}. This call does not cover the sheets after it: ${bounded(after)}.`;
+    },
   };
 }
 
@@ -331,16 +347,26 @@ const lastRead = (sheet: SheetText) => sheet.rows.at(-1)?.number ?? 0;
 /** The sheet has rows past the extraction bound. */
 const isPartial = (sheet: SheetText) => sheet.rowCount > lastRead(sheet);
 
+/** What the last line adds when a row or line of the part was cut. */
+const cutNote = (cut: Place | null) =>
+  cut ? `; the rest of ${unitOf(cut)} ${cut.number} was not shown` : "";
+
+const fileEnd = (cut: string) => `[end of file${cut}]`;
+
 /** The last line of a sheet read by its name: where the workbook goes on. */
-function sheetEnd(sheets: ReadableSheet[], sheet: ReadableSheet): string {
+function sheetEnd(
+  sheets: ReadableSheet[],
+  sheet: ReadableSheet,
+  cut: string
+): string {
   const next = sheets[sheets.indexOf(sheet) + 1];
   if (next) {
-    return `[end of sheet "${sheet.label}". Next sheet: "${next.label}", start 1.]`;
+    return `[end of sheet "${sheet.label}"${cut}. Next sheet: "${next.label}", start 1.]`;
   }
   const partial = sheets.find(isPartial);
   return partial
     ? unreadableNote(partial)
-    : `[end of sheet "${sheet.label}", the last sheet.]`;
+    : `[end of sheet "${sheet.label}", the last sheet${cut}.]`;
 }
 
 function unreadableNote(sheet: ReadableSheet): string {
@@ -350,16 +376,24 @@ function unreadableNote(sheet: ReadableSheet): string {
 }
 
 function sheetList(sheets: ReadableSheet[]): string {
-  const names: string[] = [];
+  const names = sheets.map(
+    ({ label, rowCount }) =>
+      `"${label}" (${rowCount} ${rowCount === 1 ? "row" : "rows"})`
+  );
+  return `Sheets: ${bounded(names)}`;
+}
+
+/** The names as a list, as many as fit, and how many more there are. */
+function bounded(names: string[]): string {
   let length = 0;
-  for (const { label, rowCount } of sheets) {
-    const name = `"${label}" (${rowCount} ${rowCount === 1 ? "row" : "rows"})`;
+  let fit = 0;
+  for (const name of names) {
     length += name.length + 2;
     if (length > MAX_SHEET_LIST_CHARS) break;
-    names.push(name);
+    fit++;
   }
-  const more = sheets.length - names.length;
-  return `Sheets: ${names.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+  const more = names.length - fit;
+  return `${names.slice(0, fit).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
 }
 
 /** Names the asked columns that no readable row of the sheet reaches. */
@@ -375,8 +409,8 @@ type Filled = {
   blocks: string[];
   next: Place | null;
   hidden: Place[];
-  /** A row or line was cut. */
-  cut: boolean;
+  /** The row or line that was cut. */
+  cut: Place | null;
 };
 
 /**
@@ -392,17 +426,16 @@ function fill(
   const blocks = [head];
   const hidden: Place[] = [];
   let left = room - TAIL_CHARS - head.length;
-  let cut = false;
+  let cut: Place | null = null;
   for (const { place, heading, text } of items) {
     let shown = text;
     let mark = "";
     if (heading.length + text.length + 1 > left) {
       if (blocks.length > 1) return { blocks, next: place, hidden, cut };
       if (room < MAX_UPLOAD_TEXT_CHARS) return { unread: place };
-      const unit = place.sheet === null ? "line" : "row";
-      mark = `\n[The rest of ${unit} ${place.number} is not shown: it is too long for one part.${place.sheet === null ? "" : " Ask for fewer columns to see more of it."}]`;
+      mark = `\n[The rest of ${unitOf(place)} ${place.number} is not shown: it is too long for one part.${place.sheet === null ? "" : " Ask for fewer columns to see more of it."}]`;
       shown = cutText(text, left - heading.length - mark.length - 1);
-      cut = true;
+      cut = place;
     }
     if (shown.includes(REDACTED_LINE)) hidden.push(place);
     const block = `${heading}${shown}${mark}`;
@@ -459,10 +492,11 @@ function hiddenNote(places: Place[]): string {
   return `${start}${text}${more > 0 ? `, and ${more} more rows` : ""}. They exist; they are not missing.]`;
 }
 
-function budgetError(filename: string, { sheet, number }: Place): string {
-  const what =
-    sheet === null
-      ? `${filename} from line ${number}`
-      : `${filename}, sheet "${sheet}" from row ${number}`;
-  return `At most ${count(MAX_READ_CHARS_PER_ANSWER)} characters of uploaded files can be read per answer, and too little is left. Not read: ${what}. Say so in the answer${sheet === null ? "" : "; with columns, a part holds only the columns needed and more rows fit"}.`;
+/** `room` is what is left of the budget. */
+function budgetError(unread: string, room: number): string {
+  const advice =
+    room < MIN_ROOM
+      ? "Nothing more can be read in this answer: answer with what was read, and say what was not."
+      : "Say so in the answer, or ask for less: with sheet and columns, a part of a workbook holds only what is needed.";
+  return `At most ${count(MAX_READ_CHARS_PER_ANSWER)} characters of uploaded files can be read per answer, and too little is left. Not read: ${unread} ${advice}`;
 }

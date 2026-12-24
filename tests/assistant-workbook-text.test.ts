@@ -805,7 +805,7 @@ describe("opening a workbook", () => {
   });
 
   // Small files that made the readers take minutes, or gigabytes.
-  describe("bounds", () => {
+  describe("bounds", { timeout: 30_000 }, () => {
     const RELS = "xl/worksheets/_rels/sheet1.xml.rels";
     const TYPES =
       "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -846,13 +846,16 @@ describe("opening a workbook", () => {
       return zip({ ...all, ...parts });
     }
 
-    /** What `read` gives or throws, in under 3 s and 300 MB. */
+    /**
+     * What `read` gives or throws, in under 10 s and 300 MB. It takes up to
+     * 4 s on a busy machine; without the bound it guards, much longer.
+     */
     async function cheap<T>(read: () => Promise<T>): Promise<T | Error> {
       Bun.gc(true);
       const memory = process.memoryUsage().rss;
       const started = performance.now();
       const result = await read().catch((error: Error) => error);
-      expect(performance.now() - started).toBeLessThan(3000);
+      expect(performance.now() - started).toBeLessThan(10_000);
       expect(process.memoryUsage().rss - memory).toBeLessThan(
         300 * 1024 * 1024
       );

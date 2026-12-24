@@ -471,10 +471,19 @@ async function enqueueOrFail(assistantMessageId: string): Promise<void> {
 }
 
 /**
+ * Removes the objects of files whose rows are gone, whatever became of the
+ * new answer. Not awaited: storage that hangs must hold up neither the answer
+ * nor the response. A failure is logged (removeStoredUpload never rejects).
+ */
+function removeInBackground(storageKeys: string[]): void {
+  for (const key of storageKeys) void removeStoredUpload(key);
+}
+
+/**
  * Retry: replaces the caller's last answer (done or failed, a stopped one
  * included) with a new queued one that answers the same question; the files
- * the old one made go with it, objects included. Counts
- * against the daily allowance like a send.
+ * the old one made go with it, objects included. Counts against the daily
+ * allowance like a send.
  */
 export async function retryAnswer(
   conversationId: string
@@ -497,9 +506,12 @@ export async function retryAnswer(
     throw await refusal(409, "assistant.nothing_to_retry");
   }
   const { storageKeys, ...turn } = result;
-  await Promise.all(storageKeys.map(removeStoredUpload));
-  await lapseSupersededApprovals(conversation.id, userId, awaited);
-  await enqueueOrFail(turn.assistantMessageId);
+  try {
+    await lapseSupersededApprovals(conversation.id, userId, awaited);
+    await enqueueOrFail(turn.assistantMessageId);
+  } finally {
+    removeInBackground(storageKeys);
+  }
   return turn;
 }
 
@@ -511,9 +523,9 @@ export const editQuestionInputSchema = z.object({
 /**
  * Edit of the last question: its text is replaced and its answer with a new
  * queued one (the files the old one made go, as for a retry), then the turn is
- * queued. Checked like a retry: the daily
- * allowance, and the question's context must still be usable. Refused while
- * the answer runs (assistant.busy: stop it first) and before any question.
+ * queued. Checked like a retry: the daily allowance, and the question's
+ * context must still be usable. Refused while the answer runs
+ * (assistant.busy: stop it first) and before any question.
  */
 export async function editQuestion(
   input: z.infer<typeof editQuestionInputSchema>
@@ -538,9 +550,12 @@ export async function editQuestion(
     throw await refusal(409, "assistant.nothing_to_edit");
   }
   const { storageKeys, ...turn } = result;
-  await Promise.all(storageKeys.map(removeStoredUpload));
-  await lapseSupersededApprovals(conversation.id, userId, awaited);
-  await enqueueOrFail(turn.assistantMessageId);
+  try {
+    await lapseSupersededApprovals(conversation.id, userId, awaited);
+    await enqueueOrFail(turn.assistantMessageId);
+  } finally {
+    removeInBackground(storageKeys);
+  }
   return turn;
 }
 

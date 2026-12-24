@@ -1438,6 +1438,48 @@ describe("runTurn", () => {
     expect(state.usage[0]).toMatchObject({ estimated: true });
   });
 
+  it("sends the note of a retry without a cache breakpoint of its own", async () => {
+    const file = {
+      id: "0197f3a0-1b2c-7def-8000-0000000b0001",
+      filename: "cases.xlsx",
+      mediaType: "application/x-test",
+      size: 1,
+    };
+    const promptOf = async (files: (typeof file)[]) => {
+      const { model, calls } = mockModel([{ text: ["Ok"], finish: "stop" }]);
+      state.message = {
+        status: "queued",
+        content: "",
+        errorCode: null,
+        sources: null,
+      };
+      state.turn = {
+        ...baseTurn(),
+        history: [
+          ...baseTurn().history,
+          {
+            role: "assistant",
+            content: "Text",
+            status: "done",
+            context: null,
+            files,
+          },
+        ],
+      };
+      await runTurn(MESSAGE_ID, deps(model));
+      const [call] = calls;
+      if (!call) throw new Error("no request");
+      return call;
+    };
+    const [plain, noted] = [await promptOf([]), await promptOf([file])];
+    expect(noted.prompt.slice(0, -1)).toEqual(plain.prompt);
+    expect(noted.prompt.at(-1)?.role).toBe("user");
+    expect(noted.prompt.at(-1)?.providerOptions).toBeUndefined();
+    // The growing conversation's breakpoint is the request's, as before.
+    expect(noted.providerOptions).toEqual(plain.providerOptions);
+    expect(noted.providerOptions).toEqual(requestOptions(CACHING, "medium"));
+  });
+
   it("sends auto tool choice, the effort, the token limit and cache control", async () => {
     const { model, calls } = mockModel([{ text: ["Halo"], finish: "stop" }]);
     await runTurn(MESSAGE_ID, deps(model));
@@ -3386,6 +3428,35 @@ describe("files made by earlier answers", () => {
     expect(lastText(fourth)).toBe("Four");
   });
 
+  it.each(["Before the approval", ""])(
+    "tells a retry after an approval of the files the kept answer (%j) made",
+    (text) => {
+      const asked = [
+        question("Before", 1),
+        answer("Done", "done", 2),
+        question("Merge them", 3),
+      ];
+      const kept = (...files: number[]) =>
+        historyOf([
+          ...asked,
+          answer(text, "done", ...files),
+          answer("", "failed"),
+        ]);
+      const messages = kept(4, 5);
+      // The last message, after everything that is sent without files.
+      expect(messages.at(-1)).toEqual({
+        role: "user",
+        content: `(Files you already made for this question, usable in read_upload and create_spreadsheet:\n${line(4)}\n${line(5)})`,
+      });
+      expect(JSON.stringify(messages.slice(0, -1))).toBe(
+        JSON.stringify(kept())
+      );
+      expect(JSON.stringify(messages.slice(0, 3))).toBe(
+        JSON.stringify(historyOf(asked))
+      );
+    }
+  );
+
   it("tells a continuation of the paused answer's files only by its tool results", () => {
     const paused: PendingTurn = {
       messages: [
@@ -3408,7 +3479,7 @@ describe("files made by earlier answers", () => {
       [question("Merge them"), answer("Text", "awaiting_approval", 1)],
       { continuation: paused }
     );
-    expect(JSON.stringify(messages)).not.toContain("Files you made");
+    expect(JSON.stringify(messages)).not.toMatch(/Files you (already )?made/);
     expect(JSON.stringify(messages).split(file(1).id)).toHaveLength(2);
     expect(messages.slice(1)).toEqual(
       buildHistory(

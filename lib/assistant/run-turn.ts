@@ -391,6 +391,14 @@ export function madeFilesNote(files: readonly UploadSummary[]): string {
   return `\n\n(Files you made in the answer before this question, usable in read_upload and create_spreadsheet:\n${fileLines(files)})`;
 }
 
+/**
+ * The files made by the answers to this question that a retry kept: those
+ * before an approval, when only the answer after it was replaced.
+ */
+function keptFilesNote(files: readonly UploadSummary[]): string {
+  return `(Files you already made for this question, usable in read_upload and create_spreadsheet:\n${fileLines(files)})`;
+}
+
 const fileLines = (files: readonly UploadSummary[]) =>
   files
     .map(
@@ -472,6 +480,9 @@ export function buildHistory(
   });
   if (turn.continuation) {
     messages.push(...continuationMessages(turn.continuation));
+  } else if (made.length > 0) {
+    // Last, so the question and all before it stay as they are without it.
+    messages.push({ role: "user", content: keptFilesNote(made) });
   }
   return messages;
 }

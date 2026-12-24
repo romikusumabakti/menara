@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/lib/db/schema";
 
 // The assistant conversation store (lib/assistant/conversation-store.ts) against a real Postgres: the local
@@ -812,26 +812,107 @@ describe.skipIf(!enabled)(
           m.files.map((f) => f.filename)
         )
       ).toEqual([["upload-1.xlsx"], ["earlier.xlsx"], ["upload-2.xlsx"]]);
-
-      // Stored while a retry runs: it waits, and finds its answer gone.
-      await turns.claimMessage(edited.assistantMessageId);
-      const late = {
-        ...file("late"),
-        conversationId: chat,
-        messageId: edited.assistantMessageId,
-      };
-      const other = postgres(process.env.DATABASE_URL ?? "", { max: 1 });
-      let stored: Promise<boolean> | undefined;
-      await other.begin(async (tx) => {
-        await tx`select id from assistant_conversations where id = ${chat} for update`;
-        stored = files.insertMadeFile(late);
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        await tx`delete from assistant_messages where id = ${edited.assistantMessageId}`;
-      });
-      expect(await stored).toBe(false);
-      await other.end();
-      expect(await left()).toEqual(["earlier", "upload-1", "upload-2"]);
     });
+
+    it("leaves nothing of a file stored while its answer is retried or edited", async () => {
+      const d = drizzle({ client });
+      const store = await import("@/lib/assistant/conversation-store");
+      const files = await import("@/lib/assistant/file-store");
+      const turns = await import("@/lib/assistant/turn-store");
+      const user = one(
+        await d
+          .insert(schema.users)
+          .values({
+            id: "00000000-0000-7000-8000-00000000c0f2",
+            name: "Hanif",
+            email: "race@example.invalid",
+            role: "qa",
+          })
+          .returning()
+      );
+      const replaceBy = {
+        retry: (chat: string) => store.replaceLastAnswer(chat),
+        edit: (chat: string) => store.editLastQuestion(user.id, chat, "Again"),
+      };
+      const holder = postgres(process.env.DATABASE_URL ?? "", { max: 1 });
+      /** Until `n` statements of other connections wait for a lock. */
+      const waiting = (n: number) =>
+        vi.waitFor(
+          async () => {
+            const [row] =
+              await client`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+            expect(row?.n).toBe(n);
+          },
+          { timeout: 5000, interval: 20 }
+        );
+
+      const race = async (
+        replace: (typeof replaceBy)["retry" | "edit"],
+        first: "file" | "replacement"
+      ) => {
+        const chat = await store.insertConversation({ userId: user.id });
+        const turn = await store.insertTurn({
+          conversationId: chat,
+          text: "Make it",
+          attachmentIds: [],
+          context: { kind: "auto" },
+        });
+        if (typeof turn === "string") throw new Error(turn);
+        const messageId = turn.assistantMessageId;
+        await turns.claimMessage(messageId);
+        const id = Bun.randomUUIDv7();
+        const storageKey = `assistant/${user.id}/${id}`;
+        // As the tool does it: the object first, removed when the row is not
+        // kept.
+        const objects = new Set([storageKey]);
+        const storeFile = async () => {
+          const kept = await files.insertMadeFile({
+            id,
+            userId: user.id,
+            conversationId: chat,
+            messageId,
+            storageKey,
+            filename: "cases.xlsx",
+            mediaType: "application/x-test",
+            size: 1,
+          });
+          if (!kept) objects.delete(storageKey);
+          return kept;
+        };
+        const run = { file: storeFile, replacement: () => replace(chat) };
+        const second = first === "file" ? "replacement" : "file";
+        const started: Promise<unknown>[] = [];
+        await holder.begin(async (tx) => {
+          await tx`select id from assistant_conversations where id = ${chat} for update`;
+          started.push(run[first]());
+          await waiting(1);
+          started.push(run[second]());
+          await waiting(2);
+          // The user stopped the answer, which is what lets it be replaced.
+          await tx`update assistant_messages set status = 'failed', error_code = 'assistant.stopped' where id = ${messageId}`;
+        });
+        const [a, b] = await Promise.all(started);
+        const [kept, replaced] = first === "file" ? [a, b] : [b, a];
+        const { storageKeys } = replaced as { storageKeys: string[] };
+        // The replacement saw the file, or the file did not get in.
+        expect(storageKeys).toEqual(kept ? [storageKey] : []);
+        for (const key of storageKeys) objects.delete(key);
+        expect([...objects]).toEqual([]);
+        expect(
+          await client`select id from assistant_files where conversation_id = ${chat}`
+        ).toEqual([]);
+        expect(
+          await client`select id from assistant_messages where id = ${messageId}`
+        ).toEqual([]);
+      };
+
+      for (const replace of Object.values(replaceBy)) {
+        for (const first of ["file", "replacement"] as const) {
+          for (let n = 0; n < 5; n++) await race(replace, first);
+        }
+      }
+      await holder.end();
+    }, 30_000);
 
     it("replaces the last answer for a retry", async () => {
       const d = drizzle({ client });

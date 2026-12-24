@@ -1367,7 +1367,7 @@ describe("the files of a replaced answer", () => {
   };
 
   it.each(Object.entries(replaceBy))(
-    "%s removes their objects before the new answer is queued, not the question's",
+    "%s removes their objects once the new answer is queued, not the question's",
     async (_name, replace) => {
       const { id } = await answered();
       const res = await replace(id);
@@ -1376,11 +1376,45 @@ describe("the files of a replaced answer", () => {
         ["assistant/a"],
         ["assistant/b"],
       ]);
-      expect(
-        Math.max(...storage.deleteObject.mock.invocationCallOrder)
-      ).toBeLessThan(queue.enqueue.mock.invocationCallOrder[0] ?? 0);
+      expect(queue.enqueue).toHaveBeenCalledTimes(1);
+      expect(queue.enqueue.mock.invocationCallOrder[0]).toBeLessThan(
+        Math.min(...storage.deleteObject.mock.invocationCallOrder)
+      );
       // Storage keys are not for the client.
       expect(JSON.stringify(await res.json())).not.toContain("storageKeys");
+    }
+  );
+
+  it.each(Object.entries(replaceBy))(
+    "%s does not wait for storage that hangs",
+    async (_name, replace) => {
+      const { id } = await answered();
+      const hang = Promise.withResolvers<void>();
+      storage.deleteObject.mockReturnValue(hang.promise);
+      try {
+        const res = await Promise.race([
+          replace(id),
+          new Promise<null>((resolve) => setTimeout(resolve, 1000, null)),
+        ]);
+        expect(res?.status).toBe(200);
+        expect(queue.enqueue).toHaveBeenCalledTimes(1);
+      } finally {
+        storage.deleteObject.mockReset();
+        storage.deleteObject.mockResolvedValue(undefined);
+        hang.resolve();
+      }
+    }
+  );
+
+  it.each(Object.entries(replaceBy))(
+    "%s removes them also when the new answer cannot be queued",
+    async (_name, replace) => {
+      const { id } = await answered();
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      queue.enqueue.mockRejectedValueOnce(new Error("valkey down"));
+      expect((await replace(id)).status).toBe(503);
+      expect(storage.deleteObject).toHaveBeenCalledTimes(2);
+      log.mockRestore();
     }
   );
 
@@ -1393,7 +1427,12 @@ describe("the files of a replaced answer", () => {
       expect((await replace(id)).status).toBe(200);
       expect(storage.deleteObject).toHaveBeenCalledTimes(2);
       expect(queue.enqueue).toHaveBeenCalledTimes(1);
-      expect(log).toHaveBeenCalled();
+      await vi.waitFor(() =>
+        expect(log).toHaveBeenCalledWith(
+          expect.stringContaining("assistant/a"),
+          expect.any(Error)
+        )
+      );
       log.mockRestore();
     }
   );

@@ -1,8 +1,8 @@
 import ExcelJS from "exceljs";
 import { cellText, csvField, isYellowFill } from "./attachment-text";
 import {
+  CONFIG_KEY_NAMES,
   closesPrivateKey,
-  KEY_NAMES,
   opensPrivateKey,
   privateKeyTail,
   REDACTED_LINE,
@@ -206,15 +206,22 @@ function hideCredentials(
 /** Words, hints and signs that can stand between a key and its value. */
 const FILLER_PART =
   "(?:\\([^()\\n]{0,60}\\)|\\[[^[\\]\\n]{0,60}\\]|[^\\p{L}\\p{N}]|(?:bearer|basic|digest|token|key|value|new|old|current|is|adalah|yaitu|baru|lama)(?![\\p{L}\\p{N}]))";
-const KEY = new RegExp(KEY_NAMES, "gi");
+const KEY = new RegExp(CONFIG_KEY_NAMES, "gi");
 /** From the end of a key's name to its separator. */
 const SEPARATOR = /[\w-]{0,40}["'`\])]*\s*(?:\([^()\n]{0,60}\)\s*)?[:=>]/y;
 const TO_VALUE = new RegExp(`${FILLER_PART}*`, "iuy");
+const CLOSED_HINT = /\([^()\n]{0,60}\)|\[[^[\]\n]{0,60}\]/g;
+/** Words that point to another cell. */
+const POINTER =
+  /(?<!\p{L})(?:below|above|next|see|columns?|cell|left|right|berikut|lihat|kolom|sel|bawah|atas|sebelah|samping|kiri|kanan)(?!\p{L})/iu;
 const VALUE = /[^\s,;]+/y;
+/** Another word on the same line. */
+const NEXT_WORD = /[^\p{L}\p{N}\n]+[\p{L}\p{N}]/uy;
 /** Goes to the end of a cell that is only the label of a value. */
-const LABEL = new RegExp(`(?:${FILLER_PART}|${KEY_NAMES})*`, "iuy");
+const LABEL = new RegExp(`(?:${CONFIG_KEY_NAMES}|${FILLER_PART})*`, "iuy");
 /** The cell stops where a value or another part follows. */
-const UNFINISHED = /(?:[:=\u2192,]|\s[&+\\|/-]|\b(?:or|and|atau|dan))$/i;
+const UNFINISHED =
+  /(?:[:=>\u2192,]|\s[&+\\|/-]|\b(?:or|and|then|atau|dan|lalu))$/i;
 
 /** The end of a sticky match at `at`, or -1. */
 function matchEnd(re: RegExp, text: string, at: number): number {
@@ -255,6 +262,7 @@ function leavesKeyOpen(raw: string, holds: boolean): boolean {
   const text = raw.trim();
   KEY.lastIndex = 0;
   if (KEY.test(text) && matchEnd(LABEL, text, 0) === text.length) return true;
+  const points = POINTER.test(text);
   let at = 0;
   /** The next text that is no filler: keys before it need not look again. */
   let from = 0;
@@ -264,29 +272,40 @@ function leavesKeyOpen(raw: string, holds: boolean): boolean {
     at = KEY.lastIndex;
     const separator = matchEnd(SEPARATOR, text, at);
     const start = Math.max(at, separator);
-    if (start >= from) from = matchEnd(TO_VALUE, text, start);
+    if (start >= from) {
+      from = matchEnd(TO_VALUE, text, start);
+      // A hint that is too long or not closed.
+      const between = text.slice(start, from).replace(CLOSED_HINT, "");
+      if (/[([]/.test(between)) return true;
+    }
     if (separator < 0) {
       // A mention of the key, unless the cell ends with it.
       if (holds && from >= text.length) return true;
       continue;
     }
     const end = matchEnd(VALUE, text, from);
-    if (end < 0 || !isWholeValue(text, from, end)) return true;
+    if (end < 0 || !isWholeValue(text, from, end, points)) return true;
     at = end;
   }
   if (!holds) return false;
   return UNFINISHED.test(text.replace(/\([^()\n]{0,60}\)$/, "").trimEnd());
 }
 
-/** `see next column` and other short words are not taken for a value. */
-function isWholeValue(text: string, from: number, end: number): boolean {
+/**
+ * Hints such as `see next column` are not taken for a value. `points`: the
+ * text has a word that points to another cell.
+ */
+function isWholeValue(
+  text: string,
+  from: number,
+  end: number,
+  points: boolean
+): boolean {
   const value = text.slice(from, end);
-  if (value.length < 3) return false;
+  if (value.length < (points ? 6 : 3) || POINTER.test(value)) return false;
   if (/\p{N}/u.test(value) || /^\p{L}+[^\p{L}]+\p{L}/u.test(value)) return true;
   // Letters alone: long enough, and not the first word of a sentence.
-  return (
-    value.length > 4 && !/^[ \t]+[\p{L}\p{N}]/u.test(text.slice(end, end + 50))
-  );
+  return !points && value.length > 4 && matchEnd(NEXT_WORD, text, end) < 0;
 }
 
 /** The cells joined `by` hold a URL with a password that crosses cells. */

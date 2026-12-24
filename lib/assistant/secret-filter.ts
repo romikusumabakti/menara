@@ -158,8 +158,10 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
 // Anchored on the literal "://" so long runs of letters cannot cause quadratic scans.
 export const URL_CREDENTIALS = /:\/\/[^\s:/@]+:([^\s@/]{3,})@/g;
 
-export const KEY_NAMES =
+const KEY_NAMES =
   "(?:password|passwd|pwd|secret|client[_-]?secret|secret[_-]?key|token|auth[_-]?token|api[_-]?key|access[_-]?key(?:[_-]?id)?|private[_-]?key)";
+/** Every name the credential rules know: also `_auth` for .npmrc. */
+export const CONFIG_KEY_NAMES = `(?:${KEY_NAMES}|_auth)`;
 
 // Code: key, optional closing quote, `:`/`=`/`:=`, then a quoted literal of 6+ chars on the same line.
 const CODE_KEY_VALUE = new RegExp(
@@ -167,9 +169,9 @@ const CODE_KEY_VALUE = new RegExp(
   "gi"
 );
 
-// Config: key (also `_auth` for .npmrc), optional closing quote, `:`/`=`/`>`, then a quoted or bare value. Never crosses a newline.
+// Config: key, optional closing quote, `:`/`=`/`>`, then a quoted or bare value. Never crosses a newline.
 const CONFIG_KEY_VALUE = new RegExp(
-  `(?:${KEY_NAMES}|_auth)["']?[ \\t]*[:=>][ \\t]*(?:"([^"\\n]*)"|'([^'\\n]*)'|([^\\s"'<]+))`,
+  `${CONFIG_KEY_NAMES}["']?[ \\t]*[:=>][ \\t]*(?:"([^"\\n]*)"|'([^'\\n]*)'|([^\\s"'<]+))`,
   "gi"
 );
 
@@ -418,7 +420,7 @@ type KeyTest = (name: string) => boolean;
 type Hide = (line: number) => void;
 
 const BASE_KEY = new RegExp(KEY_NAMES, "i");
-const BASE_KEY_END = new RegExp(`(?:${KEY_NAMES}|_auth)$`, "i");
+const BASE_KEY_END = new RegExp(`${CONFIG_KEY_NAMES}$`, "i");
 const isBaseKey: KeyTest = (name) => BASE_KEY_END.test(name);
 
 /** Work allowed per character of the input: see `Work`. */

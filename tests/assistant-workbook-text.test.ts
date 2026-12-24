@@ -61,6 +61,14 @@ function note(sheet: ExcelJS.Worksheet, address: string, text: string) {
   sheet.getCell(address).font = { bold: true };
 }
 
+const LONG_HINT =
+  "this one expires in January and is replaced by the QA team later";
+/** Words that point to another cell. */
+const POINTERS = [
+  ...["below", "above", "next", "see", "column", "berikut", "lihat"],
+  ...["kolom", "bawah", "atas", "sebelah", "samping"],
+];
+
 const LOGIN = ["TC-01", "Login", "username admin, password: Test123!", "OK"];
 
 describe("workbookSheets", () => {
@@ -109,6 +117,22 @@ describe("workbookSheets", () => {
     ["Password:", "Zebra#991, 2", "token: Aaa#111"],
     ["token: Aaa#111", "Password", "Zebra#991"],
     ["token: Aaa#111", "a _x001B_]0;", "Zebra#991"],
+    ["_auth: Basic", "Zebra#991"],
+    ["token: Aaa#111", "_auth", "Zebra#991"],
+    ["password: temporary, see next column", "Zebra#991"],
+    ["password: temporary; ask QA", "Zebra#991"],
+    ["password: temporary (ask QA)", "Zebra#991"],
+    ["password: temporary\nsee next column", "Zebra#991"],
+    ["password: 2nd column", "Zebra#991"],
+    [`password: (temporary, ${LONG_HINT})`, "Zebra#991"],
+    [`password: [new one, ${LONG_HINT}]`, "Zebra#991"],
+    ["password: (Test1, unclosed", "Zebra#991"],
+    ["token: Aaa#111", `password (${LONG_HINT}):`, "Zebra#991"],
+    ...POINTERS.map((word) => [`password: ${word}`, "Zebra#991"]),
+    ["password: kolom-B", "Zebra#991"],
+    ["password: Aaa#111 >", "Zebra#991"],
+    ["password: Aaa#111 then", "Zebra#991"],
+    ["password: Aaa#111 lalu", "Zebra#991"],
   ])(
     "hides the whole row when a credential may go on in another cell: %j, %j",
     async (...cells) => {
@@ -121,6 +145,12 @@ describe("workbookSheets", () => {
 
   it.each([
     "username admin, password: Test123!",
+    "1. Open login\n2. Input username admin\n3. Input password: Test123!\n4. Click Login",
+    "Input password: Test123! then click Login",
+    "username: budi\npassword: budi123",
+    "User: qa1 / Password: Test123!",
+    "password: Test123!, OTP: 123456",
+    "_auth=YWRtaW46VGVzdDEyMyE",
     "password: password123",
     'open "Change password", then type password: "Test123!" and save',
     '{"password": "Test123!"}',
@@ -128,12 +158,12 @@ describe("workbookSheets", () => {
     `ghp_${"a".repeat(36)}`,
   ])("keeps the other cells next to a whole credential: %s", async (cell) => {
     const sheet = await readOne({
-      1: [cell, "OK"],
+      1: [cell, "Dashboard is shown"],
       2: ["Forgot password", "Login page", cell],
       3: ["TC-01", "", cell, "", "OK"],
     });
     expect(render(sheet)).toEqual([
-      `1: ${REDACTED_LINE},OK`,
+      `1: ${REDACTED_LINE},Dashboard is shown`,
       `2: Forgot password,Login page,${REDACTED_LINE}`,
       `3: TC-01,,${REDACTED_LINE},,OK`,
     ]);
@@ -313,7 +343,8 @@ describe("workbookSheets", () => {
     let marks = 0;
     const secret = () => `Zq${marks++}#9x`;
     const body = () => `MIIEZq${marks++}x9xAbCdEf`;
-    const key = () => pick(["password", "Password", "token", "DB_PASSWORD"]);
+    const key = () =>
+      pick(["password", "Password", "token", "DB_PASSWORD", "_auth"]);
     const plain = () => pick(["TC-01", "OK", "Login page", "", "step 1, 2"]);
     const gap = () => pick([[], [], [""], ["", ""]]);
     /** A cell whose last key has its value in another cell. */
@@ -323,6 +354,10 @@ describe("workbookSheets", () => {
         ...[`${key()} (new):`, `${key()}: -`, `${key()}: see next column`],
         ...[`old ${key()}: ${secret()}, new ${key()}:`, `${key()}: (new) =`],
         ...[`${key()}: ${secret()}, ${key()}: Basic`, `[1] ${key()}: new`],
+        ...[`${key()}: temporary, see next column`, `${key()}: soon; ask QA`],
+        ...[`${key()}: ${pick(POINTERS)}`, `${key()}: ${pick(POINTERS)}-B`],
+        ...[`${key()}: (temporary, ${LONG_HINT})`, `${key()}: (unclosed hint`],
+        ...[`${key()}: ${secret()} >`, `${key()}: ${secret()} then`],
       ]);
     const row = (): string[] =>
       pick([

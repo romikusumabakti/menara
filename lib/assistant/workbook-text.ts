@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { cellText, csvField, isYellowFill } from "./attachment-text";
+import { cellText, csvField, rowReader } from "./attachment-text";
 import {
   CONFIG_KEY_NAMES,
   closesPrivateKey,
@@ -12,7 +12,7 @@ import {
 } from "./secret-filter";
 import { MAX_EXTRACTED_CHARS } from "./upload-types";
 import { columnIndex } from "./workbook-address";
-import { openWorkbook } from "./workbook-parts";
+import { cellsOf, openWorkbook, rowsOf } from "./workbook-parts";
 
 /**
  * A workbook as numbered rows. A credential hides its cell, so the row's
@@ -51,25 +51,25 @@ export async function workbookSheets(
   const sheets = workbook.worksheets.map((sheet) => {
     const rows: RawRow[] = [];
     let rowCount = 0;
-    // Only the rows that exist, and findRows makes none: a style can reach
-    // down to row 1048576.
-    sheet.findRows(1, sheet.rowCount)?.forEach((row) => {
-      const existing = row ? existingCells(row) : [];
+    const textsOf = rowReader(sheet);
+    for (const row of rowsOf(sheet)) {
+      const existing = cellsOf(row);
       // A row with only notes is read. One with only highlights is left out:
       // a filled column would be thousands of them.
-      if (!existing.some((cell) => cell.type !== NO_VALUE || cell.note)) return;
+      if (!existing.some((cell) => cell.type !== NO_VALUE || cell.note))
+        continue;
       const { number } = row;
       if (truncated) {
         if (existing.some((cell) => cellText(cell) !== "")) rowCount = number;
-        return;
+        continue;
       }
-      const cells = rowCells(sheet, row);
-      if (cells.length === 0) return;
+      const cells = textsOf(row);
+      if (cells.length === 0) continue;
       rowCount = number;
       left -= numbered(number, csvLine(cells)).length + 1;
       if (left < 0) truncated = true;
       else rows.push({ number, cells });
-    });
+    }
     return { name: sheet.name, rowCount, ...hideCredentials(rows) };
   });
   return { sheets, truncated };
@@ -109,30 +109,6 @@ function csvLine(cells: string[]): string {
 }
 
 const NO_VALUE = ExcelJS.ValueType.Null;
-
-function existingCells(row: ExcelJS.Row): ExcelJS.Cell[] {
-  const cells: ExcelJS.Cell[] = [];
-  for (let c = 1; c <= row.cellCount; c++) {
-    const cell = row.findCell(c);
-    if (cell) cells.push(cell);
-  }
-  return cells;
-}
-
-function rowCells(sheet: ExcelJS.Worksheet, row: ExcelJS.Row): string[] {
-  const cells: string[] = [];
-  for (let c = 1; c <= row.cellCount; c++) {
-    // getCell makes a missing cell, with the fill of its row or column. Only
-    // a highlight is worth that: a row can be 16384 columns wide.
-    const exists =
-      row.findCell(c) ||
-      isYellowFill(row.fill) ||
-      isYellowFill(sheet.getColumn(c).fill);
-    // A link's text can be an object in exceljs, whatever its types say.
-    cells.push(exists ? String(cellText(row.getCell(c))) : "");
-  }
-  return withoutEmptyEnd(cells);
-}
 
 /** What `cellText` puts before a highlighted cell, and empty cells. */
 const BEFORE_TEXT = /^(?:,|\[highlight\] )+/;

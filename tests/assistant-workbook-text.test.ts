@@ -529,6 +529,17 @@ const yellow: ExcelJS.Fill = {
   fgColor: { argb: "FFFFFF00" },
 };
 
+/** A workbook whose style 1 is a highlight. */
+function highlightedBytes(): Promise<Uint8Array> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.addWorksheet("Orders").getCell("A1").fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FFFFFF00" },
+  };
+  return toBytes(workbook);
+}
+
 describe("opening a workbook", () => {
   const SHEET1 = "xl/worksheets/sheet1.xml";
 
@@ -700,5 +711,221 @@ describe("opening a workbook", () => {
       await workbookSheets(await openpyxlBytes("password: Sup3rS3cret!"))
     ).sheets;
     expect(render(sheet!).join("\n")).not.toContain("Sup3rS3cret!");
+  });
+
+  // Small files that made the readers take minutes, or gigabytes.
+  describe("bounds", () => {
+    const RELS = "xl/worksheets/_rels/sheet1.xml.rels";
+    const TYPES =
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const relationships = (all: string[]) =>
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${all.join("")}</Relationships>`;
+    const relationship = (id: string, type: string, target: string) =>
+      `<Relationship Id="${id}" Type="${TYPES}/${type}" Target="${target}"/>`;
+    const many = (count: number, item: (n: number) => string) =>
+      Array.from({ length: count }, (_, i) => item(i + 1));
+    const notes = (count: number) =>
+      `<comments><authors/><commentList>${many(count, (n) => `<comment ref="A${n}"><text><r><t>n${n}</t></r></text></comment>`).join("")}</commentList></comments>`;
+
+    /** A workbook of `count` sheets with the same XML, and other parts. */
+    async function sheets(
+      count: number,
+      xml: string,
+      parts: Record<string, string> = {}
+    ): Promise<Uint8Array> {
+      const all = unzip(await raw(""));
+      const list = many(
+        count,
+        (n) => `<sheet name="S${n}" sheetId="${n}" r:id="w${n}"/>`
+      );
+      all["xl/workbook.xml"] = (all["xl/workbook.xml"] ?? "").replace(
+        /<sheets>.*<\/sheets>/,
+        `<sheets>${list.join("")}</sheets>`
+      );
+      all["xl/_rels/workbook.xml.rels"] = relationships([
+        relationship("styles", "styles", "styles.xml"),
+        ...many(count, (n) =>
+          relationship(`w${n}`, "worksheet", `worksheets/sheet${n}.xml`)
+        ),
+      ]);
+      for (let n = 1; n <= count; n++) {
+        all[`xl/worksheets/sheet${n}.xml`] =
+          `<worksheet xmlns:r="${TYPES}">${xml}</worksheet>`;
+      }
+      return zip({ ...all, ...parts });
+    }
+
+    /** What `read` gives or throws, in under 3 s and 300 MB. */
+    async function cheap<T>(read: () => Promise<T>): Promise<T | Error> {
+      Bun.gc(true);
+      const memory = process.memoryUsage().rss;
+      const started = performance.now();
+      const result = await read().catch((error: Error) => error);
+      expect(performance.now() - started).toBeLessThan(3000);
+      expect(process.memoryUsage().rss - memory).toBeLessThan(
+        300 * 1024 * 1024
+      );
+      return result;
+    }
+    const readBoth = (bytes: Uint8Array) =>
+      cheap(async () => [
+        (await workbookSheets(bytes)).sheets.map((sheet) => render(sheet)),
+        (await xlsxToText(bytes)).text,
+      ]);
+    const first = async (bytes: Uint8Array) => {
+      const read = await readBoth(bytes);
+      if (read instanceof Error) throw read;
+      return read[0]?.[0];
+    };
+
+    it("looks for ISO dates in tags that never end", async () => {
+      const cells = '<c t="d" '.repeat(100_000);
+      expect(
+        await first(
+          await raw(`<!-- ${cells} --><row r="1">${text("A1", "a")}</row>`)
+        )
+      ).toEqual(["1: a"]);
+      const quoted = `<c t="d" x="${'<c t="d" x='.repeat(100_000)}`;
+      expect(
+        await first(
+          await raw(`<!-- ${quoted} --><row r="1">${text("A1", "a")}</row>`)
+        )
+      ).toEqual(["1: a"]);
+    });
+
+    it("refuses a tag that is too long", async () => {
+      const bytes = await raw(
+        `<row r="1" x="${"y".repeat(2 * 1024 * 1024)}"/>`
+      );
+      expect(await readBoth(bytes)).toEqual(new Error("a tag is too long"));
+    });
+
+    it("reads a part with notes once for a sheet, and for one sheet only", async () => {
+      const rows = `<sheetData>${many(3, (n) => `<row r="${n}">${text(`A${n}`, "a")}</row>`).join("")}</sheetData>`;
+      const merged = `${rows}<mergeCells><mergeCell ref="A1:A2"/></mergeCells>`;
+      const parts = {
+        "xl/comments1.xml": notes(50_000),
+        [RELS]: relationships(
+          many(50_000, (n) =>
+            relationship(`c${n}`, "comments", "../comments1.xml")
+          )
+        ),
+      };
+      expect(await first(await sheets(1, merged, parts))).toEqual([
+        "1: a [note: n1]",
+        "3: a [note: n3]",
+      ]);
+      const shared = await sheets(2, merged, {
+        ...parts,
+        "xl/worksheets/_rels/sheet2.xml.rels": parts[RELS],
+      });
+      expect(await readBoth(shared)).toEqual(
+        new Error("two sheets have the same notes")
+      );
+    });
+
+    it("refuses rows and cells outside a sheet", async () => {
+      for (const row of [
+        `<row r="4294967295">${text("A4294967295", "a")}</row>`,
+        `<row r="1048577">${text("A1048577", "a")}</row>`,
+      ]) {
+        expect(await readBoth(await raw(row))).toEqual(
+          new Error("a row is outside the sheet")
+        );
+      }
+      expect(
+        await readBoth(await raw(`<row r="1">${text("XFE1", "a")}</row>`))
+      ).toEqual(new Error("a cell is outside the sheet"));
+    });
+
+    it("walks only the rows that exist", async () => {
+      const row = `<sheetData><row r="1048576">${text("A1048576", "end")}</row></sheetData>`;
+      expect(await first(await sheets(2000, row))).toEqual(["1048576: end"]);
+    });
+
+    it("makes no cells up to the last one of a row", async () => {
+      const rows = (count: number) =>
+        `<sheetData>${many(count, (n) => `<row r="${n}"><c r="A${n}"><v>${n}</v></c><c r="XFD${n}" s="1"/></row>`).join("")}</sheetData>`;
+      // Style 1 is a date format here: the cells show nothing.
+      const plain = await first(await sheets(1, rows(10_000)));
+      expect(plain).toHaveLength(10_000);
+      expect(plain?.at(-1)).toBe("10000: 10000");
+      // And a highlight here, which column B has too.
+      const marked = await sheets(
+        1,
+        `<cols><col min="2" max="2" style="1"/></cols>${rows(1)}`,
+        {
+          "xl/styles.xml":
+            unzip(await highlightedBytes())["xl/styles.xml"] ?? "",
+        }
+      );
+      expect(await first(marked)).toEqual([
+        `1: 1,[highlight] ${",".repeat(16_382)}[highlight] `,
+      ]);
+    });
+
+    it("makes no columns after the last cell, and no drawings", async () => {
+      const cell = `<cols><col min="1" max="16384" width="9"/></cols><sheetData><row r="1">${text("A1", "a")}</row></sheetData>`;
+      expect(await first(await sheets(4000, cell))).toEqual(["1: a"]);
+
+      const anchor =
+        '<xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:pic><xdr:blipFill><a:blip r:embed="i"/></xdr:blipFill></xdr:pic></xdr:twoCellAnchor>';
+      const count = 1000;
+      const parts: Record<string, string> = {
+        "xl/drawings/drawing1.xml": `<xdr:wsDr>${anchor.repeat(3000)}</xdr:wsDr>`,
+        "xl/drawings/_rels/drawing1.xml.rels": relationships([
+          relationship("i", "image", "../media/image1.png"),
+        ]),
+        "xl/media/image1.png": "png",
+      };
+      for (let n = 1; n <= count; n++) {
+        parts[`xl/worksheets/_rels/sheet${n}.xml.rels`] = relationships([
+          relationship("d", "drawing", "../drawings/drawing1.xml"),
+        ]);
+      }
+      const drawn = `<sheetData><row r="1">${text("A1", "a")}</row></sheetData><drawing r:id="d"/>`;
+      expect(await first(await sheets(count, drawn, parts))).toEqual(["1: a"]);
+    });
+
+    it("refuses too many columns in all sheets together", async () => {
+      const cell = `<sheetData><row r="1">${text("XFD1", "a")}</row></sheetData>`;
+      expect(await readBoth(await sheets(4000, cell))).toEqual(
+        new Error("too many columns")
+      );
+    });
+
+    it("looks a column's style up once", async () => {
+      const cols = many(
+        16_384,
+        (n) => `<col min="${n}" max="${n}" width="9"/>`
+      );
+      const merges = many(
+        10_000,
+        (n) => `<mergeCell ref="XFC${2 * n}:XFD${2 * n + 1}"/>`
+      );
+      const xml = `<cols>${cols.join("")}</cols><sheetData><row r="1">${text("A1", "a")}</row></sheetData><mergeCells>${merges.join("")}</mergeCells>`;
+      expect(await first(await sheets(1, xml))).toEqual(["1: a"]);
+    });
+
+    it("reads row-wide merges on every row", async () => {
+      const rows = many(
+        18_000,
+        (n) => `<row r="${n}">${text(`A${n}`, "a")}${text(`C${n}`, "x")}</row>`
+      );
+      const merges = many(18_000, (n) => `<mergeCell ref="A${n}:XFD${n}"/>`);
+      const xml = `<sheetData>${rows.join("")}</sheetData><mergeCells>${merges.join("")}</mergeCells>`;
+      const read = await first(await sheets(1, xml));
+      expect(read?.at(-1)).toBe("18000: a");
+    });
+
+    it("takes a merged range of one cell as a cell", async () => {
+      const xml = `<sheetData><row r="1">${text("A1", "a")}</row></sheetData><mergeCells><mergeCell ref="D4"/></mergeCells>`;
+      const bytes = await sheets(2, xml);
+      expect(await first(bytes)).toEqual(["1: a"]);
+      // Its row is there, empty.
+      expect((await xlsxToText(bytes)).text).toBe(
+        "## Sheet: S1\na\n\n\n\n\n## Sheet: S2\na"
+      );
+    });
   });
 });

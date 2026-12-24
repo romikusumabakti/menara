@@ -14,6 +14,7 @@ import { zipTexts } from "./zip-bounds";
 
 export const FORMULA = ExcelJS.ValueType.Formula;
 const LAST_COLUMN = 16_384;
+const LAST_ROW = 1_048_576;
 
 export type RawCell = {
   address?: string;
@@ -30,6 +31,9 @@ export type RawSheet = {
   rows?: RawRow[];
   cols?: { min: number; max: number; width?: number; styleId?: number }[];
   mergeCells?: string[];
+  drawing?: unknown;
+  background?: unknown;
+  tables?: unknown[];
   hyperlinks?: {
     address: string;
     rId?: string;
@@ -54,6 +58,9 @@ export type Parts = {
   >;
   themes: Record<string, string>;
   definedNames?: unknown[];
+  drawings: Record<string, unknown>;
+  tables: Record<string, unknown>;
+  media: unknown[];
   properties?: { date1904?: boolean };
   sharedStrings?: { getString: (index: number) => unknown };
   styles?: {
@@ -91,9 +98,11 @@ export const MARKS = {
 };
 /** exceljs reads an ISO date as a number, its year. */
 const ISO_DATES = "ISO dates";
-/** A quoted attribute can hold the > that would end a tag. */
+/** A quoted attribute can hold the > that would end a tag, but never a <. */
 const WHOLE_TAG = /^<(?:[^"'>]|"[^"]*"|'[^']*')*>/;
-const CELL_TAG = /<c\s(?:[^"'>]|"[^"]*"|'[^']*')*>/g;
+const CELL_TAG = /<c\s(?:[^"'<>]|"[^"<]*"|'[^'<]*')*>/g;
+/** A tag is read again with every chunk until it is whole. */
+const MAX_TAG_CHARS = 1024 * 1024;
 const ISO_TYPE = /(\st\s*=\s*)(["'])d\2/;
 
 /** The parsed parts, without exceljs's own workbook. */
@@ -114,19 +123,48 @@ export async function readParts(bytes: Uint8Array): Promise<Parts> {
  */
 export function openWorkbook(bytes: Uint8Array): Promise<ExcelJS.Workbook> {
   return load(bytes, (parts) => {
+    // Only cells are read.
+    parts.drawings = {};
+    parts.tables = {};
+    parts.media = [];
     let room = MAX_ADDED_CELLS;
+    let columns = 0;
     for (const sheet of parts.worksheets) {
+      sheet.drawing = undefined;
+      sheet.background = undefined;
+      sheet.tables = undefined;
       const marks = parts.marks[sheet.sheetNo];
       for (const row of sheet.rows ?? []) {
         for (const cell of row?.cells ?? []) if (cell) fixValue(cell, marks);
       }
-      sheet.cols = sheet.cols?.filter(({ min }) => min <= LAST_COLUMN);
-      for (const col of sheet.cols ?? []) {
-        col.max = Math.min(col.max, LAST_COLUMN);
-      }
       room = coverMerged(sheet, parts, room);
+      // exceljs makes an object for every column up to the last one.
+      const last = usedColumns(sheet).reduce((a, b) => Math.max(a, b), 0);
+      columns += last;
+      if (columns > MAX_COLUMNS) throw new Error("too many columns");
+      sheet.cols = sheet.cols?.filter(({ min }) => min <= last);
+      for (const col of sheet.cols ?? []) col.max = Math.min(col.max, last);
     }
     return true;
+  });
+}
+
+/** Columns of all sheets together, each sheet up to its last cell. */
+const MAX_COLUMNS = 500_000;
+
+/**
+ * The rows or cells that exceljs has made, in order. Its own ways to walk them
+ * go over the missing ones too, and a cell can be alone in row 1048576.
+ */
+export const rowsOf = (sheet: ExcelJS.Worksheet) =>
+  existing((sheet as unknown as { _rows: ExcelJS.Row[] })._rows);
+export const cellsOf = (row: ExcelJS.Row) =>
+  existing((row as unknown as { _cells: ExcelJS.Cell[] })._cells);
+
+function existing<T>(sparse: T[]): T[] {
+  return Object.keys(sparse).flatMap((key) => {
+    const item = sparse[Number(key)];
+    return Number(key) >= 0 && item ? [item] : [];
   });
 }
 
@@ -150,24 +188,30 @@ async function load(
     return parseSheet(marked(xml, found), parts, sheetNo, options, path);
   };
   let partText: ReturnType<typeof zipTexts> | undefined;
+  /** The sheet of each part with notes: a part never has more than one. */
+  const notesOf = new Map<string, string>();
   xlsx._processWorksheetRelsEntry = async (xml, parts, sheetNo) => {
     await parseRels(xml, parts, sheetNo);
     const rels = relativeRels(parts.worksheetRels[sheetNo] ?? []);
     parts.worksheetRels[sheetNo] = rels;
-    for (const { Type, Target } of rels) {
-      const name = /^\.\.\/(.+)\.xml$/.exec(Target)?.[1];
-      if (!name || !Type.endsWith("/comments")) continue;
-      // exceljs reads these itself.
-      if (/^comments\d+$/.test(name) || parts.comments[Target]) continue;
-      partText ??= zipTexts(bytes);
-      const notes = partText(`xl/${name}.xml`);
-      if (notes === null) continue;
-      await xlsx._processCommentEntry([withRuns(notes)], parts, name);
+    const target = rels.find(isNotes)?.Target;
+    if (target === undefined) return;
+    if ((notesOf.get(target) ?? sheetNo) !== sheetNo) {
+      throw new Error("two sheets have the same notes");
     }
+    notesOf.set(target, sheetNo);
+    const name = /^\.\.\/(.+)\.xml$/.exec(target)?.[1];
+    // exceljs reads the notes in such a part itself.
+    if (!name || /^comments\d+$/.test(name)) return;
+    partText ??= zipTexts(bytes);
+    const notes = partText(`xl/${name}.xml`);
+    if (notes === null) return;
+    await xlsx._processCommentEntry([withRuns(notes)], parts, name);
   };
   xlsx.reconcile = (parts, options) => {
     parts.marks = marks;
     parts.definedNames = [];
+    for (const sheet of parts.worksheets) checkPlaces(sheet);
     if (clean(parts)) reconcile(parts, options);
   };
   await workbook.xlsx.load(
@@ -178,13 +222,29 @@ async function load(
   return workbook;
 }
 
+/** No row or cell is outside the sheet. */
+function checkPlaces(sheet: RawSheet): void {
+  for (const row of sheet.rows ?? []) {
+    if (!row) continue;
+    if (row.number > LAST_ROW) throw new Error("a row is outside the sheet");
+    for (const [column] of placed(row)) {
+      if (column > LAST_COLUMN) throw new Error("a cell is outside the sheet");
+    }
+  }
+}
+
+const isNotes = ({ Type }: Relationship) => Type.endsWith("/comments");
+
 /**
- * A sheet's relationships with the targets exceljs knows its parts by. A
- * drawing of the notes' boxes is left out: exceljs fails on one with a name
- * it does not expect, and only the notes' text is read.
+ * A sheet's relationships with the targets exceljs knows its parts by, and
+ * only the last one to notes, which is the one exceljs takes. A drawing of the
+ * notes' boxes is left out: exceljs fails on one with a name it does not
+ * expect, and only the notes' text is read.
  */
 function relativeRels(rels: Relationship[]): Relationship[] {
+  const notes = rels.findLast(isNotes);
   return rels
+    .filter((rel) => !isNotes(rel) || rel === notes)
     .filter(({ Type }) => !Type.endsWith("/vmlDrawing"))
     .map((rel) =>
       rel.Type.endsWith("/hyperlink")
@@ -213,6 +273,7 @@ async function* marked(xml: AsyncIterable<string>, found: Set<string>) {
     const cut =
       last < 0 || WHOLE_TAG.test(text.slice(last)) ? text.length : last;
     rest = text.slice(cut);
+    if (rest.length > MAX_TAG_CHARS) throw new Error("a tag is too long");
     text = text.slice(0, cut);
     for (const [kind, mark] of Object.entries(MARKS)) {
       if (mark.test(text)) found.add(kind);
@@ -287,7 +348,9 @@ const MAX_ADDED_CELLS = 50_000;
  */
 function coverMerged(sheet: RawSheet, parts: Parts, room: number): number {
   const ranges = (sheet.mergeCells ?? [])
-    .flatMap((ref) => rangeOf(ref) ?? [])
+    // One cell is a range too: it is there for exceljs, and so its row.
+    .flatMap((ref) => rangeOf(ref.includes(":") ? ref : `${ref}:${ref}`) ?? [])
+    .filter(({ right, bottom }) => right <= LAST_COLUMN && bottom <= LAST_ROW)
     .sort((a, b) => a.top - b.top);
   sheet.mergeCells = undefined;
   if (ranges.length === 0) return room;
@@ -296,6 +359,9 @@ function coverMerged(sheet: RawSheet, parts: Parts, room: number): number {
 
   const byNumber = new Map(rows.map((row) => [row.number, row]));
   const known = new Map<RawRow, Set<number>>();
+  const columnStyle = columnStyles(sheet);
+  const used = usedColumns(sheet);
+  const covered = new Set<string>();
   let left = room;
   for (const { top, right, bottom, left: first } of ranges) {
     const size = (bottom - top + 1) * (right - first + 1);
@@ -316,13 +382,15 @@ function coverMerged(sheet: RawSheet, parts: Parts, room: number): number {
         columns.add(c);
         const address = `${columnLetters(c)}${r}`;
         row.cells = row.cells ?? [];
+        const isFirst = r === top && c === first;
+        if (!isFirst) covered.add(address);
         row.cells.push(
-          r === top && c === first
+          isFirst
             ? // Empty, but it can show the highlight of its row or column.
               {
                 address,
                 type: ExcelJS.ValueType.Null,
-                styleId: row.styleId || columnStyle(sheet, c),
+                styleId: row.styleId || columnStyle[c],
               }
             : { address, type: ExcelJS.ValueType.String, value: "" }
         );
@@ -330,7 +398,6 @@ function coverMerged(sheet: RawSheet, parts: Parts, room: number): number {
     }
   }
 
-  const covered = new Set<string>();
   /** The last range that began in each column. */
   const owner: (Range | undefined)[] = [];
   let next = 0;
@@ -339,7 +406,7 @@ function coverMerged(sheet: RawSheet, parts: Parts, room: number): number {
     const { number } = row;
     for (; (ranges[next]?.top ?? number + 1) <= number; next++) {
       const range = ranges[next];
-      if (range && range.bottom >= number) claim(owner, range, number);
+      if (range && range.bottom >= number) claim(owner, range, number, used);
     }
     for (const [column, cell] of cells) {
       const range = owner[column];
@@ -352,23 +419,43 @@ function coverMerged(sheet: RawSheet, parts: Parts, room: number): number {
     }
   }
   // A note on a covered cell is not shown either.
-  for (const { Type, Target } of parts.worksheetRels[sheet.sheetNo] ?? []) {
-    if (!Type.endsWith("/comments")) continue;
-    for (const comment of parts.comments[Target]?.comments ?? []) {
-      if (covered.has(comment.ref)) comment.ref = "";
-    }
+  const notes = parts.worksheetRels[sheet.sheetNo]?.find(isNotes)?.Target;
+  for (const comment of parts.comments[notes ?? ""]?.comments ?? []) {
+    if (covered.has(comment.ref)) comment.ref = "";
   }
   return left;
 }
 
-const columnStyle = (sheet: RawSheet, column: number) =>
-  sheet.cols?.find(({ min, max }) => min <= column && column <= max)?.styleId;
+/** Each column's style. Of definitions that overlap the first one counts. */
+function columnStyles(sheet: RawSheet): (number | undefined)[] {
+  const styles: (number | undefined)[] = [];
+  let next = 1;
+  for (const { min, max, styleId } of (sheet.cols ?? []).toSorted(
+    (a, b) => a.min - b.min
+  )) {
+    next = Math.max(next, min);
+    for (; next <= Math.min(max, LAST_COLUMN); next++) styles[next] = styleId;
+  }
+  return styles;
+}
+
+/** The columns with a cell in any row. */
+function usedColumns(sheet: RawSheet): number[] {
+  const used = new Set<number>();
+  for (const row of sheet.rows ?? []) {
+    if (row) for (const [column] of placed(row)) used.add(column);
+  }
+  return [...used];
+}
 
 /** Ranges never overlap in a valid file: the first one counts. */
-function claim(owner: (Range | undefined)[], range: Range, row: number): void {
-  const right = Math.min(range.right, LAST_COLUMN);
-  for (let c = range.left; c <= right; c++) {
-    if ((owner[c]?.bottom ?? 0) >= row) return;
-  }
-  for (let c = range.left; c <= right; c++) owner[c] = range;
+function claim(
+  owner: (Range | undefined)[],
+  range: Range,
+  row: number,
+  used: number[]
+): void {
+  const columns = used.filter((c) => range.left <= c && c <= range.right);
+  if (columns.some((c) => (owner[c]?.bottom ?? 0) >= row)) return;
+  for (const c of columns) owner[c] = range;
 }

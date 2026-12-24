@@ -1,7 +1,14 @@
 import mammoth from "mammoth";
-import { xlsxToText } from "./attachment-text";
+import { MAX_ATTACHMENT_TEXT_BYTES } from "./attachment-text";
 import type { PdfWorkerRequest, PdfWorkerResponse } from "./pdf-text-worker";
 import { MAX_UPLOAD_TEXT_CHARS, type UploadKind } from "./upload-types";
+import type { SheetText } from "./workbook-text";
+import {
+  askWorkbookWorker,
+  type ThreadOptions,
+  WorkbookTimeoutError,
+} from "./workbook-thread";
+import type { WorkbookRequest } from "./workbook-worker";
 import { zipWithinBounds } from "./zip-bounds";
 
 /**
@@ -9,12 +16,15 @@ import { zipWithinBounds } from "./zip-bounds";
  * (for a model that cannot read PDFs), a Word document's raw text, a
  * workbook as CSV per sheet (attachment-text.ts), or a text file as is.
  * At most MAX_UPLOAD_TEXT_CHARS characters, with `truncated` set when cut.
- * A file past a bound (a PDF that does not finish in PDF_TIMEOUT_MS, a ZIP
- * outside zip-bounds.ts) throws ExtractionLimitError.
+ * A file past a bound (a PDF that does not finish in PDF_TIMEOUT_MS, a
+ * workbook in WORKBOOK_TIMEOUT_MS, a ZIP outside zip-bounds.ts) throws
+ * ExtractionLimitError.
  */
 
 /** Wall-clock bound of one PDF's extraction; the worker is then killed. */
 export const PDF_TIMEOUT_MS = 15_000;
+/** The same for one workbook. */
+export const WORKBOOK_TIMEOUT_MS = 15_000;
 /** Pages of a PDF read at most. */
 export const MAX_PDF_PAGES = 300;
 
@@ -128,8 +138,46 @@ export async function docxToText(bytes: Uint8Array): Promise<string> {
 }
 
 /** Throws ExtractionLimitError for a ZIP outside zip-bounds.ts. */
-export async function requireZipBounds(bytes: Uint8Array): Promise<void> {
+async function requireZipBounds(bytes: Uint8Array): Promise<void> {
   if (!(await zipWithinBounds(bytes))) throw new ExtractionLimitError("zip");
+}
+
+/** `workbookSheets` (workbook-text.ts) in the workbook worker. */
+export function readWorkbookSheets(
+  bytes: Uint8Array,
+  options?: Partial<ThreadOptions>
+): Promise<{ sheets: SheetText[]; truncated: boolean }> {
+  return readWorkbook({ kind: "sheets", bytes }, options);
+}
+
+/** `xlsxToText` (attachment-text.ts) in the workbook worker. */
+export function readWorkbookText(
+  bytes: Uint8Array,
+  maxBytes = MAX_ATTACHMENT_TEXT_BYTES,
+  options?: Partial<ThreadOptions>
+): Promise<ExtractedText> {
+  return readWorkbook({ kind: "text", bytes, maxBytes }, options);
+}
+
+/**
+ * Checks the ZIP bounds first. Throws ExtractionLimitError when the file is
+ * past them, or when the worker does not finish in time and is terminated.
+ */
+async function readWorkbook<
+  R extends Exclude<WorkbookRequest, { kind: "build" }>,
+>(request: R, options: Partial<ThreadOptions> = {}) {
+  await requireZipBounds(request.bytes);
+  // A copy, moved to the worker.
+  const bytes = new Uint8Array(request.bytes);
+  try {
+    return await askWorkbookWorker({ ...request, bytes }, [bytes.buffer], {
+      timeoutMs: WORKBOOK_TIMEOUT_MS,
+      ...options,
+    });
+  } catch (error) {
+    if (!(error instanceof WorkbookTimeoutError)) throw error;
+    throw new ExtractionLimitError("timeout");
+  }
 }
 
 /**
@@ -148,10 +196,9 @@ export async function extractUploadText(
       await requireZipBounds(bytes);
       return cap(await docxToText(bytes), maxChars);
     case "xlsx": {
-      await requireZipBounds(bytes);
       // UTF-8 bytes bound characters, so 4 bytes per character always covers
       // maxChars; the workbook's own marker is kept when it truncated.
-      const sheet = await xlsxToText(bytes, maxChars * 4);
+      const sheet = await readWorkbookText(bytes, maxChars * 4);
       const capped = cap(sheet.text, maxChars);
       return {
         text: capped.text,

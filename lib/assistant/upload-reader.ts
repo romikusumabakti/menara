@@ -2,7 +2,7 @@ import type { UploadRef } from "./file-store";
 import {
   extractUploadText,
   MAX_PDF_PAGES,
-  requireZipBounds,
+  readWorkbookSheets,
 } from "./file-text";
 import {
   REDACTED_LINE,
@@ -23,7 +23,7 @@ import {
   type UploadKind,
 } from "./upload-types";
 import { columnIndex } from "./workbook-address";
-import { renderRow, type SheetText, workbookSheets } from "./workbook-text";
+import { renderRow, type SheetText } from "./workbook-text";
 
 /**
  * An upload as parts of at most MAX_UPLOAD_TEXT_CHARS characters. A part ends
@@ -110,8 +110,7 @@ async function extract(
   kind: Exclude<UploadKind, "image">
 ): Promise<ReadableUpload> {
   if (kind === "xlsx") {
-    await requireZipBounds(bytes);
-    const { sheets } = await workbookSheets(bytes);
+    const { sheets } = await readWorkbookSheets(bytes);
     const labels = sheetLabels(sheets.map(({ name }) => name));
     return {
       kind: "workbook",

@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import { xlsxToText } from "@/lib/assistant/attachment-text";
 import {
   cap,
   ExtractionLimitError,
   extractUploadText,
   pdfToText,
+  readWorkbookSheets,
+  readWorkbookText,
 } from "@/lib/assistant/file-text";
 import {
   DOCX_MEDIA_TYPE,
@@ -12,6 +15,7 @@ import {
   uploadFilename,
   XLSX_MEDIA_TYPE,
 } from "@/lib/assistant/upload-types";
+import { workbookSheets } from "@/lib/assistant/workbook-text";
 import { zipWithinBounds } from "@/lib/assistant/zip-bounds";
 import {
   docxBytes,
@@ -286,5 +290,79 @@ describe("ZIP bounds", () => {
     const error = await extractUploadText(bomb, "docx").catch((e) => e);
     expect(error).toBeInstanceOf(ExtractionLimitError);
     expect((error as ExtractionLimitError).reason).toBe("zip");
+  });
+});
+
+describe("the workbook worker", () => {
+  const ticking = new URL("./support/ticking-worker.ts", import.meta.url);
+
+  it("reads a workbook as the functions it runs do, and leaves its bytes", async () => {
+    const bytes = await xlsxBytes([
+      ["Case", "Result"],
+      ["Sign in", "OK"],
+    ]);
+    const before = bytes.slice();
+    const sheets = await readWorkbookSheets(bytes);
+    const text = await readWorkbookText(bytes);
+    expect(bytes).toEqual(before);
+    expect(sheets).toEqual(await workbookSheets(bytes));
+    expect(text).toEqual(await xlsxToText(bytes));
+    expect((await readWorkbookText(bytes, 60)).truncated).toBe(true);
+  });
+
+  it("does not hold the event loop", async () => {
+    const bytes = await xlsxBytes(
+      Array.from({ length: 20_000 }, (_, i) => [`case ${i}`, "a", "b", "c"])
+    );
+    let last = performance.now();
+    let longest = 0;
+    const timer = setInterval(() => {
+      const now = performance.now();
+      longest = Math.max(longest, now - last);
+      last = now;
+    }, 5);
+    const started = performance.now();
+    await readWorkbookText(bytes);
+    const total = performance.now() - started;
+    clearInterval(timer);
+    expect(longest).toBeLessThan(total / 2);
+  });
+
+  it.each([
+    ["sheets", readWorkbookSheets],
+    ["text", (b: Uint8Array, o: object) => readWorkbookText(b, undefined, o)],
+  ])("ends at its timeout with no thread left: %s", async (_, read) => {
+    const channel = new BroadcastChannel("ticking-worker");
+    let ticks = 0;
+    channel.onmessage = () => {
+      ticks++;
+    };
+    const error = await read(await xlsxBytes([["a"]]), {
+      timeoutMs: 400,
+      workerUrl: ticking,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ExtractionLimitError);
+    expect((error as ExtractionLimitError).reason).toBe("timeout");
+    // Those already on their way.
+    await Bun.sleep(100);
+    const during = ticks;
+    await Bun.sleep(300);
+    channel.close();
+    expect(during).toBeGreaterThan(0);
+    expect(ticks).toBe(during);
+  });
+
+  it("refuses a workbook outside the ZIP bounds, and one that is broken", async () => {
+    const claimed = withClaimedSizes(
+      await xlsxBytes([["a"]]),
+      60 * 1024 * 1024
+    );
+    const broken = await zip({ "xl/workbook.xml": "<workbook><" });
+    for (const read of [readWorkbookSheets, readWorkbookText]) {
+      await expect(read(claimed)).rejects.toBeInstanceOf(ExtractionLimitError);
+      await expect(read(broken)).rejects.toThrow(
+        "the workbook could not be read"
+      );
+    }
   });
 });

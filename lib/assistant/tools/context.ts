@@ -23,11 +23,10 @@ import {
   MAX_IMAGE_BYTES,
   MAX_PDF_BYTES,
   sniffImage,
-  xlsxToText,
 } from "../attachment-text";
+import { ExtractionLimitError, readWorkbookText } from "../file-text";
 import { containsSecret, redactSecretLines } from "../secret-filter";
 import type { AssistantViewer } from "../viewer";
-import { zipWithinBounds } from "../zip-bounds";
 import type { ToolMeta, ToolResult } from "./code";
 
 /**
@@ -249,16 +248,16 @@ export async function readAttachmentTool(
     };
   }
 
-  if (!(await zipWithinBounds(bytes))) {
-    return fail(
-      "the attachment is too large or too complex to read; ask the user for a smaller file or the part that matters",
-      meta
-    );
-  }
   let text: string;
   try {
-    ({ text } = await xlsxToText(bytes));
-  } catch {
+    ({ text } = await readWorkbookText(bytes));
+  } catch (error) {
+    if (error instanceof ExtractionLimitError) {
+      return fail(
+        "the attachment is too large or too complex to read; ask the user for a smaller file or the part that matters",
+        meta
+      );
+    }
     return fail("attachment is not a readable XLSX workbook", meta);
   }
   if (containsSecret(text, "config")) {

@@ -15,7 +15,11 @@ import {
   type SourceCell,
   type SourceSheet,
 } from "./workbook-source";
-import type { WorkbookRequest, WorkbookResponse } from "./workbook-worker";
+import {
+  askWorkbookWorker,
+  type ThreadOptions,
+  WorkbookTimeoutError,
+} from "./workbook-thread";
 
 /**
  * A new workbook from a recipe (workbook-recipe.ts): rows copied from the
@@ -629,71 +633,31 @@ const counted = (n: number, what: string) =>
 // --- in a worker ------------------------------------------------------------
 
 /**
- * The worker script: its source next to this file in development and tests,
- * the separately built `workbook-worker.js` next to the server bundle in
- * production.
+ * `buildWorkbook` in a worker thread (workbook-thread.ts) that is terminated
+ * after `timeoutMs` or on `signal`. The sources' bytes are copied, and stay
+ * usable. Rejects when aborted, with the signal's reason, and when the build
+ * fails unexpectedly.
  */
-const WORKBOOK_WORKER_URL = new URL(
-  import.meta.url.endsWith(".ts")
-    ? "./workbook-worker.ts"
-    : "./workbook-worker.js",
-  import.meta.url
-);
-
-/**
- * `buildWorkbook` in a worker thread (workbook-worker.ts) that is terminated
- * after `timeoutMs` or on `signal`: the web app shares this process. The
- * sources' bytes are copied, and stay usable. Rejects when aborted, with the
- * signal's reason, and when the build fails unexpectedly.
- */
-export function runWorkbookBuild(
+export async function runWorkbookBuild(
   recipe: Recipe,
   sources: ReadonlyMap<string, Uint8Array>,
-  options: { timeoutMs?: number; signal?: AbortSignal; workerUrl?: URL } = {}
+  options: Partial<ThreadOptions> = {}
 ): Promise<BuildResult> {
-  const { signal } = options;
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = new Worker(options.workerUrl ?? WORKBOOK_WORKER_URL);
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      worker.terminate();
-    };
-    const abort = () => {
-      done();
-      reject(signal?.reason);
-    };
-    const timer = setTimeout(() => {
-      done();
-      resolve({
-        ok: false,
-        error: `the workbook was not finished in time: ${SMALLER}`,
-      });
-    }, options.timeoutMs ?? BUILD_TIMEOUT_MS);
-    signal?.addEventListener("abort", abort);
-    worker.onmessage = (event: MessageEvent<WorkbookResponse>) => {
-      done();
-      if ("failed" in event.data) reject(new Error(event.data.failed));
-      else resolve(event.data);
-    };
-    worker.onerror = () => {
-      done();
-      reject(new Error("the workbook worker failed"));
-    };
-    // Also after terminate(), when the promise is long settled.
-    worker.addEventListener("close", () => {
-      done();
-      reject(new Error("the workbook worker ended without an answer"));
-    });
-    const copies = Array.from(
-      sources,
-      ([id, bytes]) => [id, new Uint8Array(bytes)] as const
+  const copies = Array.from(
+    sources,
+    ([id, bytes]) => [id, new Uint8Array(bytes)] as const
+  );
+  try {
+    return await askWorkbookWorker(
+      { kind: "build", recipe, sources: copies },
+      copies.map(([, bytes]) => bytes.buffer),
+      { timeoutMs: BUILD_TIMEOUT_MS, ...options }
     );
-    const request: WorkbookRequest = { recipe, sources: copies };
-    worker.postMessage(
-      request,
-      copies.map(([, bytes]) => bytes.buffer)
-    );
-  });
+  } catch (error) {
+    if (!(error instanceof WorkbookTimeoutError)) throw error;
+    return {
+      ok: false,
+      error: `the workbook was not finished in time: ${SMALLER}`,
+    };
+  }
 }

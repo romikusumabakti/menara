@@ -1,5 +1,5 @@
 import type ExcelJS from "exceljs";
-import { openWorkbook } from "./workbook-parts";
+import { cellsOf, openWorkbook, rowsOf } from "./workbook-parts";
 
 /**
  * Attachment conversion for the assistant: which formats v1 reads, and the
@@ -98,6 +98,38 @@ function noteText(note: ExcelJS.Cell["note"] | undefined): string | null {
   return trimmed.length > 0 ? trimmed.replace(/\s+/g, " ") : null;
 }
 
+const HIGHLIGHT = "[highlight] ";
+
+/**
+ * Reads the texts of a row's cells, without the empty ones at the end. A cell
+ * the file does not have shows the highlight of its row or column, and is not
+ * made for it: a row can be 16384 columns wide.
+ */
+export function rowReader(
+  sheet: ExcelJS.Worksheet
+): (row: ExcelJS.Row) => string[] {
+  const highlighted = (sheet.columns ?? []).flatMap(({ fill, number }) =>
+    isYellowFill(fill) && number ? [number] : []
+  );
+  return (row) => {
+    const texts = new Map<number, string>();
+    if (isYellowFill(row.fill)) {
+      for (let c = 1; c <= row.cellCount; c++) texts.set(c, HIGHLIGHT);
+    } else if (!row.fill) {
+      for (const c of highlighted) {
+        if (c <= row.cellCount) texts.set(c, HIGHLIGHT);
+      }
+    }
+    for (const cell of cellsOf(row)) {
+      // A link's text can be an object in exceljs, whatever its types say.
+      texts.set(Number(cell.col), String(cellText(cell)));
+    }
+    let end = 0;
+    for (const [c, text] of texts) if (text !== "" && c > end) end = c;
+    return Array.from({ length: end }, (_, i) => texts.get(i + 1) ?? "");
+  };
+}
+
 export function cellText(cell: ExcelJS.Cell): string {
   // A merged range shows its value once, at the master cell.
   if (cell.isMerged && cell.master !== cell) return "";
@@ -107,7 +139,7 @@ export function cellText(cell: ExcelJS.Cell): string {
   } catch {
     text = String(cell.value ?? "");
   }
-  if (isYellowFill(cell.fill)) text = `[highlight] ${text}`;
+  if (isYellowFill(cell.fill)) text = `${HIGHLIGHT}${text}`;
   const note = noteText(cell.note);
   if (note) text = `${text} [note: ${note}]`;
   return text;
@@ -137,14 +169,12 @@ export async function xlsxToText(
 
   for (const sheet of workbook.worksheets) {
     if (!push(`## Sheet: ${sheet.name}`)) return finish(true);
-    for (let r = 1; r <= sheet.rowCount; r++) {
-      const row = sheet.getRow(r);
-      const fields: string[] = [];
-      for (let c = 1; c <= row.cellCount; c++) {
-        fields.push(csvField(cellText(row.getCell(c))));
-      }
-      while (fields.length > 0 && fields.at(-1) === "") fields.pop();
-      if (!push(fields.join(","))) return finish(true);
+    const textsOf = rowReader(sheet);
+    let next = 1;
+    for (const row of rowsOf(sheet)) {
+      for (; next < row.number; next++) if (!push("")) return finish(true);
+      if (!push(textsOf(row).map(csvField).join(","))) return finish(true);
+      next++;
     }
     if (!push("")) return finish(true);
   }

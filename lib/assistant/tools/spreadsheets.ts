@@ -10,6 +10,7 @@ import type { ToolContext } from "../tool-defs";
 import { fileLabel } from "../upload-reader";
 import {
   kindOfMediaType,
+  MiB,
   UPLOAD_LIMITS,
   uploadFilename,
   XLSX_MEDIA_TYPE,
@@ -21,18 +22,27 @@ import type { ToolResult } from "./code";
 /**
  * create_spreadsheet: a new workbook (workbook-build.ts) stored on the answer
  * being written, where the chat shows it. The turn can read and copy it like
- * an upload, and a file it copies from that this same answer made is removed:
- * the new one replaces it.
+ * an upload. A file that this same answer made under the same name is removed
+ * when the new one copies from it: the new one replaces it.
  */
 
 /** Successful calls in one run of an answer, replaced files included. */
 export const MAX_MADE_FILES = 5;
 
-/** The turn's calls: how many made a file, and the last one started. */
-export type SpreadsheetCalls = { succeeded: number; last: Promise<unknown> };
+/** Stored bytes of all files one call copies from: they are open at once. */
+export const MAX_SOURCE_BYTES = 40 * MiB;
+
+export type SpreadsheetCalls = {
+  /** How many made a file. */
+  succeeded: number;
+  /** The last one started. */
+  last: Promise<unknown>;
+  /** The file that replaced a file of this answer, by the old one's id. */
+  replacedBy: Map<string, string>;
+};
 
 export function createSpreadsheetCalls(): SpreadsheetCalls {
-  return { succeeded: 0, last: Promise.resolve() };
+  return { succeeded: 0, last: Promise.resolve(), replacedBy: new Map() };
 }
 
 type SpreadsheetContext = Pick<
@@ -50,7 +60,7 @@ type SpreadsheetContext = Pick<
 type MadeSpreadsheet = {
   file_id: string;
   filename: string;
-  /** Files of this answer that the new one replaced: they are gone. */
+  /** Files of this answer with the same name that this one replaced. */
   replaced: string[];
 } & Pick<Extract<BuildResult, { ok: true }>, "sheets" | "leftOut">;
 
@@ -92,7 +102,7 @@ async function makeSpreadsheet(
   }
   if (signal?.aborted) return fail(STOPPED);
 
-  const loaded = await loadSources(ctx.uploads, input);
+  const loaded = await loadSources(ctx, input);
   if ("error" in loaded) return fail(loaded.error);
   let built: BuildResult;
   try {
@@ -146,7 +156,7 @@ async function makeSpreadsheet(
   ctx.making.succeeded++;
   ctx.uploads.push(file);
   ctx.made.add(id);
-  const replaced = await removeReplaced(ctx, userId, messageId, [
+  const replaced = await removeReplaced(ctx, file, messageId, [
     ...loaded.sources.keys(),
   ]);
   return {
@@ -169,10 +179,10 @@ const NOT_STORED =
 /**
  * The bytes of every workbook the recipe copies from, or what is wrong, by
  * sheet and block. Only the chat's own files are in `uploads`; nothing is
- * loaded unless all of them can be copied from.
+ * loaded unless all of them can be copied from and are small enough together.
  */
 async function loadSources(
-  uploads: readonly UploadRef[],
+  { uploads, making }: SpreadsheetContext,
   { sheets }: Recipe
 ): Promise<{ sources: Map<string, Uint8Array> } | { error: string }> {
   const copies = sheets.flatMap(({ name, blocks }) =>
@@ -188,6 +198,10 @@ async function loadSources(
   );
   const problems = copies.flatMap(({ where, fileId, file }) => {
     if (!file) {
+      const newer = replacementOf(making, fileId);
+      if (newer) {
+        return `${where}: file ${fileId} was replaced in this answer by file ${newer}: copy from that one`;
+      }
       return `${where}: there is no file "${fileId.slice(0, 100)}" in this chat to copy from`;
     }
     return kindOfMediaType(file.mediaType) === "xlsx"
@@ -195,6 +209,14 @@ async function loadSources(
       : `${where}: file ${file.id} is not a workbook (.xlsx): read it with read_upload and give what is needed of it as new rows`;
   });
   if (problems.length > 0) return { error: problemText(problems) };
+
+  const files = new Map(copies.map(({ file }) => [file?.id, file?.size ?? 0]));
+  const size = Array.from(files.values()).reduce((sum, n) => sum + n, 0);
+  if (size > MAX_SOURCE_BYTES) {
+    return {
+      error: `the files to copy from are ${(size / MiB).toFixed(1)} MiB together, and at most ${MAX_SOURCE_BYTES / MiB} MiB can be copied from in one call: copy from fewer files per call, and go on with the file made so far under the same filename`,
+    };
+  }
 
   const sources = new Map<string, Uint8Array>();
   for (const { where, file } of copies) {
@@ -214,22 +236,43 @@ async function loadSources(
   return { sources };
 }
 
+/** The file that stands for a replaced one now, after any number of times. */
+function replacementOf(
+  { replacedBy }: SpreadsheetCalls,
+  id: string
+): string | undefined {
+  let newer = replacedBy.get(id);
+  while (newer !== undefined && replacedBy.has(newer)) {
+    newer = replacedBy.get(newer);
+  }
+  return newer;
+}
+
+const sameFilename = (a: string, b: string) =>
+  a.toLowerCase() === b.toLowerCase();
+
 /**
- * Removes the files among `sourceIds` that this answer made, and returns the
- * ids that no longer exist. One whose row cannot be deleted stays a file of
- * the answer: the new file is stored either way.
+ * Removes the files among `sourceIds` that this answer made under the new
+ * file's name, and returns the ids that no longer exist. One whose row cannot
+ * be deleted stays a file of the answer: the new file is stored either way.
  */
 async function removeReplaced(
   ctx: SpreadsheetContext,
-  userId: string,
+  made: UploadRef,
   messageId: string,
   sourceIds: string[]
 ): Promise<string[]> {
   const replaced: string[] = [];
-  for (const id of sourceIds.filter((source) => ctx.made.has(source))) {
+  const old = ctx.uploads.filter(
+    ({ id, filename }) =>
+      sourceIds.includes(id) &&
+      ctx.made.has(id) &&
+      sameFilename(filename, made.filename)
+  );
+  for (const { id } of old) {
     let storageKey: string | null;
     try {
-      storageKey = await deleteMadeFile(userId, id, messageId);
+      storageKey = await deleteMadeFile(ctx.viewer.userId, id, messageId);
     } catch (error) {
       console.error(
         `[assistant] could not remove replaced file ${id}: ${errorSummary(error)}`
@@ -243,6 +286,7 @@ async function removeReplaced(
     );
     ctx.made.delete(id);
     ctx.reading.texts.delete(id);
+    ctx.making.replacedBy.set(id, made.id);
     replaced.push(id);
   }
   return replaced;

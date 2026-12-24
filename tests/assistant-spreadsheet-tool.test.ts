@@ -76,9 +76,8 @@ const { assistantActions, callAssistantAction } = await import(
   "@/lib/assistant/action-tools"
 );
 const { createUploadReading } = await import("@/lib/assistant/upload-reader");
-const { createSpreadsheetCalls, MAX_MADE_FILES } = await import(
-  "@/lib/assistant/tools/spreadsheets"
-);
+const { createSpreadsheetCalls, MAX_MADE_FILES, MAX_SOURCE_BYTES } =
+  await import("@/lib/assistant/tools/spreadsheets");
 
 type Copy = NonNullable<Recipe["sheets"][number]["blocks"][number]["copy"]>;
 type Rows = NonNullable<
@@ -283,7 +282,71 @@ describe("create_spreadsheet", () => {
     expect(ctx.reading.texts.has(first.file_id)).toBe(false);
   });
 
-  it("keeps a file made by an earlier answer when it is a source", async () => {
+  it.each([
+    ["Q3 Cases.xlsx", "q3 cases.XLSX"],
+    ["Q3 cases", "Q3 cases.xlsx"],
+    ["Q3 cases.xlsx", "../Q3 cases"],
+  ])("replaces %j by %j: the same name", async (before, after) => {
+    const ctx = context([]);
+    const first = await made(ctx, recipe([newRows(["Menu"])], before));
+    const second = await made(ctx, recipe([copyOf(first.file_id, 1)], after));
+    expect(second.replaced).toEqual([first.file_id]);
+    expect(objectIds()).toEqual([second.file_id]);
+  });
+
+  it("keeps a file made in this answer that one with another name copies from", async () => {
+    const ctx = context([await casesUpload()]);
+    const merged = await made(
+      ctx,
+      recipe([copyOf(CASES, 3), newRows(["Export"])], "merged.xlsx")
+    );
+    const added = await made(
+      ctx,
+      recipe([copyOf(merged.file_id, 4, { from_row: 4 })], "added.xlsx")
+    );
+    expect(added.replaced).toEqual([]);
+    const ids = [merged.file_id, added.file_id];
+    expect(state.rows.map((r) => r.id)).toEqual(ids);
+    expect(objectIds()).toEqual([CASES, ...ids]);
+    expect([...ctx.made]).toEqual(ids);
+    expect(ctx.uploads.map((u) => u.id)).toEqual([CASES, ...ids]);
+  });
+
+  it("names the file that replaced a source, also after two replacements", async () => {
+    const ctx = context([]);
+    const first = await made(ctx, recipe([newRows(["Menu"])]));
+    const append = recipe([copyOf(first.file_id, 1), newRows(["Export"])]);
+    const [second, late] = await Promise.all([
+      made(ctx, append),
+      refusal(ctx, append),
+    ]);
+    expect(late).toContain(
+      `sheet "Login", block 1: file ${first.file_id} was replaced in this answer by file ${second.file_id}`
+    );
+    const third = await made(ctx, recipe([copyOf(second.file_id, 2)]));
+    expect(await refusal(ctx, append)).toContain(`by file ${third.file_id}`);
+  });
+
+  it("copies from at most 40 MiB of files in one call, before it loads one", async () => {
+    expect(MAX_SOURCE_BYTES).toBe(40 * 1024 * 1024);
+    const upload = await casesUpload();
+    const half = { ...upload, size: MAX_SOURCE_BYTES / 2 };
+    const other = {
+      ...stored(NOTES, "more.xlsx", XLSX_MEDIA_TYPE, await workbook(caseRows)),
+      size: MAX_SOURCE_BYTES / 2 + 1,
+    };
+    const both = recipe([copyOf(CASES, 1), copyOf(NOTES, 1)]);
+    const error = await refusal(context([half, other]), both);
+    expect(error).toContain("at most 40 MiB");
+    expect(error).toContain("copy from fewer files");
+    expect(storage.getObjectBytes).not.toHaveBeenCalled();
+    // Exactly the limit, and a file named twice counts once.
+    other.size--;
+    const fits = recipe([copyOf(CASES, 1), copyOf(NOTES, 1), copyOf(CASES, 2)]);
+    expect((await create(context([half, other]), fits)).ok).toBe(true);
+  });
+
+  it("keeps a file made by an earlier answer when it is a source, also with the same name", async () => {
     const earlier = await casesUpload();
     state.rows.push({
       ...earlier,

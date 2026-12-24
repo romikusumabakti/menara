@@ -74,6 +74,7 @@ import type { ProjectRef } from "./tools/links";
 import {
   createSpreadsheetTool,
   MAX_MADE_FILES,
+  MAX_SOURCE_BYTES,
   type SpreadsheetCalls,
 } from "./tools/spreadsheets";
 import { readUploadTool } from "./tools/uploads";
@@ -81,6 +82,7 @@ import type { UploadReading } from "./upload-reader";
 import {
   MAX_READ_CHARS_PER_ANSWER,
   MAX_UPLOAD_TEXT_CHARS,
+  MiB,
 } from "./upload-types";
 import {
   componentUnavailable,
@@ -396,7 +398,7 @@ const FILE_DEFINITIONS = {
     }),
   },
   create_spreadsheet: {
-    description: `Make an Excel file (.xlsx) for the user from rows copied out of this chat's workbooks and new rows. Copied rows are exact and keep their formats: copy existing rows by their row numbers from read_upload, never by typing them. The file shows under your answer by itself, to download. At most ${MAX_NEW_ROWS} new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far. At most ${MAX_MADE_FILES} files per answer. The result has the new file's file_id, for read_upload and for copy, and per sheet its rows, the rows copied per source file and the new ones: report these counts, do not count yourself. leftOut names what was not copied: tell the user. replaced lists the files made in this same answer that the new one copied from: they no longer exist. No formulas, charts or pivot tables.`,
+    description: `Make an Excel file (.xlsx) for the user from rows copied out of this chat's workbooks and new rows. Copied rows are exact and keep their formats: copy existing rows by their row numbers from read_upload, never by typing them. The file shows under your answer by itself, to download. At most ${MAX_NEW_ROWS} new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far. To add more rows to a file you just made, call again with the same filename and copy it: the new file replaces it, and replaced has its file_id; another filename makes a second file, and both stay. At most ${MAX_MADE_FILES} calls that make a file per answer, and ${MAX_SOURCE_BYTES / MiB} MiB of files to copy from per call. The result has the new file's file_id, for read_upload and for copy, and per sheet its rows, the rows copied per source file and the new ones: report these counts, do not count yourself. leftOut names what was not copied: tell the user. No formulas, charts or pivot tables.`,
     inputSchema: recipeModelSchema,
   },
 } as const;

@@ -564,6 +564,10 @@ describe("buildTools", () => {
       "At most 200 new rows and about 30,000 characters of new text per call; for more, call again and copy the file made so far."
     );
     expect(description).toContain("report these counts");
+    expect(description).toContain(
+      "To add more rows to a file you just made, call again with the same filename and copy it"
+    );
+    expect(description).toContain("another filename makes a second file");
   });
 
   it("states the 15 MiB PDF cap of read_attachment", () => {

@@ -54,12 +54,16 @@ export async function workbookSheets(
   const sheets = workbook.worksheets.map((sheet) => {
     const rows: RawRow[] = [];
     let rowCount = 0;
-    // Only the rows that exist: a style can reach down to row 1048576.
-    sheet.eachRow((row, number) => {
+    // Only the rows that exist, and findRows makes none: a style can reach
+    // down to row 1048576.
+    sheet.findRows(1, sheet.rowCount)?.forEach((row) => {
+      const existing = row ? existingCells(row) : [];
+      // A row with only notes is read. One with only highlights is left out:
+      // a filled column would be thousands of them.
+      if (!existing.some((cell) => cell.type !== NO_VALUE || cell.note)) return;
+      const { number } = row;
       if (truncated) {
-        row.eachCell((cell) => {
-          if (cellText(cell) !== "") rowCount = number;
-        });
+        if (existing.some((cell) => cellText(cell) !== "")) rowCount = number;
         return;
       }
       const cells = rowCells(sheet, row);
@@ -114,6 +118,17 @@ function withoutEmptyEnd(cells: string[]): string[] {
 
 function csvLine(cells: string[]): string {
   return withoutEmptyEnd(cells).map(csvField).join(",");
+}
+
+const NO_VALUE = ExcelJS.ValueType.Null;
+
+function existingCells(row: ExcelJS.Row): ExcelJS.Cell[] {
+  const cells: ExcelJS.Cell[] = [];
+  for (let c = 1; c <= row.cellCount; c++) {
+    const cell = row.findCell(c);
+    if (cell) cells.push(cell);
+  }
+  return cells;
 }
 
 function rowCells(sheet: ExcelJS.Worksheet, row: ExcelJS.Row): string[] {
@@ -187,7 +202,8 @@ function hideCredentials(
 /**
  * The rows (by index) of private keys that begin in one cell and go on after
  * it: through the row that holds the END, or without one while the rows are
- * key text. The row of the BEGIN is one of them when cells follow in it.
+ * the key's headers or key text. The row of the BEGIN is one of them when
+ * cells follow in it.
  */
 function keyRows(rows: RawRow[], suspect: boolean[]): Set<number> {
   const hidden = new Set<number>();
@@ -217,12 +233,26 @@ function keyRows(rows: RawRow[], suspect: boolean[]): Set<number> {
   return hidden;
 }
 
+/** The headers of an encrypted key, also with the value in the next cell. */
+const KEY_HEADER = /^\s*["']?(?:Proc-Type|DEK-Info)\b/i;
+
+/** Key text in every cell that has text, or a header of the key in one. */
 function isKeyRow(row: RawRow | undefined): boolean {
-  return (row?.cells ?? []).every((cell) =>
-    cell
-      .replace(BEFORE_TEXT, "")
-      .split("\n")
-      // An unwrapped key is longer than the lines isKeyBody takes.
-      .every((line) => line.trim() === "" || isKeyBody(line.slice(0, 1999)))
+  const lines = (row?.cells ?? []).flatMap((cell) =>
+    withoutMarks(cell).split("\n")
   );
+  return (
+    lines.some((line) => KEY_HEADER.test(line)) ||
+    lines.every(
+      // An unwrapped key is longer than the lines isKeyBody takes.
+      (line) => line.trim() === "" || isKeyBody(line.slice(0, 1999))
+    )
+  );
+}
+
+/** A cell without the highlight and the note that `cellText` adds. */
+function withoutMarks(cell: string): string {
+  const text = cell.replace(BEFORE_TEXT, "");
+  const note = text.endsWith("]") ? text.indexOf(" [note: ") : -1;
+  return note < 0 ? text : text.slice(0, note);
 }

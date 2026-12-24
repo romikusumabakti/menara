@@ -52,6 +52,15 @@ const render = (sheet: SheetText, columns: string[] | null = null) =>
 
 const hidden = (number: number) => `${number}: ${REDACTED_LINE}`;
 
+/**
+ * A note on an empty cell. exceljs only keeps it when the file has the cell,
+ * which takes a style.
+ */
+function note(sheet: ExcelJS.Worksheet, address: string, text: string) {
+  sheet.getCell(address).note = text;
+  sheet.getCell(address).font = { bold: true };
+}
+
 const LOGIN = ["TC-01", "Login", "username admin, password: Test123!", "OK"];
 
 describe("workbookSheets", () => {
@@ -147,6 +156,66 @@ describe("workbookSheets", () => {
       hidden(3),
       "4: TC-03,Report menu",
       "5: Done",
+    ]);
+  });
+
+  it("hides the headers of an unclosed key and the key text below them", async () => {
+    const headers = [
+      "Proc-Type: 4,ENCRYPTED",
+      "DEK-Info: AES-128-CBC,0A1B2C3D",
+    ];
+    const [rows, cell, split] = await read(
+      {
+        1: [BEGIN],
+        2: [headers[0] ?? ""],
+        3: [headers[1] ?? ""],
+        5: [BODY[0]],
+        6: [BODY[1]],
+        7: ["TC-03", "Report menu"],
+        8: ["Done"],
+      },
+      {
+        1: ["", [BEGIN, ...headers, ""].join("\n")],
+        2: ["", BODY[0]],
+        3: ["", BODY[1]],
+        4: ["TC-03", "Report menu"],
+      },
+      {
+        1: [BEGIN],
+        2: ["Proc-Type", "4,ENCRYPTED"],
+        3: [`${headers[1]}\n\n${BODY[0]}`],
+        4: [BODY[1]],
+        5: ["Report menu"],
+      }
+    );
+    expect(rows && render(rows)).toEqual([
+      `1: ${REDACTED_LINE}`,
+      ...[2, 3, 5, 6].map(hidden),
+      "7: TC-03,Report menu",
+      "8: Done",
+    ]);
+    expect(cell && render(cell)).toEqual([
+      `1: ,${REDACTED_LINE}`,
+      ...[2, 3].map(hidden),
+      "4: TC-03,Report menu",
+    ]);
+    expect(split && render(split)).toEqual([
+      ...[1, 2, 3, 4].map(hidden),
+      "5: Report menu",
+    ]);
+  });
+
+  it("goes on hiding an unclosed key past a note", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Keys");
+    for (const line of [BEGIN, BODY[0], "", BODY[1], "Report menu"]) {
+      sheet.addRow(line ? [line] : []);
+    }
+    sheet.getCell("A2").note = "from ACME";
+    note(sheet, "A3", "checked");
+    const { sheets } = await workbookSheets(await toBytes(workbook));
+    expect(sheets.map((s) => render(s))).toEqual([
+      [...[1, 2, 3, 4].map(hidden), "5: Report menu"],
     ]);
   });
 
@@ -262,6 +331,28 @@ describe("workbookSheets", () => {
     expect(truncated).toBe(false);
     expect(sheets[0]?.rows).toHaveLength(50);
     expect(sheets[0]?.rowCount).toBe(50);
+  }, 20_000);
+
+  it("shows a row with only a note, and no row with only a highlight", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Orders");
+    sheet.addRow(["No", "Menu"]);
+    note(sheet, "B3", "removed by ACME");
+    sheet.getCell("A3").fill = yellow;
+    note(sheet, "A4", "password: Test123!");
+    for (let r = 5; r <= 3000; r++) sheet.getCell(r, 1).fill = yellow;
+    note(sheet, "A1048576", "end");
+    const { sheets, truncated } = await workbookSheets(await toBytes(workbook));
+    expect(truncated).toBe(false);
+    expect(sheets.map((s) => render(s))).toEqual([
+      [
+        "1: No,Menu",
+        "3: [highlight] , [note: removed by ACME]",
+        `4: ${REDACTED_LINE}`,
+        "1048576:  [note: end]",
+      ],
+    ]);
+    expect(sheets[0]?.rowCount).toBe(1048576);
   }, 20_000);
 
   it("keeps highlights, notes, merged cells and quoted line breaks as xlsxToText does", async () => {

@@ -117,16 +117,21 @@ function inflatesWithin(data: Uint8Array, limit: number): Promise<boolean> {
 }
 
 /**
- * One part of a ZIP as text, or null without it. Only for a ZIP that is
- * within the bounds.
+ * Reads parts of a ZIP as text, null for one it does not have. Only for a ZIP
+ * that is within the bounds.
  */
-export function zipPartText(bytes: Uint8Array, path: string): string | null {
-  const entry = centralDirectory(bytes)?.find((part) => part.path === path);
-  const data = entry && entryData(bytes, entry);
-  if (!data) return null;
-  return new TextDecoder().decode(
-    entry.method === 0 ? data : inflateRawSync(data)
+export function zipTexts(bytes: Uint8Array): (path: string) => string | null {
+  const entries = new Map(
+    centralDirectory(bytes)?.map((entry) => [entry.path, entry])
   );
+  return (path) => {
+    const entry = entries.get(path);
+    const data = entry && entryData(bytes, entry);
+    if (!data) return null;
+    return new TextDecoder().decode(
+      entry.method === 0 ? data : inflateRawSync(data)
+    );
+  };
 }
 
 /** True when the ZIP is within the bounds above; false otherwise. */

@@ -1,13 +1,15 @@
 import ExcelJS from "exceljs";
 import { cellAt, columnLetters, type Range, rangeOf } from "./workbook-address";
 import { DAY_MS, EPOCH_DAY, isoDate } from "./workbook-formats";
+import { zipTexts } from "./zip-bounds";
 
 /**
  * The one way a workbook is opened. exceljs parses the file; before it makes
  * its cells, the parsed parts are cleaned here, by their internal names. On
  * its own it makes a cell for every cell of a merged range, a defined name and
  * a data validation (a file of a few KB has billions), shows a formula result
- * of 0 as nothing and an ISO date as its year.
+ * of 0 as nothing and an ISO date as its year. It also only finds notes and
+ * tables whose parts are named the way Excel names them.
  */
 
 export const FORMULA = ExcelJS.ValueType.Formula;
@@ -69,6 +71,16 @@ type Internals = {
     options: unknown,
     path: string
   ) => Promise<void>;
+  _processWorksheetRelsEntry: (
+    xml: AsyncIterable<string>,
+    parts: Parts,
+    sheetNo: string
+  ) => Promise<void>;
+  _processCommentEntry: (
+    xml: Iterable<string>,
+    parts: Parts,
+    name: string
+  ) => Promise<void>;
   reconcile: (parts: Parts, options: unknown) => void;
 };
 
@@ -129,12 +141,29 @@ async function load(
   const workbook = new ExcelJS.Workbook();
   const xlsx = workbook.xlsx as unknown as Internals;
   const parseSheet = xlsx._processWorksheetEntry.bind(xlsx);
+  const parseRels = xlsx._processWorksheetRelsEntry.bind(xlsx);
   const reconcile = xlsx.reconcile.bind(xlsx);
   const marks: Parts["marks"] = {};
   xlsx._processWorksheetEntry = (xml, parts, sheetNo, options, path) => {
     const found = new Set<string>();
     marks[sheetNo] = found;
     return parseSheet(marked(xml, found), parts, sheetNo, options, path);
+  };
+  let partText: ReturnType<typeof zipTexts> | undefined;
+  xlsx._processWorksheetRelsEntry = async (xml, parts, sheetNo) => {
+    await parseRels(xml, parts, sheetNo);
+    const rels = relativeRels(parts.worksheetRels[sheetNo] ?? []);
+    parts.worksheetRels[sheetNo] = rels;
+    for (const { Type, Target } of rels) {
+      const name = /^\.\.\/(.+)\.xml$/.exec(Target)?.[1];
+      if (!name || !Type.endsWith("/comments")) continue;
+      // exceljs reads these itself.
+      if (/^comments\d+$/.test(name) || parts.comments[Target]) continue;
+      partText ??= zipTexts(bytes);
+      const notes = partText(`xl/${name}.xml`);
+      if (notes === null) continue;
+      await xlsx._processCommentEntry([withRuns(notes)], parts, name);
+    }
   };
   xlsx.reconcile = (parts, options) => {
     parts.marks = marks;
@@ -148,6 +177,28 @@ async function load(
   );
   return workbook;
 }
+
+/**
+ * A sheet's relationships with the targets exceljs knows its parts by. A
+ * drawing of the notes' boxes is left out: exceljs fails on one with a name
+ * it does not expect, and only the notes' text is read.
+ */
+function relativeRels(rels: Relationship[]): Relationship[] {
+  return rels
+    .filter(({ Type }) => !Type.endsWith("/vmlDrawing"))
+    .map((rel) =>
+      rel.Type.endsWith("/hyperlink")
+        ? rel
+        : { ...rel, Target: rel.Target.replace(/^\/xl\//, "../") }
+    );
+}
+
+/** The notes with their plain texts as text runs, which exceljs reads. */
+const withRuns = (notes: string) =>
+  notes.replace(
+    /<text>(\s*<t(?:\s[^<>]*)?>[^<]*<\/t>\s*)<\/text>/g,
+    "<text><r>$1</r></text>"
+  );
 
 /**
  * The XML with the MARKS in it added to `found`, and its ISO dates given the
@@ -216,8 +267,14 @@ function fixValue(cell: RawCell, marks: ReadonlySet<string> | undefined): void {
   } else if (cell.type === FORMULA && cell.result === false) {
     cell.type = ExcelJS.ValueType.Boolean;
     cell.value = false;
+  } else if (cell.type === FORMULA && isError(cell.result)) {
+    cell.type = ExcelJS.ValueType.String;
+    cell.value = String(cell.result.error);
   }
 }
+
+const isError = (value: unknown): value is { error: unknown } =>
+  typeof value === "object" && value !== null && "error" in value;
 
 /** Covered cells that are added to a workbook at most. */
 const MAX_ADDED_CELLS = 50_000;

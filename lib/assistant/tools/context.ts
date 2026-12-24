@@ -27,6 +27,7 @@ import {
 } from "../attachment-text";
 import { containsSecret, redactSecretLines } from "../secret-filter";
 import type { AssistantViewer } from "../viewer";
+import { zipWithinBounds } from "../zip-bounds";
 import type { ToolMeta, ToolResult } from "./code";
 
 /**
@@ -248,6 +249,12 @@ export async function readAttachmentTool(
     };
   }
 
+  if (!(await zipWithinBounds(bytes))) {
+    return fail(
+      "the attachment is too large or too complex to read; ask the user for a smaller file or the part that matters",
+      meta
+    );
+  }
   let text: string;
   try {
     ({ text } = await xlsxToText(bytes));

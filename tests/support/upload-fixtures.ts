@@ -104,6 +104,36 @@ export async function xlsxBytes(rows: string[][]): Promise<Uint8Array> {
   return new Uint8Array(await workbook.xlsx.writeBuffer());
 }
 
+/**
+ * A workbook with a note on B1 and a table, in the package layout of openpyxl:
+ * absolute targets, xl/comments/comment1.xml and a note without text runs.
+ */
+export async function openpyxlBytes(note = "check this &amp; that") {
+  const parts = unzip(
+    await xlsxBytes([
+      ["Item", "Qty"],
+      ["a", "1"],
+    ])
+  );
+  const type =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  const sheet = "xl/worksheets/sheet1.xml";
+  parts[sheet] = (parts[sheet] ?? "").replace(
+    "</worksheet>",
+    '<legacyDrawing r:id="anysvml"/><tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>'
+  );
+  parts["xl/worksheets/_rels/sheet1.xml.rels"] =
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Type="${type}/table" Target="/xl/tables/table1.xml" Id="rId1"/><Relationship Type="${type}/comments" Target="/xl/comments/comment1.xml" Id="comments"/><Relationship Type="${type}/vmlDrawing" Target="/xl/drawings/commentsDrawing1.vml" Id="anysvml"/></Relationships>`;
+  parts["xl/comments/comment1.xml"] =
+    `<comments xmlns="${main}"><authors><author>QA</author></authors><commentList><comment ref="B1" authorId="0" shapeId="0"><text><t>${note}</t></text></comment></commentList></comments>`;
+  parts["xl/drawings/commentsDrawing1.vml"] =
+    '<xml xmlns:v="urn:schemas-microsoft-com:vml"/>';
+  parts["xl/tables/table1.xml"] =
+    `<table xmlns="${main}" id="1" name="Table1" displayName="Table1" ref="A1:B2"><autoFilter ref="A1:B2"/><tableColumns count="2"><tableColumn id="1" name="Item"/><tableColumn id="2" name="Qty"/></tableColumns></table>`;
+  return zip(parts);
+}
+
 /** PNG signature and IHDR start, padded to `size` bytes. */
 export function pngBytes(size = 64): Uint8Array {
   const bytes = new Uint8Array(size);

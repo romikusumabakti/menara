@@ -3,6 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import ExcelJS from "exceljs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
+import { withClaimedSizes } from "./support/upload-fixtures";
 
 type IssueRow = {
   id: string;
@@ -500,6 +501,26 @@ describe("readAttachmentTool", () => {
         '"He said ""hi"""',
       ].join("\n"),
     });
+  });
+
+  it("refuses an xlsx outside the ZIP bounds", async () => {
+    const small = await workbook((wb) => {
+      wb.addWorksheet("Fees").addRow(["Code"]);
+    });
+    const bytes = withClaimedSizes(small, 60 * 1024 * 1024);
+    attachments = [
+      {
+        id: "905",
+        filename: "fees.xlsx",
+        mimeType: XLSX,
+        size: bytes.byteLength,
+        bytes,
+      },
+    ];
+    const result = await read(qa, ["KST-10:905"], "905");
+    expect(!result.ok && result.error).toBe(
+      "the attachment is too large or too complex to read; ask the user for a smaller file or the part that matters"
+    );
   });
 
   it("withholds an xlsx that contains credentials", async () => {

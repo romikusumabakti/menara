@@ -11,7 +11,7 @@ import {
   type SheetText,
   workbookSheets,
 } from "@/lib/assistant/workbook-text";
-import { unzip, zip } from "./support/upload-fixtures";
+import { openpyxlBytes, unzip, zip } from "./support/upload-fixtures";
 
 // A workbook as numbered rows, with only the cells that hold a credential
 // hidden. All credentials here are invented.
@@ -671,5 +671,34 @@ describe("opening a workbook", () => {
     expect(dates[0]).toContain("Dec 24 2026");
     expect(dates).toEqual(new Array(4).fill(dates[0]));
     expect(second).toBe("2: 2026-02-30,2026-12-24T06:00:00+07:00,#N/A");
+  });
+
+  it("shows a formula's error result as an error cell's", async () => {
+    const bytes = await raw(
+      '<row r="1"><c r="A1" t="e"><v>#N/A</v></c><c r="B1" t="e"><f>NA()</f><v>#N/A</v></c><c r="C1" s="1" t="e"><f>1/0</f><v>#DIV/0!</v></c></row>' +
+        '<row r="2"><c r="A2" t="e"><f t="shared" ref="A2:B2" si="0">1/0</f><v>#DIV/0!</v></c><c r="B2"><f t="shared" si="0"/><v>5</v></c></row>'
+    );
+    expect(await both(bytes)).toEqual(["1: #N/A,#N/A,#DIV/0!", "2: #DIV/0!,5"]);
+  });
+
+  it("reads notes and tables in the parts openpyxl names", async () => {
+    const [sheet, plain] = await Promise.all([
+      workbookSheets(await openpyxlBytes()),
+      xlsxToText(await openpyxlBytes()),
+    ]);
+    expect(render(sheet.sheets[0]!)).toEqual([
+      "1: Item,Qty [note: check this & that]",
+      "2: a,1",
+    ]);
+    expect(plain.text).toBe(
+      "## Sheet: Orders\nItem,Qty [note: check this & that]\na,1"
+    );
+  });
+
+  it("hides a credential in such a note", async () => {
+    const [sheet] = (
+      await workbookSheets(await openpyxlBytes("password: Sup3rS3cret!"))
+    ).sheets;
+    expect(render(sheet!).join("\n")).not.toContain("Sup3rS3cret!");
   });
 });

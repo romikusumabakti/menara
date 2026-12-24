@@ -16,7 +16,7 @@ import {
   readParts,
 } from "./workbook-parts";
 import { MAX_SHEET_COLUMNS } from "./workbook-recipe";
-import { zipPartText, zipWithinBounds } from "./zip-bounds";
+import { zipTexts, zipWithinBounds } from "./zip-bounds";
 
 /**
  * A workbook to copy rows from. exceljs parses the file, but its own cells are
@@ -69,7 +69,7 @@ export async function openSource(
     const labels = sheetLabels(sheets.map(({ name }) => name));
     const styleOf = styleReader(
       parts,
-      numberFormats(zipPartText(bytes, "xl/styles.xml") ?? "")
+      numberFormats(zipTexts(bytes)("xl/styles.xml") ?? "")
     );
     return sheets.map(({ raw }, i) =>
       sourceSheet(raw, labels[i] ?? "", parts, styleOf)

@@ -14,7 +14,7 @@ import {
   recipeSchema,
 } from "@/lib/assistant/workbook-recipe";
 import { workbookSheets } from "@/lib/assistant/workbook-text";
-import { unzip, zip } from "./support/upload-fixtures";
+import { openpyxlBytes, unzip, zip } from "./support/upload-fixtures";
 
 // A new workbook from rows copied out of uploads and rows the model wrote.
 // Every made file is opened again and compared cell by cell.
@@ -817,6 +817,34 @@ describe("sources that are not what they seem", () => {
       ["TC-3", null, null],
     ]);
     expect(sheet.getColumn(1).width).toBe(20);
+  });
+
+  it("copies up to a row with only a note, in the parts openpyxl names", async () => {
+    const a = await edited(await openpyxlBytes(), {
+      [SHEET1]: (xml) =>
+        xml.replace(
+          "</sheetData>",
+          '<row r="4"><c r="B4" s="1"/></row></sheetData>'
+        ),
+      // A format: exceljs drops an empty cell without one, and its note.
+      "xl/styles.xml": (xml) =>
+        xml.replace(
+          /<cellXfs count="1">(<xf [^>]*\/>|<xf .*?<\/xf>)/,
+          '<cellXfs count="2">$1<xf numFmtId="2" applyNumberFormat="1"/>'
+        ),
+      "xl/comments/comment1.xml": (xml) => xml.replace('ref="B1"', 'ref="B4"'),
+    });
+    const shown = (await workbookSheets(a)).sheets[0]?.rows.at(-1)?.number;
+    expect(shown).toBe(4);
+    const { sheet, result } = await made(
+      recipeOf(sheetOf([copy(1, 4, null, "a", "Orders")])),
+      { a }
+    );
+    expect(valuesOf(sheet).slice(0, 2)).toEqual([
+      ["Item", "Qty"],
+      ["a", "1"],
+    ]);
+    expect(result.leftOut).toEqual(['comments in "Orders" of file a']);
   });
 
   it("refuses a workbook outside the ZIP bounds", async () => {

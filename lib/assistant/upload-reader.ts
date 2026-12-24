@@ -279,7 +279,7 @@ function workbookPlan(
     : null;
 
   // The first sheet with rows past the extraction bound: none follows it.
-  const partial = asked.findIndex((s) => s.rowCount > lastRead(s));
+  const partial = asked.findIndex(isPartial);
   const readable = partial < 0 ? asked : asked.slice(0, partial + 1);
   const last = partial < 0 ? undefined : asked[partial];
   const unreadable = last ? unreadableNote(last) : null;
@@ -317,7 +317,7 @@ function workbookPlan(
   return {
     head: `# ${filename}${listed ? `\n${sheetList(sheets)}` : ""}`,
     items: items(),
-    end: sheet === null ? "[end of file]" : `[end of sheet "${first?.label}"]`,
+    end: sheet === null || !first ? "[end of file]" : sheetEnd(sheets, first),
     unreadable,
   };
 }
@@ -327,6 +327,21 @@ const isPosition = (start: number) => Number.isSafeInteger(start) && start >= 1;
 
 /** The last row whose text was read. Less than `rowCount` past the bound. */
 const lastRead = (sheet: SheetText) => sheet.rows.at(-1)?.number ?? 0;
+
+/** The sheet has rows past the extraction bound. */
+const isPartial = (sheet: SheetText) => sheet.rowCount > lastRead(sheet);
+
+/** The last line of a sheet read by its name: where the workbook goes on. */
+function sheetEnd(sheets: ReadableSheet[], sheet: ReadableSheet): string {
+  const next = sheets[sheets.indexOf(sheet) + 1];
+  if (next) {
+    return `[end of sheet "${sheet.label}". Next sheet: "${next.label}", start 1.]`;
+  }
+  const partial = sheets.find(isPartial);
+  return partial
+    ? unreadableNote(partial)
+    : `[end of sheet "${sheet.label}", the last sheet.]`;
+}
 
 function unreadableNote(sheet: ReadableSheet): string {
   const row = lastRead(sheet);

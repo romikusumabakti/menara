@@ -367,7 +367,7 @@ const AUTO_DEFINITIONS = {
  */
 const UPLOAD_DEFINITIONS = {
   read_upload: {
-    description: `Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most ${MAX_UPLOAD_TEXT_CHARS} characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. A part ends with [next: …] when more follows: call again with that sheet and start, and the same columns, until [end of file]. With a sheet given, the reading ends at [end of sheet …]: go on with the next sheet of the list. At most ${MAX_READ_CHARS_PER_ANSWER} characters of all files per answer: ask for only the columns you need of a long workbook.`,
+    description: `Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most ${MAX_UPLOAD_TEXT_CHARS} characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. The last line of a part names the sheet and start to go on with, if any: call again with them and the same columns. At most ${MAX_READ_CHARS_PER_ANSWER} characters of all files per answer: ask for only the columns you need of a long workbook.`,
     inputSchema: z.strictObject({
       file_id: str("The file_id listed with the question's uploaded files."),
       sheet: nullable(

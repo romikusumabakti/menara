@@ -137,7 +137,7 @@ exports[`buildTools > sends compare_code and its schema in both contexts 1`] = `
 exports[`buildTools > sends read_upload with its part inputs, all nullable but the file 1`] = `
 {
   "read_upload": {
-    "description": "Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most 100000 characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. A part ends with [next: …] when more follows: call again with that sheet and start, and the same columns, until [end of file]. With a sheet given, the reading ends at [end of sheet …]: go on with the next sheet of the list. At most 400000 characters of all files per answer: ask for only the columns you need of a long workbook.",
+    "description": "Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, workbooks and text files as text, in parts of at most 100000 characters. A workbook's rows are CSV with their row number in the sheet ("12: a,b,c"), and its first part lists the sheets with their row counts. The last line of a part names the sheet and start to go on with, if any: call again with them and the same columns. At most 400000 characters of all files per answer: ask for only the columns you need of a long workbook.",
     "schema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,

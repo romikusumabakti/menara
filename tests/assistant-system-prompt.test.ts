@@ -70,7 +70,7 @@ describe("buildSystemPrompt", () => {
 
   it("asks to read an upload to its end before calling something missing", () => {
     expect(buildSystemPrompt(ctx())).toContain(
-      "Before you say that something is missing from an uploaded file, read it until [end of file], or say which part you did not read. A row with something hidden is not missing."
+      "Before you say that something is missing from an uploaded file, read every sheet of it to its end, or say which part you did not read. A row with something hidden is not missing."
     );
   });
 

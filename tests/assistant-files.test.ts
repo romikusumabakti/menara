@@ -786,7 +786,9 @@ describe("read_upload in parts", () => {
       const texts = await readAll(ctx, id);
       expect(texts.length).toBeGreaterThan(1);
       expect(rowNumbers(texts)).toEqual(upTo(400));
-      expect(texts.at(-1)?.endsWith('\n[end of sheet "Login"]')).toBe(true);
+      expect(
+        texts.at(-1)?.endsWith('\n[end of sheet "Login", the last sheet.]')
+      ).toBe(true);
       spent += texts.join("").length;
     }
     expect(ctx.reading.spent).toBe(spent);
@@ -852,8 +854,11 @@ describe("read_upload in parts", () => {
     expect(second.text).toMatch(
       new RegExp(`^# cases\\.xlsx\\n\\n## Sheet: Login\\n${next?.start}: `)
     );
-    // The rest of its own sheet, not the one after it.
-    expect(second.text).not.toContain("Report");
+    // The rest of its own sheet, then the name of the one after it.
+    expect(second.text).not.toContain("## Sheet: Report");
+    expect(second.text.split("\n").at(-1)).toBe(
+      '[end of sheet "Login". Next sheet: "Report", start 1.]'
+    );
     expect(second.meta).toEqual({ fileIds: [BOOK] });
   });
 
@@ -869,7 +874,49 @@ describe("read_upload in parts", () => {
     );
     const texts = await readAll(ctx, BOOK);
     expect(nextOf(texts[0] ?? "")?.sheet).toBe("Report");
+    expect(texts.at(-1)).toContain('[end of sheet "Report", the last sheet.]');
     expect(rowNumbers(texts)).toEqual([...upTo(100), ...upTo(200)]);
+  });
+
+  it("leads through every sheet of a workbook by its last lines, every row once", async () => {
+    const ctx = toolContext(
+      [
+        await bookRef(BOOK, "cases.xlsx", {
+          Login: testCases(250, 500),
+          "token=": testCases(5, 10),
+          Report: testCases(220, 500),
+        }),
+      ],
+      true
+    );
+    const seen: string[] = [];
+    const ends: string[] = [];
+    let at: Input | null = {};
+    while (at) {
+      const { text } = await part(ctx, BOOK, at);
+      let sheet = "";
+      for (const line of text.split("\n")) {
+        sheet = /^## Sheet: (.+)$/.exec(line)?.[1] ?? sheet;
+        const row = /^(\d+): /.exec(line)?.[1];
+        if (row) seen.push(`${sheet} ${row}`);
+      }
+      const last = text.split("\n").at(-1) ?? "";
+      ends.push(last);
+      const to = /(?:next: |Next )sheet:? "(.+)", start (\d+)\./.exec(last);
+      at = to ? { sheet: to[1], start: Number(to[2]) } : null;
+    }
+    expect(seen).toEqual([
+      ...upTo(250).map((n) => `Login ${n}`),
+      ...upTo(5).map((n) => `[sheet 2] ${n}`),
+      ...upTo(220).map((n) => `Report ${n}`),
+    ]);
+    expect(ends).toContain(
+      '[end of sheet "Login". Next sheet: "[sheet 2]", start 1.]'
+    );
+    expect(ends).toContain(
+      '[end of sheet "[sheet 2]". Next sheet: "Report", start 1.]'
+    );
+    expect(ends.at(-1)).toBe('[end of sheet "Report", the last sheet.]');
   });
 
   it("reads one sheet, and only the asked columns", async () => {
@@ -899,7 +946,7 @@ describe("read_upload in parts", () => {
         "2: Open,1",
         `3: ${REDACTED_LINE}`,
         "[Rows with something hidden: Report 3. They exist; they are not missing.]",
-        '[end of sheet "Report"]',
+        '[end of sheet "Report", the last sheet.]',
       ].join("\n")
     );
     // Asking for the value alone does not show it; a column past the last
@@ -1260,6 +1307,7 @@ describe("read_upload in parts", () => {
           First: [["one"]],
           Big: upTo(180).map(() => Array(30).fill("w".repeat(1000))),
           Last: [["three"]],
+          Empty: [],
         }),
       ],
       true
@@ -1280,6 +1328,13 @@ describe("read_upload in parts", () => {
     );
 
     const past = /The file cannot be read past row 166 of sheet "Big"/;
+    const whole = await part(ctx, BOOK, { sheet: "First" });
+    expect(whole.text.split("\n").at(-1)).toBe(
+      '[end of sheet "First". Next sheet: "Big", start 1.]'
+    );
+    // The last sheet was read whole, but not the workbook.
+    const empty = await part(ctx, BOOK, { sheet: "Empty" });
+    expect(empty.text.split("\n").at(-1)).toMatch(past);
     const book = await part(ctx, BOOK, { sheet: "Big", start: 166 });
     expect(book.text.split("\n").at(-1)).toMatch(past);
     expect(await refusal(ctx, BOOK, { sheet: "Big", start: 170 })).toMatch(

@@ -18,7 +18,7 @@
  * The version of the rules `filterFile` applies. Raise it with every change
  * to them: a snapshot written by another version is rebuilt.
  */
-export const FILTER_VERSION = 2;
+export const FILTER_VERSION = 3;
 
 export type FileVerdict = "allowed" | "withheld";
 
@@ -270,7 +270,12 @@ export function fileVerdict(
   if (isSeedSqlPath(path) && sizeBytes > MAX_SEED_SQL_BYTES) return "withheld";
   if (isBinary(content)) return "withheld";
   const kind = fileKind(path) === "code" ? "code" : "config";
-  return containsSecret(content, kind) ? "withheld" : "allowed";
+  if (!containsSecret(content, kind)) return "allowed";
+  const rest = content
+    .split("\n")
+    .map((line) => (isPlainSetting(line) ? "" : line))
+    .join("\n");
+  return containsSecret(rest, kind) ? "withheld" : "allowed";
 }
 
 /** What replaces a line of free text that holds a credential. */
@@ -2142,6 +2147,27 @@ class Findings implements Found {
 
 // --- The filters ---
 
+/** A whole line `name: ${NAME:default}` whose default is a switch or number. */
+const PLAIN_SETTING =
+  /^\s*(?:- )?(["']?)([\w.-]{1,100})\1\s{0,4}[:=]\s{0,20}(["']?)\$\{[A-Za-z][\w.-]{0,99}:-?(?:true|false|null|(\d{1,9}))\}\3,?\s*$/i;
+/** A number is a setting only as a duration: `${OTP:482913}` may be a code. */
+const DURATION_NAME =
+  /(?:ttl|seconds|secs|minutes|hours|days|millis|ms|expiry|expiration|timeout|lifetime|validity)$/i;
+
+/**
+ * A line that the rules hide for its name, but that holds no value of its
+ * own: `auth: ${MAIL_AUTH:true}`, `token-ttl: ${TOKEN_TTL:86400}`. It is shown
+ * again only at the end, so it still counts as a hit for the strict pass.
+ */
+function isPlainSetting(line: string): boolean {
+  const [, , name = "", , digits] = PLAIN_SETTING.exec(line) ?? [];
+  return (
+    KEY_PART.test(name) &&
+    (digits === undefined || DURATION_NAME.test(name)) &&
+    !hasRandomWord(line, true)
+  );
+}
+
 /** Lines are split on `\n` only: a `\r` stays, but is not matched. */
 const withoutReturn = (line: string) =>
   line.endsWith("\r") ? line.slice(0, -1) : line;
@@ -2179,7 +2205,8 @@ function readings(lines: string[]): string[][] {
  * 3. Only when 1 or 2 hid something: the strict pass, with more names and
  *    long random words; in code also the text in strings and comments.
  * 4. Every other line that repeats a value hidden for a strong name.
- * 5. A result that `fileVerdict` still refuses is withheld whole, and so is
+ * 5. A line that is only a switch or a duration (`isPlainSetting`) is shown.
+ * 6. A result that `fileVerdict` still refuses is withheld whole, and so is
  *    a file on which these steps run out of work, or with too many lines.
  *
  * Detection is best effort: a credential that no name, shape or randomness
@@ -2220,7 +2247,9 @@ export function filterFile(
     if (error instanceof OutOfWork) return { verdict: "withheld" };
     throw error;
   }
-  const hidden = found.lines;
+  const hidden = new Set(
+    [...found.lines].filter((i) => !isPlainSetting(raw[i] ?? ""))
+  );
   const text = raw
     .map((line, i) => (hidden.has(i) ? redactedLine(line) : line))
     .join("\n");
@@ -2277,6 +2306,8 @@ class Side {
  * plain text is hidden too, so a patch never shows more than with it. A
  * private key whose END is not in the patch therefore hides the rest of the
  * patch, on both sides and in later hunks.
+ *
+ * A line that `isPlainSetting` recognizes is shown again, as in a file.
  *
  * A patch on which these steps run out of work, or with too many lines, has
  * every line of its hunks hidden. Otherwise it withholds nothing: paths and
@@ -2364,6 +2395,7 @@ function redactPatch(
   let redacted = 0;
   const text = raw.map((line, i) => {
     if (!hidden.has(i)) return line;
+    if (isPlainSetting(line.replace(/^[-+ ]/, ""))) return line;
     redacted++;
     const header = HUNK_HEADER.exec(withoutReturn(line));
     if (header) return `${header[1]} ${redactedLine(line)}`;

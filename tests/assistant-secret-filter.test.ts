@@ -1167,6 +1167,67 @@ describe("filterFile: values on another line than their key", () => {
     expectHiddenEverywhere(path, lines.slice(0, last + 1), hidden);
   });
 
+  // Hidden for their names alone; the value is a switch or a duration.
+  it.each([
+    ["a.yml", "auth: ${MAIL_AUTH:true}"],
+    ["a.yml", 'auth: "${MAIL_AUTH:false}"'],
+    ["compose.yaml", "MAIL_AUTH: ${MAIL_AUTH:-true}"],
+    ["a.properties", "mail.smtp.auth=${MAIL_AUTH:true}"],
+    ["a.yml", "access-token-ttl-seconds: ${ACCESS_TOKEN_TTL_SECONDS:86400}"],
+    ["compose.yaml", "TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-604800}"],
+    ["a.yml", 'token-ttl: "${TOKEN_TTL:3600}"'],
+  ])("%s shows %s, also beside a hidden line", (path, line) => {
+    expect(filtered(path, [line])).toEqual([line]);
+    expect(filtered(path, [HIT, line])).toEqual([REDACTED_LINE, line]);
+    const patch = `@@ -1,2 +1,2 @@\n+${HIT}\n-${line}\n+${line}`;
+    expect(filterPatch(path, patch)).toEqual({
+      text: `@@ -1,2 +1,2 @@\n+${REDACTED_LINE}\n-${line}\n+${line}`,
+      redacted: 1,
+    });
+  });
+
+  it.each([
+    "passphrase: hunter2",
+    "encryption-key: Zq8xW2nR5t",
+    "url: redis://:hunter2@cache:6379",
+  ])("a shown switch still turns on the strict rules for %s", (line) => {
+    const lines = ["auth: ${MAIL_AUTH:true}", line];
+    expect(filtered("a.yml", lines)).toEqual([lines[0], REDACTED_LINE]);
+  });
+
+  it.each([
+    "auth: ${MAIL_AUTH:hunter2}",
+    "auth: ${MAIL_AUTH:true}hunter2",
+    "auth: ${MAIL_AUTH:-truehunter2}",
+    "auth: ${MAIL_AUTH:?hunter2}",
+    "auth: ${MAIL_AUTH:true} # hunter2",
+    "password: ${SWITCH:true}hunter2",
+    "password: ${SWITCH:true} hunter2",
+    "password: ${SWITCH:-false}${OTHER:hunter2}",
+    'DB_PASSWORD=${SWITCH:-true}"hunter2"',
+    'DB_PASSWORD="${SWITCH:-true}"hunter2',
+    "password: ${DB_PASSWORD:123456}",
+    "auth_token: ${TOKEN:86400}",
+    "mail: {auth: ${MAIL_AUTH:true}, passphrase: hunter2}",
+  ])("still hides %s", (line) => {
+    expect(filtered("a.yml", [line])).toEqual([REDACTED_LINE]);
+  });
+
+  it.each([
+    "otp: ${OTP:482913}",
+    "signature: ${SIGNATURE:hunterhunter}",
+    "token-ttl: ${TOKEN_TTL:86400s3cret}",
+    "token-ttl: ${TOKEN_TTL:${OTHER:hunter2}}",
+    "token-ttl: ${TOKEN_TTL:86400}hunter2",
+    'token-ttl: ${TOKEN_TTL:86400}"hunter2"',
+    "token-ttl: ${TOKEN_TTL:86400},admin:hunter2",
+  ])("still hides %s beside a hidden line", (line) => {
+    expect(filtered("a.yml", [HIT, line])).toEqual([
+      REDACTED_LINE,
+      REDACTED_LINE,
+    ]);
+  });
+
   // Files of a type that may hold XML, but where `<token>` is a placeholder.
   it.each([
     ["deploy.sh", "# Usage: deploy.sh <host> <token>"],
@@ -2463,7 +2524,7 @@ describe("filterFile: files that stay closed", () => {
   });
 
   it("has a version above the unversioned snapshots", () => {
-    expect(FILTER_VERSION).toBe(2);
+    expect(FILTER_VERSION).toBe(3);
   });
 
   it("stays fast on hostile input", () => {

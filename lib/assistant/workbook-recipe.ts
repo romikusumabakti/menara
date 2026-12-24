@@ -173,6 +173,7 @@ function nameProblem(name: string, used: Set<string>): string | null {
 function headerProblem(header: string[]): string | null {
   if (header.length === 0) return "is empty: give null for none";
   if (header.length > MAX_SHEET_COLUMNS) return tooWide("has", header.length);
+  if (header.some(hasControl)) return CONTROL;
   return header.some(tooLong) ? TOO_LONG : null;
 }
 
@@ -184,6 +185,7 @@ function blockProblem({ copy, rows }: RecipeBlock): string | null {
         return `row ${r + 1} ${tooWide("has", values.length)}`;
       }
       if (values.some(tooLong)) return `row ${r + 1} ${TOO_LONG}`;
+      if (values.some(hasControl)) return `row ${r + 1} ${CONTROL}`;
     }
     return null;
   }
@@ -209,5 +211,9 @@ const ONE_OF = "give either copy or rows, and null for the other";
 const TOO_LONG = `has a text of more than ${count(MAX_CELL_CHARS)} characters, the most a cell holds`;
 const tooLong = (value: unknown) =>
   typeof value === "string" && value.length > MAX_CELL_CHARS;
+const CONTROL =
+  "has a control character in a text: only tabs and line breaks can be written";
+const hasControl = (value: unknown) =>
+  typeof value === "string" && /[^\P{Cc}\t\n\r]/u.test(value);
 const tooWide = (has: string, columns: number) =>
   `${has} ${columns} columns: at most ${MAX_SHEET_COLUMNS}`.trim();

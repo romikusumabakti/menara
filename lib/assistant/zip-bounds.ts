@@ -1,4 +1,4 @@
-import { createInflateRaw } from "node:zlib";
+import { createInflateRaw, inflateRawSync } from "node:zlib";
 
 /**
  * A Word document or workbook is a ZIP, and the libraries that read them
@@ -22,6 +22,7 @@ const LOCAL_SIGNATURE = 0x04034b50;
 const ZIP64_SENTINEL = 0xffffffff;
 
 type Entry = {
+  path: string;
   method: number;
   encrypted: boolean;
   compressedSize: number;
@@ -53,7 +54,11 @@ function centralDirectory(bytes: Uint8Array): Entry[] | null {
   for (let n = 0; n < count; n++) {
     if (at + 46 > bytes.byteLength) return null;
     if (view.getUint32(at, true) !== CENTRAL_SIGNATURE) return null;
+    const nameLength = view.getUint16(at + 28, true);
     const entry = {
+      path: new TextDecoder().decode(
+        bytes.subarray(at + 46, at + 46 + nameLength)
+      ),
       encrypted: (view.getUint16(at + 8, true) & 1) === 1,
       method: view.getUint16(at + 10, true),
       compressedSize: view.getUint32(at + 20, true),
@@ -69,7 +74,7 @@ function centralDirectory(bytes: Uint8Array): Entry[] | null {
     entries.push(entry);
     at +=
       46 +
-      view.getUint16(at + 28, true) +
+      nameLength +
       view.getUint16(at + 30, true) +
       view.getUint16(at + 32, true);
   }
@@ -109,6 +114,19 @@ function inflatesWithin(data: Uint8Array, limit: number): Promise<boolean> {
     inflate.on("end", () => settle(total <= limit));
     inflate.end(data);
   });
+}
+
+/**
+ * One part of a ZIP as text, or null without it. Only for a ZIP that is
+ * within the bounds.
+ */
+export function zipPartText(bytes: Uint8Array, path: string): string | null {
+  const entry = centralDirectory(bytes)?.find((part) => part.path === path);
+  const data = entry && entryData(bytes, entry);
+  if (!data) return null;
+  return new TextDecoder().decode(
+    entry.method === 0 ? data : inflateRawSync(data)
+  );
 }
 
 /** True when the ZIP is within the bounds above; false otherwise. */

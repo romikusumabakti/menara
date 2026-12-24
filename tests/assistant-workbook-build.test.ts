@@ -850,6 +850,285 @@ describe("sources that are not what they seem", () => {
   });
 });
 
+describe("formats, dates, links and text exceljs would change", () => {
+  /** A sheet of `rows` XML, with the workbook parts `edits` changes. */
+  const raw = async (
+    rowsXml: string,
+    edits: Record<string, (xml: string) => string> = {},
+    after = ""
+  ) =>
+    edited(await cases(1), {
+      ...edits,
+      [SHEET1]: (xml) =>
+        xml.replace(
+          /<sheetData>.*<\/sheetData>/,
+          `<sheetData>${rowsXml}</sheetData>${after}`
+        ),
+    });
+  /** One cell style per number format id, from style 1 on. */
+  const formats =
+    (ids: number[], custom = "") =>
+    (xml: string) =>
+      xml
+        .replace(/<numFmts.*?<\/numFmts>|<numFmts[^>]*\/>/, "")
+        .replace("<fonts", `${custom}<fonts`)
+        .replace(
+          /<cellXfs.*<\/cellXfs>/,
+          `<cellXfs>${[0, ...ids].map((id) => `<xf numFmtId="${id}" fontId="0" fillId="0" borderId="0"/>`).join("")}</cellXfs>`
+        );
+  const numFmts = (codes: Record<number, string>) =>
+    `<numFmts>${Object.entries(codes)
+      .map(([id, code]) => `<numFmt numFmtId="${id}" formatCode="${code}"/>`)
+      .join("")}</numFmts>`;
+  const numbers = (values: number[]) =>
+    `<row r="1">${values.map((v, i) => `<c r="${"ABCDEFGHIJKL"[i]}1" s="${i + 1}"><v>${v}</v></c>`).join("")}</row>`;
+
+  /** The raw value and number format code of each cell of the new sheet. */
+  async function copied(source: Uint8Array, to = 1) {
+    const { result, sheet } = await made(recipeOf(sheetOf([copy(1, to)])), {
+      a: source,
+    });
+    const parts = unzip(result.bytes);
+    const styles = parts["xl/styles.xml"] ?? "";
+    const codes = new Map(
+      Array.from(
+        styles.matchAll(/<numFmt numFmtId="(\d+)" formatCode="([^"]*)"/g),
+        ([, id, code]) => [id, code]
+      )
+    );
+    const xfs = Array.from(
+      (/<cellXfs.*<\/cellXfs>/.exec(styles)?.[0] ?? "").matchAll(
+        /<xf [^>]*?numFmtId="(\d+)"/g
+      ),
+      ([, id]) => codes.get(id) ?? id
+    );
+    const cells = Array.from(
+      (parts[SHEET1] ?? "").matchAll(
+        /<c r="(\w+)"(?: s="(\d+)")?[^>]*?(?:\/>|>(?:<v>([^<]*)<\/v>)?<\/c>)/g
+      ),
+      ([, address, style, value]) => ({
+        address,
+        value,
+        format: xfs[Number(style ?? 0)],
+      })
+    );
+    return { result, sheet, cells, parts };
+  }
+
+  it("keeps built-in formats exceljs does not know, and names the others", async () => {
+    const ids = [5, 8, 41, 44, 23];
+    const source = await raw(numbers([1, 2, 3, 4, 5]), {
+      "xl/styles.xml": formats(ids),
+    });
+    const { result, cells } = await copied(source);
+    const q = "&quot;";
+    expect(cells.map(({ format }) => format).slice(0, 4)).toEqual([
+      `${q}$${q}#,##0_);\\(${q}$${q}#,##0\\)`,
+      `${q}$${q}#,##0.00_);[Red]\\(${q}$${q}#,##0.00\\)`,
+      `_(* #,##0_);_(* \\(#,##0\\);_(* ${q}-${q}_);_(@_)`,
+      `_(${q}$${q}* #,##0.00_);_(${q}$${q}* \\(#,##0.00\\);_(${q}$${q}* ${q}-${q}??_);_(@_)`,
+    ]);
+    expect(cells.map(({ value }) => value)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(result.leftOut).toEqual([
+      'the number format of 1 cell in "Login" of file a: the file only gives its number (23), whose meaning depends on the language',
+    ]);
+  });
+
+  it("keeps escaped letters in a number format", async () => {
+    const source = await raw(numbers([7, 8, 46380]), {
+      "xl/styles.xml": formats(
+        [170, 171, 172],
+        numFmts({ 170: "0\\m", 171: "[&gt;5]0\\ \\d;0", 172: "mm-dd-yy" })
+      ),
+    });
+    const { cells } = await copied(source);
+    expect(cells.map(({ format }) => format)).toEqual([
+      "0\\m",
+      "[&gt;5]0\\ \\d;0",
+      // Not format 14, which is another date in another country.
+      "mm\\-dd\\-yy",
+    ]);
+  });
+
+  it("copies ISO dates as the same date", async () => {
+    const iso = (address: string, text: string, style = 0) =>
+      `<c r="${address}" s="${style}" t="d"><v>${text}</v></c>`;
+    const source = await raw(
+      `<row r="1">${iso("A1", "2026-12-24", 1)}${iso("B1", "2026-12-24T06:00:00Z")}${iso("C1", "2026-12-24")}${iso("D1", "18:00:00")}<c r="E1" t="d"><f>TODAY()</f><v>2026-12-25T00:00:00.000</v></c><c r="F1" t="e"><v>#N/A</v></c></row>`,
+      { "xl/styles.xml": formats([14]) }
+    );
+    const { cells, sheet } = await copied(source);
+    expect(cells.map(({ value, format }) => [value, format])).toEqual([
+      ["46380", "14"],
+      ["46380.25", "yyyy-mm-dd hh:mm:ss"],
+      ["46380", "yyyy-mm-dd"],
+      ["0.75", "hh:mm:ss"],
+      ["46381", "yyyy-mm-dd hh:mm:ss"],
+      ["#N/A", expect.anything()],
+    ]);
+    expect(sheet.getCell("A1").value).toEqual(new Date("2026-12-24T00:00:00Z"));
+  });
+
+  it("refuses a block with an ISO date it cannot convert exactly", async () => {
+    for (const text of [
+      ...["2026-13-01", "2026-02-30", "1900-01-01", "2026-12-24T25:00:00"],
+      ...["2026-12-24T06:00:00+07:00", "soon"],
+    ]) {
+      const source = await raw(
+        `<row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2"><v>2</v></c><c r="B2" t="d"><v>${text}</v></c></row>`
+      );
+      const a = { a: source };
+      expect(await errorOf(recipeOf(sheetOf([copy(1, 2)])), a)).toBe(
+        'sheet "All", block 1: the date in cell B2 of "Login" cannot be copied exactly: leave out its row or its column'
+      );
+      expect(await errorOf(recipeOf(sheetOf([copy(1, 1)])), a)).toBe(
+        "no error"
+      );
+      expect(await errorOf(recipeOf(sheetOf([copy(1, 2, ["A"])])), a)).toBe(
+        "no error"
+      );
+    }
+  });
+
+  it("finds ISO dates and marks wherever the XML is cut into chunks", async () => {
+    // exceljs reads the sheet in pieces of 16 KiB.
+    const count = 2000;
+    const source = await raw(
+      Array.from(
+        { length: count },
+        (_, i) =>
+          `<row r="${i + 1}"><c r="A${i + 1}" t="d"><v>2026-12-24</v></c></row>`
+      ).join("")
+    );
+    const { cells } = await copied(source, count);
+    expect(cells).toHaveLength(count);
+    expect(new Set(cells.map(({ value }) => value))).toEqual(
+      new Set(["46380"])
+    );
+  });
+
+  it("moves only calendar dates of a workbook that counts from 1904", async () => {
+    const codes = {
+      170: "[h]:mm",
+      171: "h:mm AM/PM",
+      172: "mm:ss.0",
+      173: "[mm]:ss",
+      174: "yyyy-mm",
+      175: "dd/mm h:mm",
+      176: "mmm",
+      177: "0\\d",
+      178: "h &quot;day&quot;",
+      179: "[$-409]m",
+    };
+    const ids = Object.keys(codes).map(Number);
+    const source = await raw(
+      numbers([1.25, 0.5, 0.5, 1.5, 9, 9.5, 9, 9, 2, 9]),
+      {
+        "xl/styles.xml": formats(ids, numFmts(codes)),
+        "xl/workbook.xml": (xml) =>
+          xml.replace(/<workbookPr[^>]*\/>/, '<workbookPr date1904="1"/>'),
+      }
+    );
+    const { cells } = await copied(source);
+    expect(cells.map(({ value }) => Number(value))).toEqual([
+      ...[1.25, 0.5, 0.5, 1.5],
+      ...[1471, 1471.5, 1471],
+      ...[9, 2, 1471],
+    ]);
+  });
+
+  it("keeps a link's fragment, and a range's link on each of its cells", async () => {
+    const text = (address: string) =>
+      `<c r="${address}" t="inlineStr"><is><t>${address}</t></is></c>`;
+    const source = await raw(
+      `<row r="1">${text("A1")}${text("B1")}${text("C1")}</row><row r="2">${text("A2")}${text("B2")}</row><row r="3">${text("A3")}<c r="B3"><v>3</v></c></row>`,
+      {
+        "xl/worksheets/_rels/sheet1.xml.rels": () =>
+          '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/doc" TargetMode="External"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="cases.xlsx" TargetMode="External"/></Relationships>',
+      },
+      '<hyperlinks><hyperlink ref="A1" r:id="rId1" location="part-2"/><hyperlink ref="B1" r:id="rId2" location="Login!B7"/><hyperlink ref="A2:B1048576" r:id="rId1"/></hyperlinks>'
+    );
+    const { result, sheet, parts } = await copied(source, 3);
+    const link = (address: string) => sheet.getCell(address).value;
+    expect(link("A1")).toMatchObject({
+      text: "A1",
+      hyperlink: "https://example.com/doc#part-2",
+    });
+    expect(link("B1")).toMatchObject({ hyperlink: "cases.xlsx#Login!B7" });
+    // exceljs takes that one for a place in the new workbook itself.
+    expect(parts[SHEET1]).not.toContain("location=");
+    expect(link("C1")).toBe("C1");
+    for (const address of ["A2", "B2", "A3"]) {
+      expect(link(address)).toMatchObject({
+        text: address,
+        hyperlink: "https://example.com/doc",
+      });
+    }
+    // The number in B3 cannot carry one.
+    expect(link("B3")).toBe(3);
+    expect(result.leftOut).toEqual([
+      expect.stringMatching(/^1 link in "Login" of file a: /),
+    ]);
+  });
+
+  it("copies or names a merge that goes on below the last row with content", async () => {
+    const a = await book((sheet) => {
+      sheet.addRow(["No", "Menu"]);
+      sheet.addRow(["1", "Login"]);
+      sheet.mergeCells("A2:A4");
+    });
+    expect((await workbookSheets(a)).sheets[0]?.rowCount).toBe(2);
+    const whole = await made(recipeOf(sheetOf([copy(1, 4)])), { a });
+    expect(whole.sheet.model.merges).toEqual(["A2:A4"]);
+    expect(whole.result.leftOut).toEqual([]);
+    expect(await errorOf(recipeOf(sheetOf([copy(1, 5)])), { a })).toContain(
+      "(2 rows)"
+    );
+    const cut = await made(recipeOf(sheetOf([copy(1, 2)])), { a });
+    expect(cut.sheet.getCell("A2").value).toBe("1");
+    expect(cut.result.leftOut).toEqual([
+      '1 merged range in "Login" of file a, which goes on below the last row with content: copy to row 4 to keep it',
+    ]);
+  });
+
+  it("keeps control characters and text that looks like an escape", async () => {
+    const texts = ["_x0041_", "a_x005F_b", "_x0041_x0042_", "tab\tand\nline"];
+    const own = await made(recipeOf(sheetOf([rows([texts])], ["_x0041_"])));
+    expect(valuesOf(own.sheet)).toEqual([["_x0041_", null, null, null], texts]);
+    expect(unzip(own.result.bytes)["xl/sharedStrings.xml"]).toContain(
+      "<t>_x005F_x0041_</t>"
+    );
+
+    const source = await raw(
+      '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>b_x0007_</t></is></c><c r="C1" t="s"><v>1</v></c><c r="D1" t="str"><f>A1</f><v>d_x005F_x0041_</v></c></row>',
+      {
+        "xl/sharedStrings.xml": () =>
+          '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>a_x0007_z_x000D_\n_x005F_x0041_</t></si><si><r><t>_x005F_x0043_</t></r><r><t>_x0008_</t></r></si></sst>',
+      }
+    );
+    const { parts, result } = await copied(source);
+    const strings = parts["xl/sharedStrings.xml"];
+    for (const text of [
+      '<t xml:space="preserve">a_x0007_z_x000D_\n_x005F_x0041_</t>',
+      "<t>b_x0007_</t>",
+      "<r><t>_x005F_x0043_</t></r><r><t>_x0008_</t></r>",
+      "<t>d_x005F_x0041_</t>",
+    ]) {
+      expect(strings).toContain(text);
+    }
+    expect(result.leftOut).toEqual([]);
+  });
+
+  it("refuses control characters in new rows and headers", async () => {
+    expect(
+      await errorOf(recipeOf(sheetOf([rows([["x"], ["a\u0007"]])])))
+    ).toContain('sheet "All", block 1: row 2 has a control character');
+    expect(
+      await errorOf(recipeOf(sheetOf([rows([["x"]])], ["a\u0000"])))
+    ).toContain('sheet "All": its header has a control character');
+  });
+});
+
 describe("recipe schema", () => {
   it("is closed, with every property required and no limits as keywords", () => {
     const schema = z.toJSONSchema(recipeModelSchema);
@@ -873,7 +1152,29 @@ describe("recipe schema", () => {
 });
 
 describe("the worker", () => {
-  const stuck = new URL("./support/slow-pdf-worker.ts", import.meta.url);
+  const support = (name: string) =>
+    new URL(`./support/${name}`, import.meta.url);
+  const ticking = support("ticking-worker.ts");
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+  /** The ticks of the ticking worker while `run` waits for it, and after. */
+  async function ticksOf(run: () => Promise<unknown>) {
+    const channel = new BroadcastChannel("ticking-worker");
+    let ticks = 0;
+    channel.onmessage = () => {
+      ticks++;
+    };
+    try {
+      await run();
+      // Those already on their way.
+      await wait(100);
+      const during = ticks;
+      await wait(300);
+      return { during, after: ticks - during };
+    } finally {
+      channel.close();
+    }
+  }
   const recipe = recipeOf(sheetOf([copy(1, 3), rows([["N-1"]], true)]));
 
   it("runs in the worker, and leaves the source bytes usable", async () => {
@@ -896,28 +1197,46 @@ describe("the worker", () => {
 
   it("terminates at its timeout", async () => {
     const started = Date.now();
-    const result = await runWorkbookBuild(recipe, mapOf({}), {
-      timeoutMs: 200,
-      workerUrl: stuck,
+    const { during, after } = await ticksOf(async () => {
+      const result = await runWorkbookBuild(recipe, mapOf({}), {
+        timeoutMs: 400,
+        workerUrl: ticking,
+      });
+      expect(result).toEqual({
+        ok: false,
+        error:
+          "the workbook was not finished in time: copy fewer rows or columns, or make two files",
+      });
     });
-    expect(result).toEqual({
-      ok: false,
-      error:
-        "the workbook was not finished in time: copy fewer rows or columns, or make two files",
-    });
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(during).toBeGreaterThan(0);
+    expect(after).toBe(0);
   });
 
   it("terminates when aborted, also before it starts", async () => {
     const controller = new AbortController();
-    const running = runWorkbookBuild(recipe, mapOf({}), {
-      signal: controller.signal,
-      workerUrl: stuck,
+    const { during, after } = await ticksOf(async () => {
+      setTimeout(() => controller.abort(new Error("stopped")), 400);
+      await expect(
+        runWorkbookBuild(recipe, mapOf({}), {
+          signal: controller.signal,
+          workerUrl: ticking,
+        })
+      ).rejects.toThrow("stopped");
     });
-    setTimeout(() => controller.abort(new Error("stopped")), 50);
-    await expect(running).rejects.toThrow("stopped");
+    expect(during).toBeGreaterThan(0);
+    expect(after).toBe(0);
     await expect(
       runWorkbookBuild(recipe, mapOf({}), { signal: controller.signal })
     ).rejects.toThrow("stopped");
+  });
+
+  it("notices at once a worker that ends without an answer", async () => {
+    await expect(
+      runWorkbookBuild(recipe, mapOf({}), {
+        timeoutMs: 3000,
+        workerUrl: support("exiting-worker.ts"),
+      })
+    ).rejects.toThrow("the workbook worker ended without an answer");
   });
 });

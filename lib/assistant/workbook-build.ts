@@ -14,7 +14,7 @@ import {
   type SourceCell,
   type SourceSheet,
 } from "./workbook-source";
-import { columnIndex } from "./workbook-text";
+import { columnIndex, columnLetters } from "./workbook-text";
 import type { WorkbookRequest, WorkbookResponse } from "./workbook-worker";
 
 /**
@@ -81,6 +81,7 @@ export async function buildWorkbook(
   const workbook = new ExcelJS.Workbook();
   const leftOut = new LeftOut();
   for (const plan of plans) writeSheet(workbook, plan, leftOut);
+  keepLinkTargets(workbook);
   const bytes = new Uint8Array(await workbook.xlsx.writeBuffer());
   if (bytes.byteLength > (options.maxBytes ?? MAX_WORKBOOK_BYTES)) {
     return {
@@ -215,16 +216,23 @@ function planCopy(
     return `file ${file} has no sheet "${copy.sheet.slice(0, 100)}". ${sheetList(sheets)}`;
   }
   const { label, rowCount, columnCount } = source;
-  if (to > rowCount) {
+  if (to > source.lastRow) {
     return `rows ${from} to ${to} are outside "${label}" (${rowCount} ${rowCount === 1 ? "row" : "rows"})`;
   }
   const base = { kind: "copy" as const, fileId, source, from, to };
+  const checked = (columns: (number | null)[]): CopyPlan | string => {
+    const plan = { ...base, columns };
+    const bad = badDateIn(plan);
+    return bad
+      ? `the date in cell ${bad} of "${label}" cannot be copied exactly: leave out its row or its column`
+      : plan;
+  };
   if (!copy.columns?.length) {
     if (columnCount > MAX_SHEET_COLUMNS) {
       return `"${label}" has ${count(columnCount)} columns: name at most ${MAX_SHEET_COLUMNS} of them in columns`;
     }
     const columns = Array.from({ length: columnCount }, (_, c) => c + 1);
-    return { ...base, columns };
+    return checked(columns);
   }
   const columns = copy.columns.map((letters) =>
     letters === null ? null : columnIndex(letters.trim()) + 1
@@ -233,7 +241,24 @@ function planCopy(
   if (past >= 0) {
     return `"${label}" has nothing in column ${copy.columns[past]?.trim().toUpperCase()} (it has ${columnCount} ${columnCount === 1 ? "column" : "columns"}); give null for an empty column`;
   }
-  return { ...base, columns };
+  return checked(columns);
+}
+
+/** The first cell of the copy with a date that cannot be read exactly. */
+function badDateIn({ source, from, to, columns }: CopyPlan): string | null {
+  if (source.badDates.length === 0) return null;
+  const { instead } = mergesOf(source, from, to, columns);
+  const read = new Set(
+    Array.from(instead.values(), (cell) => cell && `${cell.top}:${cell.left}`)
+  );
+  const bad = source.badDates.find(
+    ({ row, column }) =>
+      read.has(`${row}:${column}`) ||
+      (row >= from &&
+        row <= to &&
+        columns.some((own, c) => own === column && !instead.has(keyOf(row, c))))
+  );
+  return bad ? `${columnLetters(bad.column)}${bad.row}` : null;
 }
 
 // --- writing ----------------------------------------------------------------
@@ -268,7 +293,7 @@ function writeSheet(
     style: Partial<ExcelJS.Style>
   ) => {
     const cell = sheet.getRow(row).getCell(column);
-    cell.value = value;
+    cell.value = escaped(value);
     // Always a whole style: cells share the objects in it.
     cell.style =
       row === 1
@@ -319,6 +344,65 @@ function writeSheet(
   };
 }
 
+/** Characters XML has no place for, and the return it takes for a new line. */
+const UNSAFE = "[^\\P{Cc}\\t\\n]|\\p{Cs}|[\\uFFFE\\uFFFF]";
+const TO_ESCAPE = new RegExp(
+  `_(?=x[\\dA-Fa-f]{4}(?:_|${UNSAFE}))|${UNSAFE}`,
+  "gu"
+);
+
+/**
+ * The value with its texts as a workbook's XML has them: `_x0007_` is a
+ * character by its code there, so a text that looks like one is escaped too.
+ */
+function escaped(value: ExcelJS.CellValue): ExcelJS.CellValue {
+  if (typeof value === "string") {
+    return value.replace(
+      TO_ESCAPE,
+      (char) =>
+        `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`
+    );
+  }
+  if (typeof value !== "object" || value === null) return value;
+  if ("richText" in value) {
+    return {
+      richText: value.richText.map((run) => ({
+        ...run,
+        text: escaped(run.text) as string,
+      })),
+    };
+  }
+  return "hyperlink" in value
+    ? { ...value, text: escaped(value.text) as string }
+    : value;
+}
+
+/**
+ * exceljs takes a link that ends like `Login!B7` for a place in the new
+ * workbook, and writes the whole address as that place too. Every link here
+ * goes out of the workbook, so none has one.
+ */
+function keepLinkTargets(workbook: ExcelJS.Workbook): void {
+  type Zip = { append: (data: unknown, options: { name: string }) => void };
+  const xlsx = workbook.xlsx as unknown as {
+    addWorksheets: (zip: Zip, model: unknown) => Promise<void>;
+  };
+  const addWorksheets = xlsx.addWorksheets.bind(xlsx);
+  xlsx.addWorksheets = (zip, model) =>
+    addWorksheets(
+      {
+        append: (data, options) =>
+          zip.append(
+            typeof data === "string"
+              ? data.replace(/(<hyperlink (?:[^>]* )?)location="[^"]*"/g, "$1")
+              : data,
+            options
+          ),
+      },
+      model
+    );
+}
+
 /** The characters of the value's longest line. */
 function lengthOf(
   value: ExcelJS.CellValue,
@@ -357,16 +441,15 @@ function writeCopy(
   ) => void,
   leftOut: LeftOut
 ): void {
-  const { merges, instead } = mergesOf(source, from, to, columns);
+  const { merges, instead, cutBelow } = mergesOf(source, from, to, columns);
   for (let r = from; r <= to; r++) {
     const row = source.row(r);
     columns.forEach((column, c) => {
       if (column === null) return;
-      const own = row.get(column);
       const master = instead.get(keyOf(r, c));
       const cell: SourceCell | undefined = master
-        ? source.row(master.top).get(master.left)
-        : own;
+        ? source.row(master.top)(master.left)
+        : row(column);
       if (!cell) return;
       const covered = master === null;
       write(top + r - from, c + 1, covered ? null : cell.value, cell.style);
@@ -386,7 +469,7 @@ function writeCopy(
       }
     }
   }
-  leftOut.addKinds(fileId, source.label, source.notCopied);
+  leftOut.addSheet(fileId, source, cutBelow);
 }
 
 const keyOf = (row: number, c: number) => row * MAX_SHEET_COLUMNS + c;
@@ -395,6 +478,8 @@ const keyOf = (row: number, c: number) => row * MAX_SHEET_COLUMNS + c;
  * The merged ranges that are copied whole, and what stands in a range's cells
  * `instead` of their own content, by `keyOf` the source's row and the new
  * column: nothing (null), or the range's value, in the first copied cell.
+ * `cutBelow` has the last rows of ranges that are only cut below the sheet's
+ * last row with content, where nobody sees that they go on.
  */
 function mergesOf(
   source: SourceSheet,
@@ -409,6 +494,7 @@ function mergesOf(
     right: number;
   }[] = [];
   const instead = new Map<number, { top: number; left: number } | null>();
+  const cutBelow: number[] = [];
   for (const range of source.merges) {
     const top = Math.max(range.top, from);
     const bottom = Math.min(range.bottom, to);
@@ -421,14 +507,18 @@ function mergesOf(
     if (inside.some((c) => overlaps(instead, top, bottom, c))) continue;
 
     const width = range.right - range.left + 1;
-    const whole =
-      top === range.top && bottom === range.bottom
+    const wide =
+      top === range.top
         ? inside.filter((c) =>
             Array.from({ length: width }).every(
               (_, i) => columns[c + i] === range.left + i
             )
           )
         : [];
+    const whole = bottom === range.bottom ? wide : [];
+    if (wide.length > whole.length && bottom >= source.rowCount) {
+      cutBelow.push(range.bottom);
+    }
     for (let r = top; r <= bottom; r++) {
       for (const c of inside) instead.set(keyOf(r, c), null);
     }
@@ -439,7 +529,7 @@ function mergesOf(
       merges.push({ row: top, column: c, bottom, right: c + width - 1 });
     }
   }
-  return { merges, instead };
+  return { merges, instead, cutBelow };
 }
 
 function overlaps(
@@ -456,43 +546,76 @@ function overlaps(
 class LeftOut {
   private readonly sheets = new Map<
     string,
-    { kinds: string[]; values: number; links: number }
+    {
+      kinds: string[];
+      values: number;
+      links: number;
+      formats: number[];
+      cutBelow: number[];
+    }
   >();
 
   private of(fileId: string, label: string) {
     const place = `"${label}" of file ${fileId}`;
-    const known = this.sheets.get(place) ?? { kinds: [], values: 0, links: 0 };
+    const known = this.sheets.get(place) ?? {
+      kinds: [],
+      values: 0,
+      links: 0,
+      formats: [],
+      cutBelow: [],
+    };
     this.sheets.set(place, known);
     return known;
   }
 
   add(fileId: string, label: string, lost: SourceCell["lost"]): void {
-    if (!lost.value && !lost.link) return;
+    if (!lost.value && !lost.link && lost.format === null) return;
     const sheet = this.of(fileId, label);
     if (lost.value) sheet.values++;
     if (lost.link) sheet.links++;
+    if (lost.format !== null) sheet.formats.push(lost.format);
   }
 
-  addKinds(fileId: string, label: string, kinds: string[]): void {
-    this.of(fileId, label).kinds = kinds;
+  addSheet(fileId: string, source: SourceSheet, cutBelow: number[]): void {
+    const sheet = this.of(fileId, source.label);
+    sheet.kinds = source.notCopied;
+    sheet.cutBelow = sheet.cutBelow.concat(cutBelow);
   }
 
   lines(): string[] {
-    return Array.from(this.sheets, ([place, { kinds, values, links }]) => [
-      ...(kinds.length > 0 ? [`${kinds.join(", ")} in ${place}`] : []),
-      ...(values > 0
-        ? [
-            `the value of ${count(values)} formula ${values === 1 ? "cell" : "cells"} in ${place}: the file holds none, so ${values === 1 ? "it is" : "they are"} empty`,
-          ]
-        : []),
-      ...(links > 0
-        ? [
-            `${count(links)} ${links === 1 ? "link" : "links"} in ${place}: only a link from text to an address outside the workbook is copied`,
-          ]
-        : []),
-    ]).flat();
+    return Array.from(this.sheets, ([place, sheet]) => {
+      const { kinds, values, links, formats, cutBelow } = sheet;
+      const lines: string[] = [];
+      if (kinds.length > 0) lines.push(`${kinds.join(", ")} in ${place}`);
+      if (values > 0) {
+        lines.push(
+          `the value of ${counted(values, "formula cell")} in ${place}: the file holds none, so ${values === 1 ? "it is" : "they are"} empty`
+        );
+      }
+      if (links > 0) {
+        lines.push(
+          `${counted(links, "link")} in ${place}: only a link from text to an address outside the workbook is copied`
+        );
+      }
+      if (formats.length > 0) {
+        const ids = [...new Set(formats)].join(", ");
+        lines.push(
+          `the number format of ${counted(formats.length, "cell")} in ${place}: the file only gives its number (${ids}), whose meaning depends on the language`
+        );
+      }
+      if (cutBelow.length > 0) {
+        const one = cutBelow.length === 1;
+        lines.push(
+          `${counted(cutBelow.length, "merged range")} in ${place}, which ${one ? "goes" : "go"} on below the last row with content: copy to row ${cutBelow.reduce((a, b) => Math.max(a, b))} to keep ${one ? "it" : "them"}`
+        );
+      }
+      return lines;
+    }).flat();
   }
 }
+
+const counted = (n: number, what: string) =>
+  `${count(n)} ${what}${n === 1 ? "" : "s"}`;
 
 // --- in a worker ------------------------------------------------------------
 
@@ -549,6 +672,11 @@ export function runWorkbookBuild(
       done();
       reject(new Error("the workbook worker failed"));
     };
+    // Also after terminate(), when the promise is long settled.
+    worker.addEventListener("close", () => {
+      done();
+      reject(new Error("the workbook worker ended without an answer"));
+    });
     const copies = Array.from(
       sources,
       ([id, bytes]) => [id, new Uint8Array(bytes)] as const

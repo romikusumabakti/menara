@@ -108,6 +108,15 @@ export function columnIndex(letters: string): number {
   return index - 1;
 }
 
+/** The other way around, with columns counted from 1: 28 is `AB`. */
+export function columnLetters(column: number): string {
+  let letters = "";
+  for (let n = column; n > 0; n = Math.floor((n - 1) / 26)) {
+    letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+  }
+  return letters;
+}
+
 /** The cells without the empty ones at the end. */
 function withoutEmptyEnd(cells: string[]): string[] {
   let end = cells.length;

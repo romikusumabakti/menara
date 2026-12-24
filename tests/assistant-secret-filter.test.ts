@@ -1176,6 +1176,7 @@ describe("filterFile: values on another line than their key", () => {
     ["a.yml", "access-token-ttl-seconds: ${ACCESS_TOKEN_TTL_SECONDS:86400}"],
     ["compose.yaml", "TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-604800}"],
     ["a.yml", 'token-ttl: "${TOKEN_TTL:3600}"'],
+    ["a.yml", "token-ttl-ms: ${TOKEN_TTL_MS:3600000}"],
   ])("%s shows %s, also beside a hidden line", (path, line) => {
     expect(filtered(path, [line])).toEqual([line]);
     expect(filtered(path, [HIT, line])).toEqual([REDACTED_LINE, line]);
@@ -1194,6 +1195,16 @@ describe("filterFile: values on another line than their key", () => {
     const lines = ["auth: ${MAIL_AUTH:true}", line];
     expect(filtered("a.yml", lines)).toEqual([lines[0], REDACTED_LINE]);
   });
+
+  it.each(["auth: ${Zq8xW2nR5t:true}", "Zq8xW2nR5t_auth: ${MAIL_AUTH:true}"])(
+    "hides %s, which repeats a hidden value",
+    (line) => {
+      expect(filtered("a.yml", ["password: Zq8xW2nR5t", line])).toEqual([
+        REDACTED_LINE,
+        REDACTED_LINE,
+      ]);
+    }
+  );
 
   it.each([
     "auth: ${MAIL_AUTH:hunter2}",
@@ -1215,6 +1226,9 @@ describe("filterFile: values on another line than their key", () => {
 
   it.each([
     "otp: ${OTP:482913}",
+    "otp_sms: ${OTP_SMS:482913}",
+    "password: ${AKIAABCDEFGHIJKLMNOP:true}",
+    "auth: ${xoxb-abcdefghijklmnop:true}",
     "signature: ${SIGNATURE:hunterhunter}",
     "token-ttl: ${TOKEN_TTL:86400s3cret}",
     "token-ttl: ${TOKEN_TTL:${OTHER:hunter2}}",

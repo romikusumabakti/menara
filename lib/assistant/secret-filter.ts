@@ -2147,12 +2147,15 @@ class Findings implements Found {
 
 // --- The filters ---
 
-/** A whole line `name: ${NAME:default}` whose default is a switch or number. */
+/**
+ * A whole line `name: ${NAME:default}` whose default is a switch or number.
+ * No digit in the names: one could be a credential that stands elsewhere too.
+ */
 const PLAIN_SETTING =
-  /^\s*(?:- )?(["']?)([\w.-]{1,100})\1\s{0,4}[:=]\s{0,20}(["']?)\$\{[A-Za-z][\w.-]{0,99}:-?(?:true|false|null|(\d{1,9}))\}\3,?\s*$/i;
+  /^\s*(?:- )?(["']?)([a-z_.-]{1,100})\1\s{0,4}[:=]\s{0,20}(["']?)\$\{[a-z_.-]{1,100}:-?(?:true|false|null|(\d{1,9}))\}\3,?\s*$/i;
 /** A number is a setting only as a duration: `${OTP:482913}` may be a code. */
 const DURATION_NAME =
-  /(?:ttl|seconds|secs|minutes|hours|days|millis|ms|expiry|expiration|timeout|lifetime|validity)$/i;
+  /(?:ttl|seconds|secs|minutes|hours|days|millis|[._-]ms|expiry|expiration|timeout|lifetime|validity)$/i;
 
 /**
  * A line that the rules hide for its name, but that holds no value of its
@@ -2164,6 +2167,7 @@ function isPlainSetting(line: string): boolean {
   return (
     KEY_PART.test(name) &&
     (digits === undefined || DURATION_NAME.test(name)) &&
+    ![...TOKEN_PATTERNS, ...ANYWHERE].some((shape) => shape.test(line)) &&
     !hasRandomWord(line, true)
   );
 }

@@ -436,6 +436,72 @@ describe("redactSecretLines", () => {
     });
   });
 
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLXg5";
+
+  it.each([
+    "Authorization: Bearer Zq25x9xAbCdEfGh",
+    `curl -H 'Authorization: Bearer ${jwt}' https://api.example.com`,
+    '{"headers": {"Authorization": "Basic YWRtaW46VGVzdDEyMyE="}}',
+    `The session was ${jwt}, see above`,
+    `"${jwt}"`,
+    `GET /files?session=${jwt}`,
+    "sshpass -p Test123! ssh qa@db.example.com",
+    "mysqldump -u root -pTest123! acme",
+    "docker login -u ci -p Test123! registry.example.com",
+    "echo 'qa:Test123!' | sudo chpasswd",
+    "CREATE USER qa IDENTIFIED BY 'Test123!'",
+    "jdbc:oracle:thin:acme/Test123@db.example.com:1521/x",
+    "redis://:Test123!@cache.example.com:6379",
+    "curl -u qa:Test123! https://api.example.com",
+    "sqlcmd -S db.example.com -U qa -P Test123!",
+    "redis-cli -h cache.example.com -a Test123! ping",
+    "\u001b[1mAuthorization: Bearer\u001b[0m Zq25x9xAbCdEfGh",
+  ])("hides a credential that only its shape gives away: %j", (line) => {
+    expect(redactSecretLines(`a\n${line}\nb`)).toEqual({
+      text: `a\n${REDACTED_LINE}\nb`,
+      redacted: 1,
+    });
+  });
+
+  it.each([
+    "Authorization: Bearer <token>",
+    "Authorization: Bearer $TOKEN",
+    "The bearer authentication of the API",
+    "Gaji basic 10.000.000 per bulan",
+    "Gaji basic Rp10.000.000/bulan",
+    "Basic 2026-12-24T09:30",
+    "sshpass -p [password] ssh qa@db.example.com",
+    'sshpass -p "$PASS" ssh qa@db.example.com',
+    "mysql -u root -p acme",
+    "mysqldump -u root -p*** acme",
+    "docker login -u ci -p {password} registry.example.com",
+    "login as qa, then ssh -p 2222 db.example.com",
+    "redis://:$PASS@cache.example.com:6379",
+    "CREATE USER qa IDENTIFIED BY '<password>'",
+    "docker login registry.example.com && docker run -p 8080:80 example/app",
+    "curl -u user:password https://api.example.com",
+    "docker run -u app:staff example/app",
+    "Fixed in 9fb4d9d50cb4a78a772522d3819a44431b312fcc",
+    "A JWT starts with eyJ and has the form eyJ... . eyJ... . signature",
+    "eyJhbGciOiJIUzI1NiJ9 is only the header",
+  ])("shows a placeholder or what only looks like one: %j", (line) => {
+    expect(redactSecretLines(line)).toEqual({ text: line, redacted: 0 });
+  });
+
+  it.each([
+    ["eyJ", "eyJabcdefghijkl-"],
+    ["dots", "eyJabcdefghijkl."],
+    ["schemes", "Bearer "],
+    ["commands", "mysql login sshpass -p "],
+    ["brackets", "[<{"],
+    ["addresses", "://a:"],
+  ])("takes time in proportion to a long line: %s", (_name, part) => {
+    const line = part.repeat(1_000_000 / part.length);
+    const from = performance.now();
+    redactSecretLines(line);
+    expect(performance.now() - from).toBeLessThan(3000);
+  });
+
   it("leaves normal text untouched", () => {
     const text =
       "Iuran dihitung dari gaji pokok.\n\nLihat BEGIN dan END di log -----\npassword policy: 12 chars";
@@ -1803,10 +1869,10 @@ describe("filterFile: credentials in code and commands", () => {
     expect(text.split("\n")).toEqual([patch[0], `+${REDACTED_LINE}`, "++b"]);
   });
 
-  it("leaves the rules of the other callers alone", () => {
+  it("leaves the rules for single values alone", () => {
     for (const line of [JWT, command("c_url -u acme:hunter2 example.com")]) {
       expect(containsSecret(line)).toBe(false);
-      expect(redactSecretLines(line).redacted).toBe(0);
+      expect(redactSecretLines(line).redacted).toBe(1);
     }
   });
 

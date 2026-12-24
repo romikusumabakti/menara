@@ -300,11 +300,17 @@ const withoutCodes = (line: string) =>
  * line with a literal secret (config rules), or a private key (PEM or
  * OpenSSH) from its BEGIN line through its END line, or through the end of
  * the text when END is missing. An END without its BEGIN (the last lines of a
- * log) hides the base64 lines right above it. A line is read as it is and
- * without its terminal codes.
+ * log) hides the base64 lines right above it. A credential that only its shape
+ * gives away counts too: nothing else in the text may hint at it. A line is
+ * read as it is and without its terminal codes.
  */
 function* secretRuns(raw: string[]): Generator<[number, number]> {
   const lines = raw.map(withoutCodes);
+  const shaped = new Set<number>();
+  hideShapes(lines, (i) => shaped.add(i));
+  if (lines.some((line, i) => line !== raw[i])) {
+    hideShapes(raw, (i) => shaped.add(i));
+  }
   /** The first line that is in no run yet. */
   let floor = 0;
   for (let i = 0; i < lines.length; i++) {
@@ -315,8 +321,9 @@ function* secretRuns(raw: string[]): Generator<[number, number]> {
       const text = raw[i] ?? "";
       const hit =
         ends ||
-        containsSecret(line, "config") ||
-        (text !== line && containsSecret(text, "config"));
+        shaped.has(i) ||
+        isSecretAlone(line) ||
+        (text !== line && isSecretAlone(text));
       if (!hit) continue;
       let from = i;
       while (ends && from > floor && isKeyBody(lines[from - 1] ?? "")) from--;
@@ -1635,6 +1642,22 @@ const COMMANDS: readonly RegExp[] = [
   /:([^\s:]{1,200})["']?[ \t]*\|[ \t]*(?:sudo[ \t]+)?chpasswd\b/,
 ];
 
+/** What `-p` gives to a command other than `login`: a port, or two. */
+const PORTS = /^\d{2,5}(?::\d{2,5})?$/;
+/**
+ * `SHAPES` for a line that nothing else in its text confirms. The first group
+ * captures the password, which may be a placeholder. After `Basic` comes only
+ * base64, so that an amount such as `basic Rp10.000.000` is no token.
+ */
+const LONE_SHAPES: readonly RegExp[] = [
+  /\bBearer[ \t]+(?=[A-Za-z._~+/=-]{0,200}\d)(?=[\d._~+/=-]{0,200}[A-Za-z])([A-Za-z0-9._~+/=-]{8,})/gi,
+  /\bBasic[ \t]+(?=[A-Za-z+/]{0,200}\d)(?=[\d+/]{0,200}[A-Za-z])([A-Za-z0-9+/]{8,})/gi,
+  /:\/\/:(?!\d{1,5}\/)([^\s@]{2,200})@/g,
+  /:thin:[\w$]{1,64}\/([^\s@/]{1,200})@/gi,
+  /\bidentified\s+by\s+["']([^"']{1,200})/gi,
+  ...COMMANDS.map((shape) => new RegExp(shape, "g")),
+];
+
 /** Credentials that no name announces: a scheme, an address, an option. */
 const SHAPES: readonly RegExp[] = [
   /\b(?:Bearer|Basic)[ \t]+(?=[A-Za-z._~+/=-]{0,200}\d)[A-Za-z0-9._~+/=-]{8,}/i,
@@ -1676,6 +1699,23 @@ function shapeValues(line: string): string[] {
   const password = BASIC_AUTH.exec(line)?.[1] ?? "";
   if (isCodeSecretValue(password)) values.push(password);
   return values;
+}
+
+/** A line with a literal secret, whatever the text around it holds. */
+function isSecretAlone(line: string): boolean {
+  if (containsSecret(line, "config") || shapeValues(line).length > 0) {
+    return true;
+  }
+  // The shapes end at a `;`, and so at an `&&` between two commands.
+  const text = line.replaceAll("&&", "; ");
+  return LONE_SHAPES.some((shape) =>
+    text.matchAll(shape).some(({ 0: match, 1: captured = "" }) => {
+      const value = passwordIn(captured);
+      return (
+        value !== undefined && !(/^login/i.test(match) && PORTS.test(value))
+      );
+    })
+  );
 }
 
 const WRAPPED_COMMANDS = [...COMMANDS, ...VALUE_SHAPES].map(

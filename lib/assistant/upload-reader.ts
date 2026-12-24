@@ -10,6 +10,13 @@ import {
   redactSecretLines,
 } from "./secret-filter";
 import {
+  bounded,
+  isClean,
+  sameName,
+  sheetLabels,
+  sheetList,
+} from "./sheet-labels";
+import {
   MAX_EXTRACTED_CHARS,
   MAX_READ_CHARS_PER_ANSWER,
   MAX_UPLOAD_TEXT_CHARS,
@@ -68,14 +75,11 @@ export type UploadPart =
 /** Kept free in a part for the lines after its rows. */
 const TAIL_CHARS = 2000;
 const MAX_HIDDEN_NOTE_CHARS = 1000;
-const MAX_SHEET_LIST_CHARS = 5000;
-const MAX_LABEL_CHARS = 100;
 const MAX_COLUMNS = 100;
 /** With less room than this, not even a few short rows fit in a part. */
 const MIN_ROOM = TAIL_CHARS + 1000;
 
 const count = (n: number) => n.toLocaleString("en-US");
-const isClean = (text: string) => redactSecretLines(text).redacted === 0;
 
 /** The file could not be fetched from storage. */
 export class UploadStorageError extends Error {
@@ -128,28 +132,6 @@ async function extract(
   const lines = redactKeepingLines(text).text.split("\n");
   if (lines.length > 1 && (truncated || lines.at(-1) === "")) lines.pop();
   return { kind: "text", lines, truncated };
-}
-
-const sameName = (name: string) => name.trim().toLowerCase();
-
-/**
- * The sheets' names, or `[sheet 2]` (brackets are not allowed in a real name)
- * for one that holds a credential, could break the text or is there twice.
- */
-function sheetLabels(names: string[]): string[] {
-  const used = new Set<string>();
-  return names.map((name, i) => {
-    const usable =
-      name.trim() !== "" &&
-      name.length <= MAX_LABEL_CHARS &&
-      !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) &&
-      !used.has(sameName(name)) &&
-      // As it stands in a part: alone, before a row number, and in quotes.
-      isClean(`${name}\n${name} 100, 200\n"${name}" (100 rows), "`);
-    const label = usable ? name : `[sheet ${i + 1}]`;
-    used.add(sameName(label));
-    return label;
-  });
 }
 
 /** The file's name, unless it looks like a credential itself. */
@@ -373,27 +355,6 @@ function unreadableNote(sheet: ReadableSheet): string {
   const row = lastRead(sheet);
   const where = row === 0 ? "from the start of" : `past row ${row} of`;
   return `[The file cannot be read ${where} sheet "${sheet.label}": it is longer than ${count(MAX_EXTRACTED_CHARS)} characters.]`;
-}
-
-function sheetList(sheets: ReadableSheet[]): string {
-  const names = sheets.map(
-    ({ label, rowCount }) =>
-      `"${label}" (${rowCount} ${rowCount === 1 ? "row" : "rows"})`
-  );
-  return `Sheets: ${bounded(names)}`;
-}
-
-/** The names as a list, as many as fit, and how many more there are. */
-function bounded(names: string[]): string {
-  let length = 0;
-  let fit = 0;
-  for (const name of names) {
-    length += name.length + 2;
-    if (length > MAX_SHEET_LIST_CHARS) break;
-    fit++;
-  }
-  const more = names.length - fit;
-  return `${names.slice(0, fit).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
 }
 
 /** Names the asked columns that no readable row of the sheet reaches. */

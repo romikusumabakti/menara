@@ -1,3 +1,4 @@
+import { inflateRawSync } from "node:zlib";
 import ExcelJS from "exceljs";
 import { ZipFile } from "yazl";
 
@@ -46,6 +47,35 @@ export async function zip(
   const chunks: Buffer[] = [];
   for await (const chunk of file.outputStream) chunks.push(chunk as Buffer);
   return new Uint8Array(Buffer.concat(chunks));
+}
+
+/** The ZIP's files as text, by path. */
+export function unzip(bytes: Uint8Array): Record<string, string> {
+  const buffer = Buffer.from(bytes);
+  const eocd = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+  const entries: Record<string, string> = {};
+  let at = buffer.readUInt32LE(eocd + 16);
+  for (let n = buffer.readUInt16LE(eocd + 10); n > 0; n--) {
+    const nameLength = buffer.readUInt16LE(at + 28);
+    const path = buffer.toString("utf8", at + 46, at + 46 + nameLength);
+    const local = buffer.readUInt32LE(at + 42);
+    const start =
+      local +
+      30 +
+      buffer.readUInt16LE(local + 26) +
+      buffer.readUInt16LE(local + 28);
+    const data = buffer.subarray(start, start + buffer.readUInt32LE(at + 20));
+    const deflated = buffer.readUInt16LE(at + 10) === 8;
+    if (!path.endsWith("/")) {
+      entries[path] = (deflated ? inflateRawSync(data) : data).toString("utf8");
+    }
+    at +=
+      46 +
+      nameLength +
+      buffer.readUInt16LE(at + 30) +
+      buffer.readUInt16LE(at + 32);
+  }
+  return entries;
 }
 
 /** A minimal Word document with one paragraph per line of `paragraphs`. */

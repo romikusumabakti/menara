@@ -1691,7 +1691,7 @@ function shapeValues(line: string): string[] {
 
 /** The first group is `sshpass`, the second a client that logs in itself. */
 const COMMAND_START =
-  /(?<![\w.@-])(?<!\s--?\w[\w-]{0,20}[ \t=]{1,3})(?:(sshpass)|((?:mysql|mariadb)(?:-?(?:dump|admin|import|check|sh))?)|(?:docker|podman|nerdctl|buildah|skopeo|helm|oras|crane|az|oc|cf|ibmcloud)(?:\.exe)?(?:[ \t]+[^\s|;&]{1,60}){0,3}?[ \t]+login)(?:\.exe)?(?=[\s"'\\]|$)/gi;
+  /(?<![\w.@-])(?<!\s(?:-[uh]|--(?:user|username|host|name))[ \t=]{1,3})(?:(sshpass)|((?:mysql|mariadb)(?:-?(?:dump|admin|import|check|sh))?)|(?:docker|podman|nerdctl|buildah|skopeo|helm|oras|crane|az|oc|cf|ibmcloud)(?:\.exe)?(?:[ \t]+[^\s|;&,]{1,60}){0,3}?[ \t]+login)(?:\.exe)?(?=[\s"'\\]|$)/gi;
 /** What ends a command, or starts another with a `-p` of its own. */
 const COMMAND_END =
   /[|;]|&(?=[&\s])|(?<!\s--?[a-z][\w-]{0,20})\s(?:ssh|scp|mkdir|cp|kubectl|docker|podman|compose|psql|npx)\s/i;
@@ -1707,7 +1707,7 @@ const ATTACHED_PASSWORD = new RegExp(
 const OTHER_OPTION = /\s(?:-[uhPD]|--(?!password)\w)/;
 const PORT_MAPPING = /^(?:[\d.]+:)?\d{2,5}:\d{2,5}\b/;
 
-/** The first group captures the password. */
+/** The first group captures the password, whose end `d` gives. */
 const LONE_PASSWORDS: readonly RegExp[] = [
   /:\/\/:(?!\d{1,5}\/)([^\s@]{2,200})@/dg,
   /:thin:[\w$]{1,64}\/([^\s@/]{1,200})@/dgi,
@@ -1718,7 +1718,8 @@ const IDENTIFIED_BY = new RegExp(
   String.raw`\bidentified\s{1,20}(?:with\s{1,20}\S{1,64}\s{1,20})?by\s{1,20}(?:password\s{1,20})?((?:\\*["'])*)${OPTION_VALUE}`,
   "gi"
 );
-const USER_STATEMENT = /\b(?:create|alter)\s+(?:user|role)\b|\bgrant\b/i;
+const USER_STATEMENT =
+  /\b(?:create|alter)\s+(?:user|role)\b|\bgrant\s.{1,200}\son\s/i;
 const LONE_TOKEN =
   /\b(Bearer|Basic)[ \t]+(?:\\*["'])*([A-Za-z0-9._~+/=-]{8,})/gi;
 
@@ -1752,11 +1753,11 @@ function* passwordEnds(line: string): Generator<number> {
     const option = client ? ATTACHED_PASSWORD : PASSWORD_OPTION;
     const found = option.exec(options);
     if (!found) continue;
-    const { 0: match, 2: value = "" } = found;
+    const { 0: match, 1: before = "", 2: value = "" } = found;
     if (!sshpass) {
       if (PORT_MAPPING.test(value)) continue;
       // "Backup mysql -pastikan jalan" is a sentence.
-      const word = /^[a-z]+\W*$/.test(value);
+      const word = !/["']/.test(before) && /^[a-z]+\W*$/.test(value);
       if (word && !OTHER_OPTION.test(options)) continue;
     }
     if (isLonePassword(value)) yield from + found.index + match.length;
@@ -1774,8 +1775,10 @@ function hideLoneWrapped(lines: string[], hide: Hide): void {
     command += `${(goesOn ? line.slice(0, -1) : line).trim()} `;
     ends.push(command.length);
     if (goesOn) return;
-    for (const end of passwordEnds(command)) {
-      hide(i + 1 - ends.length + ends.findIndex((at) => at >= end));
+    let n = 0;
+    for (const end of [...passwordEnds(command)].sort((a, b) => a - b)) {
+      while ((ends[n] ?? end) < end) n++;
+      hide(i + 1 - ends.length + n);
     }
     command = "";
     ends = [];

@@ -485,6 +485,12 @@ describe("redactSecretLines", () => {
     "docker.exe login -u ci -p Test123! registry.example.com",
     "az acr login -n registry -u ci -p Test123!",
     "cf login -u qa -p Test123!",
+    "sudo -E mysql -uroot -pTest123!",
+    "sudo -E sshpass -p Test123! ssh h",
+    "sudo -S docker login -u ci -p Test123! r",
+    "xargs -n1 mysql -uroot -pTest123!",
+    "time -p mysql -uroot -pTest123!",
+    "docker login -p 'rahasia' registry.example.com",
     "grant all on a.* to qa@h identified by 'rahasia'",
     "\u001b[1mAuthorization: Bearer\u001b[0m Zq25x9xAbCdEfGh",
   ])("hides a credential that only its shape gives away: %j", (line) => {
@@ -521,6 +527,8 @@ describe("redactSecretLines", () => {
     'Peserta identified by "CIF" number',
     "Create user identified by email",
     "docker login r, psql -p 5432 -h x",
+    "docker ps, ssh login -p 2222 host",
+    "Grant access to members identified by NIK123",
     "docker login --password flag is deprecated",
     'sshpass -p "$(cat pw)" ssh h',
     "mysql -u root -p$(cat x)",
@@ -576,6 +584,8 @@ describe("redactSecretLines", () => {
     ["logins", "docker login -p <a> "],
     ["words", "docker a b c "],
     ["wrapped lines", "mysql -p<a> \\\n"],
+    ["wrapped passwords", "://:ab1@ \\\n"],
+    ["wrapped logins", "docker login -p a1b2 \\\n"],
   ])("takes time in proportion to a long line: %s", (_name, part) => {
     const line = part.repeat(1_000_000 / part.length);
     const from = performance.now();

@@ -1007,6 +1007,13 @@ describe("formats, dates, links and text exceljs would change", () => {
     );
   });
 
+  it("finds an ISO date behind a quoted >", async () => {
+    const source = await raw(
+      `<row r="1"><c r="A1" x="a>b" t="d"><v>2026-12-24</v></c></row>`
+    );
+    expect((await copied(source)).cells[0]?.value).toBe("46380");
+  });
+
   it("moves only calendar dates of a workbook that counts from 1904", async () => {
     const codes = {
       170: "[h]:mm",
@@ -1089,6 +1096,28 @@ describe("formats, dates, links and text exceljs would change", () => {
     expect(cut.result.leftOut).toEqual([
       '1 merged range in "Login" of file a, which goes on below the last row with content: copy to row 4 to keep it',
     ]);
+  });
+
+  it("gives no row to copy to when it is past the limit", async () => {
+    const source = await raw(
+      '<row r="1"><c r="A1"><v>1</v></c></row>',
+      {},
+      '<mergeCells><mergeCell ref="A1:A20001"/></mergeCells>'
+    );
+    expect((await copied(source)).result.leftOut).toEqual([
+      '1 merged range in "Login" of file a, which goes on below the last row with content',
+    ]);
+  });
+
+  it("writes line breaks of new rows as Excel's, copied ones as they are", async () => {
+    const own = await made(recipeOf(sheetOf([rows([["a\r\nb"]])], ["c\r\nd"])));
+    expect(valuesOf(own.sheet)).toEqual([["c\nd"], ["a\nb"]]);
+    const source = await raw(
+      '<row r="1"><c r="A1" t="inlineStr"><is><t>a_x000D_\nb</t></is></c></row>'
+    );
+    expect((await copied(source)).parts["xl/sharedStrings.xml"]).toContain(
+      "a_x000D_\nb"
+    );
   });
 
   it("keeps control characters and text that looks like an escape", async () => {

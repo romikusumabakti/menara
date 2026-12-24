@@ -85,9 +85,9 @@ export function formatKind(format: string | undefined): "date" | "time" | null {
 
 const ISO =
   /^(?:(\d{4})-(\d\d)-(\d\d))?(?:(?:^|T)(\d\d):(\d\d)(?::(\d\d(?:\.\d+)?))?Z?)?$/;
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 /** 1970-01-01 as Excel counts days. */
-const EPOCH_DAY = 25_569;
+export const EPOCH_DAY = 25_569;
 /** 1900-03-01. Before it Excel counts a day that never was. */
 const FIRST_DAY = 61;
 

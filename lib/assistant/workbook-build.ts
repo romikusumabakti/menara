@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { sameName, sheetList } from "./sheet-labels";
 import { UPLOAD_LIMITS } from "./upload-types";
+import { columnIndex, columnLetters } from "./workbook-address";
 import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
@@ -14,7 +15,6 @@ import {
   type SourceCell,
   type SourceSheet,
 } from "./workbook-source";
-import { columnIndex, columnLetters } from "./workbook-text";
 import type { WorkbookRequest, WorkbookResponse } from "./workbook-worker";
 
 /**
@@ -307,13 +307,17 @@ function writeSheet(
 
   let next = 1;
   const writeNew = (values: ExcelJS.CellValue[], fill?: ExcelJS.Fill) => {
+    // Excel's own line break in a cell is \n alone.
+    const texts = values.map((value) =>
+      typeof value === "string" ? value.replaceAll("\r\n", "\n") : value
+    );
     const style = { alignment: { wrapText: true }, ...(fill && { fill }) };
     const cells = fill ? width : values.length;
     for (let c = 1; c <= cells; c++) {
       write(
         next,
         c,
-        values[c - 1] === "" ? null : (values[c - 1] ?? null),
+        texts[c - 1] === "" ? null : (texts[c - 1] ?? null),
         style
       );
     }
@@ -605,8 +609,13 @@ class LeftOut {
       }
       if (cutBelow.length > 0) {
         const one = cutBelow.length === 1;
+        const end = cutBelow.reduce((a, b) => Math.max(a, b));
+        const hint =
+          end > MAX_SHEET_ROWS
+            ? ""
+            : `: copy to row ${end} to keep ${one ? "it" : "them"}`;
         lines.push(
-          `${counted(cutBelow.length, "merged range")} in ${place}, which ${one ? "goes" : "go"} on below the last row with content: copy to row ${cutBelow.reduce((a, b) => Math.max(a, b))} to keep ${one ? "it" : "them"}`
+          `${counted(cutBelow.length, "merged range")} in ${place}, which ${one ? "goes" : "go"} on below the last row with content${hint}`
         );
       }
       return lines;

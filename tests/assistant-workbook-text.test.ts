@@ -11,6 +11,7 @@ import {
   type SheetText,
   workbookSheets,
 } from "@/lib/assistant/workbook-text";
+import { unzip, zip } from "./support/upload-fixtures";
 
 // A workbook as numbered rows, with only the cells that hold a credential
 // hidden. All credentials here are invented.
@@ -527,3 +528,148 @@ const yellow: ExcelJS.Fill = {
   pattern: "solid",
   fgColor: { argb: "FFFFFF00" },
 };
+
+describe("opening a workbook", () => {
+  const SHEET1 = "xl/worksheets/sheet1.xml";
+
+  /** A sheet of `rows` XML, `after` them, and other changed parts. */
+  async function raw(
+    rows: string,
+    after = "",
+    edits: Record<string, (xml: string) => string> = {}
+  ): Promise<Uint8Array> {
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet("Orders").addRow(["x"]);
+    workbook.getWorksheet("Orders")!.getCell("A1").numFmt = "yyyy-mm-dd";
+    const parts = unzip(await toBytes(workbook));
+    for (const [path, edit] of Object.entries(edits)) {
+      parts[path] = edit(parts[path] ?? "");
+    }
+    parts[SHEET1] = (parts[SHEET1] ?? "").replace(
+      /<sheetData>.*<\/sheetData>/,
+      () => `<sheetData>${rows}</sheetData>${after}`
+    );
+    return zip(parts);
+  }
+  const text = (address: string, value: string) =>
+    `<c r="${address}" t="inlineStr"><is><t>${value}</t></is></c>`;
+  /** The sheet's text from both readers, which show the same. */
+  async function both(bytes: Uint8Array): Promise<string[]> {
+    const [sheet] = (await workbookSheets(bytes)).sheets;
+    if (!sheet) throw new Error("no sheet");
+    const plain = (await xlsxToText(bytes)).text.split("\n").slice(1);
+    for (const row of sheet.rows) {
+      expect(`${row.number}: ${plain[row.number - 1]}`).toBe(
+        renderRow(row, null)
+      );
+    }
+    return render(sheet);
+  }
+
+  const names = (range: string) => ({
+    "xl/workbook.xml": (xml: string) =>
+      xml.replace(
+        "</sheets>",
+        `</sheets><definedNames><definedName name="all">Orders!${range}</definedName></definedNames>`
+      ),
+  });
+  const ROWS = `<row r="1">${text("A1", "a")}${text("B1", "b")}</row><row r="2">${text("A2", "c")}</row>`;
+  it.each([
+    [
+      "merged range",
+      '<mergeCells><mergeCell ref="A1:XFD1048576"/></mergeCells>',
+      {},
+      ["1: a"],
+    ],
+    [
+      "data validation",
+      '<dataValidations><dataValidation type="list" sqref="A1:XFD1048576"><formula1>"x,y"</formula1></dataValidation></dataValidations>',
+      {},
+      ["1: a,b", "2: c"],
+    ],
+    [
+      "conditional format",
+      '<conditionalFormatting sqref="A1:XFD1048576"><cfRule type="expression" priority="1"><formula>1</formula></cfRule></conditionalFormatting>',
+      {},
+      ["1: a,b", "2: c"],
+    ],
+    ["defined name", "", names("$A$1:$XFD$1048576"), ["1: a,b", "2: c"]],
+  ])(
+    "reads a %s over the whole sheet at once",
+    async (_, after, edits, shown) => {
+      const bytes = await raw(ROWS, after, edits);
+      const started = performance.now();
+      const memory = process.memoryUsage().rss;
+      expect(await both(bytes)).toEqual(shown);
+      expect(performance.now() - started).toBeLessThan(2000);
+      expect(process.memoryUsage().rss - memory).toBeLessThan(
+        200 * 1024 * 1024
+      );
+    }
+  );
+
+  it("reads thousands of merged ranges", async () => {
+    const count = 20_000;
+    const bytes = await raw(
+      Array.from(
+        { length: count },
+        (_, i) => `<row r="${i + 1}">${text(`A${i + 1}`, "a")}</row>`
+      ).join(""),
+      `<mergeCells>${Array.from({ length: count }, (_, i) => `<mergeCell ref="A${i + 1}:B${i + 1}"/>`).join("")}</mergeCells>`
+    );
+    const started = performance.now();
+    expect((await workbookSheets(bytes)).sheets[0]?.rows).toHaveLength(count);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it("shows a merge partly outside the used range once, at its first cell", async () => {
+    const bytes = await raw(
+      `<row r="1">${text("A1", "a")}</row><row r="2">${text("A2", "b")}${text("B2", "covered")}</row><row r="3">${text("A3", "covered")}${text("D3", "d")}</row>`,
+      '<mergeCells><mergeCell ref="A2:C500000"/></mergeCells>'
+    );
+    expect(await both(bytes)).toEqual(["1: a", "2: b", "3: ,,,d"]);
+  });
+
+  it("keeps the highlight of a column at an empty merged range's first cell", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Orders");
+    sheet.getColumn(2).fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFFFFF00" },
+    };
+    for (const r of [1, 2, 3]) sheet.getCell(`A${r}`).value = `a${r}`;
+    const parts = unzip(await toBytes(workbook));
+    // As programs write it that leave empty cells out.
+    parts[SHEET1] = (parts[SHEET1] ?? "").replace(
+      "</sheetData>",
+      '</sheetData><mergeCells><mergeCell ref="B2:B3"/></mergeCells>'
+    );
+    expect(await both(await zip(parts))).toEqual([
+      "1: a1",
+      "2: a2,[highlight] ",
+      "3: a3",
+    ]);
+  });
+
+  it("shows formula results of 0 and FALSE, and an empty one as empty", async () => {
+    const bytes = await raw(
+      '<row r="1"><c r="A1"><f>1-1</f><v>0</v></c></row>' +
+        '<row r="2"><c r="A2"><f>1-1</f><v>0</v></c><c r="B2" t="b"><f>1=2</f><v>0</v></c><c r="C2" t="str"><f>""</f><v></v></c><c r="D2"><v>0</v></c><c r="E2" t="b"><v>0</v></c><c r="F2"><f>1+1</f><v>2</v></c></row>' +
+        '<row r="3"><c r="A3" t="str"><f>""</f><v></v></c></row>'
+    );
+    expect(await both(bytes)).toEqual(["1: 0", "2: 0,false,,0,false,2"]);
+  });
+
+  it("shows an ISO date as any other date of that day", async () => {
+    const bytes = await raw(
+      '<row r="1"><c r="A1" s="1"><v>46380</v></c><c r="B1" s="1" t="d"><v>2026-12-24</v></c><c r="C1" t="d"><v>2026-12-24T00:00:00Z</v></c><c r="D1" t="d"><f>TODAY()</f><v>2026-12-24</v></c></row>' +
+        '<row r="2"><c r="A2" t="d"><v>2026-02-30</v></c><c r="B2" t="d"><v>2026-12-24T06:00:00+07:00</v></c><c r="C2" t="e"><v>#N/A</v></c></row>'
+    );
+    const [first, second] = await both(bytes);
+    const dates = first?.slice("1: ".length).split(",") ?? [];
+    expect(dates[0]).toContain("Dec 24 2026");
+    expect(dates).toEqual(new Array(4).fill(dates[0]));
+    expect(second).toBe("2: 2026-02-30,2026-12-24T06:00:00+07:00,#N/A");
+  });
+});

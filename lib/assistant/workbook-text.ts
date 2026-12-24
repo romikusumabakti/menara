@@ -11,6 +11,8 @@ import {
   URL_CREDENTIALS,
 } from "./secret-filter";
 import { MAX_EXTRACTED_CHARS } from "./upload-types";
+import { columnIndex } from "./workbook-address";
+import { openWorkbook } from "./workbook-parts";
 
 /**
  * A workbook as numbered rows. A credential hides its cell, so the row's
@@ -43,11 +45,7 @@ type RawRow = { number: number; cells: string[] };
 export async function workbookSheets(
   bytes: Uint8Array
 ): Promise<{ sheets: SheetText[]; truncated: boolean }> {
-  const workbook = new ExcelJS.Workbook();
-  // exceljs's typings predate the generic Buffer; the bytes are a plain view.
-  await workbook.xlsx.load(
-    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) as never
-  );
+  const workbook = await openWorkbook(bytes);
   let left = MAX_EXTRACTED_CHARS;
   let truncated = false;
   const sheets = workbook.worksheets.map((sheet) => {
@@ -98,24 +96,6 @@ export function renderRow(
 }
 
 const numbered = (number: number, line: string) => `${number}: ${line}`;
-
-/** `A` is 0, `AB` is 27. */
-export function columnIndex(letters: string): number {
-  let index = 0;
-  for (const letter of letters.toUpperCase()) {
-    index = index * 26 + letter.charCodeAt(0) - 64;
-  }
-  return index - 1;
-}
-
-/** The other way around, with columns counted from 1: 28 is `AB`. */
-export function columnLetters(column: number): string {
-  let letters = "";
-  for (let n = column; n > 0; n = Math.floor((n - 1) / 26)) {
-    letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
-  }
-  return letters;
-}
 
 /** The cells without the empty ones at the end. */
 function withoutEmptyEnd(cells: string[]): string[] {

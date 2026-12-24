@@ -1,4 +1,5 @@
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
+import { openWorkbook } from "./workbook-parts";
 
 /**
  * Attachment conversion for the assistant: which formats v1 reads, and the
@@ -120,11 +121,7 @@ export async function xlsxToText(
   bytes: Uint8Array,
   maxBytes = MAX_ATTACHMENT_TEXT_BYTES
 ): Promise<{ text: string; truncated: boolean }> {
-  const workbook = new ExcelJS.Workbook();
-  // exceljs's typings predate the generic Buffer; the bytes are a plain view.
-  await workbook.xlsx.load(
-    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) as never
-  );
+  const workbook = await openWorkbook(bytes);
 
   const marker = `\n[truncated: attachment text exceeds ${Math.round(maxBytes / 1024)} KiB]`;
   const budget = maxBytes - Buffer.byteLength(marker);

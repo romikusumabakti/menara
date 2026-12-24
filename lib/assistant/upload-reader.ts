@@ -22,12 +22,8 @@ import {
   MAX_UPLOAD_TEXT_CHARS,
   type UploadKind,
 } from "./upload-types";
-import {
-  columnIndex,
-  renderRow,
-  type SheetText,
-  workbookSheets,
-} from "./workbook-text";
+import { columnIndex } from "./workbook-address";
+import { renderRow, type SheetText, workbookSheets } from "./workbook-text";
 
 /**
  * An upload as parts of at most MAX_UPLOAD_TEXT_CHARS characters. A part ends

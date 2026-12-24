@@ -1,17 +1,27 @@
 import ExcelJS from "exceljs";
 import { isYellowFill } from "./attachment-text";
 import { sheetLabels } from "./sheet-labels";
+import { cellAt, columnLetters, type Range, rangeOf } from "./workbook-address";
 import { formatKind, isoDate, numberFormats } from "./workbook-formats";
+import {
+  FORMULA,
+  isoTextOf,
+  MARKS,
+  type Parts,
+  placed,
+  type RawCell,
+  type RawRow,
+  type RawSheet,
+  type Relationship,
+  readParts,
+} from "./workbook-parts";
 import { MAX_SHEET_COLUMNS } from "./workbook-recipe";
-import { columnIndex, columnLetters } from "./workbook-text";
 import { zipPartText, zipWithinBounds } from "./zip-bounds";
 
 /**
- * A workbook to copy rows from. exceljs parses the file, but its own workbook
- * is not used: it makes a cell object for every cell of a merged range, a
- * defined name and a data validation (a hostile file has billions), rounds
- * numbers it takes for dates, and loses formula results such as 0. The parsed
- * parts are taken before that step (`readParts`) and read here, a cell only
+ * A workbook to copy rows from. exceljs parses the file, but its own cells are
+ * not used: they round numbers it takes for dates and lose formula results
+ * such as 0. The parsed parts (workbook-parts.ts) are read here, a cell only
  * when it is copied.
  */
 
@@ -26,14 +36,6 @@ export type SourceCell = {
     /** The id of a number format the file does not say more about. */
     format: number | null;
   };
-};
-
-/** Rows and columns from 1, all included. */
-export type Range = {
-  top: number;
-  left: number;
-  bottom: number;
-  right: number;
 };
 
 export type SourceSheet = {
@@ -75,130 +77,6 @@ export async function openSource(
   } catch {
     return null;
   }
-}
-
-// --- what exceljs parses, by its internal names -----------------------------
-
-type RawCell = {
-  address?: string;
-  type: ExcelJS.ValueType;
-  styleId?: number;
-  /** For a shared string its index, a number. */
-  value?: unknown;
-  /** A formula's last value. */
-  result?: unknown;
-};
-type RawRow = { number: number; cells?: RawCell[] };
-type RawSheet = {
-  sheetNo: string;
-  rows?: RawRow[];
-  cols?: { min: number; max: number; width?: number }[];
-  mergeCells?: string[];
-  hyperlinks?: {
-    address: string;
-    rId?: string;
-    tooltip?: string;
-    /** The place in the workbook, or in the file the link goes to. */
-    target?: string;
-  }[];
-};
-type Relationship = { Id: string; Type: string; Target: string };
-type Parts = {
-  /** The workbook's list of sheets, in order. */
-  sheets?: { name: string; rId: string }[];
-  workbookRels?: Relationship[];
-  worksheets: RawSheet[];
-  worksheetHash: Record<string, RawSheet | undefined>;
-  worksheetRels: Record<string, Relationship[] | undefined>;
-  drawingRels: Record<string, Relationship[] | undefined>;
-  comments: Record<
-    string,
-    | { comments?: { ref: string; note?: { texts?: { text?: string }[] } }[] }
-    | undefined
-  >;
-  themes: Record<string, string>;
-  definedNames?: unknown[];
-  properties?: { date1904?: boolean };
-  sharedStrings?: { getString: (index: number) => unknown };
-  styles?: {
-    getStyleModel: (id: number) => ExcelJS.Style | null;
-    model?: { styles?: ({ numFmtId?: number } | undefined)[] };
-  };
-  /** Added by `readParts`: the MARKS in each sheet's XML, by sheetNo. */
-  marks: Record<string, Set<string>>;
-};
-type Internals = {
-  _processWorksheetEntry: (
-    xml: AsyncIterable<string>,
-    parts: Parts,
-    sheetNo: string,
-    options: unknown,
-    path: string
-  ) => Promise<void>;
-  reconcile: (parts: Parts) => void;
-};
-
-/** Content that is only looked for: exceljs would expand or keep it. */
-const MARKS = {
-  "conditional formats": /<(?:\w+:)?conditionalFormatting\b/,
-  "data validation": /<(?:\w+:)?dataValidation\b/,
-};
-/** exceljs reads an ISO date as a number, its year. */
-const ISO_DATES = "ISO dates";
-const ISO_TYPE = /(\st\s*=\s*)(["'])d\2/;
-
-async function readParts(bytes: Uint8Array): Promise<Parts> {
-  const workbook = new ExcelJS.Workbook();
-  const xlsx = workbook.xlsx as unknown as Internals;
-  const parseSheet = xlsx._processWorksheetEntry.bind(xlsx);
-  const marks: Parts["marks"] = {};
-  let kept: Parts | undefined;
-  xlsx._processWorksheetEntry = (xml, parts, sheetNo, options, path) => {
-    const found = new Set<string>();
-    marks[sheetNo] = found;
-    return parseSheet(marked(xml, found), parts, sheetNo, options, path);
-  };
-  // The step from the parsed parts to exceljs's workbook, which gets nothing.
-  xlsx.reconcile = (parts) => {
-    kept = { ...parts, marks };
-    parts.worksheets = [];
-    parts.definedNames = [];
-  };
-  await workbook.xlsx.load(
-    // exceljs's typings predate the generic Buffer; the bytes are a plain view.
-    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) as never,
-    { ignoreNodes: ["conditionalFormatting", "dataValidations", "extLst"] }
-  );
-  if (!kept) throw new Error("exceljs did not hand over the parsed parts");
-  return kept;
-}
-
-/**
- * The XML with the MARKS in it added to `found`, and its ISO dates given the
- * type of errors, whose text exceljs keeps as it is. Tags are never cut
- * between two chunks.
- */
-async function* marked(xml: AsyncIterable<string>, found: Set<string>) {
-  let rest = "";
-  for await (const chunk of xml) {
-    let text = rest + chunk;
-    const tag = text.lastIndexOf("<");
-    const cut = tag >= 0 && !text.includes(">", tag) ? tag : text.length;
-    rest = text.slice(cut);
-    text = text.slice(0, cut);
-    for (const [kind, mark] of Object.entries(MARKS)) {
-      if (mark.test(text)) found.add(kind);
-    }
-    if (ISO_TYPE.test(text)) {
-      text = text.replace(/<c\s[^>]*>/g, (cell) => {
-        if (!ISO_TYPE.test(cell)) return cell;
-        found.add(ISO_DATES);
-        return cell.replace(ISO_TYPE, '$1"e"');
-      });
-    }
-    yield text;
-  }
-  yield rest;
 }
 
 /** The worksheets in the workbook's order, as exceljs finds and names them. */
@@ -247,15 +125,8 @@ function sourceSheet(
       .map(({ ref }) => cellAt(ref)?.row)
   );
 
-  const hasIsoDates = parts.marks[raw.sheetNo]?.has(ISO_DATES) ?? false;
-  /** The text of a cell whose value is an ISO date, not an error. */
-  const isoText = (cell: RawCell): string | null => {
-    if (!hasIsoDates) return null;
-    const value = cell.type === FORMULA ? cell.result : cell.value;
-    if (typeof value !== "object" || value === null) return null;
-    const text = "error" in value ? String(value.error) : "#";
-    return text.startsWith("#") ? null : text;
-  };
+  const marks = parts.marks[raw.sheetNo];
+  const isoText = (cell: RawCell) => isoTextOf(cell, marks);
 
   /** A cell's value; undefined when the file has none that can be read. */
   const readValue = (cell: RawCell): ExcelJS.CellValue | undefined => {
@@ -384,9 +255,7 @@ function sourceSheet(
       ...(rels.some(({ Type }) => Type.endsWith("/comments"))
         ? ["comments"]
         : []),
-      ...Object.keys(MARKS).filter((kind) =>
-        parts.marks[raw.sheetNo]?.has(kind)
-      ),
+      ...Object.keys(MARKS).filter((kind) => marks?.has(kind)),
     ],
   };
 }
@@ -396,37 +265,8 @@ const MAX_WIDTH = 255;
 /** From day 0 of a workbook that counts from 1904 to that of any other. */
 const DAYS_TO_1904 = 1462;
 
-const FORMULA = ExcelJS.ValueType.Formula;
-
 const hasValue = ({ type }: RawCell) =>
   type !== ExcelJS.ValueType.Null && type !== ExcelJS.ValueType.Merge;
-
-/** The row's cells with their columns. One without an address is the next. */
-function* placed(row: RawRow): Generator<[number, RawCell]> {
-  let column = 0;
-  for (const cell of row.cells ?? []) {
-    column = cell.address ? (cellAt(cell.address)?.column ?? 0) : column + 1;
-    if (column > 0) yield [column, cell];
-  }
-}
-
-function cellAt(address: string): { row: number; column: number } | null {
-  const match = /^\$?([A-Z]{1,3})\$?(\d{1,7})$/.exec(address);
-  return match?.[1]
-    ? { row: Number(match[2]), column: columnIndex(match[1]) + 1 }
-    : null;
-}
-
-function rangeOf(ref: string): Range | null {
-  const [a, b] = ref.split(":").map(cellAt);
-  if (!a || !b) return null;
-  return {
-    top: Math.min(a.row, b.row),
-    left: Math.min(a.column, b.column),
-    bottom: Math.max(a.row, b.row),
-    right: Math.max(a.column, b.column),
-  };
-}
 
 /** Without a target: a link to a place in the workbook itself. */
 type Link = { target?: string; tooltip?: string };

@@ -19,6 +19,10 @@ import type { AddressInfo } from "node:net";
  * A question containing "bad links for <project>" is answered with a commit
  * and that project, both linked to addresses that do not exist.
  *
+ * A question containing "merge into excel" (with no tool result yet) calls
+ * `create_spreadsheet` on its first uploaded file: rows 1 to 3 copied and one
+ * new, highlighted row. "merge into excel as <name>" names the new file.
+ *
  * A question containing "slow" streams a word every STEP_MS for a long time,
  * so a spec can click Stop mid-answer; only its first request is slow, so a
  * Retry of the same question answers at once.
@@ -99,6 +103,39 @@ const readFileArgs = (path: string, environment: string | null) =>
     branch: null,
   });
 
+const MERGE_QUESTION = /merge into excel(?: as (\S+))?/;
+// How the question lists an upload (uploadsNote in lib/assistant/run-turn.ts).
+const UPLOADED_FILE = /- file_id (\S+): /;
+const MERGE_PREAMBLE = ["Merging", " the", " cases."];
+export const MERGE_ANSWER = "The merged file has 4 rows.";
+export const MERGED_FILENAME = "merged-cases.xlsx";
+export const MERGED_ROW = ["TC-4", "Export an empty report", "New"];
+// create_spreadsheet's strict schema: every field is present and nullable.
+const mergeArgs = (fileId: string, filename: string) =>
+  JSON.stringify({
+    filename,
+    sheets: [
+      {
+        name: "Cases",
+        header: null,
+        blocks: [
+          {
+            copy: {
+              file_id: fileId,
+              sheet: "Cases",
+              from_row: 1,
+              to_row: 3,
+              columns: null,
+            },
+            rows: null,
+            highlight: false,
+          },
+          { copy: null, rows: [MERGED_ROW], highlight: true },
+        ],
+      },
+    ],
+  });
+
 const BAD_LINKS_QUESTION = /bad links for (.+)/;
 /** A commit the bad links answer names. */
 export const BAD_LINK_COMMIT = "1a2b3c4d";
@@ -173,7 +210,9 @@ export async function startAssistantStub(): Promise<AssistantStub> {
       const callsDraft = question.includes("draft a ticket") && !hasToolResult;
       const badLinksFor = BAD_LINKS_QUESTION.exec(question)?.[1];
       const compares = COMPARE_QUESTION.exec(question);
+      const merge = MERGE_QUESTION.exec(question);
       if (badLinksFor) words = badLinksAnswer(badLinksFor);
+      else if (merge) words = hasToolResult ? [MERGE_ANSWER] : MERGE_PREAMBLE;
       else if (compares)
         words = hasToolResult ? [COMPARE_ANSWER] : COMPARE_PREAMBLE;
       else if (callsTool) words = TOOL_PREAMBLE;
@@ -185,6 +224,12 @@ export async function startAssistantStub(): Promise<AssistantStub> {
         toolCalls.push({ name: "list_issues", args: LIST_ISSUES_ARGS });
       } else if (callsDraft) {
         toolCalls.push({ name: "propose_jira_draft", args: JIRA_DRAFT_ARGS });
+      } else if (merge && !hasToolResult) {
+        const fileId = UPLOADED_FILE.exec(question)?.[1] ?? "";
+        toolCalls.push({
+          name: "create_spreadsheet",
+          args: mergeArgs(fileId, merge[1] ?? MERGED_FILENAME),
+        });
       } else if (compares && !hasToolResult) {
         const [, path = "", environment = ""] = compares;
         for (const version of [null, environment]) {

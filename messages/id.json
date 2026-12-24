@@ -5541,6 +5541,8 @@
     "attachFiles": "Unggah file",
     "attachFromIssue": "Dari issue",
     "attachedFiles": "File untuk pertanyaan ini",
+    "madeFiles": "File dalam jawaban ini",
+    "downloadFile": "Unduh {name}",
     "removeFile": "Hapus {name}",
     "uploading": "Mengunggah {name}",
     "modelNoImages": "Model yang dipakai tidak bisa melihat gambar: model hanya melihat namanya.",

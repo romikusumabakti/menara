@@ -4943,6 +4943,16 @@ describe("question bubble context", () => {
       (f) => f.textContent
     );
     expect(sent).toEqual(["shot.png2 KB", "notes.md10 B"]);
+    const links = [
+      ...container.querySelectorAll<HTMLAnchorElement>("[data-sent-file] a"),
+    ];
+    expect(
+      links.map((a) => [a.getAttribute("href"), a.hasAttribute("download")])
+    ).toEqual([
+      ["/api/assistant/files/f1", true],
+      ["/api/assistant/files/f2", true],
+    ]);
+    expect(links[1]?.getAttribute("aria-label")).toBe("Download notes.md");
   });
 
   it("does not label an automatic question (Automatic is the default)", async () => {
@@ -4993,6 +5003,117 @@ describe("question bubble context", () => {
     });
     expect(label()).toBe(`Initech Payroll ${t.contextDeleted}`);
     expect(t.contextDeleted).toBe("(deleted)");
+  });
+});
+
+describe("files made by an answer", () => {
+  const answer = {
+    id: "a1",
+    role: "assistant" as const,
+    content: "Merged.",
+    status: "done" as const,
+    errorCode: null,
+    parts: null,
+    sources: null,
+    attachmentIds: [],
+    files: [
+      {
+        id: "f1",
+        filename: "cases.xlsx",
+        mediaType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        size: 5120,
+      },
+    ],
+    createdAt: "2026-11-16T01:00:00Z",
+    toolCalls: [],
+    context: null,
+  };
+  const renderAnswer = (over: object = {}) => {
+    seedCatalog();
+    return render(<MessageView message={{ ...answer, ...over } as never} />);
+  };
+  const card = () => container.querySelector("[data-made-file]");
+  const cardLink = () => card()?.querySelector("a");
+
+  it("shows a download link with the file's name and size", async () => {
+    await renderAnswer();
+    expect(card()?.textContent).toBe("cases.xlsx5 KB");
+    expect(card()?.closest("ul")?.getAttribute("aria-label")).toBe(t.madeFiles);
+    const link = cardLink();
+    expect(link?.getAttribute("href")).toBe("/api/assistant/files/f1");
+    expect(link?.hasAttribute("download")).toBe(true);
+    expect(link?.getAttribute("aria-label")).toBe("Download cases.xlsx");
+    // The label replaces the link's text, so the size is its description.
+    const described = link?.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(described)?.textContent).toBe("5 KB");
+  });
+
+  it("shows nothing for an answer without files", async () => {
+    await renderAnswer({ files: [] });
+    expect(card()).toBeNull();
+    expect(container.querySelector("ul")).toBeNull();
+  });
+
+  // A file can still be replaced by a later call of the same answer.
+  it.each(["queued", "streaming"])("waits for a %s answer", async (status) => {
+    await renderAnswer({ status });
+    expect(card()).toBeNull();
+  });
+
+  it.each([
+    ["awaiting_approval", null],
+    ["failed", "assistant.stopped"],
+  ])("shows the files of a %s answer", async (status, errorCode) => {
+    await renderAnswer({ status, errorCode });
+    expect(card()).not.toBeNull();
+  });
+
+  it("cuts a long name instead of widening the chat, and keeps it whole for assistive technology", async () => {
+    const filename = `${"merged-test-cases-".repeat(10)}final.xlsx`;
+    await renderAnswer({ files: [{ ...answer.files[0], filename }] });
+    expect(card()?.className).toContain("max-w-full");
+    expect(card()?.className).toContain("min-w-0");
+    const link = cardLink();
+    expect(link?.className).toContain("max-w-full");
+    expect(link?.getAttribute("aria-label")).toBe(`Download ${filename}`);
+    // Isolated: an English name reads the same in a right-to-left page.
+    const name = link?.querySelector("bdi");
+    expect(name?.textContent).toBe(filename);
+    expect(name?.className).toContain("truncate");
+  });
+
+  it("shows the card once the answer's row is read, without a reload", async () => {
+    seedCatalog();
+    const row = (over: object) => ({
+      id: CONV_ID,
+      title: "Merge",
+      temporary: false,
+      pinnedAt: null,
+      drafts: [],
+      messages: [
+        { ...answer, id: "u1", role: "user", content: "Q", files: [] },
+        { ...answer, ...over },
+      ],
+    });
+    conversationFetch.set(CONV_ID, async () => row({}));
+    queryClient.setQueryData(
+      ["assistant", "getConversation", [CONV_ID]],
+      row({ status: "streaming", content: "", files: [] })
+    );
+    const stream = nextStream();
+    await render(<ChatThread conversationId={CONV_ID} />);
+    expect(card()).toBeNull();
+    await stream.push(
+      { type: "start", messageId: "a1" },
+      { type: "text-start", id: "t1" },
+      { type: "text-delta", id: "t1", delta: "Merged." },
+      { type: "text-end", id: "t1" },
+      finishChunk("done")
+    );
+    await stream.close();
+    await queryTick();
+    expect(cardLink()?.getAttribute("aria-label")).toBe("Download cases.xlsx");
   });
 });
 

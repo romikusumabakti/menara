@@ -5541,6 +5541,8 @@
     "attachFiles": "رفع ملفات",
     "attachFromIssue": "من مشكلة",
     "attachedFiles": "ملفات هذا السؤال",
+    "madeFiles": "ملفات هذه الإجابة",
+    "downloadFile": "تنزيل {name}",
     "removeFile": "إزالة {name}",
     "uploading": "جارٍ رفع {name}",
     "modelNoImages": "لا يستطيع النموذج المضبوط رؤية الصور: سيرى أسماءها فقط.",

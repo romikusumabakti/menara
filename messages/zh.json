@@ -5541,6 +5541,8 @@
     "attachFiles": "上传文件",
     "attachFromIssue": "来自问题单",
     "attachedFiles": "本次提问的文件",
+    "madeFiles": "此回答中的文件",
+    "downloadFile": "下载 {name}",
     "removeFile": "移除 {name}",
     "uploading": "正在上传 {name}",
     "modelNoImages": "当前配置的模型无法查看图片，只能看到文件名。",

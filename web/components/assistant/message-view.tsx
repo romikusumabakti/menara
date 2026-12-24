@@ -1,9 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   FileCheckCorner,
-  FileText,
   FolderKanban,
-  ImageIcon,
   Layers,
   Paperclip,
   Pencil,
@@ -20,7 +18,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { TooltipHint } from "@/components/ui/tooltip";
 import type { AssistantPart } from "@/lib/assistant/turn-parts";
 import { qualifiedEnvName } from "@/lib/nav-path";
-import { formatBytes } from "@/lib/utils";
 import {
   type ConversationMessage,
   getAllowanceQuery,
@@ -39,6 +36,7 @@ import {
 import { shouldSend } from "./composer-keys";
 import { draftResultsOf } from "./draft-results";
 import { useAssistantErrorText } from "./error-text";
+import { MadeFiles, SentFiles } from "./message-files";
 import { MessageSources, type NamedEnvironment } from "./message-sources";
 
 const NO_PROJECTS: never[] = [];
@@ -277,30 +275,7 @@ export function MessageView({
             </div>
           </>
         )}
-        {message.files.length > 0 && (
-          <ul
-            className="flex max-w-[85%] flex-wrap justify-end gap-1.5"
-            aria-label={t("attachedFiles")}
-          >
-            {message.files.map((f) => (
-              <li
-                key={f.id}
-                data-sent-file
-                className="flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs"
-              >
-                {f.mediaType.startsWith("image/") ? (
-                  <ImageIcon className="size-3.5 shrink-0" aria-hidden />
-                ) : (
-                  <FileText className="size-3.5 shrink-0" aria-hidden />
-                )}
-                <span className="truncate">{f.filename}</span>
-                <span className="shrink-0 text-muted-foreground">
-                  {formatBytes(f.size)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <SentFiles files={message.files} />
         {(labeled || message.attachmentIds.length > 0) && (
           <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {labeled && message.context && (
@@ -393,6 +368,7 @@ export function MessageView({
             </AlertDescription>
           </Alert>
         )}
+      {!pending && <MadeFiles files={message.files} />}
       {!pending &&
         onOpenDraft &&
         draftResultsOf(message.parts).map((draft) => (

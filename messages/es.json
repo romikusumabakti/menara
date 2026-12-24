@@ -5541,6 +5541,8 @@
     "attachFiles": "Subir archivos",
     "attachFromIssue": "Desde una incidencia",
     "attachedFiles": "Archivos de esta pregunta",
+    "madeFiles": "Archivos de esta respuesta",
+    "downloadFile": "Descargar {name}",
     "removeFile": "Quitar {name}",
     "uploading": "Subiendo {name}",
     "modelNoImages": "El modelo configurado no puede ver imágenes: solo verá sus nombres.",

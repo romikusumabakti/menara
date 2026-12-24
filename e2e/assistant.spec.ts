@@ -1,6 +1,7 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import ExcelJS from "exceljs";
 import postgres from "postgres";
 import { FILTER_VERSION } from "../lib/assistant/secret-filter";
 import { ASSISTANT_CACHE } from "../playwright.config";
@@ -9,6 +10,9 @@ import {
   BAD_LINK_COMMIT,
   COMPARE_ANSWER,
   DRAFT_SUMMARY,
+  MERGE_ANSWER,
+  MERGED_FILENAME,
+  MERGED_ROW,
   NAMED_TITLE,
   startAssistantStub,
 } from "./assistant-stub";
@@ -872,4 +876,177 @@ test.describe("an answer that read two versions", () => {
       }
     });
   }
+});
+
+test.describe("a workbook made by an answer", () => {
+  // Files need object storage: run with E2E_S3_* naming one (a local Garage).
+  test.skip(
+    !process.env.E2E_S3_ENDPOINT,
+    "needs object storage (E2E_S3_ENDPOINT, E2E_S3_BUCKET, E2E_S3_ACCESS_KEY, E2E_S3_SECRET_KEY)"
+  );
+
+  const XLSX =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const ROWS = [
+    ["Case", "Title", "Status"],
+    ["TC-1", "Sign in", "Passed"],
+    ["TC-2", "Export a report", "Failed"],
+    ["TC-3", "Not copied", "Passed"],
+  ];
+
+  async function workbookOf(rows: string[][]): Promise<Buffer> {
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet("Cases").addRows(rows);
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+  }
+
+  /** Uploads a workbook in the open composer and asks to merge it. */
+  async function merge(
+    page: Page,
+    { question, filename }: { question: string; filename: string }
+  ): Promise<Buffer> {
+    const bytes = await workbookOf(ROWS);
+    await page
+      .getByTestId("composer-file-input")
+      .setInputFiles({ name: filename, mimeType: XLSX, buffer: bytes });
+    const group = page
+      .locator("[data-slot=input-group]")
+      .filter({ has: page.locator("textarea") });
+    await group.locator("textarea").fill(question);
+    // Send waits for the upload.
+    const send = group.getByRole("button", { name: /^(Send|إرسال)$/ });
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(page.getByText(MERGE_ANSWER)).toBeVisible({ timeout: 30_000 });
+    return bytes;
+  }
+
+  /** Clicks a file's link; its name and bytes as the browser saved them. */
+  async function download(page: Page, link: Locator) {
+    const started = page.waitForEvent("download");
+    await link.click();
+    const file = await started;
+    return {
+      filename: file.suggestedFilename(),
+      bytes: await readFile(await file.path()),
+    };
+  }
+
+  test("shows under the answer without a reload, and downloads", async ({
+    page,
+  }) => {
+    await page.goto("/en/assistant");
+    const uploaded = await merge(page, {
+      question: "merge into excel",
+      filename: "cases.xlsx",
+    });
+    const card = page.locator("[data-made-file]");
+    await expect(card).toHaveCount(1);
+    await expect(card).toHaveText(new RegExp(`^${MERGED_FILENAME}[\\d.]+ KB$`));
+
+    const made = await download(
+      page,
+      page.getByRole("link", { name: `Download ${MERGED_FILENAME}` })
+    );
+    expect(made.filename).toBe(MERGED_FILENAME);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(made.bytes as never);
+    const sheet = workbook.getWorksheet("Cases");
+    const rows = sheet?.getRows(1, sheet.rowCount) ?? [];
+    expect(rows.map((row) => (row.values as string[]).slice(1))).toEqual([
+      ...ROWS.slice(0, 3),
+      MERGED_ROW,
+    ]);
+    const yellow = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFFFFF00" },
+    };
+    expect(rows.at(-1)?.getCell(1).fill).toMatchObject(yellow);
+    expect(rows.at(-2)?.getCell(1).fill).not.toMatchObject(yellow);
+
+    // The question's own file is a link too, to the bytes that were sent.
+    const sent = await download(
+      page,
+      page.getByRole("link", { name: "Download cases.xlsx", exact: true })
+    );
+    expect(sent.filename).toBe("cases.xlsx");
+    expect(sent.bytes.equals(uploaded)).toBe(true);
+
+    await page.reload();
+    await expect(card).toHaveCount(1);
+  });
+
+  test("fits a phone in Arabic, with a long name cut and shown in full on focus", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/ar/assistant");
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    const long = `${"merged-test-cases-".repeat(5)}final.xlsx`;
+    // Starts with a digit: without isolation, right-to-left text moves it.
+    const short = "2026-12 cases v2.xlsx";
+    await merge(page, {
+      question: `merge into excel as ${long}`,
+      filename: short,
+    });
+
+    const link = page.getByRole("link", { name: `تنزيل ${long}` });
+    await expect(link).toBeVisible();
+    // Inside the thread, which does not scroll sideways.
+    const fit = await link.evaluate((el) => {
+      const thread = el.closest(".overflow-y-auto");
+      if (!thread) throw new Error("no thread");
+      const [own, box] = [el, thread].map((e) => e.getBoundingClientRect());
+      return {
+        start: (box?.right ?? 0) - (own?.right ?? 0),
+        end: (own?.left ?? 0) - (box?.left ?? 0),
+        sideways: thread.scrollWidth - thread.clientWidth,
+        page: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    expect(fit.start).toBeGreaterThanOrEqual(0);
+    expect(fit.end).toBeGreaterThanOrEqual(0);
+    expect(fit.sideways).toBe(0);
+    expect(fit.page).toBeLessThanOrEqual(0);
+
+    // The name is cut; the icon, size and download sign beside it are not,
+    // and follow each other from right to left.
+    const [name, size] = [
+      link.locator("bdi").first(),
+      link.locator("bdi").last(),
+    ];
+    expect(
+      await name.evaluate((el) => el.scrollWidth - el.clientWidth)
+    ).toBeGreaterThan(0);
+    expect(await size.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+      0
+    );
+    await expectLeftToRight(size, [
+      /^[\d.]+/.exec(await size.innerText())?.[0] ?? "",
+      "KB",
+    ]);
+    const lefts = await link.evaluate((el) =>
+      [...el.children].map((child) => child.getBoundingClientRect().left)
+    );
+    expect(lefts).toHaveLength(4);
+    expect(lefts).toEqual([...lefts].sort((a, b) => b - a));
+
+    const sent = page.locator("[data-sent-file] bdi").first();
+    await expectLeftToRight(sent, ["2026-12", "cases", "v2.xlsx"]);
+
+    // Reached with the keyboard: the tooltip ignores a focus set by a script.
+    await link.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(link).toBeFocused();
+    // Another control's tooltip may still be closing.
+    const tooltip = page
+      .locator("[data-slot=tooltip-content]")
+      .filter({ hasText: long });
+    await expect(tooltip).toBeVisible();
+    const shown = await tooltip.boundingBox();
+    expect(shown?.x).toBeGreaterThanOrEqual(0);
+    expect((shown?.x ?? 0) + (shown?.width ?? 0)).toBeLessThanOrEqual(390);
+  });
 });

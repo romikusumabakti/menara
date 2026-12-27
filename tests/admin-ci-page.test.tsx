@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../messages/en.json";
+import { stubTableLayout } from "./support/table-layout";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -16,7 +17,9 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/use-unsaved-changes", () => ({ useUnsavedChanges: () => {} }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  usePathname: () => "/admin/ci",
+  useSearchParams: () => new URLSearchParams(),
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
@@ -54,6 +57,7 @@ const connection = (
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+let restoreLayout: () => void;
 
 async function renderPage(connections: ReturnType<typeof connection>[]) {
   api.list.mockResolvedValue(connections);
@@ -105,6 +109,7 @@ const button = (label: string) =>
   );
 
 beforeEach(() => {
+  restoreLayout = stubTableLayout({ regionHeight: () => 2000 });
   api.list.mockReset();
   api.update.mockReset();
   api.verify.mockReset();
@@ -113,6 +118,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  restoreLayout();
 });
 
 describe("/admin/ci", () => {

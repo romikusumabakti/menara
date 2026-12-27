@@ -6,6 +6,7 @@ import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/web/api/client";
 import messages from "../messages/en.json";
+import { stubTableLayout } from "./support/table-layout";
 
 const FP_OLD = "AA:BB:CC:DD";
 const FP_NEW = "11:22:33:44";
@@ -66,6 +67,7 @@ const row = (over: Record<string, unknown> = {}) => ({
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+let restoreLayout: () => void;
 
 async function render(rows: ReturnType<typeof row>[]) {
   const queryClient = new QueryClient({
@@ -122,6 +124,7 @@ async function openRowMenu() {
 }
 
 beforeEach(() => {
+  restoreLayout = stubTableLayout({ regionHeight: () => 2000 });
   for (const fn of Object.values(api)) fn.mockReset();
   dialog.confirm.mockReset();
   api.previewConnection.mockResolvedValue({ fingerprint: FP_NEW });
@@ -131,6 +134,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   document.body.innerHTML = "";
+  restoreLayout();
 });
 
 describe("add connection", () => {

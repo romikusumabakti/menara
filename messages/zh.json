@@ -3818,6 +3818,7 @@
     }
   },
   "ci": {
+    "count": "{count, plural, other {# 个连接}}",
     "title": "CI servers",
     "subtitle": "{{APP_NAME}} 用来注册服务的 CI 服务器。",
     "emptyTitle": "No CI servers",
@@ -3924,6 +3925,7 @@
     "localTunnelsDescription": "由服务器上 cloudflared 的 config.yml 配置、通过 SSH 编辑的隧道。仅用于尚未迁移到远程管理的隧道。"
   },
   "serviceCatalog": {
+    "count": "{count, plural, other {# 个服务}}",
     "title": "服务",
     "subtitle": "{{APP_NAME}} 构建并部署的服务，每个服务来自其代码仓库。",
     "emptyTitle": "暂无服务",

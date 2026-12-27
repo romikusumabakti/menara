@@ -24,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { tableWrapperClass } from "@/components/ui/table";
+import { tableToolbarClass, tableWrapperClass } from "@/components/ui/table";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useLoadMore } from "@/hooks/use-load-more";
 import { ACTIVITY_AREAS, type ActivityArea } from "@/lib/activity-areas";
@@ -1553,13 +1553,8 @@ export function ActivityFeed({
   const total = feed.data.pages[0]?.total ?? null;
   const tTable = useTranslations("dataTable");
   const loadFailed = feed.isFetchNextPageError;
-  // The page scroller owns the scroll position, so the sentinel watches it
-  // rather than the viewport. Read after mount: the element isn't there during
-  // render, and an unset root falls back to the viewport until it resolves.
-  const [scroller, setScroller] = React.useState<HTMLElement | null>(null);
-  React.useEffect(() => {
-    setScroller(document.getElementById("main-content"));
-  }, []);
+  // The feed scrolls on its own under the filters, so the sentinel watches it.
+  const [scroller, setScroller] = React.useState<HTMLDivElement | null>(null);
   // A different filter is a different feed: start it from its newest event
   // rather than wherever the previous one was scrolled to.
   const filterKey = [
@@ -1572,8 +1567,8 @@ export function ActivityFeed({
   React.useEffect(() => {
     if (shownFilterKey.current === filterKey) return;
     shownFilterKey.current = filterKey;
-    document.getElementById("main-content")?.scrollTo({ top: 0 });
-  }, [filterKey]);
+    scroller?.scrollTo({ top: 0 });
+  }, [filterKey, scroller]);
   const sentinel = useLoadMore({
     hasNextPage: feed.hasNextPage,
     isFetching: feed.isFetching,
@@ -1584,13 +1579,15 @@ export function ActivityFeed({
   const filtered = Object.values(filters).some(Boolean);
 
   return (
-    <>
-      <ActivityFilterBar filters={filters} onChange={onFiltersChange} />
-      {total !== null ? (
-        <p className="shrink-0 text-sm text-muted-foreground">
-          {t("count", { count: total })}
-        </p>
-      ) : null}
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div data-slot="table-toolbar" className={tableToolbarClass}>
+        <ActivityFilterBar filters={filters} onChange={onFiltersChange} />
+        {total !== null ? (
+          <p className="ms-auto whitespace-nowrap text-sm text-muted-foreground tabular-nums">
+            {t("count", { count: total })}
+          </p>
+        ) : null}
+      </div>
       {events.length === 0 ? (
         <Empty className="shrink-0 border border-dashed">
           <EmptyHeader>
@@ -1603,39 +1600,43 @@ export function ActivityFeed({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul
-          className={cn(tableWrapperClass, "flex shrink-0 flex-col divide-y")}
+        <div
+          ref={setScroller}
+          data-slot="activity-feed"
+          className={cn(tableWrapperClass, "min-h-0 overflow-y-auto")}
         >
-          {events.map((e) => (
-            <li
-              key={e.id}
-              className="flex items-center gap-3 px-3 py-2.5 text-sm"
-            >
-              {e.actorId && e.actorName ? (
-                <UserAvatar
-                  user={{
-                    id: e.actorId,
-                    name: e.actorName,
-                    image: e.actorImage,
-                  }}
-                  size="sm"
-                />
-              ) : (
-                <Activity className="size-4 shrink-0 text-muted-foreground" />
-              )}
-              <span className="flex-1 min-w-0">
-                {messageWithVia(t, tIssues, format, e)}
-              </span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                <RelativeTime date={e.createdAt} />
-              </span>
-            </li>
-          ))}
-        </ul>
+          <ul className="flex flex-col divide-y">
+            {events.map((e) => (
+              <li
+                key={e.id}
+                className="flex items-center gap-3 px-3 py-2.5 text-sm"
+              >
+                {e.actorId && e.actorName ? (
+                  <UserAvatar
+                    user={{
+                      id: e.actorId,
+                      name: e.actorName,
+                      image: e.actorImage,
+                    }}
+                    size="sm"
+                  />
+                ) : (
+                  <Activity className="size-4 shrink-0 text-muted-foreground" />
+                )}
+                <span className="flex-1 min-w-0">
+                  {messageWithVia(t, tIssues, format, e)}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  <RelativeTime date={e.createdAt} />
+                </span>
+              </li>
+            ))}
+          </ul>
+          {feed.hasNextPage && !loadFailed ? (
+            <div ref={sentinel} aria-hidden className="h-px" />
+          ) : null}
+        </div>
       )}
-      {feed.hasNextPage && !loadFailed ? (
-        <div ref={sentinel} aria-hidden className="h-px shrink-0" />
-      ) : null}
       {loadFailed ? (
         <div className="flex shrink-0 items-center justify-center gap-3 px-4 py-3 text-sm text-muted-foreground">
           <span>{t("loadMoreFailed")}</span>
@@ -1651,7 +1652,7 @@ export function ActivityFeed({
       <div role="status" aria-live="polite" className="sr-only">
         {feed.isFetchingNextPage ? tTable("loadingMore") : ""}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -1681,7 +1682,7 @@ function ActivityFilterBar({
     : t("anyDate");
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2">
+    <>
       <PersonPicker
         people={people}
         value={filters.actor ?? null}
@@ -1755,7 +1756,7 @@ function ActivityFilterBar({
           {t("clear")}
         </Button>
       ) : null}
-    </div>
+    </>
   );
 }
 

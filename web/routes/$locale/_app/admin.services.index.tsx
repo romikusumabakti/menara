@@ -8,6 +8,11 @@ import { RelativeTime } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  DataTable,
+  type DataTableColumnDef,
+  DataTableColumnHeader,
+} from "@/components/ui/data-table";
+import {
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -16,15 +21,6 @@ import {
 } from "@/components/ui/empty";
 import { FacetedFilter } from "@/components/ui/faceted-filter";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  tableWrapperClass,
-} from "@/components/ui/table";
 import { Link } from "@/i18n/navigation";
 import {
   listServicesOverviewQuery,
@@ -77,14 +73,20 @@ export const Route = createFileRoute("/$locale/_app/admin/services/")({
   component: ServicesPage,
 });
 
+const NO_REPOS: string[] = [];
+
 function ServicesPage() {
   const t = useTranslations("serviceCatalog");
   const services = useSuspenseQuery(listServicesOverviewQuery()).data;
-  const { repo = [] } = Route.useSearch();
+  const { repo = NO_REPOS } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [query, setQuery] = React.useState("");
   const [registering, setRegistering] = React.useState(false);
-  const visible = filterServices(services, query, repo);
+  const visible = React.useMemo(
+    () => filterServices(services, query, repo),
+    [services, query, repo]
+  );
+  const columns = React.useMemo(() => serviceColumns(t), [t]);
   const repoOptions = [
     ...new Set([...services.map((s) => s.repoFullName), ...repo]),
   ]
@@ -114,60 +116,41 @@ function ServicesPage() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="relative max-w-sm flex-1">
-              <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t("search")}
-                aria-label={t("search")}
-                className="ps-8"
+        <DataTable
+          fillHeight
+          columns={columns}
+          data={visible}
+          getRowId={(service) => service.key}
+          label={t("title")}
+          countLabel={(count) => t("count", { count })}
+          emptyMessage={t("noMatches")}
+          resetKey={JSON.stringify([query, repo])}
+          toolbar={
+            <>
+              <div className="relative w-full max-w-sm">
+                <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t("search")}
+                  aria-label={t("search")}
+                  className="ps-8"
+                />
+              </div>
+              <FacetedFilter
+                title={t("colRepo")}
+                options={repoOptions}
+                selected={repo}
+                onChange={(next) =>
+                  void navigate({
+                    search: next.length > 0 ? { repo: next } : {},
+                    replace: true,
+                  })
+                }
               />
-            </div>
-            <FacetedFilter
-              title={t("colRepo")}
-              options={repoOptions}
-              selected={repo}
-              onChange={(next) =>
-                void navigate({
-                  search: next.length > 0 ? { repo: next } : {},
-                  replace: true,
-                })
-              }
-            />
-          </div>
-          <div className={tableWrapperClass}>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("colService")}</TableHead>
-                  <TableHead>{t("colRepo")}</TableHead>
-                  <TableHead>{t("colCi")}</TableHead>
-                  <TableHead>{t("colLastBuild")}</TableHead>
-                  <TableHead>{t("colUsedBy")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visible.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={5}
-                      className="text-sm text-muted-foreground"
-                    >
-                      {t("noMatches")}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  visible.map((service) => (
-                    <ServiceListRow key={service.key} service={service} />
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
+            </>
+          }
+        />
       )}
       <RegisterServicesDialog
         open={registering}
@@ -177,12 +160,18 @@ function ServicesPage() {
   );
 }
 
-function ServiceListRow({ service }: { service: ServiceOverviewRow }) {
-  const t = useTranslations("serviceCatalog");
-  return (
-    <TableRow>
-      <TableCell>
-        <div className="flex flex-wrap items-center gap-2">
+function serviceColumns(
+  t: ReturnType<typeof useTranslations<"serviceCatalog">>
+): DataTableColumnDef<ServiceOverviewRow>[] {
+  return [
+    {
+      accessorKey: "key",
+      meta: { label: t("colService") },
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("colService")} />
+      ),
+      cell: ({ row: { original: service } }) => (
+        <div className="flex items-center gap-2">
           <Link
             href={`/admin/services/${encodeURIComponent(service.key)}`}
             className="font-mono font-medium hover:underline"
@@ -195,32 +184,51 @@ function ServiceListRow({ service }: { service: ServiceOverviewRow }) {
               : t("modeCustom")}
           </Badge>
         </div>
-      </TableCell>
-      <TableCell className="font-mono text-sm">
-        {service.repoFullName}
-      </TableCell>
-      <TableCell className="text-sm">
-        {service.ciConnectionName ?? "—"}
-      </TableCell>
-      <TableCell className="text-sm">
-        {service.lastBuild ? (
+      ),
+    },
+    {
+      accessorKey: "repoFullName",
+      meta: { label: t("colRepo") },
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t("colRepo")} />
+      ),
+      cell: ({ row }) => (
+        <span className="font-mono text-sm">{row.original.repoFullName}</span>
+      ),
+    },
+    {
+      id: "ci",
+      meta: { label: t("colCi") },
+      header: t("colCi"),
+      cell: ({ row }) => row.original.ciConnectionName ?? "—",
+    },
+    {
+      id: "lastBuild",
+      meta: { label: t("colLastBuild") },
+      header: t("colLastBuild"),
+      cell: ({ row }) => {
+        const build = row.original.lastBuild;
+        return build ? (
           <div className="flex flex-col">
-            <span className="font-mono">{service.lastBuild.tag}</span>
+            <span className="font-mono">{build.tag}</span>
             <span className="text-xs text-muted-foreground">
-              {service.lastBuild.branch} ·{" "}
-              <RelativeTime date={service.lastBuild.receivedAt} />
+              {build.branch} · <RelativeTime date={build.receivedAt} />
             </span>
           </div>
         ) : (
           <span className="text-muted-foreground">{t("noBuild")}</span>
-        )}
-      </TableCell>
-      <TableCell className="text-sm">
-        {t("usedBy", {
-          projects: service.projectCount,
-          environments: service.environmentCount,
-        })}
-      </TableCell>
-    </TableRow>
-  );
+        );
+      },
+    },
+    {
+      id: "usedBy",
+      meta: { label: t("colUsedBy") },
+      header: t("colUsedBy"),
+      cell: ({ row }) =>
+        t("usedBy", {
+          projects: row.original.projectCount,
+          environments: row.original.environmentCount,
+        }),
+    },
+  ];
 }

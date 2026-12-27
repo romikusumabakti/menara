@@ -173,40 +173,40 @@ const retryButton = () =>
   );
 
 describe("activity feed", () => {
-  it("scrolls the page to the top when the filters change, not on first render", async () => {
-    const main = document.createElement("main");
-    main.id = "main-content";
-    document.body.append(main);
-    try {
-      api.pages.set("first", { items: [row("a")], nextCursor: null, total: 1 });
-      await render({ area: "profile" });
-      main.scrollTop = 400;
-      const queryClient = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
+  it("scrolls the feed to the top when the filters change, not on first render", async () => {
+    api.pages.set("first", { items: [row("a")], nextCursor: null, total: 1 });
+    await render({ area: "profile" });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const rerender = async (filters: Record<string, string>) => {
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <IntlProvider locale="en" messages={messages} timeZone="UTC">
+              <ActivityFeed
+                filters={filters}
+                onFiltersChange={onFiltersChange}
+              />
+            </IntlProvider>
+          </QueryClientProvider>
+        );
       });
-      const rerender = async (filters: Record<string, string>) =>
-        act(async () => {
-          root.render(
-            <QueryClientProvider client={queryClient}>
-              <IntlProvider locale="en" messages={messages} timeZone="UTC">
-                <ActivityFeed
-                  filters={filters}
-                  onFiltersChange={onFiltersChange}
-                />
-              </IntlProvider>
-            </QueryClientProvider>
-          );
-        });
-      await rerender({ area: "profile" });
-      expect(main.scrollTop).toBe(400);
-      await rerender({ area: "profile", from: "2026-12-01" });
       await act(async () => {
         await new Promise((r) => setTimeout(r, 0));
       });
-      expect(main.scrollTop).toBe(0);
-    } finally {
-      main.remove();
-    }
+    };
+    const feed = () => {
+      const el = container.querySelector('[data-slot="activity-feed"]');
+      if (!el) throw new Error("no feed");
+      return el;
+    };
+    await rerender({ area: "profile" });
+    feed().scrollTop = 400;
+    await rerender({ area: "profile" });
+    expect(feed().scrollTop).toBe(400);
+    await rerender({ area: "profile", from: "2026-12-01" });
+    expect(feed().scrollTop).toBe(0);
   });
 
   it("loads the next page when the sentinel nears the viewport", async () => {

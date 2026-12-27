@@ -3818,6 +3818,7 @@
     }
   },
   "ci": {
+    "count": "{count, plural, zero {لا اتصالات} one {اتصال واحد} two {اتصالان} few {# اتصالات} many {# اتصالًا} other {# اتصال}}",
     "title": "CI servers",
     "subtitle": "خوادم CI التي يسجّل {{APP_NAME}} الخدمات لديها.",
     "emptyTitle": "No CI servers",
@@ -3924,6 +3925,7 @@
     "localTunnelsDescription": "أنفاق يضبطها ملف config.yml الخاص بـ cloudflared على الخادم وتُحرَّر عبر SSH. فقط للأنفاق التي لم تنتقل بعد إلى الإدارة عن بُعد."
   },
   "serviceCatalog": {
+    "count": "{count, plural, zero {لا خدمات} one {خدمة واحدة} two {خدمتان} few {# خدمات} many {# خدمة} other {# خدمة}}",
     "title": "الخدمات",
     "subtitle": "الخدمات التي يبنيها {{APP_NAME}} وينشرها، كل منها من مستودعه.",
     "emptyTitle": "لا توجد خدمات",

@@ -3818,6 +3818,7 @@
     }
   },
   "ci": {
+    "count": "{count, plural, other {# koneksi}}",
     "title": "Server CI",
     "subtitle": "Server CI tempat {{APP_NAME}} mendaftarkan service.",
     "emptyTitle": "Belum ada server CI",
@@ -3924,6 +3925,7 @@
     "localTunnelsDescription": "Tunnel yang dikonfigurasi lewat config.yml cloudflared di server dan diedit lewat SSH. Hanya untuk tunnel yang belum dipindah ke pengelolaan jarak jauh."
   },
   "serviceCatalog": {
+    "count": "{count, plural, other {# layanan}}",
     "title": "Service",
     "subtitle": "Service yang dibangun dan di-deploy {{APP_NAME}}, masing-masing dari repositorinya.",
     "emptyTitle": "Belum ada service",

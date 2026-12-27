@@ -3818,6 +3818,7 @@
     }
   },
   "ci": {
+    "count": "{count, plural, one {# conexión} other {# conexiones}}",
     "title": "CI servers",
     "subtitle": "Servidores de CI con los que {{APP_NAME}} registra servicios.",
     "emptyTitle": "No CI servers",
@@ -3924,6 +3925,7 @@
     "localTunnelsDescription": "Túneles configurados con un config.yml de cloudflared en el servidor, editados por SSH. Solo para túneles que aún no pasaron a gestión remota."
   },
   "serviceCatalog": {
+    "count": "{count, plural, one {# servicio} other {# servicios}}",
     "title": "Servicios",
     "subtitle": "Los servicios que {{APP_NAME}} compila y despliega, cada uno desde su repositorio.",
     "emptyTitle": "No hay servicios",

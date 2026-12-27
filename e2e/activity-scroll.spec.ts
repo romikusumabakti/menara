@@ -4,9 +4,8 @@ import { AUTH_FILE } from "./support";
 
 test.use({ storageState: AUTH_FILE });
 
-// A long Activity feed must scroll inside the app's scrolling <main>. An
-// `overflow-hidden` flex child of <main> without `shrink-0` collapses to the
-// viewport instead, which jsdom cannot see.
+// A long Activity feed scrolls on its own, under filters that stay in view,
+// and loads the next page at its end. happy-dom has no layout to show it.
 
 // More than one page (50), so a second page loads on scroll.
 const ROWS = 60;
@@ -39,16 +38,18 @@ test.afterAll(async () => {
   }
 });
 
-test("a long activity feed scrolls inside main", async ({ page }) => {
+test("a long activity feed scrolls on its own and loads more", async ({
+  page,
+}) => {
   await page.goto("/en/admin/activity");
   const main = page.locator("#main-content");
-  const feed = main.locator("ul").first();
+  const scroller = main.locator('[data-slot="activity-feed"]');
+  const feed = scroller.locator("ul").first();
   await expect(feed.locator("li").first()).toBeVisible();
 
-  const overflows = await main.evaluate(
-    (el) => el.scrollHeight > el.clientHeight
-  );
-  expect(overflows).toBe(true);
+  const overflows = (el: Element) => el.scrollHeight > el.clientHeight;
+  expect(await scroller.evaluate(overflows)).toBe(true);
+  expect(await main.evaluate(overflows)).toBe(false);
 
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
   await expect(page.getByText(/^\d[\d,]* events$/)).toBeVisible();
@@ -58,7 +59,7 @@ test("a long activity feed scrolls inside main", async ({ page }) => {
   await expect
     .poll(
       async () => {
-        await main.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight));
         return feed.locator("li").count();
       },
       { timeout: 15_000 }

@@ -92,7 +92,7 @@ export function ServersTabs({
       <TabsContent value="servers" className="flex min-h-0 flex-1 flex-col">
         <ServersClient servers={servers} can={can} />
       </TabsContent>
-      <TabsContent value="discovered">
+      <TabsContent value="discovered" className="flex min-h-0 flex-1 flex-col">
         <DiscoveredTab
           connectionId={connectionId}
           onConnectionChange={onConnectionChange}

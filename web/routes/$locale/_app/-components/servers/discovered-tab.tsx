@@ -191,7 +191,7 @@ export function DiscoveredTab({
   const guests = list.data ?? [];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       {suggestions.data && suggestions.data.length > 0 ? (
         <LinkSuggestions suggestions={suggestions.data} />
       ) : null}
@@ -255,15 +255,21 @@ export function DiscoveredTab({
           </EmptyHeader>
         </Empty>
       ) : (
-        <DataTable
-          countLabel={(count) => t("count", { count })}
-          columns={columns}
-          data={guests}
-          filterColumn="name"
-          filterPlaceholder={t("searchPlaceholder")}
-          getRowId={(row) => row.id}
-          urlKey="disc"
-        />
+        // The table keeps at least a few rows; when the window is too short
+        // for that under the suggestions, the page scrolls too.
+        <div className="flex min-h-60 flex-1 flex-col">
+          <DataTable
+            fillHeight
+            countLabel={(count) => t("count", { count })}
+            columns={columns}
+            columnPinning={{ end: ["actions"] }}
+            data={guests}
+            filterColumn="name"
+            filterPlaceholder={t("searchPlaceholder")}
+            getRowId={(row) => row.id}
+            urlKey="disc"
+          />
+        </div>
       )}
       {adopting ? (
         <AdoptDialog
@@ -289,7 +295,7 @@ function LinkSuggestions({
   const t = useTranslations("serversProxmox");
   const { busy, link } = useLinkGuest();
   return (
-    <section className="flex flex-col gap-3 rounded-lg border p-4">
+    <section className="flex max-h-64 shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border p-4">
       <div className="flex flex-col gap-1">
         <h2 className="text-sm font-medium">
           {t("suggestionsCount", { count: suggestions.length })}

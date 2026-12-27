@@ -231,6 +231,32 @@ test("CI connections: only the table scrolls", async ({ page }) => {
   await expectOnlyScrolls(page, TABLE);
 });
 
+/** Empty collections, deleted at the end: a long tree would outlive the test. */
+async function createCollections(page: Page, count: number) {
+  const prefix = `e2e-${Date.now().toString(36)}`;
+  const ids: string[] = [];
+  for (let n = 0; n < count; n++) {
+    const created = await page.request.post(
+      "/api/knowledge/create-collection",
+      { data: { data: { name: `${prefix}-${n}` } } }
+    );
+    expect(created.ok(), await created.text()).toBe(true);
+    const { data } = (await created.json()) as { data: { id: string } };
+    ids.push(data.id);
+  }
+  return {
+    async [Symbol.asyncDispose]() {
+      for (const id of ids) {
+        const deleted = await page.request.post(
+          "/api/knowledge/delete-collection",
+          { data: { id } }
+        );
+        expect(deleted.ok(), await deleted.text()).toBe(true);
+      }
+    },
+  };
+}
+
 test("the Assistant and Knowledge sidebars share one frame", async ({
   page,
 }) => {
@@ -265,12 +291,8 @@ test("the Assistant and Knowledge sidebars share one frame", async ({
       searchWidth: Math.round(search.width),
     };
   };
-  const key = `e2e-${Date.now().toString(36)}`;
   // Knowledge shows its controls once a collection exists.
-  const created = await page.request.post("/api/knowledge/create-collection", {
-    data: { data: { name: key } },
-  });
-  expect(created.ok(), await created.text()).toBe(true);
+  await using _collections = await createCollections(page, 1);
   await page.goto("/en/knowledge");
   await expect(
     page.locator('#main-content aside a[href*="/knowledge/new"]').first()
@@ -279,4 +301,17 @@ test("the Assistant and Knowledge sidebars share one frame", async ({
   await page.goto("/en/assistant");
   await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
   expect(await frame("button")).toEqual(knowledge);
+});
+
+test("Knowledge: a long tree leaves room for the page on a narrow screen", async ({
+  page,
+}) => {
+  await using _collections = await createCollections(page, 12);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/en/knowledge");
+  await expect(
+    page.locator('#main-content aside a[href*="/knowledge/new"]').first()
+  ).toBeVisible();
+  const main = await page.locator("#main-content main").boundingBox();
+  expect(main?.height ?? 0).toBeGreaterThan(300);
 });

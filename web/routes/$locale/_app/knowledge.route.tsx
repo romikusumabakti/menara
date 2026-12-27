@@ -87,7 +87,7 @@ function KnowledgeLayout() {
             </div>
             <div
               data-scroll-shadow
-              className="px-2 pb-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+              className="max-h-40 overflow-y-auto px-2 pb-4 lg:max-h-none lg:min-h-0 lg:flex-1"
             >
               <KnowledgeTree
                 collections={collections}

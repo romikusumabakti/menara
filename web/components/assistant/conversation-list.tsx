@@ -232,7 +232,7 @@ export function ConversationList({
           aria-current={c.id === selectedId ? "true" : undefined}
           title={c.title || t("untitled")}
           className={cn(
-            "flex h-8 w-full items-center rounded-lg ps-2.5 pe-2.5 group-hover:pe-9 group-focus-within:pe-9 group-has-data-popup-open:pe-9 pointer-coarse:pe-9 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+            "flex h-8 w-full items-center rounded-lg px-2 group-hover:pe-9 group-focus-within:pe-9 group-has-data-popup-open:pe-9 pointer-coarse:pe-9 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
             c.id === selectedId && "bg-muted font-medium"
           )}
         >
@@ -288,13 +288,9 @@ export function ConversationList({
   );
 
   return (
-    <nav aria-label={t("chats")} className="flex min-h-0 flex-col gap-2">
-      <Button
-        variant="outline"
-        onClick={onNew}
-        className="shrink-0 justify-start"
-      >
-        <Plus data-icon="inline-start" />
+    <nav aria-label={t("chats")} className="flex min-h-0 flex-col gap-3">
+      <Button variant="outline" size="sm" onClick={onNew} className="shrink-0">
+        <Plus className="size-4" />
         {t("newChat")}
       </Button>
       <InputGroup className="shrink-0">
@@ -325,7 +321,7 @@ export function ConversationList({
           {sections.map((section) => (
             <section key={section.key} className="flex flex-col gap-0.5">
               {section.heading && (
-                <h2 className="px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                <h2 className="px-2 py-1 text-xs font-medium text-muted-foreground">
                   {section.heading}
                 </h2>
               )}

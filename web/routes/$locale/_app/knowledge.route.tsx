@@ -9,9 +9,13 @@ import {
 } from "@/components/knowledge-search";
 import { KnowledgeTree } from "@/components/knowledge-tree";
 import { Button } from "@/components/ui/button";
-import { WorkspaceLayout } from "@/components/workspace-layout";
+import {
+  WORKSPACE_SIDEBAR_PADDING,
+  WorkspaceLayout,
+} from "@/components/workspace-layout";
 import { Link, usePathname } from "@/i18n/navigation";
 import { canOrg } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
 import { listCollectionsQuery, listTreeNodesQuery } from "@/web/api/knowledge";
 import { useMe } from "@/web/api/session";
 import { requireOrgRole } from "@/web/project-guard";
@@ -48,7 +52,12 @@ function KnowledgeLayout() {
       <WorkspaceLayout
         sidebar={
           <>
-            <div className="flex flex-col gap-3 px-3 py-4 lg:shrink-0">
+            <div
+              className={cn(
+                "flex flex-col gap-3 lg:shrink-0",
+                WORKSPACE_SIDEBAR_PADDING
+              )}
+            >
               {collections.length > 0 && canWrite && (
                 <Button
                   nativeButton={false}

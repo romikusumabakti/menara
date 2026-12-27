@@ -23,7 +23,10 @@ import {
 } from "@/components/ui/empty";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { WorkspaceLayout } from "@/components/workspace-layout";
+import {
+  WORKSPACE_SIDEBAR_PADDING,
+  WorkspaceLayout,
+} from "@/components/workspace-layout";
 import { useModKey } from "@/hooks/use-is-mac";
 import { Link } from "@/i18n/navigation";
 import type { AttachmentRef } from "@/lib/assistant/attachment-refs";
@@ -469,7 +472,12 @@ export function AssistantWorkspace({
   return (
     <WorkspaceLayout
       sidebar={
-        <div className="flex max-h-40 min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:max-h-none">
+        <div
+          className={cn(
+            "flex max-h-40 min-h-0 flex-1 flex-col overflow-y-auto lg:max-h-none",
+            WORKSPACE_SIDEBAR_PADDING
+          )}
+        >
           <ConversationList
             selectedId={selectedId}
             onSelect={select}

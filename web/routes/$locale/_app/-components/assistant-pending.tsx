@@ -1,5 +1,9 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import { WorkspaceLayout } from "@/components/workspace-layout";
+import {
+  WORKSPACE_SIDEBAR_PADDING,
+  WorkspaceLayout,
+} from "@/components/workspace-layout";
+import { cn } from "@/lib/utils";
 
 // Built on the same WorkspaceLayout as the page itself, so the shell does not
 // jump when the data arrives: conversation list beside the thread and composer.
@@ -7,7 +11,12 @@ export function AssistantPending() {
   return (
     <WorkspaceLayout
       sidebar={
-        <div className="flex max-h-40 min-h-0 flex-1 flex-col gap-2 overflow-hidden p-4 lg:max-h-none">
+        <div
+          className={cn(
+            "flex max-h-40 min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:max-h-none",
+            WORKSPACE_SIDEBAR_PADDING
+          )}
+        >
           <Skeleton data-slot="sidebar-skeleton-row" className="h-8 w-full" />
           {Array.from({ length: 5 }, (_, i) => (
             <Skeleton

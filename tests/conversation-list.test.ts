@@ -6,7 +6,7 @@ const source = readFileSync(
   "utf8"
 );
 
-// The conversation row button's class string (the one that holds ps-2.5).
+// The conversation row button's class string (its first classes are flex h-8 w-full).
 function rowButtonClasses(): string[] {
   const classes = source.match(/"(flex h-8 w-full[^"]*)"/)?.[1];
   if (!classes) throw new Error("conversation row button class not found");
@@ -19,7 +19,7 @@ describe("assistant conversation list row", () => {
 
     // A bare pe-9 would reserve the ⋯ trigger's space on every row.
     expect(classes).not.toContain("pe-9");
-    expect(classes).toContain("pe-2.5");
+    expect(classes).toContain("px-2");
 
     const reserved = classes.filter((cls) => cls.endsWith("pe-9"));
     const variants = reserved.map((cls) => cls.slice(0, -"pe-9".length));

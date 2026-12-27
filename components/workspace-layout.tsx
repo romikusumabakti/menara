@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
+/**
+ * The sidebar's inset, one for every workspace page (and its skeleton), so
+ * its buttons and search field sit in the same place on each.
+ */
+export const WORKSPACE_SIDEBAR_PADDING = "px-3 py-4";
+
 // Shared shell for the workspace pages (Knowledge, Assistant): a left sidebar,
 // the main column and an optional right aside, filling the viewport below the
 // app header and canceling the page padding.

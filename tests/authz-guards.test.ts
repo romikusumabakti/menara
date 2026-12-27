@@ -91,6 +91,11 @@ const SCOPE_CORES: Record<
         /requireProjectPermissionIn\(\s*scope,\s*\{ environmentId \},\s*\{ project: \["read"\] \}/,
       wrapper: "getEnvironmentRunning",
     },
+    getProjectRunningFor: {
+      check:
+        /requireProjectPermissionIn\(\s*scope,\s*\{ projectId \},\s*\{ project: \["read"\] \}/,
+      wrapper: "getProjectRunning",
+    },
   },
   "server/services/services.ts": {
     getAllServiceStatusesFor: {

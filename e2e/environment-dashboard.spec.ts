@@ -233,3 +233,29 @@ for (const [label, name] of [
     });
   });
 }
+
+test("the project's Environments page shows the version each one runs", async ({
+  page,
+}) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/en/${KEY}`);
+    const row = page.locator("#main-content li").filter({ hasText: "Staging" });
+    const running = row.locator('[data-slot="running"]');
+    await expect(running).toHaveText(TAG);
+    await expect(running.getByRole("img", { name: "Live" })).toBeVisible();
+    // One line on wide screens, and never wider than its row.
+    const box = await row.boundingBox();
+    const cell = await running.boundingBox();
+    if (!box || !cell) throw new Error("no row");
+    expect(cell.x + cell.width).toBeLessThanOrEqual(box.x + box.width);
+    if (width === 1280) expect(box.height).toBeLessThan(50);
+  }
+  // The tooltip lists each service with its version and status.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const running = page.locator('[data-slot="running"]');
+  await running.hover();
+  await expect(page.getByText(`${COMPONENT} · ${TAG} · Live`)).toBeVisible();
+  await running.click();
+  await expect(page).toHaveURL(new RegExp(`/en/${KEY}/${envSlug}$`));
+});

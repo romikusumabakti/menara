@@ -177,16 +177,26 @@ export async function getEnvironmentRunning(environmentId: string) {
 }
 
 const RUNNING_POLL_MS = 5000;
+const runningPollMs = (items: EnvironmentRunningItem[] | undefined) =>
+  items?.some((i) => i.status.kind === "deploying") ? RUNNING_POLL_MS : false;
 
 export const getEnvironmentRunningQuery = (environmentId: string) =>
   queryOptions({
     queryKey: ["environments", "getEnvironmentRunning", environmentId],
     queryFn: () => getEnvironmentRunning(environmentId),
     // Follows a deploy to its end (the interval of the deploys tab).
+    refetchInterval: (query) => runningPollMs(query.state.data?.items),
+  });
+
+/** What every environment of a project runs, by environment id. */
+export const getProjectRunningQuery = (projectId: string) =>
+  queryOptions({
+    // Under getEnvironmentRunning, so what invalidates one refreshes both.
+    queryKey: ["environments", "getEnvironmentRunning", "project", projectId],
+    queryFn: () =>
+      parseResponse(routes["project-running"].$get({ query: { projectId } })),
     refetchInterval: (query) =>
-      query.state.data?.items.some((i) => i.status.kind === "deploying")
-        ? RUNNING_POLL_MS
-        : false,
+      runningPollMs(Object.values(query.state.data ?? {}).flat()),
   });
 
 export type EnvironmentRunningItem = Awaited<

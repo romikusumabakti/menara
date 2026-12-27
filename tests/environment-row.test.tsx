@@ -63,7 +63,8 @@ let container: HTMLDivElement | null = null;
 function render(
   activity: unknown,
   favorites: ReturnType<typeof favorite>[] = [],
-  over: Record<string, unknown> = {}
+  over: Record<string, unknown> = {},
+  running?: unknown
 ) {
   container = document.createElement("div");
   document.body.append(container);
@@ -76,6 +77,7 @@ function render(
             env={{ ...env, ...over } as never}
             projectKey="ACME"
             activity={activity as never}
+            running={running as never}
           />
         </WithFavorites>
       </IntlProvider>
@@ -230,5 +232,32 @@ describe("EnvironmentRow status dot", () => {
     expect(
       byOther.querySelector("[aria-label^='Stopped on purpose']")
     ).not.toBeNull();
+  });
+});
+
+describe("EnvironmentRow running version", () => {
+  const db = { dbType: "postgres", dbName: "app" };
+  const items = [
+    { componentKey: "web", status: { kind: "live", liveTag: "v7" } },
+  ];
+  const cell = (c: HTMLElement) => c.querySelector('[data-slot="running"]');
+
+  it("shows its own environment's version and keeps the DB type in reach", () => {
+    const c = render(null, [], db, { isPending: false, data: { e1: items } });
+    expect(cell(c)?.textContent).toBe("v7");
+    expect(cell(c)?.getAttribute("href")).toBe("/ACME/dev");
+    expect(c.querySelector("code")?.title).toBe("PostgreSQL · app");
+  });
+
+  it("keeps the row when the read failed or holds nothing for it", () => {
+    const c = render(null, [], db, { isPending: false });
+    expect(cell(c)).toBeNull();
+    expect(c.querySelector("code")?.textContent).toBe("app");
+  });
+
+  it("shows no version where the list does not ask for it", () => {
+    const c = render(null, [], db);
+    expect(cell(c)).toBeNull();
+    expect(c.querySelector("code")?.title).toBe("app");
   });
 });

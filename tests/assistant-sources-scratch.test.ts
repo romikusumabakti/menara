@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/lib/db/schema";
 
 // resolveEnvironmentSources and resolveProjectSources against a real Postgres: the local
@@ -114,9 +114,12 @@ describe.skipIf(!enabled)(
           .values({ name: "Other", key: "other" })
           .returning()
       );
-      await d
-        .insert(schema.environments)
-        .values({ projectId: other.id, name: "Other dev", slug: "dev" });
+      const otherEnv = one(
+        await d
+          .insert(schema.environments)
+          .values({ projectId: other.id, name: "Other dev", slug: "dev" })
+          .returning()
+      );
       expect(await loadProjectEnvironments(project.id)).toEqual([
         { id: env.id, slug: "dev", name: "Dev" },
       ]);
@@ -278,6 +281,51 @@ describe.skipIf(!enabled)(
         kind: "never",
         liveTag: null,
       });
+
+      // Several environments at once: grouped, in as many queries as one.
+      const otherTarget = one(
+        await d
+          .insert(schema.deployTargets)
+          .values({
+            environmentId: otherEnv.id,
+            componentKey: "comp-a",
+            serverId: server.id,
+            sourceBranch: "main",
+            deployDir: "/srv/other",
+            services: ["app"],
+          })
+          .returning()
+      );
+      await d.insert(schema.deployments).values({
+        targetId: otherTarget.id,
+        environmentId: otherEnv.id,
+        tag: "v1",
+        trigger: "manual",
+        status: "success",
+        buildId: bOld.id,
+        createdAt: new Date("2026-11-05T10:00:00Z"),
+        finishedAt: new Date("2026-11-05T10:00:00Z"),
+      });
+      const { resolveRunningTargetsByEnvironment } = await import(
+        "@/lib/running-sources"
+      );
+      const { pgClient } = await import("@/lib/db");
+      const sent = vi.spyOn(pgClient(), "unsafe");
+      const queries = async (ids: string[]) => {
+        sent.mockClear();
+        const result = await resolveRunningTargetsByEnvironment(ids);
+        return { result, count: sent.mock.calls.length };
+      };
+      const single = await queries([env.id]);
+      const both = await queries([env.id, otherEnv.id]);
+      sent.mockRestore();
+      expect(single.count).toBeGreaterThan(0);
+      expect(both.count).toBe(single.count);
+      expect(both.result[env.id]).toEqual(await resolveRunningTargets(env.id));
+      expect(both.result[otherEnv.id]).toMatchObject([
+        { componentKey: "comp-a", tag: "v1", status: { kind: "live" } },
+      ]);
+      expect(both.result[otherEnv.id]).toHaveLength(1);
     });
 
     it("resolves the project branches of every project service, with each one's connection", async () => {

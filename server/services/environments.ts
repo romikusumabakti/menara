@@ -86,6 +86,7 @@ import { RESERVED_ENV_SLUGS } from "@/lib/reserved-paths";
 import {
   type RunningTarget,
   resolveRunningTargets,
+  resolveRunningTargetsByEnvironment,
 } from "@/lib/running-sources";
 import { encryptNullable } from "@/lib/secrets";
 import { findService, hasService, type ServiceRole } from "@/lib/services";
@@ -519,10 +520,39 @@ export async function getEnvironmentRunningFor(
     { environmentId },
     { project: ["read"] }
   );
-  const sources = await resolveRunningTargets(environmentId);
-  return {
-    items: sources.map(({ ciConnectionId: _ci, ...item }) => item),
-  };
+  return { items: runningItems(await resolveRunningTargets(environmentId)) };
+}
+
+const runningItems = (targets: RunningTarget[]): EnvironmentRunningItem[] =>
+  targets.map(({ ciConnectionId: _ci, ...item }) => item);
+
+/**
+ * getEnvironmentRunning of every environment of the project, by environment
+ * id (the project's Environments page). An environment without a deploy
+ * target has no entry.
+ */
+export async function getProjectRunning(
+  projectId: string
+): Promise<Record<string, EnvironmentRunningItem[]>> {
+  return getProjectRunningFor(await accessScopeFromSession(), projectId);
+}
+
+/** getProjectRunning for an explicit scope. */
+export async function getProjectRunningFor(
+  scope: AccessScope,
+  projectId: string
+): Promise<Record<string, EnvironmentRunningItem[]>> {
+  await requireProjectPermissionIn(scope, { projectId }, { project: ["read"] });
+  const rows = await db
+    .select({ id: environments.id })
+    .from(environments)
+    .where(eq(environments.projectId, projectId));
+  const byEnvironment = await resolveRunningTargetsByEnvironment(
+    rows.map((r) => r.id)
+  );
+  return Object.fromEntries(
+    Object.entries(byEnvironment).map(([id, t]) => [id, runningItems(t)])
+  );
 }
 
 /**

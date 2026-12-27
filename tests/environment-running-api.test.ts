@@ -57,12 +57,13 @@ vi.mock("@/lib/db", async () => {
         );
       }
       if (table === schema.environments) {
-        return answer(() => [{ projectId: P1 }]);
+        return answer(() => [{ id: ENV1, projectId: P1 }]);
       }
       if (table === schema.deployTargets) {
         return answer(() => [
           {
             id: T_API,
+            environmentId: ENV1,
             componentKey: "api",
             sourceBranch: "main",
             serverId: SRV,
@@ -75,6 +76,7 @@ vi.mock("@/lib/db", async () => {
           },
           {
             id: T_WEB,
+            environmentId: ENV1,
             componentKey: "web",
             sourceBranch: "develop",
             serverId: SRV,
@@ -140,6 +142,9 @@ function as(role: string, ...memberProjectIds: string[]) {
 }
 
 const running = () => app.request(`/api/environments/${ENV1}/running`);
+
+const projectRunning = (projectId: string) =>
+  app.request(`/api/environments/project-running?projectId=${projectId}`);
 
 const EXPECTED = [
   {
@@ -207,5 +212,20 @@ describe("GET /api/environments/:id/running", () => {
     as("admin");
     const res = await app.request("/api/environments/not-a-uuid/running");
     expect(res.status).toBe(400);
+  });
+});
+
+describe("GET /api/environments/project-running", () => {
+  it("gives a project member the same items by environment id", async () => {
+    as("engineer", P1);
+    const res = await projectRunning(P1);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ [ENV1]: EXPECTED });
+  });
+
+  it("refuses a non-member engineer (404) and a malformed id (400)", async () => {
+    as("engineer", P2);
+    expect((await projectRunning(P1)).status).toBe(404);
+    expect((await projectRunning("not-a-uuid")).status).toBe(400);
   });
 });

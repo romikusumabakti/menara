@@ -1,8 +1,11 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { ENV_ROW_GRID, EnvironmentRowList } from "@/components/environment-row";
+import {
+  ENV_ROW_RUNNING_GRID,
+  EnvironmentRowList,
+} from "@/components/environment-row";
 import { PageHeader } from "@/components/page-header";
 import { PageHeaderSkeleton } from "@/components/skeletons/page-header-skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +20,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link, redirect } from "@/i18n/navigation";
 import { canProject, SETUP_PERMISSIONS } from "@/lib/permissions";
+import { getProjectRunningQuery } from "@/web/api/environments";
 import {
   getMyProjectAccessQuery,
   getProjectByKeyWithEnvironmentsQuery,
@@ -71,6 +75,8 @@ export const Route = createFileRoute("/$locale/_app/$projectKey/")({
     ]);
     if (!project) throw notFound();
     await requireProjectRole(queryClient, project.id);
+    // The rows fill the running versions in; the page does not wait for them.
+    void queryClient.prefetchQuery(getProjectRunningQuery(project.id));
   },
   pendingComponent: ProjectPending,
   component: ProjectOverviewPage,
@@ -87,6 +93,10 @@ function ProjectOverviewPage() {
   ).data;
   const roles = useSuspenseQuery(getMyProjectAccessQuery()).data.roles;
   const groups = useSuspenseQuery(listGroupsQuery()).data;
+  const running = useQuery({
+    ...getProjectRunningQuery(project?.id ?? ""),
+    enabled: Boolean(project),
+  });
   if (!project) throw notFound();
   const group = groups.find((g) => g.id === project.groupId);
   const role = roles[project.id] ?? null;
@@ -134,6 +144,7 @@ function ProjectOverviewPage() {
                 environments={project.environments}
                 projectKey={project.key}
                 lastActivity={lastActivity}
+                running={running}
               />
             </CardContent>
           </Card>
@@ -156,7 +167,7 @@ function ProjectPending() {
               {Array.from({ length: 6 }, (_, i) => (
                 <li
                   key={`env-${i}`}
-                  className={`flex items-center gap-3 px-4 py-2.5 ${ENV_ROW_GRID}`}
+                  className={`flex items-center gap-3 px-4 py-2.5 ${ENV_ROW_RUNNING_GRID}`}
                 >
                   <Skeleton className="size-3.5 shrink-0 rounded-full" />
                   <div className="flex flex-col gap-0.5 min-w-0 flex-1 xl:contents">

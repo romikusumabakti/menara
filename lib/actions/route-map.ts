@@ -308,6 +308,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
     "environments.listFavorites",
   "POST /api/environments/set-environment-favorite": "environments.favorite",
   "GET /api/environments/:id/running": "environmentStatus.get",
+  "GET /api/environments/project-running": "environmentStatus.get",
   "GET /api/services/get-all-service-statuses": "environmentStatus.get",
   "POST /api/environments/create-environment": "environments.create",
   "POST /api/environments/update-environment": "environments.update",

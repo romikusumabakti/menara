@@ -24,6 +24,7 @@ import {
   getEnvironmentById,
   getEnvironmentRunning,
   getEnvironmentsLastOpened,
+  getProjectRunning,
   listEnvironments,
   listFavoriteEnvironments,
   recordEnvironmentAccess,
@@ -127,6 +128,12 @@ export const environmentsRouter = sessionRouter()
   /** What each deploy target runs: tag, commit, when (dashboard card). */
   .get("/:id/running", envParam, async (c) =>
     c.json(await getEnvironmentRunning(c.req.valid("param").id))
+  )
+  /** The same for every environment of a project, by environment id. */
+  .get(
+    "/project-running",
+    query(z.object({ projectId: uuidSchema })),
+    async (c) => c.json(await getProjectRunning(c.req.valid("query").projectId))
   )
   /**
    * The Assistant's read-only database login (admin/infra): provisions or

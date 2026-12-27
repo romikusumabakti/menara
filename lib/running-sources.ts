@@ -116,8 +116,9 @@ export function runningStatusOf(rows: StatusRow[]): TargetStatus {
 export async function resolveRunningSources(
   environmentId: string
 ): Promise<RunningSource[]> {
-  return (await loadRunning(environmentId)).map(
+  return (await loadRunning([environmentId])).map(
     ({
+      environmentId: _e,
       targetId: _t,
       serverId: _s,
       serverName: _n,
@@ -133,8 +134,21 @@ export async function resolveRunningSources(
 export async function resolveRunningTargets(
   environmentId: string
 ): Promise<RunningTarget[]> {
-  const base = await loadRunning(environmentId);
-  if (base.length === 0) return [];
+  const byEnvironment = await resolveRunningTargetsByEnvironment([
+    environmentId,
+  ]);
+  return byEnvironment[environmentId] ?? [];
+}
+
+/**
+ * resolveRunningTargets of several environments, in as many queries as for
+ * one. An environment without a deploy target has no entry.
+ */
+export async function resolveRunningTargetsByEnvironment(
+  environmentIds: string[]
+): Promise<Record<string, RunningTarget[]>> {
+  const base = await loadRunning(environmentIds);
+  if (base.length === 0) return {};
   // One query for all targets: the newest RECENT_LIMIT deployments of each.
   const ranked = db
     .select({
@@ -162,13 +176,19 @@ export async function resolveRunningTargets(
     .select()
     .from(ranked)
     .where(lte(ranked.rank, RECENT_LIMIT));
-  return base.map(({ targetId, ...item }) => ({
-    ...item,
-    status: runningStatusOf(recent.filter((d) => d.targetId === targetId)),
-  }));
+  const byEnvironment: Record<string, RunningTarget[]> = {};
+  for (const { targetId, environmentId, ...item } of base) {
+    byEnvironment[environmentId] ??= [];
+    byEnvironment[environmentId].push({
+      ...item,
+      status: runningStatusOf(recent.filter((d) => d.targetId === targetId)),
+    });
+  }
+  return byEnvironment;
 }
 
 type LoadedTarget = RunningSource & {
+  environmentId: string;
   targetId: string;
   serverId: string;
   serverName: string;
@@ -177,10 +197,11 @@ type LoadedTarget = RunningSource & {
   autoDeploy: boolean;
 };
 
-async function loadRunning(environmentId: string): Promise<LoadedTarget[]> {
+async function loadRunning(environmentIds: string[]): Promise<LoadedTarget[]> {
   const targets = await db
     .select({
       id: deployTargets.id,
+      environmentId: deployTargets.environmentId,
       serverId: deployTargets.serverId,
       serverName: servers.name,
       kind: deployTargets.kind,
@@ -197,7 +218,7 @@ async function loadRunning(environmentId: string): Promise<LoadedTarget[]> {
       eq(appComponents.componentKey, deployTargets.componentKey)
     )
     .innerJoin(servers, eq(servers.id, deployTargets.serverId))
-    .where(eq(deployTargets.environmentId, environmentId))
+    .where(inArray(deployTargets.environmentId, environmentIds))
     .orderBy(deployTargets.componentKey, deployTargets.id);
   if (targets.length === 0) return [];
 
@@ -259,6 +280,7 @@ async function loadRunning(environmentId: string): Promise<LoadedTarget[]> {
       buildRows.filter((b) => b.componentKey === t.componentKey)
     );
     return {
+      environmentId: t.environmentId,
       targetId: t.id,
       serverId: t.serverId,
       serverName: t.serverName,

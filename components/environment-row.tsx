@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useFormatter, useTranslations } from "use-intl";
 import { EnvironmentFavoriteButton } from "@/components/environment-favorite-button";
+import { EnvironmentRunning } from "@/components/environment-running";
 import {
   EnvironmentHostLink,
   urlHost,
@@ -17,7 +18,14 @@ import { DATE_TIME } from "@/lib/format-date";
 import { latestStop } from "@/lib/health/status";
 import { compareEnvironments } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
+import type { EnvironmentRunningItem } from "@/web/api/environments";
 import type { EnvironmentActivity } from "@/web/api/runs";
+
+/** getProjectRunningQuery's result: what each environment runs, by its id. */
+type RunningResult = {
+  isPending: boolean;
+  data?: Record<string, EnvironmentRunningItem[]>;
+};
 
 /** One project's environments as aligned rows, in kind order unless `presorted`. */
 export function EnvironmentRowList({
@@ -25,12 +33,15 @@ export function EnvironmentRowList({
   projectKey,
   lastActivity,
   presorted = false,
+  running,
 }: {
   environments: readonly EnvironmentSummaryWithOwner[];
   projectKey: string;
   lastActivity: Record<string, EnvironmentActivity | null>;
   /** Render in the given order instead of kind order. */
   presorted?: boolean;
+  /** With it, each row shows the version its environment runs. */
+  running?: RunningResult;
 }) {
   return (
     <ul className="flex flex-col divide-y">
@@ -43,6 +54,7 @@ export function EnvironmentRowList({
             env={env}
             projectKey={projectKey}
             activity={lastActivity[env.id] ?? null}
+            running={running}
           />
         </li>
       ))}
@@ -57,14 +69,20 @@ export function EnvironmentRowList({
 export const ENV_ROW_GRID =
   "xl:grid xl:grid-cols-[0.875rem_minmax(0,1fr)_5.5rem_10rem_10rem_9rem]";
 
+/** The grid with the running version in place of the DB type. */
+export const ENV_ROW_RUNNING_GRID =
+  "xl:grid xl:grid-cols-[0.875rem_minmax(0,1fr)_7.5rem_10rem_10rem_9rem]";
+
 export function EnvironmentRow({
   env,
   projectKey,
   activity,
+  running,
 }: {
   env: EnvironmentSummaryWithOwner;
   projectKey: string;
   activity: EnvironmentActivity | null;
+  running?: RunningResult;
 }) {
   const t = useTranslations("home");
   const tDash = useTranslations("dashboard");
@@ -89,9 +107,10 @@ export function EnvironmentRow({
   // a grid: the two wrappers become `contents` so the name line, DB type, DB
   // name, owner and activity are direct cells of fixed tracks, aligned across
   // every row (a missing value renders an empty cell to keep the columns).
+  const dbType = env.dbType ? tDash(`dbTypes.${env.dbType}`) : null;
   return (
     <div
-      className={`group relative flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors ${ENV_ROW_GRID}`}
+      className={`group relative flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors ${running ? ENV_ROW_RUNNING_GRID : ENV_ROW_GRID}`}
     >
       <EnvironmentStatusDot
         health={env.health ?? null}
@@ -120,15 +139,29 @@ export function EnvironmentRow({
           ) : null}
         </span>
         <span className="flex items-center gap-2 text-xs text-muted-foreground min-w-0 xl:contents">
-          {env.dbType ? (
-            <span className="shrink-0 xl:truncate">
-              {tDash(`dbTypes.${env.dbType}`)}
+          {running && (
+            <EnvironmentRunning
+              items={running.isPending ? "loading" : running.data?.[env.id]}
+              href={`/${projectKey}/${env.slug}`}
+            />
+          )}
+          {dbType ? (
+            // Beside a running version it moves into the DB name's title.
+            <span
+              className={cn("shrink-0 xl:truncate", running && "xl:hidden")}
+            >
+              {dbType}
             </span>
           ) : (
-            <span className="hidden xl:block" />
+            !running && <span className="hidden xl:block" />
           )}
           {env.dbName ? (
-            <code title={env.dbName} className="font-mono truncate">
+            <code
+              title={
+                running && dbType ? `${dbType} · ${env.dbName}` : env.dbName
+              }
+              className="font-mono truncate"
+            >
               {env.dbName}
             </code>
           ) : (

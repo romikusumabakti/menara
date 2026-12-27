@@ -1,6 +1,10 @@
-import { LayoutGrid, List, ListFilter, Search, X } from "lucide-react";
+import { ListFilter, Search, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
+import {
+  type IssueView,
+  IssueViewToggle,
+} from "@/components/issue-view-toggle";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -31,6 +35,10 @@ export type FilterOption = { id: string; name: string; color?: string };
  */
 export type FilterPatch = Record<string, string | null>;
 
+const viewPatch = (view: IssueView): FilterPatch => ({
+  view: view === "board" ? "board" : null,
+});
+
 const SEARCH_DEBOUNCE_MS = 300;
 
 const STATUS_VALUES = ["open", "in_progress", "resolved", "closed"] as const;
@@ -52,13 +60,17 @@ const PRIORITY_VALUES = ["urgent", "high", "medium", "low"] as const;
 export function IssuesFilterBar({
   filters,
   onChange,
+  onPreload,
   projects,
   labels,
   users,
   leading,
 }: {
   filters: Record<string, string>;
-  onChange: (patch: FilterPatch) => void;
+  /** Resolves once the page shows the patched query. */
+  onChange: (patch: FilterPatch) => Promise<void>;
+  /** Loads the patched query ahead of a likely change. */
+  onPreload: (patch: FilterPatch) => void;
   projects: FilterOption[];
   labels: FilterOption[];
   /** Resolves the `assignee` chip's name (e.g. from a profile's "View all"). */
@@ -271,39 +283,11 @@ export function IssuesFilterBar({
         </Button>
       ))}
 
-      {/* A radiogroup, not two toggle buttons: the two views are mutually
-          exclusive, so screen readers should announce "1 of 2 selected"
-          instead of two unrelated pressed states. */}
-      <div
-        role="radiogroup"
-        aria-label={t("viewTable")}
-        className="flex h-8 items-center rounded-md border p-0.5"
-      >
-        <Button
-          type="button"
-          role="radio"
-          aria-checked={!isBoard}
-          variant={isBoard ? "ghost" : "secondary"}
-          size="sm"
-          className="h-7 px-2"
-          onClick={() => onChange({ view: null })}
-          aria-label={t("viewTable")}
-        >
-          <List className="size-4" />
-        </Button>
-        <Button
-          type="button"
-          role="radio"
-          aria-checked={isBoard}
-          variant={isBoard ? "secondary" : "ghost"}
-          size="sm"
-          className="h-7 px-2"
-          onClick={() => onChange({ view: "board" })}
-          aria-label={t("viewBoard")}
-        >
-          <LayoutGrid className="size-4" />
-        </Button>
-      </div>
+      <IssueViewToggle
+        view={isBoard ? "board" : "table"}
+        onChange={(view) => onChange(viewPatch(view))}
+        onPreload={(view) => onPreload(viewPatch(view))}
+      />
     </>
   );
 }

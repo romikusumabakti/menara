@@ -33,7 +33,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
 test("drags a card to another column and keeps it there after reload", async ({
   page,
 }) => {
-  const openBoard = () => page.getByRole("button", { name: "Board" }).click();
+  const openBoard = () => page.getByRole("radio", { name: "Board" }).click();
   await page.goto(`/en/${KEY}/issues`);
   await openBoard();
   const column = (status: string) =>
@@ -118,23 +118,25 @@ test.describe("long board", () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto(`/en/${LONG_KEY}/issues`);
-    await page.getByRole("button", { name: "Board" }).click();
+    await page.getByRole("radio", { name: "Board" }).click();
     await expect(
       column(page, "open").locator("[data-board-card]").first()
     ).toBeVisible();
   });
 
-  test("each column loads its first 50 cards and counts from the server", async ({
+  test("each column renders only the cards in view and counts from the server", async ({
     page,
   }) => {
-    await expect(column(page, "open").locator("[data-board-card]")).toHaveCount(
-      50
-    );
-    await expect(header(page, "open")).toContainText(String(OPEN_COUNT));
-    await expect(
-      column(page, "in_progress").locator("[data-board-card]")
-    ).toHaveCount(50);
-    await expect(header(page, "in_progress")).toContainText(String(WIP_COUNT));
+    for (const [status, total] of [
+      ["open", OPEN_COUNT],
+      ["in_progress", WIP_COUNT],
+    ] as const) {
+      // A page holds 50 cards; mounting them all made the view switch slow.
+      expect(
+        await column(page, status).locator("[data-board-card]").count()
+      ).toBeLessThan(30);
+      await expect(header(page, status)).toContainText(String(total));
+    }
   });
 
   test("scrolling a column to its end loads the rest", async ({ page }) => {
@@ -155,7 +157,7 @@ test.describe("long board", () => {
       )
       .toBe(1);
     await expect(oldest).toBeVisible();
-    // Past 100 loaded cards only the ones in view are rendered.
+    // Only the cards in view are rendered.
     expect(await open.locator("[data-board-card]").count()).toBeLessThan(
       OPEN_COUNT
     );
@@ -325,7 +327,7 @@ test.describe("long board", () => {
 
 test("the Move to menu works by keyboard", async ({ page }) => {
   await page.goto(`/en/${KEY}/issues`);
-  await page.getByRole("button", { name: "Board" }).click();
+  await page.getByRole("radio", { name: "Board" }).click();
   const card = page.locator("[data-board-card]", { hasText: TITLE });
   await expect(card).toBeVisible();
   // The first test left it in In progress: the menu offers Open, Resolved,

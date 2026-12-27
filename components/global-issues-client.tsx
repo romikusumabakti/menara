@@ -51,6 +51,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { tableToolbarClass } from "@/components/ui/table";
 import {
   Link,
   usePathname,
@@ -148,7 +149,7 @@ export function GlobalIssuesBoard({
   const { filterBar, isPending } = useIssueToolbar(props);
   return (
     <div className="flex flex-1 min-h-0 flex-col gap-3">
-      <div className="shrink-0 flex flex-wrap items-center gap-2">
+      <div data-slot="table-toolbar" className={tableToolbarClass}>
         {filterBar}
       </div>
       {/* A bounded flex column the board fills; the board does its own
@@ -207,7 +208,7 @@ function useIssueToolbar({
    * Apply a patch to the URL query — the single entry point for every filter,
    * because the query string is what the server reads to build the page.
    */
-  const setParams = React.useCallback(
+  const patchedHref = React.useCallback(
     (patch: FilterPatch) => {
       const next = new URLSearchParams(searchParams.toString());
       for (const [key, value] of Object.entries(patch)) {
@@ -215,21 +216,35 @@ function useIssueToolbar({
         else next.set(key, value);
       }
       const qs = next.toString();
-      startTransition(() => {
-        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-      });
+      return qs ? `${pathname}?${qs}` : pathname;
     },
-    [pathname, router, searchParams]
+    [pathname, searchParams]
+  );
+  // The transition holds the navigation's promise, so `isPending` lasts until
+  // the new rows are on screen.
+  const navigate = React.useCallback(
+    (href: string) => {
+      const navigation = router.replace(href, { scroll: false });
+      startTransition(() => navigation);
+      return navigation;
+    },
+    [router]
+  );
+  const setParams = React.useCallback(
+    (patch: FilterPatch) => navigate(patchedHref(patch)),
+    [navigate, patchedHref]
+  );
+  const preload = React.useCallback(
+    (patch: FilterPatch) => router.prefetch(patchedHref(patch)),
+    [router, patchedHref]
   );
 
   const applyView = React.useCallback(
     (params: Record<string, string>) => {
       const qs = new URLSearchParams(params).toString();
-      startTransition(() => {
-        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-      });
+      void navigate(qs ? `${pathname}?${qs}` : pathname);
     },
-    [pathname, router]
+    [navigate, pathname]
   );
 
   const currentParams = React.useMemo(
@@ -241,6 +256,7 @@ function useIssueToolbar({
     <IssuesFilterBar
       filters={filters}
       onChange={setParams}
+      onPreload={preload}
       projects={projects}
       labels={allLabels}
       users={users}

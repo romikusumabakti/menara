@@ -6,6 +6,11 @@ import { cn } from "@/lib/utils";
 // <Card>; tables and lists sit in this lighter wrapper (no ring, no shadow).
 export const tableWrapperClass = "overflow-hidden rounded-md border";
 
+// The controls row above a table, board or feed: one gap everywhere, so
+// switching between them never moves the controls.
+export const tableToolbarClass =
+  "flex shrink-0 flex-wrap items-center gap-2";
+
 function Table({
   className,
   containerClassName,

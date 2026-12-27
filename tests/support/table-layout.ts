@@ -13,13 +13,32 @@ export function stubTableLayout(options: {
   rowHeight?: number;
 }): () => void {
   const rowHeight = options.rowHeight ?? TEST_ROW_HEIGHT;
+  return stubLayout(
+    (el) =>
+      el.dataset.slot === "table-container" ? options.regionHeight() : 0,
+    (el) => (el.tagName === "TR" && el.dataset.index != null ? rowHeight : 0)
+  );
+}
+
+/** The same for the issue board: each column's height and its cards' height. */
+export function stubBoardLayout(options: {
+  columnHeight: () => number;
+  cardHeight?: number;
+}): () => void {
+  const cardHeight = options.cardHeight ?? 96;
+  return stubLayout(
+    (el) => (el.dataset.boardColumn == null ? 0 : options.columnHeight()),
+    (el) => (el.tagName === "DIV" && el.dataset.index != null ? cardHeight : 0)
+  );
+}
+
+function stubLayout(
+  clientHeight: (el: HTMLElement) => number,
+  offsetHeight: (el: HTMLElement) => number
+): () => void {
   const restores = [
-    stubProperty("clientHeight", (el) =>
-      el.dataset.slot === "table-container" ? options.regionHeight() : 0
-    ),
-    stubProperty("offsetHeight", (el) =>
-      el.tagName === "TR" && el.dataset.index != null ? rowHeight : 0
-    ),
+    stubProperty("clientHeight", clientHeight),
+    stubProperty("offsetHeight", offsetHeight),
   ];
   return () => {
     for (const restore of restores) restore();

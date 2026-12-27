@@ -55,6 +55,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  tableToolbarClass,
 } from "@/components/ui/table";
 
 // v9 requires every feature the table touches to be registered up front (row
@@ -569,9 +570,10 @@ export function DataTable<TData extends RowData>({
   // pathname whose identity changes between renders must never re-run the
   // sync, or every render would start another navigation.
   const navigate = React.useEffectEvent((next: string) => {
-    startSync(() => {
-      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
-    });
+    // Returned, so the transition stays pending until the navigation commits.
+    startSync(() =>
+      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false })
+    );
   });
   React.useEffect(() => {
     if (!urlKey) return;
@@ -1022,7 +1024,7 @@ export function DataTable<TData extends RowData>({
           </div>
         </div>
       )}
-      <div className="shrink-0 flex flex-wrap items-center gap-3">
+      <div data-slot="table-toolbar" className={tableToolbarClass}>
         {toolbar}
         {filterColumn && (
           <Input
@@ -1078,7 +1080,7 @@ export function DataTable<TData extends RowData>({
         )}
         <div
           className={cn(
-            "flex items-center gap-3",
+            "flex items-center gap-2",
             countAtStart && "ms-auto"
           )}
         >

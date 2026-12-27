@@ -577,9 +577,9 @@ export type BoardColumns = Record<Status, BoardColumn>;
 const NO_COLLAPSED: ReadonlySet<Status> = new Set();
 
 // A column renders every loaded card up to this many, and only the ones in
-// view past it: short columns stay plain (no measuring), a column scrolled
-// deep into a large backlog stays light.
-const VIRTUALIZE_FROM = 100;
+// view past it: short columns stay plain (no measuring), and a full first page
+// (50 cards) does not slow down opening the board.
+const VIRTUALIZE_FROM = 20;
 const CARD_ESTIMATE = 96;
 const CARD_GAP = 8;
 const LIST_PADDING = 8;
@@ -828,8 +828,10 @@ function ScrollingColumn({
   let cards: React.ReactNode;
   if (column.issues.length === 0) {
     cards = column.isError ? null : <ColumnEmpty loading={column.isLoading} />;
-  } else if (column.issues.length > VIRTUALIZE_FROM && scroller) {
-    cards = (
+  } else if (column.issues.length > VIRTUALIZE_FROM) {
+    // The scroller's ref lands before paint; until then nothing renders, so a
+    // long column never mounts every card once.
+    cards = scroller && (
       <VirtualCards
         issues={column.issues}
         scroller={scroller}

@@ -3,13 +3,17 @@ import {
   useQueryClient,
   useSuspenseInfiniteQuery,
 } from "@tanstack/react-query";
-import { CircleDot, LayoutGrid, List, Plus, Search, Trash } from "lucide-react";
+import { CircleDot, Plus, Search, Trash } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
 import { IssueCreateDialog } from "@/components/issue-create-dialog";
 import { issueTableColumns } from "@/components/issue-table-columns";
+import {
+  type IssueView,
+  IssueViewToggle,
+} from "@/components/issue-view-toggle";
 import {
   type AssignableUser,
   type Priority,
@@ -42,9 +46,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { tableToolbarClass } from "@/components/ui/table";
 import { usePathname, useRouter, useSearchParams } from "@/i18n/navigation";
 import { STATUS_ALL, TABLE_URL_KEY } from "@/lib/issue-query";
 import type { UserRef } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import {
   bulkDeleteIssues,
   bulkSetAssignee,
@@ -148,14 +154,26 @@ export function IssuesClient({
   // Toolbar choices are URL params, so table and board share them and the
   // loader fetches what they ask for. Other params (the table's sort, the
   // project overview's `tab`) are kept.
-  const setParams = React.useCallback(
-    (patch: Record<string, string | null>) => {
-      router.replace(searchHref(pathname, searchParams, patch), {
-        scroll: false,
-      });
+  // The transition holds the navigation's promise, so `isPending` lasts until
+  // the new rows are on screen.
+  const [isPending, startTransition] = React.useTransition();
+  const navigate = React.useCallback(
+    (href: string) => {
+      const navigation = router.replace(href, { scroll: false });
+      startTransition(() => navigation);
+      return navigation;
     },
-    [pathname, router, searchParams]
+    [router]
   );
+  const setParams = React.useCallback(
+    (patch: Record<string, string | null>) =>
+      navigate(searchHref(pathname, searchParams, patch)),
+    [navigate, pathname, searchParams]
+  );
+  const viewHref = (view: IssueView) =>
+    searchHref(pathname, searchParams, {
+      view: view === "board" ? "board" : null,
+    });
 
   // The box stays responsive per keystroke; the URL (and the server query)
   // follows once typing pauses.
@@ -189,9 +207,8 @@ export function IssuesClient({
         <Select
           value={statusFilterValue(search.status)}
           onValueChange={(v) =>
-            router.replace(
-              statusFilterHref(pathname, searchParams, v ?? ACTIVE_ITEM),
-              { scroll: false }
+            void navigate(
+              statusFilterHref(pathname, searchParams, v ?? ACTIVE_ITEM)
             )
           }
         >
@@ -224,28 +241,11 @@ export function IssuesClient({
             </SelectContent>
           </Select>
         ) : null}
-        <div className="flex rounded-md border p-0.5">
-          <Button
-            type="button"
-            variant={isBoard ? "ghost" : "secondary"}
-            size="sm"
-            className="h-7 px-2"
-            onClick={() => setParams({ view: null })}
-            aria-label={t("viewTable")}
-          >
-            <List className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant={isBoard ? "secondary" : "ghost"}
-            size="sm"
-            className="h-7 px-2"
-            onClick={() => setParams({ view: "board" })}
-            aria-label={t("viewBoard")}
-          >
-            <LayoutGrid className="size-4" />
-          </Button>
-        </div>
+        <IssueViewToggle
+          view={isBoard ? "board" : "table"}
+          onChange={(view) => navigate(viewHref(view))}
+          onPreload={(view) => router.prefetch(viewHref(view))}
+        />
       </div>
     </div>
   );
@@ -266,17 +266,27 @@ export function IssuesClient({
       />
       {/* `flex-1 min-h-0` so the list scrolls inside this region instead of
           growing the page — the toolbar stays put while the rows move. */}
-      <div className="flex flex-1 min-h-0 flex-col gap-4">
+      <div className="flex flex-1 min-h-0 flex-col gap-3">
         {isBoard ? (
           <>
-            <div className="shrink-0">{toolbar}</div>
-            <PagedIssueBoard
-              query={projectBoardQuery(projectId, search)}
-              swimlane={swimlane}
-              empty={
-                <IssuesEmpty className="shrink-0 flex-none border border-dashed" />
-              }
-            />
+            <div data-slot="table-toolbar" className={tableToolbarClass}>
+              {toolbar}
+            </div>
+            <div
+              aria-busy={isPending || undefined}
+              className={cn(
+                "flex min-h-0 flex-1 flex-col transition-opacity",
+                isPending && "opacity-60"
+              )}
+            >
+              <PagedIssueBoard
+                query={projectBoardQuery(projectId, search)}
+                swimlane={swimlane}
+                empty={
+                  <IssuesEmpty className="shrink-0 flex-none border border-dashed" />
+                }
+              />
+            </div>
           </>
         ) : (
           <ProjectIssuesTable
@@ -285,6 +295,7 @@ export function IssuesClient({
             users={users}
             search={search}
             toolbar={toolbar}
+            isPending={isPending}
           />
         )}
 
@@ -327,12 +338,15 @@ function ProjectIssuesTable({
   users,
   search,
   toolbar,
+  isPending,
 }: {
   projectId: string;
   projectKey: string;
   users: AssignableUser[];
   search: ProjectIssuesSearch;
   toolbar: React.ReactNode;
+  /** A toolbar change is loading: the rows fade until it lands. */
+  isPending: boolean;
 }) {
   const t = useTranslations("issues");
   const tCommon = useTranslations("common");
@@ -458,6 +472,7 @@ function ProjectIssuesTable({
       // 34.5rem; + 20rem keeps the title at least 20rem, as on /issues.
       tableClassName="table-fixed min-w-[54.5rem]"
       toolbar={toolbar}
+      isPending={isPending}
       label={t("title")}
       columns={columns}
       // "Created" shows as it always did here; "Updated" (the default sort)

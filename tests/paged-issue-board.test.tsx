@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "@/messages/en.json";
+import { stubBoardLayout } from "./support/table-layout";
 
 // The board loads each status column on its own: a cursor-paged list per
 // status (50 a page, more as the column scrolls), headers from the server's
@@ -111,6 +112,9 @@ const OriginalObserver = globalThis.IntersectionObserver;
 let container: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
+let restoreLayout: () => void;
+// Tall enough to show every loaded card unless a test shrinks it.
+let columnHeight = 100_000;
 
 async function settle() {
   for (let i = 0; i < 4; i++) {
@@ -147,6 +151,8 @@ const header = (status: string) =>
   container.querySelector(`[data-board-header="${status}"]`);
 
 beforeEach(() => {
+  columnHeight = 100_000;
+  restoreLayout = stubBoardLayout({ columnHeight: () => columnHeight });
   calls.length = 0;
   setIssueStatus.mockClear();
   localStorage.clear();
@@ -178,6 +184,7 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
   globalThis.IntersectionObserver = OriginalObserver;
+  restoreLayout();
 });
 
 describe("paged issue board", () => {
@@ -204,6 +211,14 @@ describe("paged issue board", () => {
     expect(
       container.querySelector('[data-board-collapsed="closed"]')
     ).not.toBeNull();
+  });
+
+  it("mounts only the cards in view of a full first page", async () => {
+    columnHeight = 600;
+    await show({ projectId: "p1" });
+    expect(cards("open").length).toBeGreaterThan(0);
+    expect(cards("open").length).toBeLessThan(20);
+    expect(cards("in_progress")).toHaveLength(5);
   });
 
   it("scrolling to the end of a column loads its next page", async () => {

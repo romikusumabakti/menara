@@ -44,8 +44,13 @@ const VERIFY_WINDOW_MS = 10_500;
 let verifyCount = 0;
 let lastVerifyAt = 0;
 
-/** Call right before a TOTP verification; waits if the rate limit would reject it. */
-export async function paceTotpVerification() {
+/**
+ * Runs `submit`, which sends one TOTP verification, and waits for the answer;
+ * waits first if the rate limit would reject it. The quiet time counts from
+ * the answer: counting from before `submit` ends the wait too early when
+ * filling the form is slow, and the server then answers 429.
+ */
+export async function verifyTotp(page: Page, submit: () => Promise<void>) {
   if (Date.now() - lastVerifyAt >= VERIFY_WINDOW_MS) verifyCount = 0;
   if (verifyCount >= VERIFY_LIMIT) {
     const wait = lastVerifyAt + VERIFY_WINDOW_MS - Date.now();
@@ -53,15 +58,20 @@ export async function paceTotpVerification() {
     verifyCount = 0;
   }
   verifyCount += 1;
+  const answered = page.waitForResponse("**/api/auth/two-factor/verify-totp");
+  await submit();
+  const response = await answered;
   lastVerifyAt = Date.now();
+  expect(response.status(), "the TOTP rate limit").not.toBe(429);
 }
 
 /** Second step of sign-in: the code field is the only one-time-code input on the page. */
 export async function submitCode(page: Page, code: string) {
-  await paceTotpVerification();
   const field = page.locator('input[autocomplete="one-time-code"]');
-  await field.fill(code);
-  await field.press("Enter");
+  await verifyTotp(page, async () => {
+    await field.fill(code);
+    await field.press("Enter");
+  });
 }
 
 /** Sign in through the form, including the authenticator code step. */

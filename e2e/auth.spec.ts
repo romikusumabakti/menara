@@ -4,12 +4,12 @@ import { expect, test } from "@playwright/test";
 import {
   ADMIN,
   AUTH_FILE,
-  paceTotpVerification,
   signIn,
   submitCode,
   submitCredentials,
   TOTP_SECRET_FILE,
   totpCode,
+  verifyTotp,
 } from "./support";
 
 // Serial: the first test creates the only account, the rest depend on it.
@@ -40,9 +40,10 @@ test("setup creates the first admin, turns on an authenticator and lands on /en"
   mkdirSync(dirname(TOTP_SECRET_FILE), { recursive: true });
   writeFileSync(TOTP_SECRET_FILE, `${secret}\n`);
 
-  await paceTotpVerification();
-  await page.getByLabel("Authentication code").fill(await totpCode());
-  await page.getByRole("button", { name: "Verify and turn on" }).click();
+  await verifyTotp(page, async () => {
+    await page.getByLabel("Authentication code").fill(await totpCode());
+    await page.getByRole("button", { name: "Verify and turn on" }).click();
+  });
 
   await expect(page.getByTestId("backup-codes")).toBeVisible();
   await page.getByRole("button", { name: "I've saved them" }).click();
@@ -78,11 +79,8 @@ test("a used-up code challenge sends the user back to the password step", async 
   // better-auth allows 5 wrong codes per challenge; the 6th finds it consumed.
   const valid = await totpCode();
   const wrong = valid === "000000" ? "000001" : "000000";
-  const field = page.locator('input[autocomplete="one-time-code"]');
   for (let attempt = 0; attempt < 5; attempt++) {
-    await paceTotpVerification();
-    await field.fill(wrong);
-    await field.press("Enter");
+    await submitCode(page, wrong);
     await expect(page.getByRole("alert")).toBeVisible();
   }
   await submitCode(page, wrong);

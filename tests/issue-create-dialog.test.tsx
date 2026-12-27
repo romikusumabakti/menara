@@ -354,6 +354,11 @@ describe("New issue dialog", () => {
     expect(createIssue.mock.calls[0]?.[0].description).toBe("Typed just now");
   });
 
+  it("opens with the caret in the title, not on a button", async () => {
+    await mount();
+    await vi.waitFor(() => expect(document.activeElement).toBe(titleInput()));
+  });
+
   it("closes after a create when Create more is off", async () => {
     const onOpenChange = vi.fn();
     const onCreated = vi.fn();

@@ -104,6 +104,8 @@ export function IssueCreateDialog({
     }
   }
 
+  const titleRef = React.useRef<HTMLTextAreaElement>(null);
+
   // A new prefill (Home's buttons) restarts the form even while it is open;
   // a project change alone does not.
   const [formKey, setFormKey] = React.useState(0);
@@ -123,6 +125,11 @@ export function IssueCreateDialog({
           is measured from the dialog's own top (12dvh) and leaves 2rem
           below; expanded, it is centered with a 2rem margin each side. */}
       <DialogContent
+        // The title, not the first button (Expand). Touch keeps the default:
+        // focusing a field would open the virtual keyboard over the form.
+        initialFocus={(openType) =>
+          openType === "touch" ? true : titleRef.current
+        }
         className={cn(
           "flex flex-col gap-0 p-0 sm:max-w-2xl",
           // Collapsed, the dialog hangs from the top so the title does not
@@ -136,6 +143,7 @@ export function IssueCreateDialog({
         {/* Mounted only while open: each open starts a fresh form. */}
         <IssueCreateForm
           key={formKey}
+          titleRef={titleRef}
           projectId={projectId}
           projectKey={
             projectChoice?.projects.find((p) => p.id === projectId)?.key ??
@@ -159,6 +167,7 @@ export function IssueCreateDialog({
 }
 
 function IssueCreateForm({
+  titleRef,
   projectId,
   projectKey,
   defaultEnvironmentId,
@@ -170,6 +179,7 @@ function IssueCreateForm({
   onExpandedChange,
   onCreated,
 }: {
+  titleRef: React.RefObject<HTMLTextAreaElement | null>;
   projectId: string;
   projectKey?: string;
   defaultEnvironmentId: string;
@@ -182,7 +192,6 @@ function IssueCreateForm({
   onCreated: () => void;
 }) {
   const t = useTranslations("issues");
-  const titleRef = React.useRef<HTMLTextAreaElement>(null);
   const descriptionRef = React.useRef<EditorHandle>(null);
   const createMoreId = React.useId();
 

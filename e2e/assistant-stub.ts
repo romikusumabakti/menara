@@ -27,6 +27,10 @@ import type { AddressInfo } from "node:net";
  * so a spec can click Stop mid-answer; only its first request is slow, so a
  * Retry of the same question answers at once.
  *
+ * A question containing "long answer" is answered with LONG_PARAGRAPHS
+ * numbered paragraphs, more than one screen ("slowly paced": at a third of
+ * the usual speed).
+ *
  * A non-streaming request is the chat's auto title (lib/assistant/title.ts,
  * prompt "Question: …"): it answers with the question's first line, so
  * titles stay what the specs typed, or with NAMED_TITLE for a question
@@ -40,6 +44,11 @@ function titleFor(prompt: string): string {
 }
 const STEP_MS = 300;
 const SLOW_WORDS = 100;
+export const LONG_PARAGRAPHS = 60;
+const LONG_ANSWER = Array.from(
+  { length: LONG_PARAGRAPHS },
+  (_, i) => `Paragraph ${i + 1} of the long answer.\n\n`
+);
 const FAST_ANSWER = [
   "The",
   " login",
@@ -199,7 +208,10 @@ export async function startAssistantStub(): Promise<AssistantStub> {
         );
         return;
       }
-      const slow = question.includes("slow") && !seenSlow.has(question);
+      const slow =
+        question.includes("slow") &&
+        !question.includes("long answer") &&
+        !seenSlow.has(question);
       if (slow) seenSlow.add(question);
       const messages = body.messages ?? [];
       const hasToolResult = messages.some((m) => m.role === "tool");
@@ -211,7 +223,8 @@ export async function startAssistantStub(): Promise<AssistantStub> {
       const badLinksFor = BAD_LINKS_QUESTION.exec(question)?.[1];
       const compares = COMPARE_QUESTION.exec(question);
       const merge = MERGE_QUESTION.exec(question);
-      if (badLinksFor) words = badLinksAnswer(badLinksFor);
+      if (question.includes("long answer")) words = LONG_ANSWER;
+      else if (badLinksFor) words = badLinksAnswer(badLinksFor);
       else if (merge) words = hasToolResult ? [MERGE_ANSWER] : MERGE_PREAMBLE;
       else if (compares)
         words = hasToolResult ? [COMPARE_ANSWER] : COMPARE_PREAMBLE;
@@ -294,7 +307,7 @@ export async function startAssistantStub(): Promise<AssistantStub> {
             );
             res.end("data: [DONE]\n\n");
           },
-          slow ? STEP_MS : 20
+          slow ? STEP_MS : question.includes("slowly paced") ? 60 : 20
         );
       };
       const hold =

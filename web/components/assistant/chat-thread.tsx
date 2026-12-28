@@ -1,6 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UIMessage } from "ai";
 import * as React from "react";
+import { useTranslations } from "use-intl";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
 import type { AssistantPart } from "@/lib/assistant/turn-parts";
 import {
   type Conversation,
@@ -13,7 +22,6 @@ import { ME_QUERY_KEY } from "@/web/query-client";
 import { draftResultsOf } from "./draft-results";
 import type { NamedEnvironment } from "./message-sources";
 import { MessageView, type ShownMessage } from "./message-view";
-import { isNearBottom } from "./stick-to-bottom";
 import { refreshTitleAfterFirstAnswer } from "./title-refresh";
 import { useAnswerStream } from "./use-answer-stream";
 
@@ -78,16 +86,6 @@ type ThreadProps = {
   onDraftReady?: (draftId: string) => void;
 };
 
-/** The text a message shows so far, to follow it while it grows. */
-function shownLength(message: ShownMessage | undefined): number {
-  if (!message?.parts) return message?.content.length ?? 0;
-  let length = message.parts.length;
-  for (const part of message.parts) {
-    if (part.type === "text") length += part.text.length;
-  }
-  return length;
-}
-
 /**
  * The messages of one conversation in their own scroll area, once it is
  * read. The unfinished answer is followed over its stream
@@ -115,6 +113,7 @@ function LoadedThread({
   onOpenDraft,
   onDraftReady,
 }: ThreadProps & { conversation: Conversation }) {
+  const t = useTranslations("assistant");
   const queryClient = useQueryClient();
   // The API refuses a rating given in someone's name (and in a temporary chat).
   const impersonated =
@@ -176,68 +175,65 @@ function LoadedThread({
       : m
   );
 
-  // Follow new content only while the reader is at the end; scrolling up to
-  // an older answer stops it until they scroll back down. The caller's own
-  // question always brings the end back into view.
-  const scrollerRef = React.useRef<HTMLDivElement>(null);
-  const stuck = React.useRef(true);
-  const last = messages.at(-1);
   const lastQuestionId = messages.findLast((m) => m.role === "user")?.id;
-  const contentKey = `${messages.length}:${last?.status}:${shownLength(last)}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new question is the trigger
-  React.useLayoutEffect(() => {
-    stuck.current = true;
-  }, [lastQuestionId]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: contentKey is the trigger
-  React.useLayoutEffect(() => {
-    const el = scrollerRef.current;
-    if (el && stuck.current) el.scrollTop = el.scrollHeight;
-  }, [contentKey]);
-  // Markdown, code blocks and sources can grow after the text arrives.
-  const observeList = React.useCallback((list: HTMLDivElement) => {
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      const el = scrollerRef.current;
-      if (el && stuck.current) el.scrollTop = el.scrollHeight;
-    });
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, []);
 
+  // A question sent moves to the top and its answer grows below it, so the
+  // answer is read from its start; new text never moves the reader. A chat
+  // opened later starts at its last question too. The button goes to the end.
   return (
-    <div
-      ref={scrollerRef}
-      onScroll={(e) => {
-        stuck.current = isNearBottom(e.currentTarget);
-      }}
-      className="min-h-0 flex-1 overflow-y-auto"
-    >
-      <div
-        ref={observeList}
-        className="mx-auto flex w-full max-w-3xl flex-col gap-6"
-      >
-        {messages.map((message, index) => {
-          const question = messages
-            .slice(0, index)
-            .findLast((m) => m.role === "user");
-          return (
-            <MessageView
-              key={message.id}
-              conversationId={conversationId}
-              message={message}
-              isLast={index === messages.length - 1}
-              onRetry={index === messages.length - 1 ? onRetry : undefined}
-              retryDisabled={retryDisabled}
-              onEdit={message.id === lastQuestionId ? onEditLast : undefined}
-              editDisabled={editDisabled}
-              onOpenDraft={onOpenDraft}
-              rateable={!conversation.temporary && !impersonated}
-              projectBranches={isProjectBranches(question)}
-              ownEnvironment={ownEnvironmentOf(question, environments)}
-            />
-          );
-        })}
-      </div>
-    </div>
+    <MessageScrollerProvider defaultScrollPosition="last-anchor">
+      <MessageScroller className="h-auto flex-1">
+        <MessageScrollerViewport aria-label={t("thread")}>
+          <MessageScrollerContent
+            aria-busy={pending !== null}
+            className="mx-auto w-full max-w-3xl gap-6"
+          >
+            {messages.map((message, index) => {
+              const question = messages
+                .slice(0, index)
+                .findLast((m) => m.role === "user");
+              // Only the last question is an anchor, and it is a new element
+              // for each new answer: when a retry or an edit replaces
+              // messages, the scroller moves to the first anchor element it
+              // has not moved to yet, which must not be an older question.
+              const asksLast = message.id === lastQuestionId;
+              return (
+                <MessageScrollerItem
+                  key={
+                    asksLast
+                      ? `${message.id}:${messages[index + 1]?.id}`
+                      : message.id
+                  }
+                  messageId={message.id}
+                  scrollAnchor={asksLast}
+                  // Real heights from the first layout: with the stock
+                  // `content-visibility: auto` a long answer first measures
+                  // 10rem, so a chat opened at its last question lands
+                  // somewhere in the answer.
+                  className="[content-visibility:visible]"
+                >
+                  <MessageView
+                    conversationId={conversationId}
+                    message={message}
+                    isLast={index === messages.length - 1}
+                    onRetry={
+                      index === messages.length - 1 ? onRetry : undefined
+                    }
+                    retryDisabled={retryDisabled}
+                    onEdit={asksLast ? onEditLast : undefined}
+                    editDisabled={editDisabled}
+                    onOpenDraft={onOpenDraft}
+                    rateable={!conversation.temporary && !impersonated}
+                    projectBranches={isProjectBranches(question)}
+                    ownEnvironment={ownEnvironmentOf(question, environments)}
+                  />
+                </MessageScrollerItem>
+              );
+            })}
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+        <MessageScrollerButton aria-label={t("scrollToEnd")} />
+      </MessageScroller>
+    </MessageScrollerProvider>
   );
 }

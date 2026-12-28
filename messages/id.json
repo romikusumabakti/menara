@@ -5585,7 +5585,9 @@
     "approvalRefused": "{tool}: perubahan ini ditolak.",
     "awaitingApproval": "Menunggu persetujuan Anda. Jawaban berlanjut setelah Anda menyetujui atau menolak.",
     "approveAll": "Setujui semua {count}",
-    "denyAll": "Tolak semua {count}"
+    "denyAll": "Tolak semua {count}",
+    "thread": "Pesan",
+    "scrollToEnd": "Gulir ke akhir"
   },
   "oauthConsent": {
     "title": "Izinkan {client} memakai akun {{APP_NAME}} Anda?",

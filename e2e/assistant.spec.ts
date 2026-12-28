@@ -10,6 +10,7 @@ import {
   BAD_LINK_COMMIT,
   COMPARE_ANSWER,
   DRAFT_SUMMARY,
+  LONG_PARAGRAPHS,
   MERGE_ANSWER,
   MERGED_FILENAME,
   MERGED_ROW,
@@ -88,6 +89,88 @@ test("an admin enables the assistant and gets a streamed answer", async ({
   // Shown under an answer once it has finished streaming.
   await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
+test("a long answer is read from its start: the question stays in view", async ({
+  page,
+}) => {
+  await page.goto("/en/assistant");
+  // Twice: the second answer comes under a thread that already scrolls.
+  for (const n of [1, 2]) {
+    const question = `Give me long answer ${n} (${Date.now()})`;
+    await page.getByPlaceholder(ASK).fill(question);
+    await page.getByRole("button", { name: "Send" }).click();
+    const thread = page.getByRole("log");
+    await expect(
+      page.getByText(`Paragraph ${LONG_PARAGRAPHS} of`, { exact: false })
+    ).toHaveCount(n, { timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Copy answer" })).toHaveCount(
+      n
+    );
+    await expect(thread.getByText(question)).toBeInViewport();
+    await expect(
+      thread.getByText("Paragraph 1 of", { exact: false }).last()
+    ).toBeInViewport();
+  }
+  const end = page.getByText(`Paragraph ${LONG_PARAGRAPHS} of`).last();
+  await expect(end).not.toBeInViewport();
+  await page.getByRole("button", { name: "Scroll to the end" }).click();
+  await expect(end).toBeInViewport();
+  // Opened again, the chat shows its last question and the answer's start.
+  await page.reload();
+  await expect(
+    page.getByRole("log").getByText("Paragraph 1 of").last()
+  ).toBeInViewport();
+  await expect(end).not.toBeInViewport();
+
+  // Asked again from the end of the thread, the new answer is read from its
+  // start too: twice by Retry, then with the question edited.
+  const answerStart = page.getByRole("log").getByText("Paragraph 1 of").last();
+  for (const how of ["Retry", "Retry", "Edit question"]) {
+    await page.getByRole("button", { name: "Scroll to the end" }).click();
+    await expect(end).toBeInViewport();
+    if (how === "Retry") {
+      await page.getByRole("button", { name: "Retry" }).click();
+    } else {
+      const edit = page.getByRole("button", { name: how });
+      await edit.click();
+      await page
+        .getByRole("textbox", { name: how })
+        .fill(`Give me long answer 3 (${Date.now()})`);
+      await page.getByRole("textbox", { name: how }).press("Enter");
+    }
+    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy answer" })).toHaveCount(
+      2,
+      { timeout: 30_000 }
+    );
+    await expect(answerStart).toBeInViewport();
+    await expect(end).not.toBeInViewport();
+  }
+});
+
+test("a reader who scrolls while an answer streams is left alone", async ({
+  page,
+}) => {
+  await page.goto("/en/assistant");
+  await page
+    .getByPlaceholder(ASK)
+    .fill(`Give me long answer slowly paced ${Date.now()}`);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Paragraph 25 of")).toBeAttached({
+    timeout: 30_000,
+  });
+  const viewport = page.getByRole("region", { name: "Messages" });
+  await viewport.hover();
+  await page.mouse.wheel(0, 150);
+  await expect
+    .poll(() => viewport.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(100);
+  const top = await viewport.evaluate((el) => el.scrollTop);
+  await expect(page.getByRole("button", { name: "Copy answer" })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(await viewport.evaluate((el) => el.scrollTop)).toBe(top);
 });
 
 test("the composer is one group holding attach, context and send", async ({

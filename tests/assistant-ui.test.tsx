@@ -1921,98 +1921,23 @@ describe("answer stream", () => {
     expect(text()).not.toContain("[Image");
   });
 
-  // happy-dom does no layout: give the scroller a fixed geometry.
-  const scroller = () => {
-    const el = container.querySelector<HTMLElement>(".overflow-y-auto");
-    if (!el) throw new Error("no scroller");
-    Object.defineProperty(el, "scrollHeight", {
-      configurable: true,
-      value: 1000,
-    });
-    Object.defineProperty(el, "clientHeight", {
-      configurable: true,
-      value: 400,
-    });
-    return el;
-  };
-  const scrollUp = (el: HTMLElement) =>
-    act(async () => {
-      el.scrollTop = 100;
-      el.dispatchEvent(new Event("scroll"));
-    });
   const userMessage = (id: string) => ({
     ...conversation("done").messages[0],
     id,
     content: "Lalu bagaimana pajaknya?",
   });
-
-  it("scrolls to the bottom on the caller's own send even when scrolled up", async () => {
-    queryClient.setQueryData(key, conversation("done"));
-    await render(<ChatThread conversationId="c1" />);
-    const el = scroller();
-    await scrollUp(el);
-    await act(async () => {
-      const base = conversation("done");
-      queryClient.setQueryData(key, {
-        ...base,
-        messages: [...base.messages, userMessage("m3")],
-      });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+  // Where the thread scrolls needs layout: e2e/assistant.spec.ts.
+  it("anchors the thread on its last question only", async () => {
+    const base = conversation("done");
+    queryClient.setQueryData(key, {
+      ...base,
+      messages: [...base.messages, userMessage("m3")],
     });
-    expect(el.scrollTop).toBe(1000);
-  });
-
-  it("does not pull a reader who scrolled up back down on new answer text", async () => {
-    queryClient.setQueryData(key, conversation("streaming"));
-    const live = nextStream();
     await render(<ChatThread conversationId="c1" />);
-    const el = scroller();
-    await scrollUp(el);
-    await live.push(...start, {
-      type: "text-delta",
-      id: "t1",
-      delta: "Lebih banyak teks",
-    });
-    expect(text()).toContain("Lebih banyak teks");
-    expect(el.scrollTop).toBe(100);
-  });
-
-  it("follows new answer text while at the bottom", async () => {
-    queryClient.setQueryData(key, conversation("streaming"));
-    const live = nextStream();
-    await render(<ChatThread conversationId="c1" />);
-    const el = scroller();
-    el.scrollTop = 600;
-    await act(async () => el.dispatchEvent(new Event("scroll")));
-    await live.push(...start, { type: "text-delta", id: "t1", delta: "Teks" });
-    expect(el.scrollTop).toBe(1000);
-  });
-
-  it("follows late content growth while at the bottom", async () => {
-    const observers: (() => void)[] = [];
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(callback: () => void) {
-          observers.push(callback);
-        }
-        observe() {}
-        disconnect() {}
-      }
-    );
-    queryClient.setQueryData(key, conversation("done"));
-    await render(<ChatThread conversationId="c1" />);
-    const el = scroller();
-    el.scrollTop = 600;
-    await act(async () => el.dispatchEvent(new Event("scroll")));
-    Object.defineProperty(el, "scrollHeight", {
-      configurable: true,
-      value: 1500,
-    });
-    act(() => {
-      for (const notify of observers) notify();
-    });
-    expect(el.scrollTop).toBe(1500);
+    const anchors = [
+      ...container.querySelectorAll<HTMLElement>('[data-scroll-anchor="true"]'),
+    ];
+    expect(anchors.map((el) => el.dataset.messageId)).toEqual(["m3"]);
   });
   describe("auto title", () => {
     const listKey = ["assistant", "listConversations"];

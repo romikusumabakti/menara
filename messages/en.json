@@ -5585,7 +5585,9 @@
     "approvalRefused": "{tool}: this change was refused.",
     "awaitingApproval": "Waiting for your approval. The answer continues once you approve or deny.",
     "approveAll": "Approve all {count}",
-    "denyAll": "Deny all {count}"
+    "denyAll": "Deny all {count}",
+    "thread": "Messages",
+    "scrollToEnd": "Scroll to the end"
   },
   "oauthConsent": {
     "title": "Allow {client} to use your {{APP_NAME}} account?",

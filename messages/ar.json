@@ -5585,7 +5585,9 @@
     "approvalRefused": "{tool}: تم رفض هذا التغيير.",
     "awaitingApproval": "بانتظار موافقتك. يستمر الرد بعد أن توافق أو ترفض.",
     "approveAll": "الموافقة على الكل ({count})",
-    "denyAll": "رفض الكل ({count})"
+    "denyAll": "رفض الكل ({count})",
+    "thread": "الرسائل",
+    "scrollToEnd": "التمرير إلى النهاية"
   },
   "oauthConsent": {
     "title": "هل تسمح لـ {client} باستخدام حسابك على {{APP_NAME}}؟",

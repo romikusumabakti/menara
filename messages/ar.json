@@ -5898,7 +5898,8 @@
     "unlink": "إلغاء الربط",
     "unlinkTitle": "إلغاء الربط مع Proxmox؟",
     "unlinkDescription": "يبقى {name} خادمًا. تُزال فقط الصلة بضيف Proxmox؛ ولا يُمس Proxmox.",
-    "unlinked": "تم إلغاء الربط."
+    "unlinked": "تم إلغاء الربط.",
+    "guestPlace": "{node} · VMID {vmid}"
   },
   "approvals": {
     "title": "الموافقات",

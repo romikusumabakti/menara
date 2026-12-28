@@ -5898,7 +5898,8 @@
     "unlink": "Desvincular",
     "unlinkTitle": "¿Desvincular de Proxmox?",
     "unlinkDescription": "{name} sigue siendo un servidor. Solo se quita el enlace con el invitado de Proxmox; Proxmox no se modifica.",
-    "unlinked": "Desvinculado."
+    "unlinked": "Desvinculado.",
+    "guestPlace": "{node} · VMID {vmid}"
   },
   "approvals": {
     "title": "Aprobaciones",

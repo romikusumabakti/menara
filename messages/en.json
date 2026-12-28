@@ -5898,7 +5898,8 @@
     "unlink": "Unlink",
     "unlinkTitle": "Unlink from Proxmox?",
     "unlinkDescription": "{name} stays a server. Only the link to the Proxmox guest is removed; Proxmox is not touched.",
-    "unlinked": "Unlinked."
+    "unlinked": "Unlinked.",
+    "guestPlace": "{node} · VMID {vmid}"
   },
   "approvals": {
     "title": "Approvals",

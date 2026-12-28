@@ -118,12 +118,15 @@ export function DiscoveredTab({
         meta: { label: t("colLocation") },
         header: t("colLocation"),
         cell: ({ row }) => (
-          <span className="text-sm text-muted-foreground">
-            {t("location", {
-              connection: row.original.connectionName,
-              node: row.original.node,
-              vmid: row.original.vmid,
-            })}
+          // Two lines, so every column fits a laptop screen.
+          <span className="flex flex-col whitespace-normal">
+            <span>{row.original.connectionName}</span>
+            <span className="text-xs text-muted-foreground">
+              {t("guestPlace", {
+                node: row.original.node,
+                vmid: row.original.vmid,
+              })}
+            </span>
           </span>
         ),
       },
@@ -158,7 +161,7 @@ export function DiscoveredTab({
       {
         id: "actions",
         enableHiding: false,
-        meta: { headClassName: "w-48", cellClassName: "w-48" },
+        meta: { headClassName: "w-px", cellClassName: "w-px" },
         cell: ({ row }) => (
           <span className="flex justify-end gap-2">
             <Button
@@ -337,7 +340,8 @@ function Addresses({ guest }: { guest: DiscoveredGuestRow }) {
       {guest.addresses.map((a) => (
         <span
           key={`${a.source}:${a.address}`}
-          className="flex items-center gap-2"
+          // The label drops under its address before the table scrolls sideways.
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 whitespace-normal"
         >
           <span className="font-mono text-sm">{a.address}</span>
           {a.source === "name" ? (

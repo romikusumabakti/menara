@@ -124,6 +124,48 @@ test("Discovered: only the table scrolls and the actions stay in view", async ({
   expect(button.x + button.width).toBeLessThanOrEqual(table.x + table.width);
 });
 
+test("Discovered: every column fits without scrolling sideways", async ({
+  page,
+}) => {
+  const GiB = 1024 ** 3;
+  await page.route("**/api/proxmox/discovered**", (route) =>
+    route.fulfill({
+      json: many(33, (i) => ({
+        id: `00000000-0000-4000-8000-0000000000${10 + i}`,
+        connectionId: "c1",
+        connectionName: "Proxmox ACME 55",
+        node: "acmeconsultingv2",
+        vmid: 100 + i,
+        type: "qemu",
+        name: `DEVACMEAPI${100 + i}`,
+        status: i % 3 === 0 ? "stopped" : "running",
+        addresses: [
+          {
+            address: `192.168.255.${100 + i}`,
+            source: i % 5 === 0 ? "config" : "name",
+          },
+        ],
+        hiddenAt: null,
+        cpu: 0.05,
+        mem: 11.5 * GiB,
+        maxmem: 12 * GiB,
+      })),
+    })
+  );
+  await page.goto("/en/servers?tab=discovered");
+  await expect(
+    page.getByRole("button", { name: "Hide", exact: true }).first()
+  ).toBeVisible();
+  const table = page.locator(TABLE).locator("visible=true").first();
+  // A Full HD laptop at 125% scaling, then a small window.
+  for (const width of [1536, 1254]) {
+    await page.setViewportSize({ width, height: 743 });
+    await expect
+      .poll(() => table.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBe(0);
+  }
+});
+
 test("Discovered: link suggestions never squeeze the table away", async ({
   page,
 }) => {

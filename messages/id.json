@@ -5898,7 +5898,8 @@
     "unlink": "Putuskan",
     "unlinkTitle": "Putuskan dari Proxmox?",
     "unlinkDescription": "{name} tetap menjadi server. Hanya tautan ke guest Proxmox yang dihapus; Proxmox tidak diubah.",
-    "unlinked": "Terputus."
+    "unlinked": "Terputus.",
+    "guestPlace": "{node} · VMID {vmid}"
   },
   "approvals": {
     "title": "Persetujuan",

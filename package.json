@@ -89,7 +89,7 @@
     "@wterm/ghostty": "0.6.1",
     "ai": "^7.1.16",
     "anser": "^2.4.0",
-    "better-auth": "1.7.31",
+    "better-auth": "1.7.32",
     "bullmq": "^6.9.0",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",

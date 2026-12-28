@@ -121,6 +121,33 @@ test("opening an environment shows its open section in the sidebar", async ({
   await expect(link("Home")).toBeInViewport({ ratio: 1 });
 });
 
+test("an environment opened from Projects shows its open section, each time", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1254, height: 607 });
+  const content = page.locator("[data-slot=sidebar-content]");
+  const link = (name: string) =>
+    content.getByRole("link", { name, exact: true });
+  await page.goto("/en/projects");
+  // In-app navigation, where the router restores the scroll positions it saved
+  // for every scrolled element, the sidebar too.
+  for (const _ of [1, 2, 3]) {
+    await page.locator(`#main-content a[href="${envPath}"]`).first().click();
+    await expect(page).toHaveURL(new RegExp(`${envPath}$`));
+    await expect(link("Dashboard")).toBeInViewport({ ratio: 1 });
+    await expect(link("Settings").last()).toBeInViewport({ ratio: 1 });
+    await content.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await link("Projects").click();
+    await expect(page).toHaveURL(/\/projects$/);
+    await expect(link("Projects")).toBeInViewport({ ratio: 1 });
+  }
+  // Back to the environment, whose sidebar was left at the top.
+  await page.goBack();
+  await expect(link("Dashboard")).toBeInViewport({ ratio: 1 });
+});
+
 test("the narrow-screen sidebar opens at the open section", async ({
   page,
 }) => {

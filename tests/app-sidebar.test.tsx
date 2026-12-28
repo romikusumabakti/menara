@@ -18,6 +18,12 @@ const messages = applyBranding(enMessages, {
 
 const nav = vi.hoisted(() => ({ pathname: "/" }));
 
+// Its scroll position needs layout: e2e/sidebar.spec.ts.
+const router = vi.hoisted(() => ({ subscribe: () => () => {} }));
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useRouter: () => router,
+}));
 vi.mock("@/i18n/navigation", () => ({
   usePathname: () => nav.pathname,
   Link: ({

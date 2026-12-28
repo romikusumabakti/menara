@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import {
   Activity,
   BookOpen,
@@ -246,14 +247,25 @@ function SidebarNav({
   children: React.ReactNode;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
+  const router = useRouter();
   // biome-ignore lint/correctness/useExhaustiveDependencies: the open page is the trigger
   React.useLayoutEffect(() => {
-    const item = [...(ref.current?.querySelectorAll("[data-active]") ?? [])].at(
-      -1
-    );
-    item?.closest("[data-sidebar=group]")?.scrollIntoView({ block: "nearest" });
-    item?.scrollIntoView({ block: "nearest" });
-  }, [openKey]);
+    const reveal = () => {
+      const item = [
+        ...(ref.current?.querySelectorAll("[data-active]") ?? []),
+      ].at(-1);
+      item
+        ?.closest("[data-sidebar=group]")
+        ?.scrollIntoView({ block: "nearest" });
+      item?.scrollIntoView({ block: "nearest" });
+    };
+    reveal();
+    // The router's scroll restoration covers every scrolled element, so after
+    // a navigation it puts the sidebar back where it was: reveal after it.
+    return router.subscribe("onRendered", (event) => {
+      if (event.pathChanged) reveal();
+    });
+  }, [router, openKey]);
   // The scrollbar is hidden, so faded edges say there is more; the scroll
   // padding keeps the item brought into view clear of them.
   return (

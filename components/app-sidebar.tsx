@@ -29,6 +29,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
+import * as React from "react";
 import { useTranslations } from "use-intl";
 import {
   useActiveRunCount,
@@ -228,6 +229,40 @@ function SidebarMotif() {
   );
 }
 
+/**
+ * The scrolling nav groups. On a short window the groups of the open project
+ * or environment start below the fold, so whenever the open page changes
+ * (`openKey`) its group is brought into view, then its item (a group can be
+ * taller than the sidebar). What is already in view stays where it is. A page
+ * can mark more than one item (a favorite and its section): the last one is
+ * the deepest. Mounted with the content, so the narrow-screen sheet does the
+ * same each time it opens.
+ */
+function SidebarNav({
+  openKey,
+  children,
+}: {
+  openKey: string;
+  children: React.ReactNode;
+}) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the open page is the trigger
+  React.useLayoutEffect(() => {
+    const item = [...(ref.current?.querySelectorAll("[data-active]") ?? [])].at(
+      -1
+    );
+    item?.closest("[data-sidebar=group]")?.scrollIntoView({ block: "nearest" });
+    item?.scrollIntoView({ block: "nearest" });
+  }, [openKey]);
+  // The scrollbar is hidden, so faded edges say there is more; the scroll
+  // padding keeps the item brought into view clear of them.
+  return (
+    <SidebarContent ref={ref} className="scroll-fade-y scroll-py-10">
+      {children}
+    </SidebarContent>
+  );
+}
+
 export function AppSidebar({
   environments,
   projects,
@@ -330,12 +365,14 @@ export function AppSidebar({
       </SidebarHeader>
 
       {/* Header and footer stay fixed; every nav group, the global one first,
-          scrolls inside the one SidebarContent. This wrapper only isolates the
+          scrolls inside the one SidebarNav. This wrapper only isolates the
           motif behind them (-z-10): it is not a scroll box, the motif clips
           itself. */}
       <div className="relative isolate flex min-h-0 flex-1 flex-col">
         <SidebarMotif />
-        <SidebarContent>
+        <SidebarNav
+          openKey={[pathname, activeProject?.id, activeEnv?.id].join()}
+        >
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
@@ -648,7 +685,7 @@ export function AppSidebar({
               </SidebarGroupContent>
             </SidebarGroup>
           )}
-        </SidebarContent>
+        </SidebarNav>
         <SidebarFooter>
           <SidebarMenu>
             <SidebarMenuItem>

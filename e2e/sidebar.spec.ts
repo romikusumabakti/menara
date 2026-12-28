@@ -95,3 +95,41 @@ test("collapsed sidebar still shows the Home tooltip", async ({ page }) => {
     page.locator("[data-slot=tooltip-content]", { hasText: "Home" })
   ).toBeVisible();
 });
+
+test("opening an environment shows its open section in the sidebar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1254, height: 607 });
+  await page.goto(envPath);
+  const content = page.locator("[data-slot=sidebar-content]");
+  const link = (name: string) =>
+    content.getByRole("link", { name, exact: true });
+  await expect(link("Dashboard")).toBeInViewport({ ratio: 1 });
+  // The rest of its group too, not only the open item.
+  await expect(link("Settings").last()).toBeInViewport({ ratio: 1 });
+
+  // A click on an item in view leaves the sidebar where it is.
+  const top = () => content.evaluate((el) => el.scrollTop);
+  const before = await top();
+  expect(before).toBeGreaterThan(0);
+  await link("History").click();
+  await expect(page).toHaveURL(/\/history$/);
+  expect(await top()).toBe(before);
+
+  // Leaving the environment by another way brings the new item into view.
+  await page.locator("[data-slot=sidebar-header] a").click();
+  await expect(link("Home")).toBeInViewport({ ratio: 1 });
+});
+
+test("the narrow-screen sidebar opens at the open section", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 607 });
+  await page.goto(envPath);
+  await page.locator("[data-slot=sidebar-trigger]").click();
+  await expect(
+    page
+      .locator("[data-slot=sidebar-content]")
+      .getByRole("link", { name: "Dashboard", exact: true })
+  ).toBeInViewport({ ratio: 1 });
+});

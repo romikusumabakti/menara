@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
 import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
@@ -489,6 +489,12 @@ describe("deferred tools", () => {
 
 describe("the write quota", () => {
   it(`runs ${ASSISTANT_WRITE_LIMIT} approval-free writes a minute per conversation, then refuses coded`, async () => {
+    // The quota's window is a clock minute: the clock stands still, so the
+    // calls cannot cross into the next one.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const ctx = ctxFor("qa");
     const touch = actionNamed("qa", "touch_widget");
     for (let i = 0; i < ASSISTANT_WRITE_LIMIT; i++) {

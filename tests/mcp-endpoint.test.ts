@@ -781,6 +781,12 @@ describe("MCP endpoint authentication", () => {
   });
 
   it("counts every write call of a legacy batch", async () => {
+    // The quota's window is a clock minute: the clock stands still, so the
+    // batches cannot cross into the next one.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const counts = useFakeValkey();
     // With the scope, so the calls get past the step-up to the quota.
     state.grant = {
@@ -813,6 +819,12 @@ describe("MCP endpoint authentication", () => {
   });
 
   it("counts every message of a legacy read batch", async () => {
+    // The quota's window is a clock minute: the clock stands still, so the
+    // batches cannot cross into the next one.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const counts = useFakeValkey();
     const bearer = await token();
     const batch = (n: number) =>

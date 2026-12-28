@@ -87,7 +87,7 @@
     "@tiptap/y-tiptap": "3.3.3",
     "@wterm/dom": "0.6.1",
     "@wterm/ghostty": "0.6.1",
-    "ai": "^7.1.16",
+    "ai": "^7.1.20",
     "anser": "^2.4.0",
     "better-auth": "1.7.31",
     "bullmq": "^6.9.0",

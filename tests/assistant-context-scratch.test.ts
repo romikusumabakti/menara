@@ -141,7 +141,7 @@ describe.skipIf(!enabled)("assistant context tools on a real Postgres", () => {
           .returning()
       );
     const own = await issue(kmem.id, "KST-1", "Visible issue");
-    await issue(hmem.id, "CRM-1", "Other client issue");
+    const other = await issue(hmem.id, "CRM-1", "Other client issue");
     await d
       .insert(schema.issueComments)
       .values({ issueId: own.id, authorId: admin.id, body: "hello" });
@@ -158,9 +158,50 @@ describe.skipIf(!enabled)("assistant context tools on a real Postgres", () => {
     );
     const mirrored = await visibleIssueByKey(qaViewer, "KST-1");
     if (!mirrored) throw new Error("expected a visible issue");
-    expect((await listIssueAttachments(mirrored)).error).toMatch(
-      /no Jira link/
-    );
+    // The project has no Jira link: the files come from the database.
+    const file = { mime: "image/png", sizeBytes: 3 };
+    await d.insert(schema.issueJiraAttachments).values([
+      {
+        ...file,
+        issueId: own.id,
+        jiraAttachmentId: "900",
+        filename: "mirrored.png",
+        jiraCreatedAt: new Date("2026-11-01T00:00:00Z"),
+      },
+      {
+        ...file,
+        issueId: other.id,
+        jiraAttachmentId: "901",
+        filename: "other.png",
+      },
+    ]);
+    const uploaded = (
+      filename: string,
+      jiraAttachmentId: string | null,
+      state = "attached"
+    ) => ({
+      ...file,
+      issueId: own.id,
+      storageKey: `issues/${filename}`,
+      filename,
+      jiraAttachmentId,
+      state,
+      createdAt: new Date("2026-11-02T00:00:00Z"),
+    });
+    await d
+      .insert(schema.issueAttachments)
+      .values([
+        uploaded("pushed.png", "950"),
+        uploaded("draft.png", "951", "draft"),
+        uploaded("local.png", null),
+      ]);
+    expect(await listIssueAttachments(mirrored)).toEqual({
+      attachments: [
+        { ...file, id: "950", filename: "pushed.png" },
+        { ...file, id: "900", filename: "mirrored.png" },
+      ],
+      error: null,
+    });
 
     const collection = one(
       await d

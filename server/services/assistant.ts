@@ -684,7 +684,7 @@ export async function getAllowance(): Promise<Allowance> {
 export type IssueAttachmentList = {
   key: string;
   attachments: IssueAttachment[];
-  /** True when Jira could not list them (no link, sync off, Jira error). */
+  /** True when they could not be listed. */
   unavailable: boolean;
 };
 

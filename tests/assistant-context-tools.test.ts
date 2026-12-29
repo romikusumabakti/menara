@@ -32,12 +32,42 @@ type DocRow = {
   collection: { name: string; visibleToRoles: string[] } | null;
 };
 
+type MirrorRow = {
+  issueId: string;
+  jiraAttachmentId: string;
+  filename: string;
+  mime: string;
+  sizeBytes: number;
+  storageKey: string | null;
+  jiraCreatedAt: Date | null;
+  createdAt: Date;
+};
+type UploadRow = Omit<
+  MirrorRow,
+  "jiraAttachmentId" | "storageKey" | "jiraCreatedAt"
+> & {
+  jiraAttachmentId: string | null;
+  storageKey: string;
+  state: "draft" | "attached";
+};
+
 const state = vi.hoisted(() => ({
   issues: [] as IssueRow[],
   comments: [] as CommentRow[],
   docs: [] as DocRow[],
   executed: [] as SQL[],
   links: {} as Record<string, { enabled: boolean } | undefined>,
+  mirrored: [] as MirrorRow[],
+  uploads: [] as UploadRow[],
+  objects: {} as Record<string, Uint8Array>,
+}));
+
+vi.mock("@/lib/storage", () => ({
+  getObjectBytes: vi.fn(async (key: string) => {
+    const bytes = state.objects[key];
+    if (!bytes) throw new Error(`no such key ${key}`);
+    return bytes;
+  }),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -70,6 +100,31 @@ vi.mock("@/lib/db", () => ({
               .filter((c) => c.issueId === where.issueId)
               .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
               .slice(0, limit)
+        ),
+      },
+      issueJiraAttachments: {
+        findMany: vi.fn(async ({ where }: { where: { issueId: string } }) =>
+          state.mirrored.filter((a) => a.issueId === where.issueId)
+        ),
+      },
+      issueAttachments: {
+        findMany: vi.fn(
+          async ({
+            where,
+          }: {
+            where: {
+              issueId: string;
+              state?: string;
+              jiraAttachmentId?: { isNotNull: true };
+            };
+          }) =>
+            state.uploads.filter(
+              (a) =>
+                a.issueId === where.issueId &&
+                (!where.state || a.state === where.state) &&
+                (!where.jiraAttachmentId?.isNotNull ||
+                  a.jiraAttachmentId !== null)
+            )
         ),
       },
       knowledgeDocuments: {
@@ -149,6 +204,20 @@ type Attachment = {
   bytes: Uint8Array;
 };
 let attachments: Attachment[] = [];
+/** The files of KST-10 in Jira, as the sync mirrored them (none copied yet). */
+function mirror(files: Attachment[]) {
+  attachments = files;
+  state.mirrored = files.map((a) => ({
+    issueId: "issue-kmem",
+    jiraAttachmentId: a.id,
+    filename: a.filename,
+    mime: a.mimeType,
+    sizeBytes: a.size,
+    storageKey: null,
+    jiraCreatedAt: new Date("2026-11-01T00:00:00Z"),
+    createdAt: new Date("2026-11-03T00:00:00Z"),
+  }));
+}
 const fetchCalls: string[] = [];
 
 function stubJira() {
@@ -157,15 +226,6 @@ function stubJira() {
     vi.fn(async (input: string | URL) => {
       const url = new URL(String(input));
       fetchCalls.push(url.pathname);
-      if (url.pathname.startsWith("/rest/api/3/issue/")) {
-        return Response.json({
-          id: "1",
-          key: "x",
-          fields: {
-            attachment: attachments.map(({ bytes: _b, ...meta }) => meta),
-          },
-        });
-      }
       const id = url.pathname.split("/").pop();
       const found = attachments.find((a) => a.id === id);
       return found
@@ -219,7 +279,9 @@ beforeEach(() => {
   state.docs = [];
   state.executed = [];
   state.links = { [KMEM]: { enabled: true }, [HMEM]: { enabled: true } };
-  attachments = [];
+  mirror([]);
+  state.uploads = [];
+  state.objects = {};
   fetchCalls.length = 0;
   stubJira();
 });
@@ -230,6 +292,32 @@ afterEach(() => {
 
 const PDF = new TextEncoder().encode("%PDF-1.7\n%fake\n");
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const spec: Attachment = {
+  id: "900",
+  filename: "spec.pdf",
+  mimeType: "application/pdf",
+  size: PDF.byteLength,
+  bytes: PDF,
+};
+const COPY = "issues/copy-1";
+/** A comment file Menara uploaded to Jira, which the sync does not mirror. */
+const upload = (over: Partial<UploadRow> = {}): UploadRow => ({
+  issueId: "issue-kmem",
+  jiraAttachmentId: "950",
+  filename: "shot.png",
+  mime: "image/png",
+  sizeBytes: PNG.byteLength,
+  storageKey: "issues/upload-1",
+  state: "attached",
+  createdAt: new Date("2026-11-02T00:00:00Z"),
+  ...over,
+});
+/** Give the mirrored files a copy in storage. */
+function copied(bytes: Uint8Array | null) {
+  for (const a of state.mirrored) a.storageKey = COPY;
+  if (bytes) state.objects[COPY] = bytes;
+}
 
 describe("visibleIssueByKey and listIssueAttachments", () => {
   it("rejects issue keys outside the caller's visible projects", async () => {
@@ -248,19 +336,15 @@ describe("visibleIssueByKey and listIssueAttachments", () => {
     expect(await visibleIssueByKey(none, "KST-10")).toBeNull();
   });
 
-  it("lists the live attachments by Jira's stable id", async () => {
-    attachments = [
-      {
-        id: "900",
-        filename: "spec.pdf",
-        mimeType: "application/pdf",
-        size: PDF.byteLength,
-        bytes: PDF,
-      },
-    ];
+  const listed = async () => {
     const visible = await visibleIssueByKey(qa, "kst-10");
     if (!visible) throw new Error("expected a visible issue");
-    expect(await listIssueAttachments(visible)).toEqual({
+    return listIssueAttachments(visible);
+  };
+
+  it("lists the mirrored files with no Jira call, with sync off and unlinked", async () => {
+    mirror([spec]);
+    const expected = {
       attachments: [
         {
           id: "900",
@@ -270,18 +354,31 @@ describe("visibleIssueByKey and listIssueAttachments", () => {
         },
       ],
       error: null,
-    });
-    expect(fetchCalls).toEqual(["/rest/api/3/issue/5010"]);
+    };
+    for (const link of [{ enabled: true }, { enabled: false }, undefined]) {
+      state.links = { [KMEM]: link };
+      expect(await listed()).toEqual(expected);
+    }
+    expect(fetchCalls).toEqual([]);
   });
 
-  it("explains a missing Jira link instead of failing", async () => {
-    state.links = {};
-    const visible = await visibleIssueByKey(qa, "KST-10");
-    if (!visible) throw new Error("expected a visible issue");
-    const result = await listIssueAttachments(visible);
-    expect(result.attachments).toEqual([]);
-    expect(result.error).toMatch(/no Jira link/);
-    expect(fetchCalls).toEqual([]);
+  it("does not list a draft upload", async () => {
+    state.uploads = [
+      // An edit's push can store the Jira id before the comment takes the file.
+      upload({ state: "draft" }),
+      upload({ jiraAttachmentId: null }),
+    ];
+    expect(await listed()).toEqual({ attachments: [], error: null });
+  });
+
+  it("lists a file once, newest first, when Jira's copy of an upload was mirrored too", async () => {
+    mirror([spec, { ...spec, id: "950", filename: "mirrored.png" }]);
+    state.uploads = [upload()];
+    const { attachments: files } = await listed();
+    expect(files.map((a) => [a.id, a.filename])).toEqual([
+      ["950", "shot.png"],
+      ["900", "spec.pdf"],
+    ]);
   });
 });
 
@@ -299,7 +396,7 @@ describe("readAttachmentTool", () => {
     });
 
   it("refuses an attachment the user did not tick", async () => {
-    attachments = [
+    mirror([
       {
         id: "900",
         filename: "a.pdf",
@@ -307,7 +404,7 @@ describe("readAttachmentTool", () => {
         size: 10,
         bytes: PDF,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:901"], "900");
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toMatch(/not selected/);
@@ -315,7 +412,7 @@ describe("readAttachmentTool", () => {
   });
 
   it("refuses a ticked id named with another issue than the one ticked", async () => {
-    attachments = [
+    mirror([
       {
         id: "900",
         filename: "a.pdf",
@@ -323,7 +420,7 @@ describe("readAttachmentTool", () => {
         size: 10,
         bytes: PDF,
       },
-    ];
+    ]);
     state.issues.push({
       ...state.issues[0]!,
       id: "issue-11",
@@ -335,7 +432,7 @@ describe("readAttachmentTool", () => {
   });
 
   it("matches the ticked pair whatever the case of the key", async () => {
-    attachments = [
+    mirror([
       {
         id: "900",
         filename: "spec.pdf",
@@ -343,13 +440,13 @@ describe("readAttachmentTool", () => {
         size: PDF.byteLength,
         bytes: PDF,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:900"], "900", " kst-10 ");
     expect(result.ok).toBe(true);
   });
 
   it("refuses a workbook over 20 MiB without downloading it", async () => {
-    attachments = [
+    mirror([
       {
         id: "900",
         filename: "big.xlsx",
@@ -358,14 +455,14 @@ describe("readAttachmentTool", () => {
         size: 20 * 1024 * 1024 + 1,
         bytes: PDF,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:900"], "900");
     expect(!result.ok && result.error).toMatch(/too large/);
-    expect(fetchCalls).toEqual(["/rest/api/3/issue/5010"]);
+    expect(fetchCalls).toEqual([]);
   });
 
   it("refuses a PDF over 15 MiB without downloading it", async () => {
-    attachments = [
+    mirror([
       {
         id: "900",
         filename: "big.pdf",
@@ -373,14 +470,14 @@ describe("readAttachmentTool", () => {
         size: 15 * 1024 * 1024 + 1,
         bytes: PDF,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:900"], "900");
     expect(!result.ok && result.error).toMatch(/too large/);
-    expect(fetchCalls).toEqual(["/rest/api/3/issue/5010"]);
+    expect(fetchCalls).toEqual([]);
   });
 
   it("refuses a ticked id on an issue the viewer cannot see", async () => {
-    attachments = [
+    mirror([
       {
         id: "900",
         filename: "a.pdf",
@@ -388,21 +485,21 @@ describe("readAttachmentTool", () => {
         size: 10,
         bytes: PDF,
       },
-    ];
+    ]);
     const result = await read(qa, ["CRM-7:900"], "900", "CRM-7");
     expect(!result.ok && result.error).toMatch(/not found/);
     expect(fetchCalls).toEqual([]);
   });
 
   it("refuses a ticked id that is not on the named issue", async () => {
-    attachments = [];
+    mirror([]);
     const result = await read(qa, ["KST-10:900"], "900");
     expect(!result.ok && result.error).toMatch(/not found on KST-10/);
-    expect(fetchCalls).toEqual(["/rest/api/3/issue/5010"]);
+    expect(fetchCalls).toEqual([]);
   });
 
   it("returns a ticked PDF as a document block", async () => {
-    attachments = [
+    mirror([
       {
         id: "900",
         filename: "spec.pdf",
@@ -410,7 +507,7 @@ describe("readAttachmentTool", () => {
         size: PDF.byteLength,
         bytes: PDF,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:900"], "900");
     if (!result.ok) throw new Error(result.error);
     expect(result.data).toEqual({
@@ -424,8 +521,85 @@ describe("readAttachmentTool", () => {
     });
   });
 
+  it("reads a copied file with sync off", async () => {
+    mirror([spec]);
+    copied(PDF);
+    for (const link of [{ enabled: false }, undefined]) {
+      state.links = { [KMEM]: link };
+      const result = await read(qa, ["KST-10:900"], "900");
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          kind: "document",
+          base64: Buffer.from(PDF).toString("base64"),
+        },
+      });
+    }
+    expect(fetchCalls).toEqual([]);
+  });
+
+  it("lists and reads a comment file Menara uploaded to Jira", async () => {
+    state.uploads = [upload()];
+    state.objects["issues/upload-1"] = PNG;
+    state.links = {};
+    const visible = await visibleIssueByKey(qa, "KST-10");
+    if (!visible) throw new Error("expected a visible issue");
+    expect(await listIssueAttachments(visible)).toEqual({
+      attachments: [
+        {
+          id: "950",
+          filename: "shot.png",
+          mime: "image/png",
+          sizeBytes: PNG.byteLength,
+        },
+      ],
+      error: null,
+    });
+    const result = await read(qa, ["KST-10:950"], "950");
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data).toEqual({
+      kind: "image",
+      mediaType: "image/png",
+      base64: Buffer.from(PNG).toString("base64"),
+    });
+    expect(fetchCalls).toEqual([]);
+  });
+
+  it("does not read a draft upload", async () => {
+    state.uploads = [upload({ state: "draft" })];
+    state.objects["issues/upload-1"] = PNG;
+    const result = await read(qa, ["KST-10:950"], "950");
+    expect(!result.ok && result.error).toMatch(/not found on KST-10/);
+  });
+
+  it("says why a file without a copy cannot be read when sync is off", async () => {
+    mirror([spec]);
+    state.links = { [KMEM]: { enabled: false } };
+    const off = await read(qa, ["KST-10:900"], "900");
+    expect(!off.ok && off.error).toBe("Jira sync is disabled for this project");
+    state.links = {};
+    const unlinked = await read(qa, ["KST-10:900"], "900");
+    expect(!unlinked.ok && unlinked.error).toBe(
+      "this issue's project has no Jira link"
+    );
+    expect(fetchCalls).toEqual([]);
+  });
+
+  it("fails on a copied file missing from storage, without asking Jira", async () => {
+    mirror([spec]);
+    copied(null);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await read(qa, ["KST-10:900"], "900");
+    expect(!result.ok && result.error).toBe(
+      "the attachment could not be read from storage, or is too large"
+    );
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(COPY);
+    logged.mockRestore();
+    expect(fetchCalls).toEqual([]);
+  });
+
   it("returns an image with its sniffed media type", async () => {
-    attachments = [
+    mirror([
       {
         id: "901",
         filename: "shot.jpg",
@@ -433,7 +607,7 @@ describe("readAttachmentTool", () => {
         size: PNG.byteLength,
         bytes: PNG,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:901"], "901");
     if (!result.ok) throw new Error(result.error);
     expect(result.data).toMatchObject({
@@ -443,7 +617,7 @@ describe("readAttachmentTool", () => {
   });
 
   it("refuses an image over 5 MiB without downloading it", async () => {
-    attachments = [
+    mirror([
       {
         id: "901",
         filename: "big.png",
@@ -451,14 +625,14 @@ describe("readAttachmentTool", () => {
         size: 6 * 1024 * 1024,
         bytes: PNG,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:901"], "901");
     expect(!result.ok && result.error).toMatch(/too large/);
-    expect(fetchCalls).toEqual(["/rest/api/3/issue/5010"]);
+    expect(fetchCalls).toEqual([]);
   });
 
   it("refuses docx as not supported in v1", async () => {
-    attachments = [
+    mirror([
       {
         id: "902",
         filename: "BRD.docx",
@@ -467,7 +641,7 @@ describe("readAttachmentTool", () => {
         size: 10,
         bytes: new Uint8Array([0x50, 0x4b]),
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:902"], "902");
     expect(!result.ok && result.error).toMatch(/format not supported in v1/);
   });
@@ -493,7 +667,7 @@ describe("readAttachmentTool", () => {
       s.getCell("A2").note = "changed by BA";
       wb.addWorksheet("Notes").addRow(['He said "hi"']);
     });
-    attachments = [
+    mirror([
       {
         id: "903",
         filename: "fees.xlsx",
@@ -501,7 +675,7 @@ describe("readAttachmentTool", () => {
         size: bytes.byteLength,
         bytes,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:903"], "903");
     if (!result.ok) throw new Error(result.error);
     expect(result.data).toEqual({
@@ -524,7 +698,7 @@ describe("readAttachmentTool", () => {
       wb.addWorksheet("Fees").addRow(["Code"]);
     });
     const bytes = withClaimedSizes(small, 60 * 1024 * 1024);
-    attachments = [
+    mirror([
       {
         id: "905",
         filename: "fees.xlsx",
@@ -532,7 +706,7 @@ describe("readAttachmentTool", () => {
         size: bytes.byteLength,
         bytes,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:905"], "905");
     expect(!result.ok && result.error).toBe(
       "the attachment is too large or too complex to read; ask the user for a smaller file or the part that matters"
@@ -543,7 +717,7 @@ describe("readAttachmentTool", () => {
     const bytes = await workbook((wb) => {
       wb.addWorksheet("Fees").addRow(["Code"]);
     });
-    attachments = [
+    mirror([
       {
         id: "906",
         filename: "fees.xlsx",
@@ -551,7 +725,7 @@ describe("readAttachmentTool", () => {
         size: bytes.byteLength,
         bytes,
       },
-    ];
+    ]);
     const input = { issueKey: "KST-10", attachmentId: "906" };
     const ticked = parseAttachmentRefs(["KST-10:906"]);
     const stopped = AbortSignal.abort();
@@ -567,7 +741,7 @@ describe("readAttachmentTool", () => {
     const bytes = await workbook((wb) => {
       wb.addWorksheet("Env").addRow(["db.password=Sup3rS3cret!"]);
     });
-    attachments = [
+    mirror([
       {
         id: "904",
         filename: "env.xlsx",
@@ -575,7 +749,7 @@ describe("readAttachmentTool", () => {
         size: bytes.byteLength,
         bytes,
       },
-    ];
+    ]);
     const result = await read(qa, ["KST-10:904"], "904");
     expect(!result.ok && result.error).toBe(
       "attachment withheld: contains credentials"

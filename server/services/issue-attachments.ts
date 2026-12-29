@@ -16,11 +16,10 @@ import { claimedKind, uploadLimit } from "@/lib/assistant/upload-types";
 import { db } from "@/lib/db";
 import { issueAttachments, issueJiraAttachments } from "@/lib/db/schema";
 import {
-  AttachmentTooLargeError,
-  JiraClient,
-  JiraError,
-} from "@/lib/jira/client";
-import { resolveLink } from "@/lib/jira/sync";
+  JiraAttachmentUnavailable,
+  mirroredAttachmentBytes,
+} from "@/lib/jira/attachment-bytes";
+import { AttachmentTooLargeError, JiraError } from "@/lib/jira/client";
 import { deleteObject, getObjectBytes } from "@/lib/storage";
 import { uuidSchema } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
@@ -244,9 +243,9 @@ const attachmentNotFound = (attachmentId: string) =>
 /**
  * One attachment of an issue as text, for a scope that can read the issue
  * (an agent's; the UI downloads the file): an upload from storage, or a
- * mirrored Jira attachment through its project's link. PDF, Word, XLSX and
- * text files are read as read_upload reads them (bounded, lines holding
- * credentials redacted); images and other files are refused, coded.
+ * mirrored Jira attachment from its copy or its project's link. PDF, Word,
+ * XLSX and text files are read as read_upload reads them (bounded, lines
+ * holding credentials redacted); images and other files are refused, coded.
  */
 export async function readIssueAttachmentTextFor(
   scope: AccessScope,
@@ -347,6 +346,7 @@ async function attachmentFile(
       jiraAttachmentId: issueJiraAttachments.jiraAttachmentId,
       filename: issueJiraAttachments.filename,
       mime: issueJiraAttachments.mime,
+      storageKey: issueJiraAttachments.storageKey,
     })
     .from(issueJiraAttachments)
     .where(eq(issueJiraAttachments.id, attachmentId))
@@ -359,40 +359,39 @@ async function attachmentFile(
     mime: mirrored.mime,
     source: "jira",
     bytes: (maxBytes, projectId) =>
-      jiraAttachmentBytes(mirrored.jiraAttachmentId, maxBytes, projectId),
+      jiraAttachmentBytes({ ...mirrored, projectId }, maxBytes),
   };
 }
 
-/** A mirrored attachment's bytes through its project's Jira link. */
+/** A mirrored attachment's bytes, from Menara's copy or else from Jira. */
 async function jiraAttachmentBytes(
-  jiraAttachmentId: string,
-  maxBytes: number,
-  projectId: string
+  row: Parameters<typeof mirroredAttachmentBytes>[0],
+  maxBytes: number
 ): Promise<Uint8Array> {
-  const unavailable = () =>
-    new CodedHTTPException(
-      502,
-      "attachmentUnavailable",
-      "The attachment could not be loaded from Jira, or is too large."
-    );
-  const resolved = await resolveLink(projectId);
-  if (!resolved?.link.enabled) throw unavailable();
   try {
-    const { bytes } = await new JiraClient(
-      resolved.credentials
-    ).downloadAttachment(jiraAttachmentId, { maxBytes });
-    return bytes;
+    return await mirroredAttachmentBytes(row, { maxBytes });
   } catch (error) {
     if (error instanceof JiraError && error.status === 404) {
-      throw attachmentNotFound(jiraAttachmentId);
+      throw attachmentNotFound(row.jiraAttachmentId);
     }
-    if (!(error instanceof AttachmentTooLargeError)) {
-      // Name only: Jira's error text can carry request details.
+    if (
+      !(
+        error instanceof AttachmentTooLargeError ||
+        error instanceof JiraAttachmentUnavailable
+      )
+    ) {
+      // Name only: the error text can carry request details.
       console.error(
-        `Jira attachment ${jiraAttachmentId} download failed:`,
+        `Failed to read Jira attachment ${row.jiraAttachmentId}:`,
         error instanceof Error ? error.name : "unknown error"
       );
     }
-    throw unavailable();
+    throw new CodedHTTPException(
+      502,
+      "attachmentUnavailable",
+      row.storageKey
+        ? "The attachment could not be read from storage, or is too large."
+        : "The attachment could not be loaded from Jira, or is too large."
+    );
   }
 }

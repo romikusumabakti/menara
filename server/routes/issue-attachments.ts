@@ -12,11 +12,10 @@ import {
 } from "@/lib/db/schema";
 import { isInlineImageMime, safeMediaType } from "@/lib/inline-image";
 import {
-  AttachmentTooLargeError,
-  JiraClient,
-  JiraError,
-} from "@/lib/jira/client";
-import { resolveLink } from "@/lib/jira/sync";
+  JiraAttachmentUnavailable,
+  mirroredAttachmentBytes,
+} from "@/lib/jira/attachment-bytes";
+import { AttachmentTooLargeError, JiraError } from "@/lib/jira/client";
 import { getObject, putObject } from "@/lib/storage";
 import {
   ISSUE_ATTACHMENT_MAX_BYTES,
@@ -209,12 +208,12 @@ export const issueAttachmentFilesRouter = sessionRouter()
     });
   })
   /**
-   * Proxy a Jira attachment of a mirrored issue. Jira's own URLs need the
-   * link's credentials, so the bytes come through here: the caller must be able
-   * to read the issue (an invisible issue answers the same 404 as an unknown
-   * id), the server downloads with the stored credentials, and the response is
-   * locked down because the content is untrusted (sandboxed, never sniffed, and
-   * only a non-SVG image can render inline).
+   * Serve a Jira attachment of a mirrored issue: Menara's copy, or a download
+   * from Jira while there is none (Jira's own URLs need the link's
+   * credentials). The caller must be able to read the issue (an invisible issue
+   * answers the same 404 as an unknown id), and the response is locked down
+   * because the content is untrusted (sandboxed, never sniffed, and only a
+   * non-SVG image can render inline).
    */
   .get("/jira-attachments/:jiraAttachmentId/content", async (c) => {
     const notFound = () => new Response("Not found", { status: 404 });
@@ -233,6 +232,8 @@ export const issueAttachmentFilesRouter = sessionRouter()
       .select({
         issueId: issueJiraAttachments.issueId,
         projectId: issues.projectId,
+        jiraAttachmentId: issueJiraAttachments.jiraAttachmentId,
+        storageKey: issueJiraAttachments.storageKey,
         filename: issueJiraAttachments.filename,
         mime: issueJiraAttachments.mime,
       })
@@ -260,7 +261,7 @@ export const issueAttachmentFilesRouter = sessionRouter()
     if (!row) return notFound();
 
     // Everything that can throw on stored (Jira-supplied) text happens before
-    // the download.
+    // the read.
     const essence = safeMediaType(row.mime);
     const inline = c.req.query("inline") === "1" && isInlineImageMime(essence);
     const plain = sanitizeFilename(row.filename);
@@ -276,15 +277,13 @@ export const issueAttachmentFilesRouter = sessionRouter()
       (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
     );
 
-    const resolved = await resolveLink(row.projectId);
-    if (!resolved?.link.enabled) throw jiraUnavailable(503);
-
     let bytes: Uint8Array;
     try {
-      ({ bytes } = await new JiraClient(
-        resolved.credentials
-      ).downloadAttachment(jiraAttachmentId));
+      bytes = await mirroredAttachmentBytes(row);
     } catch (error) {
+      if (error instanceof JiraAttachmentUnavailable) {
+        throw jiraUnavailable(503);
+      }
       if (error instanceof AttachmentTooLargeError) {
         throw new CodedHTTPException(
           413,
@@ -294,11 +293,18 @@ export const issueAttachmentFilesRouter = sessionRouter()
       }
       // Deleted in Jira since the last sync: the same answer as an unknown id.
       if (error instanceof JiraError && error.status === 404) return notFound();
-      // Name only: Jira's error text can carry request details.
+      // Name only: the error text can carry request details.
       console.error(
-        `Jira attachment ${jiraAttachmentId} download failed:`,
+        `Failed to read Jira attachment ${jiraAttachmentId}:`,
         error instanceof Error ? error.name : "unknown error"
       );
+      if (row.storageKey) {
+        throw new CodedHTTPException(
+          502,
+          "attachmentUnavailable",
+          "The attachment could not be read from storage."
+        );
+      }
       throw jiraUnavailable(502);
     }
 

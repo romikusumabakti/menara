@@ -127,6 +127,7 @@ vi.mock("@/lib/queue", () => jobs);
 const jira = vi.hoisted(() => ({
   getProject: vi.fn(async () => ({ key: "KST" })),
   downloadAttachment: vi.fn(async () => ({ bytes: new Uint8Array() })),
+  syncEnabled: true,
 }));
 vi.mock("@/lib/jira/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jira/client")>()),
@@ -139,7 +140,10 @@ vi.mock("@/lib/jira/sync", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jira/sync")>()),
   credentialsFor: () => ({}),
   refreshStatusMap: async () => null,
-  resolveLink: async () => ({ link: { enabled: true }, credentials: {} }),
+  resolveLink: async () => ({
+    link: { enabled: jira.syncEnabled },
+    credentials: {},
+  }),
 }));
 const storage = vi.hoisted(() => ({
   deleteObject: vi.fn(async () => {}),
@@ -549,6 +553,77 @@ describe("an issue's attachments on a scope", () => {
     await expect(
       attachments.readIssueAttachmentTextFor(viewer, ISSUE_ID, ATTACHMENT_ID)
     ).rejects.toMatchObject({ code: "attachmentNotFound" });
+  });
+
+  describe("mirrored from Jira", () => {
+    const COPY = "issues/0197f3a0-1b2c-7def-8000-0123456789c9";
+    const mirror = (storageKey: string | null) => {
+      state.rows.issue_attachments = [];
+      state.rows.issue_jira_attachments = [
+        {
+          id: ATTACHMENT_ID,
+          issueId: ISSUE_ID,
+          jiraAttachmentId: "10001",
+          filename: "notes.txt",
+          mime: "text/plain",
+          storageKey,
+        },
+      ];
+    };
+    const read = () =>
+      attachments.readIssueAttachmentTextFor(viewer, ISSUE_ID, ATTACHMENT_ID);
+    beforeEach(() => {
+      jira.syncEnabled = true;
+      jira.downloadAttachment.mockClear();
+      storage.getObjectBytes.mockClear();
+    });
+
+    it("reads a copied file from storage with sync off", async () => {
+      jira.syncEnabled = false;
+      mirror(COPY);
+      storage.getObjectBytes.mockResolvedValueOnce(
+        new TextEncoder().encode("copied text")
+      );
+      await expect(read()).resolves.toMatchObject({
+        source: "jira",
+        text: "copied text",
+      });
+      expect(storage.getObjectBytes).toHaveBeenCalledWith(
+        COPY,
+        expect.any(Number)
+      );
+      expect(jira.downloadAttachment).not.toHaveBeenCalled();
+    });
+
+    it("reads a file without a copy through the Jira link", async () => {
+      mirror(null);
+      jira.downloadAttachment.mockResolvedValueOnce({
+        bytes: new TextEncoder().encode("from Jira"),
+      });
+      await expect(read()).resolves.toMatchObject({ text: "from Jira" });
+      expect(storage.getObjectBytes).not.toHaveBeenCalled();
+    });
+
+    it("refuses a file without a copy when sync is off", async () => {
+      jira.syncEnabled = false;
+      mirror(null);
+      await expect(read()).rejects.toMatchObject({
+        status: 502,
+        code: "attachmentUnavailable",
+      });
+      expect(jira.downloadAttachment).not.toHaveBeenCalled();
+    });
+
+    it("names storage when a copied file cannot be read, without asking Jira", async () => {
+      mirror(COPY);
+      storage.getObjectBytes.mockRejectedValueOnce(new Error("no such key"));
+      await expect(read()).rejects.toMatchObject({
+        status: 502,
+        code: "attachmentUnavailable",
+        message: expect.stringContaining("storage"),
+      });
+      expect(jira.downloadAttachment).not.toHaveBeenCalled();
+    });
   });
 });
 

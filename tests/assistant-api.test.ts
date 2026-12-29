@@ -2507,7 +2507,7 @@ describe("allowance", () => {
 
 describe("list-issue-attachments", () => {
   it("lists the attachments of an issue visible to the caller", async () => {
-    const visible = { issue: { id: "i1", jiraKey: "KMEM-12" }, link: null };
+    const visible = { issue: { id: "i1", jiraKey: "KMEM-12" } };
     jira.viewer.mockResolvedValue({ userId: QA, projectIds: [PROJECT_KMEM] });
     jira.visible.mockResolvedValue(visible);
     jira.list.mockResolvedValue({
@@ -2552,7 +2552,7 @@ describe("list-issue-attachments", () => {
 
   it("reports an unavailable list instead of Jira's error text", async () => {
     jira.viewer.mockResolvedValue({ userId: QA, projectIds: [PROJECT_KMEM] });
-    jira.visible.mockResolvedValue({ issue: { id: "i1" }, link: null });
+    jira.visible.mockResolvedValue({ issue: { id: "i1" } });
     jira.list.mockResolvedValue({
       attachments: [],
       error: "Jira request failed (HTTP 500)",

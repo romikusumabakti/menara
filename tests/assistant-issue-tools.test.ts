@@ -32,7 +32,6 @@ vi.mock("@/lib/assistant/tools/context", async (importOriginal) => ({
   visibleIssueByKey: jira.visible,
   listIssueAttachments: jira.attachments,
 }));
-vi.mock("@/lib/jira/sync", () => ({ resolveLink: vi.fn(async () => null) }));
 
 beforeAll(() => {
   vi.stubEnv("BETTER_AUTH_URL", "https://app.example.com");
@@ -455,7 +454,6 @@ describe("get_issue", () => {
   });
   const mirrored = (over: Record<string, unknown> = {}) => ({
     issue: { id: "row-45", projectId: BETA_ID, number: 45, jiraKey: "BETA-7" },
-    link: null,
     ...over,
   });
 
@@ -813,7 +811,6 @@ describe("get_issue", () => {
         number: 45,
         jiraKey: "ACME-1",
       },
-      link: null,
     });
     const ctx = contextFor(cores);
     const both = await getIssueTool(ctx, "ACME-1", null);

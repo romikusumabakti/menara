@@ -1724,6 +1724,7 @@ export const issues = pgTable(
     // The remote `fields.updated` of the last revision we applied. Guards
     // replay (webhook re-delivery, sweep overlap) and recognizes the echo of
     // our own push, both as `remote.updated <= jiraUpdatedAt -> skip`.
+    // While a revision is only partly applied it is 1 ms before it.
     jiraUpdatedAt: timestamp("jira_updated_at"),
     jiraSyncedAt: timestamp("jira_synced_at"),
   },

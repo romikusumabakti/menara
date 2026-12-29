@@ -37,6 +37,10 @@ vi.mock("@/lib/storage", () => ({
     stub.deletedObjects.push(...keys);
   },
 }));
+vi.mock("@/lib/queue", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/queue")>()),
+  jiraWorkPending: async () => false,
+}));
 vi.mock("@/lib/jira/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jira/client")>()),
   JiraClient: class {
@@ -213,6 +217,92 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
     expect(await rows()).toEqual([]);
   });
 
+  it("keeps the rows and their files when Jira sends no attachment field, drops them for an empty one", async () => {
+    const revision = (hour: string, attachments?: never[] | null) => {
+      const issue = remote([], `2026-03-01T${hour}:00:00.000+0000`) as {
+        fields: { attachment?: unknown };
+      };
+      if (attachments === undefined) delete issue.fields.attachment;
+      else issue.fields.attachment = attachments;
+      return issue as never;
+    };
+    await sync.applyRemoteIssue(
+      ctx(),
+      remote([attachment("3", "c.png")], "2026-03-01T14:00:00.000+0000")
+    );
+    await client`update issue_jira_attachments set storage_key = 'issues/three'`;
+    stub.deletedObjects = [];
+    for (const issue of [revision("15"), revision("16", null)]) {
+      expect(await sync.applyRemoteIssue(ctx(), issue)).toBe("applied");
+      expect((await rows()).map((r) => r.id)).toEqual(["3"]);
+    }
+    expect(stub.deletedObjects).toEqual([]);
+    await sync.applyRemoteIssue(ctx(), revision("17", []));
+    expect(await rows()).toEqual([]);
+    expect(stub.deletedObjects).toEqual(["issues/three"]);
+  });
+
+  it.each([
+    ["a new issue", { full: false, seeded: false }],
+    ["a changed issue", { full: false, seeded: true }],
+    ["an unchanged issue in a full sweep", { full: true, seeded: true }],
+  ])(
+    "applies %s again when its attachments failed the first time",
+    async (_what, { full, seeded }) => {
+      const id = `93${Number(full)}${Number(seeded)}`;
+      const key = `BETA-${id}`;
+      const updated = "2026-03-05T10:00:00.000+0000";
+      const before = full ? updated : "2026-03-04T10:00:00.000+0000";
+      if (seeded) {
+        await sync.applyRemoteIssue(ctx(), remote([], before, id, key));
+      }
+      const stamp = async () => {
+        const [row] = await client`select jira_updated_at from issues
+          where jira_issue_id = ${id}`;
+        if (!row) throw new Error(`no issue ${id}`);
+        return (row.jira_updated_at as Date).getTime();
+      };
+      // An unreadable date: the attachment insert is what fails.
+      const broken = remote(
+        [{ ...attachment(`${id}1`, "a.png"), created: "no date" }],
+        updated,
+        id,
+        key
+      );
+      await expect(sync.applyRemoteIssue(ctx(full), broken)).rejects.toThrow();
+      // Still older than Jira's revision, so a push of a half-applied issue is
+      // a conflict (Jira wins) and does not mark it as applied.
+      expect(await stamp()).toBeLessThan(Date.parse(updated));
+
+      const good = remote([attachment(`${id}1`, "a.png")], updated, id, key);
+      expect(await sync.applyRemoteIssue(ctx(), good)).toBe("applied");
+      expect(
+        await client`select a.jira_attachment_id as id
+          from issue_jira_attachments a join issues i on i.id = a.issue_id
+          where i.jira_issue_id = ${id}`
+      ).toEqual([{ id: `${id}1` }]);
+      expect(await stamp()).toBe(Date.parse(updated));
+      expect(await sync.applyRemoteIssue(ctx(), good)).toBe("skipped");
+    }
+  );
+
+  it("does not apply an issue again when only its comments failed", async () => {
+    const issue = remote(
+      [attachment("940", "a.png")],
+      "2026-03-05T10:00:00.000+0000",
+      "9400",
+      "BETA-94"
+    );
+    const failing = ctx() as { client: { getComments: () => unknown } };
+    failing.client.getComments = async () => {
+      throw new Error("comments failed");
+    };
+    await expect(
+      sync.applyRemoteIssue(failing as never, issue)
+    ).rejects.toThrow("comments failed");
+    expect(await sync.applyRemoteIssue(ctx(), issue)).toBe("skipped");
+  });
+
   it("re-applies an unchanged issue on a full sweep, not on an incremental one", async () => {
     const updated = "2026-03-02T10:00:00.000+0000";
     const attachmentsOf = () =>
@@ -273,7 +363,7 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
       stub.download.mockReset();
       stub.download.mockResolvedValue({
         mime: "image/png",
-        bytes: new Uint8Array([1]),
+        bytes: new Uint8Array(10),
       });
     });
 
@@ -339,6 +429,8 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
         total: 0,
         stored: 0,
         missing: [],
+        running: false,
+        lastSyncStatus: null,
       });
       await sync.syncAttachments(eight, [attachment("21", "a.png")]);
       await sync.syncAttachments(seven, [
@@ -355,6 +447,8 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
           { issueKey: "BETA-7", filename: "z.png" },
           { issueKey: "BETA-8", filename: "a.png" },
         ],
+        running: false,
+        lastSyncStatus: null,
       });
       // Another project's files are not counted.
       await client`update issues set project_id = ${OTHER}::uuid
@@ -372,6 +466,36 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
       const many = await getJiraAttachmentCopyFor(scope, ACME);
       expect(many.total).toBe(124);
       expect(many.missing).toHaveLength(100);
+    });
+
+    it("leaves a key set while the file was being stored, and deletes its own object", async () => {
+      const { copyAttachments } = await import("@/lib/jira/attachment-copy");
+      const [connection] = await client`
+        insert into jira_connections (name, base_url, api_token, webhook_secret)
+        values ('Beta Jira', 'https://beta.example.com', 'not-encrypted', 'hook-2')
+        returning id`;
+      await client`insert into jira_project_links
+        (project_id, connection_id, jira_project_key)
+        values (${ACME}::uuid, ${connection?.id}::uuid, 'BETA')`;
+      try {
+        await sync.syncAttachments(await issueId("9001"), [
+          attachment("11", "a.png"),
+        ]);
+        let own = "";
+        stub.putObject.mockImplementationOnce(async (key: string) => {
+          own = key;
+          await storeKey("11", "issues/other");
+        });
+        expect(await copyAttachments(ACME, { minIntervalMs: 0 })).toEqual({
+          copied: 0,
+          skipped: 0,
+        });
+        expect(own).toMatch(/^issues\/[0-9a-f-]{36}$/);
+        expect(await keys()).toEqual({ "11": "issues/other" });
+        expect(stub.deletedObjects).toEqual([own]);
+      } finally {
+        await client`delete from jira_connections where id = ${connection?.id}`;
+      }
     });
 
     it("copies the linked project's missing files, past one Jira refuses and one dropped meanwhile", async () => {
@@ -398,7 +522,7 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
 
       stub.download.mockImplementation(async (id: string) => {
         if (id === "11") throw new JiraError(403, "refused");
-        return { mime: "image/png", bytes: new Uint8Array([1]) };
+        return { mime: "image/png", bytes: new Uint8Array(10) };
       });
       // Jira drops 12 while its copy is being stored.
       let dropped = "";

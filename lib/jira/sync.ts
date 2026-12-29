@@ -731,8 +731,13 @@ export type ApplyResult = "applied" | "skipped";
  * Insert-or-update keyed on `jiraIssueId`. Stale revisions (remote `updated` no
  * newer than what we already applied) return `"skipped"` without a write, which
  * is what makes replay and sweep overlap free — except on a full sweep
- * (`ctx.full`), which re-applies them. Re-applying stores the same
- * `jiraUpdatedAt`, so the push-side conflict check is unaffected.
+ * (`ctx.full`), which re-applies them.
+ *
+ * The remote `updated` is stored in `jiraUpdatedAt` only once the attachment
+ * rows are in: a run that dies before that must not make the next one skip the
+ * issue, or its files would never be copied. Until then the row holds a time
+ * just before that revision, so the push-side conflict check treats the issue
+ * as moved in Jira instead of marking it applied.
  */
 export async function applyRemoteIssue(
   ctx: SyncContext,
@@ -771,7 +776,8 @@ export async function applyRemoteIssue(
     updatedAt: remoteUpdated,
     jiraIssueId: remote.id,
     jiraKey: remote.key,
-    jiraUpdatedAt: remoteUpdated,
+    // Not applied yet, see above.
+    jiraUpdatedAt: new Date(remoteUpdated.getTime() - 1),
     jiraSyncedAt: new Date(),
   };
 
@@ -786,7 +792,17 @@ export async function applyRemoteIssue(
   }
 
   await syncLabels(ctx, issueId, remote.fields.labels ?? []);
-  await syncAttachments(issueId, remote.fields.attachment ?? []);
+  // No field (Jira left it out, or hides it) says nothing about the files; only
+  // an explicit empty list means they are gone.
+  if (Array.isArray(remote.fields.attachment)) {
+    await syncAttachments(issueId, remote.fields.attachment);
+  }
+  // Before the comments: a comment call that keeps failing would otherwise
+  // hold the whole project's sweep at this issue.
+  await db
+    .update(issues)
+    .set({ jiraUpdatedAt: remoteUpdated })
+    .where(eq(issues.id, issueId));
   await syncComments(ctx, issueId, remote, attachmentRefs(remote));
   // The changes since the newest stored entry, as activity events. Never
   // fails the issue: its row already carries the new `jiraUpdatedAt`, so a

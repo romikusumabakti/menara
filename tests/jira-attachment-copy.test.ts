@@ -10,6 +10,7 @@ type Row = {
   id: string;
   jiraAttachmentId: string;
   mime: string;
+  sizeBytes: number;
   storageKey: string | null;
 };
 
@@ -85,7 +86,13 @@ const KEY = /^issues\/[0-9a-f-]{36}$/;
 const copy = () => copyAttachments("project-1", { minIntervalMs: 0 });
 
 function row(id: string, jiraAttachmentId: string): Row {
-  return { id, jiraAttachmentId, mime: "image/png", storageKey: null };
+  return {
+    id,
+    jiraAttachmentId,
+    mime: "image/png",
+    sizeBytes: 3,
+    storageKey: null,
+  };
 }
 
 beforeEach(() => {
@@ -169,27 +176,105 @@ describe("copyAttachments", () => {
     );
     state.download.mockImplementation(async (id: string) => {
       if (id === "20049") throw new JiraError(404, "gone");
-      return { mime: "image/png", bytes: new Uint8Array([1]) };
+      return { mime: "image/png", bytes: new Uint8Array(3) };
     });
     expect(await copy()).toEqual({ copied: 59, skipped: 1 });
     expect(state.download).toHaveBeenCalledTimes(60);
   });
 
-  it.each([401, 429, 500, 0])(
-    "throws on %i so the job retries",
+  it.each([
+    ["an empty answer", new Uint8Array()],
+    ["a cut-off file", new Uint8Array(2)],
+    ["an HTML page", new TextEncoder().encode("<html>Sign in</html>")],
+  ])(
+    "stores nothing for %s when Jira lists another size, and copies the rest",
+    async (_what, bytes) => {
+      state.download.mockResolvedValueOnce({ mime: "text/html", bytes });
+      expect(await copy()).toEqual({ copied: 1, skipped: 1 });
+      expect(state.putObject).toHaveBeenCalledTimes(1);
+      expect(state.rows[0]?.storageKey).toBeNull();
+      expect(state.rows[1]?.storageKey).toMatch(KEY);
+      expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+        `[jira] attachment copy skipped file a1: ${bytes.byteLength} bytes, Jira lists 3`
+      );
+    }
+  );
+
+  it("accepts any length when the listed size is 0 (unknown)", async () => {
+    state.rows = [{ ...row("a1", "10001"), sizeBytes: 0 }];
+    expect(await copy()).toEqual({ copied: 1, skipped: 0 });
+  });
+
+  it.each([401, 429])(
+    "throws on %i at once so the job retries",
     async (status) => {
       const error = new JiraError(status, "failed");
       state.download.mockRejectedValueOnce(error);
       await expect(copy()).rejects.toBe(error);
+      expect(state.download).toHaveBeenCalledTimes(1);
       expect(state.putObject).not.toHaveBeenCalled();
     }
   );
+
+  it.each([
+    ["500", () => new JiraError(500, "failed")],
+    ["a refused redirect", () => new JiraError(302, "", "Refusing")],
+    ["a network error", () => new TypeError("fetch failed")],
+    ["a timeout", () => new DOMException("timed out", "TimeoutError")],
+  ])(
+    "copies the files after one that fails with %s, then throws that error",
+    async (_what, make) => {
+      const error = make();
+      state.download.mockRejectedValueOnce(error);
+      await expect(copy()).rejects.toBe(error);
+      expect(state.rows[0]?.storageKey).toBeNull();
+      expect(state.rows[1]?.storageKey).toMatch(KEY);
+    }
+  );
+
+  /** Six files; the ones named in `failing` answer 500 with their id. */
+  const failOn = (...failing: string[]) => {
+    state.rows = ["1", "2", "3", "4", "5", "6"].map((n) => row(`a${n}`, n));
+    state.download.mockImplementation(async (id: string) => {
+      if (failing.includes(id)) throw new JiraError(500, "", `failed ${id}`);
+      return { mime: "image/png", bytes: new Uint8Array(3) };
+    });
+  };
+
+  it("stops after 3 failures in a row and throws the first", async () => {
+    failOn("2", "3", "4");
+    await expect(copy()).rejects.toThrow("failed 2");
+    expect(state.download.mock.calls.map(([id]) => id)).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
+    ]);
+  });
+
+  it("counts from zero again after a download that worked", async () => {
+    failOn("1", "2", "4", "5");
+    await expect(copy()).rejects.toThrow("failed 1");
+    expect(state.download).toHaveBeenCalledTimes(6);
+    expect(
+      state.rows.filter((r) => r.storageKey !== null).map((r) => r.id)
+    ).toEqual(["a3", "a6"]);
+  });
+
+  it("throws on 429 at once, also after a failure it walked past", async () => {
+    const limited = new JiraError(429, "slow down");
+    state.download
+      .mockRejectedValueOnce(new JiraError(500, "failed"))
+      .mockRejectedValueOnce(limited);
+    await expect(copy()).rejects.toBe(limited);
+  });
 
   it("throws when storage refuses the object", async () => {
     // A SyntaxError would be skippable from Jira, never from storage.
     const error = new SyntaxError("storage answered garbage");
     state.putObject.mockRejectedValueOnce(error);
     await expect(copy()).rejects.toBe(error);
+    expect(state.putObject).toHaveBeenCalledTimes(1);
     expect(state.rows.map((r) => r.storageKey)).toEqual([null, null]);
   });
 

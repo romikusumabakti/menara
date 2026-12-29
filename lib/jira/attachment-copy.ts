@@ -11,7 +11,7 @@ import { enqueue } from "@/lib/queue";
 import { deleteStoredObjects, putObject } from "@/lib/storage";
 import { ISSUE_ATTACHMENT_MAX_BYTES } from "@/lib/validation";
 import { BACKFILL_MIN_INTERVAL_MS, pacer, skipsItem } from "./backfill";
-import { AttachmentTooLargeError, JiraClient } from "./client";
+import { AttachmentTooLargeError, JiraClient, JiraError } from "./client";
 import { resolveLink } from "./sync";
 
 /**
@@ -22,14 +22,33 @@ import { resolveLink } from "./sync";
  * Walks the rows without a `storage_key` in id order, one file at a time and
  * at most two downloads per second, and sets the key once the object is
  * stored: a run that fails part way resumes with what is still missing. A
- * file Jira refuses (skipsItem) or that is over the upload cap is logged and
- * skipped; it keeps its null key, so a later run tries it again.
+ * file Jira refuses (skipsItem), that is over the upload cap or whose length
+ * is not the one Jira lists is logged and skipped; it keeps its null key, so a
+ * later run tries it again.
+ *
+ * Any other failed download (5xx, timeout, network) fails the run so the job
+ * retries, but only after the files behind it had their turn: one broken file
+ * must not keep all later ones out. After MAX_FAILURES_IN_A_ROW Jira is taken
+ * to be down and the run stops. Bad credentials, a rate limit and storage or
+ * database errors stop it at once.
  */
 
 const BATCH = 50;
+const MAX_FAILURES_IN_A_ROW = 3;
 
 export type CopyOutcome =
   { copied: number; skipped: number } | { skipped: "not-linked" | "disabled" };
+
+/** Bad credentials or a rate limit: every further request would fail too. */
+function stopsRun(error: unknown): boolean {
+  return (
+    error instanceof JiraError && (error.status === 401 || error.status === 429)
+  );
+}
+
+function logSkipped(fileId: string, reason: string): void {
+  console.warn(`[jira] attachment copy skipped file ${fileId}: ${reason}`);
+}
 
 function uncopiedIn(projectId: string) {
   return and(
@@ -52,12 +71,15 @@ export async function copyAttachments(
   // still has no key and would come back in every batch.
   let cursor: string | undefined;
   const outcome = { copied: 0, skipped: 0 };
+  let failure: { first: unknown } | undefined;
+  let failuresInARow = 0;
   for (;;) {
     const batch = await db
       .select({
         id: issueJiraAttachments.id,
         jiraAttachmentId: issueJiraAttachments.jiraAttachmentId,
         mime: issueJiraAttachments.mime,
+        sizeBytes: issueJiraAttachments.sizeBytes,
       })
       .from(issueJiraAttachments)
       .innerJoin(issues, eq(issues.id, issueJiraAttachments.issueId))
@@ -78,19 +100,36 @@ export async function copyAttachments(
           maxBytes: ISSUE_ATTACHMENT_MAX_BYTES,
         }));
       } catch (error) {
-        if (!(error instanceof AttachmentTooLargeError || skipsItem(error))) {
-          throw error;
-        }
-        console.warn(
-          `[jira] attachment copy skipped file ${file.id}:`,
+        if (stopsRun(error)) throw error;
+        logSkipped(
+          file.id,
           error instanceof Error ? error.message : "unknown error"
+        );
+        if (error instanceof AttachmentTooLargeError || skipsItem(error)) {
+          outcome.skipped++;
+          continue;
+        }
+        failure ??= { first: error };
+        if (++failuresInARow === MAX_FAILURES_IN_A_ROW) throw failure.first;
+        continue;
+      }
+      failuresInARow = 0;
+      // Not the file: an empty, cut-off or HTML answer with status 200. A
+      // listed size of 0 may mean Jira sent none.
+      if (file.sizeBytes > 0 && file.sizeBytes !== bytes.byteLength) {
+        logSkipped(
+          file.id,
+          `${bytes.byteLength} bytes, Jira lists ${file.sizeBytes}`
         );
         outcome.skipped++;
         continue;
       }
       if (await storeCopy(file, bytes)) outcome.copied++;
     }
-    if (batch.length < BATCH) return outcome;
+    if (batch.length < BATCH) {
+      if (failure) throw failure.first;
+      return outcome;
+    }
   }
 }
 

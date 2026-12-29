@@ -267,9 +267,15 @@ function SidebarNav({
     });
   }, [router, openKey]);
   // The scrollbar is hidden, so faded edges say there is more; the scroll
-  // padding keeps the item brought into view clear of them.
+  // padding keeps the item brought into view clear of them. The top fade's
+  // range ends just past the scroll end: a scroll animation that has finished
+  // keeps its last value once nothing scrolls anymore, so the fade would stay
+  // over Home after leaving an environment.
   return (
-    <SidebarContent ref={ref} className="scroll-fade-y scroll-py-10">
+    <SidebarContent
+      ref={ref}
+      className="scroll-fade-y scroll-py-10 [animation-range:0_calc(100%+1px),calc(100%-(--spacing(24)))_100%]"
+    >
       {children}
     </SidebarContent>
   );

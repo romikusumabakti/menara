@@ -148,6 +148,50 @@ test("an environment opened from Projects shows its open section, each time", as
   await expect(link("Dashboard")).toBeInViewport({ ratio: 1 });
 });
 
+test("no edge stays faded once the whole sidebar fits", async ({ page }) => {
+  // Short enough to scroll an environment's sidebar past the 96px over which
+  // the fade grows, tall enough for the sidebar of Home to fit.
+  const short = { width: 1536, height: 640 };
+  await page.setViewportSize(short);
+  await page.goto(envPath);
+  const content = page.locator("[data-slot=sidebar-content]");
+  const fade = (edge: "t" | "b") =>
+    content.evaluate(
+      (el, name) => getComputedStyle(el).getPropertyValue(name),
+      `--scroll-fade-${edge}`
+    );
+  const scrollToEnd = async () => {
+    const top = await content.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    });
+    expect(top).toBeGreaterThan(96);
+    await expect.poll(() => fade("t")).not.toBe("0px");
+  };
+  const expectNoFade = async () => {
+    await expect
+      .poll(() => content.evaluate((el) => el.scrollHeight - el.clientHeight))
+      .toBe(0);
+    await expect.poll(() => fade("t")).toBe("0px");
+    // Chromium spells a finished animation's zero as a calc().
+    await expect
+      .poll(() => fade("b"))
+      .toMatch(/^(0px|calc\(0% \+ \(0 \* .+\)\))$/);
+  };
+
+  // A taller window.
+  await scrollToEnd();
+  await page.setViewportSize({ width: 1536, height: 1100 });
+  await expectNoFade();
+
+  // Leaving the environment, whose groups go away.
+  await page.setViewportSize(short);
+  await scrollToEnd();
+  await page.locator("[data-slot=sidebar-header] a").click();
+  await expect(content.getByRole("link", { name: "Dashboard" })).toHaveCount(0);
+  await expectNoFade();
+});
+
 test("the narrow-screen sidebar opens at the open section", async ({
   page,
 }) => {

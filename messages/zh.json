@@ -3494,6 +3494,10 @@
     "status_partial": "上次同步部分成功",
     "status_failed": "上次同步失败",
     "status_pending": "尚未同步",
+    "attachmentsStored": "{total, number} 个附件中已有 {stored, number} 个存储在 Menara",
+    "attachmentsMissing": "显示缺少的文件",
+    "disableTitle": "关闭同步？",
+    "attachmentsWarning": "{count, plural, other {# 个附件}}尚未存储到 Menara，之后将无法打开。",
     "statusMap": {
       "title": "状态映射",
       "jiraStatus": "Jira 状态",

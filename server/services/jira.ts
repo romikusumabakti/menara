@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import {
   type AccessScope,
   accessScopeFromSession,
@@ -20,14 +20,17 @@ import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
+  issueJiraAttachments,
   issues,
   type JiraConnection,
   type JiraLinkWithConnection,
   type JiraStatusMapEntry,
   jiraConnections,
   jiraProjectLinks,
+  projects,
   type SafeJiraConnection,
 } from "@/lib/db/schema";
+import { issueKey } from "@/lib/issue-key";
 import { enqueueChangelogBackfill } from "@/lib/jira/changelog-backfill";
 import { JiraClient, JiraError, normalizeBaseUrl } from "@/lib/jira/client";
 import { applyStatusMapEdits, normalizeOverrides } from "@/lib/jira/mapping";
@@ -517,6 +520,70 @@ export async function getJiraLinkFor(
     .where(eq(jiraProjectLinks.projectId, projectId))
     .limit(1);
   return row ? { ...row.link, connection: row.connection } : null;
+}
+
+// The most missing files one read lists; the counts cover all of them.
+const MISSING_ATTACHMENTS_LIMIT = 100;
+
+export type JiraAttachmentCopy = {
+  total: number;
+  stored: number;
+  missing: { issueKey: string; filename: string }[];
+};
+
+/**
+ * How many of a project's mirrored attachments are stored in Menara, and the
+ * first files that are not: those open only while the Jira link is on.
+ */
+export async function getJiraAttachmentCopy(
+  projectId: string
+): Promise<JiraAttachmentCopy> {
+  return getJiraAttachmentCopyFor(await accessScopeFromSession(), projectId);
+}
+
+/** getJiraAttachmentCopy for a scope (the session's, or an agent's). */
+export async function getJiraAttachmentCopyFor(
+  scope: AccessScope,
+  projectId: string
+): Promise<JiraAttachmentCopy> {
+  await requireProjectPermissionIn(scope, { projectId }, { project: ["read"] });
+  const [[counts], missing] = await Promise.all([
+    db
+      .select({
+        total: count(),
+        // Counts the rows that have a key.
+        stored: count(issueJiraAttachments.storageKey),
+      })
+      .from(issueJiraAttachments)
+      .innerJoin(issues, eq(issues.id, issueJiraAttachments.issueId))
+      .where(eq(issues.projectId, projectId)),
+    db
+      .select({
+        projectKey: projects.key,
+        number: issues.number,
+        jiraKey: issues.jiraKey,
+        filename: issueJiraAttachments.filename,
+      })
+      .from(issueJiraAttachments)
+      .innerJoin(issues, eq(issues.id, issueJiraAttachments.issueId))
+      .innerJoin(projects, eq(projects.id, issues.projectId))
+      .where(
+        and(
+          eq(issues.projectId, projectId),
+          isNull(issueJiraAttachments.storageKey)
+        )
+      )
+      .orderBy(asc(issues.number), asc(issueJiraAttachments.filename))
+      .limit(MISSING_ATTACHMENTS_LIMIT),
+  ]);
+  return {
+    total: counts?.total ?? 0,
+    stored: counts?.stored ?? 0,
+    missing: missing.map((row) => ({
+      issueKey: issueKey(row),
+      filename: row.filename,
+    })),
+  };
 }
 
 /**

@@ -734,6 +734,10 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   "server/services/jira.ts": {
     getJiraLink: /return getJiraLinkFor\(await accessScopeFromSession\(\)/,
     getJiraLinkFor: /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
+    getJiraAttachmentCopy:
+      /return getJiraAttachmentCopyFor\(await accessScopeFromSession\(\)/,
+    getJiraAttachmentCopyFor:
+      /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
     saveJiraLink: /return saveJiraLinkFor\(await accessScopeFromSession\(\)/,
     unlinkJiraProject:
       /return unlinkJiraProjectFor\(await accessScopeFromSession\(\)/,

@@ -49,6 +49,10 @@ vi.mock("@/web/api/jira", () => ({
     queryKey: ["jira-link"],
     queryFn: async () => null,
   }),
+  getJiraAttachmentCopyQuery: () => ({
+    queryKey: ["jira-attachment-copy"],
+    queryFn: async () => ({ total: 0, stored: 0, missing: [] }),
+  }),
 }));
 vi.mock("@/web/api/servers", () => ({
   getServersQuery: () => ({ queryKey: ["servers"], queryFn: async () => [] }),

@@ -10,6 +10,7 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
 import { z } from "zod";
+import { AdvancedOptions } from "@/components/advanced-options";
 import { useDialog } from "@/components/dialog-provider";
 import { SearchSelect } from "@/components/search-select";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ import type {
 import { DATE_TIME } from "@/lib/format-date";
 import type { Serialized } from "@/web/api/client";
 import {
+  type getJiraAttachmentCopy,
   type getJiraLink,
   importJiraHistory,
   refreshJiraStatusMap,
@@ -53,6 +55,7 @@ type SafeJiraConnection = Serialized<SafeJiraConnectionRow>;
 type JiraLinkWithConnection = NonNullable<
   Awaited<ReturnType<typeof getJiraLink>>
 >;
+type JiraAttachmentCopy = Awaited<ReturnType<typeof getJiraAttachmentCopy>>;
 
 /**
  * The Jira tab of project settings: bind this project to a Jira project, and
@@ -65,10 +68,15 @@ export function JiraLinkCard({
   projectId,
   connections,
   link,
+  attachments,
+  onReloadAttachments,
 }: {
   projectId: string;
   connections: SafeJiraConnection[];
   link: JiraLinkWithConnection | null;
+  attachments: JiraAttachmentCopy;
+  /** Read the attachment counts again, past the cache. */
+  onReloadAttachments: () => Promise<JiraAttachmentCopy>;
 }) {
   const t = useTranslations("jiraLink");
   const tCommon = useTranslations("common");
@@ -106,7 +114,35 @@ export function JiraLinkCard({
     },
   });
 
+  /**
+   * The warning to show before sync stops, or null when every file is stored.
+   * The copy runs in the background, so the counts are read again first; when
+   * that fails, the ones on screen decide.
+   */
+  async function missingFilesWarning() {
+    const { total, stored } = await onReloadAttachments().catch(
+      () => attachments
+    );
+    return total > stored
+      ? t("attachmentsWarning", { count: total - stored })
+      : null;
+  }
+
   async function onSubmit(values: z.infer<typeof schema>) {
+    if (link?.enabled && !values.enabled) {
+      const warning = await missingFilesWarning();
+      if (
+        warning &&
+        !(await dialog.confirm({
+          title: t("disableTitle"),
+          description: warning,
+          confirmText: t("save"),
+          cancelText: tCommon("cancel"),
+        }))
+      ) {
+        return;
+      }
+    }
     const result = await saveJiraLink({
       projectId,
       connectionId: values.connectionId,
@@ -162,9 +198,15 @@ export function JiraLinkCard({
   }
 
   async function onUnlink() {
+    const warning = await missingFilesWarning();
     const ok = await dialog.confirm({
       title: t("unlinkTitle"),
-      description: t("unlinkDescription"),
+      description: (
+        <>
+          {t("unlinkDescription")}
+          {warning && <span className="mt-2 block">{warning}</span>}
+        </>
+      ),
       confirmText: t("unlink"),
       cancelText: tCommon("cancel"),
     });
@@ -189,7 +231,14 @@ export function JiraLinkCard({
 
   return (
     <div className="flex flex-col gap-6">
-      {link && <SyncStatus link={link} t={t} format={format} />}
+      {link && (
+        <SyncStatus
+          link={link}
+          attachments={attachments}
+          t={t}
+          format={format}
+        />
+      )}
 
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <FieldGroup>
@@ -364,7 +413,8 @@ export function JiraLinkCard({
                 </>
               )}
             </div>
-            <Button type="submit" disabled={loading}>
+            {/* Focusable, so canceling the dialog gives the focus back. */}
+            <Button type="submit" disabled={loading} focusableWhenDisabled>
               {loading ? <Spinner aria-hidden /> : null}
               {link ? t("save") : t("link")}
             </Button>
@@ -507,10 +557,12 @@ function StatusMapEditor({
 /** Last recorded sweep outcome. `null` status = linked but never swept yet. */
 function SyncStatus({
   link,
+  attachments,
   t,
   format,
 }: {
   link: JiraLinkWithConnection;
+  attachments: JiraAttachmentCopy;
   t: (key: string, values?: Record<string, string>) => string;
   format: ReturnType<typeof useFormatter>;
 }) {
@@ -553,6 +605,32 @@ function SyncStatus({
         <p className="mt-2 break-all font-mono text-sm text-destructive">
           {link.lastSyncError}
         </p>
+      )}
+      {attachments.total > 0 && <StoredAttachments {...attachments} />}
+    </div>
+  );
+}
+
+/** How many mirrored files Menara stores, and which ones are missing. */
+function StoredAttachments({ total, stored, missing }: JiraAttachmentCopy) {
+  const t = useTranslations("jiraLink");
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <p className="text-muted-foreground">
+        {t("attachmentsStored", { stored, total })}
+      </p>
+      {missing.length > 0 && (
+        <AdvancedOptions label={t("attachmentsMissing")}>
+          <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
+            {missing.map(({ issueKey, filename }, index) => (
+              // One issue can hold two files of the same name.
+              <li key={`${index}-${issueKey}`} className="flex gap-2">
+                <span className="shrink-0 font-mono">{issueKey}</span>
+                <bdi className="min-w-0 break-words">{filename}</bdi>
+              </li>
+            ))}
+          </ul>
+        </AdvancedOptions>
       )}
     </div>
   );

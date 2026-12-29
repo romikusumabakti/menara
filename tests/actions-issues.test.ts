@@ -451,6 +451,16 @@ describe("a project's Jira link on a scope", () => {
     ).resolves.toMatchObject({ success: false });
   });
 
+  it("getJiraAttachmentCopyFor needs project read", async () => {
+    state.rows.issue_jira_attachments = [{ total: 5, stored: 3 }];
+    await expect(
+      jiraService.getJiraAttachmentCopyFor(viewer, PROJECT_ID)
+    ).resolves.toMatchObject({ total: 5, stored: 3 });
+    await expect(
+      jiraService.getJiraAttachmentCopyFor(staff, PROJECT_ID)
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
   it("finds a connection by its name, any case", async () => {
     await expect(
       jiraService.jiraConnectionByName("acme jira")
@@ -1288,6 +1298,22 @@ describe("running the issue actions", () => {
         },
       });
       expect(JSON.stringify(read)).not.toContain(SECRET);
+    });
+
+    it("get_jira_link answers total and stored", async () => {
+      state.rows.jira_project_links = [
+        {
+          link: { jiraProjectKey: "KST", enabled: true, pushEnabled: false },
+          connection: { name: "ACME Jira" },
+        },
+      ];
+      state.rows.issue_jira_attachments = [{ total: 5, stored: 3 }];
+      await expect(
+        runAgentAction(caller(admin), "jira.get", { project: "ACME" })
+      ).resolves.toMatchObject({
+        status: "ok",
+        output: { link: { attachments: { total: 5, stored: 3 } } },
+      });
     });
   });
 

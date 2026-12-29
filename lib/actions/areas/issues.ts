@@ -57,6 +57,7 @@ import {
   updateCommentFor,
 } from "@/server/services/issues";
 import {
+  getJiraAttachmentCopyFor,
   getJiraLinkFor,
   importJiraHistoryFor,
   jiraConnectionByName,
@@ -523,7 +524,7 @@ const jiraActions = [
     outputFilter: { secretLines: ["lastSyncError"] },
     mcpTitle: "Get Jira link",
     description:
-      "A project's Jira link, for org integration admins (as the project settings show it): the Jira site's name, the Jira project key, the JQL filter, whether sync and push are on, the last sweep's time and outcome, and the status map (Jira status to Menara status). null when the project is not linked.",
+      "A project's Jira link, for org integration admins (as the project settings show it): the Jira site's name, the Jira project key, the JQL filter, whether sync and push are on, the last sweep's time and outcome, how many of the mirrored attachments are stored in Menara (the others open only while sync is on), and the status map (Jira status to Menara status). null when the project is not linked.",
     input: jiraProject,
     permission: INTEGRATION_ADMIN,
     risk: "read",
@@ -534,7 +535,10 @@ const jiraActions = [
         throw new ForbiddenError();
       }
       const project = await resolveProject(viewerRef(scope), input.project);
-      const link = await getJiraLinkFor(scope, project.id);
+      const [link, { total, stored }] = await Promise.all([
+        getJiraLinkFor(scope, project.id),
+        getJiraAttachmentCopyFor(scope, project.id),
+      ]);
       return {
         link: link && {
           project: project.key,
@@ -546,6 +550,7 @@ const jiraActions = [
           lastSyncAt: link.lastSyncAt?.toISOString() ?? null,
           lastSyncStatus: link.lastSyncStatus ?? null,
           lastSyncError: link.lastSyncError ?? null,
+          attachments: { total, stored },
           statusMap: (link.statusMap ?? []).map((entry) => ({
             jiraStatus: entry.name,
             status: entry.status,

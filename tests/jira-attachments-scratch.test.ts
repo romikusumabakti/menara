@@ -323,6 +323,57 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
       expect(await hasUncopiedAttachments(ACME)).toBe(false);
     });
 
+    it("counts the project's stored files and lists the missing ones, at most 100", async () => {
+      const { getJiraAttachmentCopyFor } = await import(
+        "@/server/services/jira"
+      );
+      const scope = {
+        userId: ACME,
+        orgRole: "engineer" as const,
+        projectRoles: { [ACME]: "viewer" as const },
+        seesAllProjects: false,
+      };
+      const seven = await issueId("9001");
+      const eight = await issueId("9002");
+      expect(await getJiraAttachmentCopyFor(scope, ACME)).toEqual({
+        total: 0,
+        stored: 0,
+        missing: [],
+      });
+      await sync.syncAttachments(eight, [attachment("21", "a.png")]);
+      await sync.syncAttachments(seven, [
+        attachment("11", "z.png"),
+        attachment("12", "b.png"),
+        attachment("13", "stored.png"),
+      ]);
+      await storeKey("13", "issues/one");
+      expect(await getJiraAttachmentCopyFor(scope, ACME)).toEqual({
+        total: 4,
+        stored: 1,
+        missing: [
+          { issueKey: "BETA-7", filename: "b.png" },
+          { issueKey: "BETA-7", filename: "z.png" },
+          { issueKey: "BETA-8", filename: "a.png" },
+        ],
+      });
+      // Another project's files are not counted.
+      await client`update issues set project_id = ${OTHER}::uuid
+        where id = ${eight}::uuid`;
+      expect(await getJiraAttachmentCopyFor(scope, ACME)).toMatchObject({
+        total: 3,
+        stored: 1,
+      });
+      await client`update issues set project_id = ${ACME}::uuid
+        where id = ${eight}::uuid`;
+      await client`insert into issue_jira_attachments
+          (issue_id, jira_attachment_id, filename, mime, size_bytes)
+        select ${seven}::uuid, 'many-' || n, 'file.png', 'image/png', 1
+        from generate_series(1, 120) n`;
+      const many = await getJiraAttachmentCopyFor(scope, ACME);
+      expect(many.total).toBe(124);
+      expect(many.missing).toHaveLength(100);
+    });
+
     it("copies the linked project's missing files, past one Jira refuses and one dropped meanwhile", async () => {
       const { copyAttachments } = await import("@/lib/jira/attachment-copy");
       const { JiraError } = await import("@/lib/jira/client");

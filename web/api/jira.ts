@@ -53,6 +53,20 @@ export const getJiraLinkQuery = (...args: Parameters<typeof getJiraLink>) =>
     queryFn: () => getJiraLink(...args),
   });
 
+export async function getJiraAttachmentCopy(projectId: string) {
+  return parseResponse(
+    routes["get-jira-attachment-copy"].$get({ query: { projectId } })
+  );
+}
+
+export const getJiraAttachmentCopyQuery = (
+  ...args: Parameters<typeof getJiraAttachmentCopy>
+) =>
+  queryOptions({
+    queryKey: ["jira", "getJiraAttachmentCopy", args],
+    queryFn: () => getJiraAttachmentCopy(...args),
+  });
+
 export async function createJiraConnection(
   data: Body<"create-jira-connection">["data"]
 ) {

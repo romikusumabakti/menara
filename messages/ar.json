@@ -3494,6 +3494,10 @@
     "status_partial": "طُبِّقت آخر مزامنة جزئيًا",
     "status_failed": "فشلت آخر مزامنة",
     "status_pending": "لم تتم المزامنة بعد",
+    "attachmentsStored": "تم تخزين {stored, number} من {total, number} من المرفقات في Menara",
+    "attachmentsMissing": "عرض الملفات الناقصة",
+    "disableTitle": "إيقاف المزامنة؟",
+    "attachmentsWarning": "{count, plural, zero {لا توجد مرفقات غير مخزّنة في Menara} one {مرفق واحد غير مخزّن في Menara بعد ولن يمكن فتحه} two {مرفقان غير مخزّنين في Menara بعد ولن يمكن فتحهما} few {# مرفقات غير مخزّنة في Menara بعد ولن يمكن فتحها} many {# مرفقًا غير مخزّن في Menara بعد ولن يمكن فتحها} other {# مرفق غير مخزّن في Menara بعد ولن يمكن فتحها}}.",
     "statusMap": {
       "title": "ربط الحالات",
       "jiraStatus": "حالة Jira",

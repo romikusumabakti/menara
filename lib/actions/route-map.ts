@@ -71,6 +71,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/test-runs/record-test-run": "testRun.record",
   "GET /api/test-runs/list-issue-test-runs": "issueTestRuns.list",
   "GET /api/integrations/jira/get-jira-link": "jira.get",
+  "GET /api/integrations/jira/get-jira-attachment-copy": "jira.get",
   "POST /api/integrations/jira/save-jira-link": "jira.link",
   "POST /api/integrations/jira/unlink-jira-project": "jira.unlink",
   "POST /api/integrations/jira/sync-jira-project-now": "jira.sync",

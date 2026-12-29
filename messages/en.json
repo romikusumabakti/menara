@@ -3494,6 +3494,10 @@
     "status_partial": "Last sync partially applied",
     "status_failed": "Last sync failed",
     "status_pending": "Not synced yet",
+    "attachmentsStored": "{stored, number} of {total, number} attachments stored in Menara",
+    "attachmentsMissing": "Show missing files",
+    "disableTitle": "Turn off sync?",
+    "attachmentsWarning": "{count, plural, one {# attachment is} other {# attachments are}} not stored in Menara yet and will stop opening.",
     "statusMap": {
       "title": "Status mapping",
       "jiraStatus": "Jira status",

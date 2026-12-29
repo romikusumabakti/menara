@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   role: "engineer" as string,
   orgRole: "admin" as string,
   navigate: vi.fn(),
+  running: false,
+  readLink: vi.fn(async () => null),
 }));
 
 // Stand in for the route object so the page component can read its search.
@@ -47,11 +49,16 @@ vi.mock("@/web/api/jira", () => ({
   }),
   getJiraLinkQuery: () => ({
     queryKey: ["jira-link"],
-    queryFn: async () => null,
+    queryFn: state.readLink,
   }),
   getJiraAttachmentCopyQuery: () => ({
     queryKey: ["jira-attachment-copy"],
-    queryFn: async () => ({ total: 0, stored: 0, missing: [] }),
+    queryFn: async () => ({
+      total: 0,
+      stored: 0,
+      missing: [],
+      running: state.running,
+    }),
   }),
 }));
 vi.mock("@/web/api/servers", () => ({
@@ -140,6 +147,7 @@ import { Route } from "../web/routes/$locale/_app/$projectKey.settings";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const t = messages.projectSettings;
+let queryClient: QueryClient;
 let container: HTMLDivElement | undefined;
 let root: ReturnType<typeof createRoot> | undefined;
 
@@ -150,7 +158,7 @@ async function renderPage(
   state.search = search;
   state.role = opts.role ?? "engineer";
   state.orgRole = opts.orgRole ?? "admin";
-  const queryClient = new QueryClient({
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const Page = (Route as unknown as { options: { component: React.FC } })
@@ -248,4 +256,23 @@ describe("Project settings tab wiring", () => {
     expect(selectedTab()).toBe(t.tabDetails);
     expect(body()).toContain("details-form");
   });
+});
+
+it("reads the Jira link again when a running sync ends, for its new outcome", async () => {
+  const poll = async (running: boolean) => {
+    state.running = running;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["jira-attachment-copy"] });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  };
+  state.readLink.mockClear();
+  state.running = true;
+  await renderPage({ tab: "jira" });
+  await poll(true);
+  expect(state.readLink).toHaveBeenCalledTimes(1);
+  await poll(false);
+  expect(state.readLink).toHaveBeenCalledTimes(2);
+  await poll(false);
+  expect(state.readLink).toHaveBeenCalledTimes(2);
 });

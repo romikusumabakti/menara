@@ -59,9 +59,10 @@ type JiraAttachmentCopy = Awaited<ReturnType<typeof getJiraAttachmentCopy>>;
 
 // Save and Unlink stay focusable while loading, so closing the dialog they
 // open gives the focus back. That sets aria-disabled, not disabled, which the
-// button's own disabled styles don't cover.
-const LOADING_CLASS =
-  "aria-disabled:pointer-events-none aria-disabled:opacity-50";
+// button's own disabled styles don't cover. The button ignores clicks itself:
+// with pointer-events-none a double click's second press would reach the page
+// behind it and take the focus away.
+const LOADING_CLASS = "aria-disabled:opacity-50";
 
 /**
  * The Jira tab of project settings: bind this project to a Jira project, and
@@ -123,27 +124,33 @@ export function JiraLinkCard({
   });
 
   /**
-   * The warning to show before sync stops, or null when every file is stored.
-   * The copy runs in the background, so the counts are read again first; when
-   * that fails, the ones on screen decide.
+   * The warnings to show before sync stops, or null when every file is known
+   * to be stored: none missing, nothing running that could bring in more, and
+   * a last sync that saw them all. Syncs and copies run in the background, so
+   * this is read again first; when that fails, the dialog says so next to what
+   * is known from the screen.
    */
-  async function missingFilesWarning() {
-    const { total, stored } = await onReloadAttachments().catch(
-      () => attachments
-    );
-    return total > stored
-      ? t("attachmentsWarning", { count: total - stored })
-      : null;
+  async function stopWarnings() {
+    const fresh = await onReloadAttachments().catch(() => null);
+    const { total, stored, running, lastSyncStatus } = fresh ?? attachments;
+    const warnings: string[] = [];
+    if (total > stored) {
+      warnings.push(t("attachmentsWarning", { count: total - stored }));
+    }
+    if (running) warnings.push(t("runningWarning"));
+    if (lastSyncStatus !== "ok") warnings.push(t("lastSyncWarning"));
+    if (!fresh || running === null) warnings.push(t("uncheckedWarning"));
+    return warnings.length > 0 ? <Paragraphs lines={warnings} /> : null;
   }
 
   async function onSubmit(values: z.infer<typeof schema>) {
     if (link?.enabled && !values.enabled) {
-      const warning = await missingFilesWarning();
+      const warnings = await stopWarnings();
       if (
-        warning &&
+        warnings &&
         !(await dialog.confirm({
           title: t("disableTitle"),
-          description: warning,
+          description: warnings,
           confirmText: t("save"),
           cancelText: tCommon("cancel"),
         }))
@@ -207,13 +214,13 @@ export function JiraLinkCard({
 
   async function onUnlink() {
     setIsUnlinkAsked(true);
-    const warning = await missingFilesWarning();
+    const warnings = await stopWarnings();
     const ok = await dialog.confirm({
       title: t("unlinkTitle"),
       description: (
         <>
           {t("unlinkDescription")}
-          {warning && <span className="mt-2 block">{warning}</span>}
+          {warnings && <span className="mt-2 block">{warnings}</span>}
         </>
       ),
       confirmText: t("unlink"),
@@ -440,6 +447,15 @@ export function JiraLinkCard({
   );
 }
 
+/** Lines of a dialog description, which is a paragraph itself. */
+function Paragraphs({ lines }: { lines: string[] }) {
+  return lines.map((line) => (
+    <span key={line} className="block not-first:mt-2">
+      {line}
+    </span>
+  ));
+}
+
 const MENARA_STATUSES: IssueStatus[] = [
   "open",
   "in_progress",
@@ -622,6 +638,12 @@ function SyncStatus({
         </p>
       )}
       {attachments.total > 0 && <StoredAttachments {...attachments} />}
+      {attachments.running && (
+        <p className="mt-2 flex items-center gap-2 text-muted-foreground">
+          <Spinner aria-hidden />
+          {t("syncRunning")}
+        </p>
+      )}
     </div>
   );
 }

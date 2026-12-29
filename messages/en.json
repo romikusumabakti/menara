@@ -3499,6 +3499,10 @@
     "attachmentsMore": "and {count, number} more",
     "disableTitle": "Turn off sync?",
     "attachmentsWarning": "{count, plural, one {# attachment is} other {# attachments are}} not stored in Menara yet and will stop opening.",
+    "syncRunning": "A sync or file copy is still running.",
+    "runningWarning": "A sync or file copy is still running, so more files may turn up missing.",
+    "lastSyncWarning": "The last sync did not succeed, so files may be missing that Menara does not know about.",
+    "uncheckedWarning": "Could not check whether every file is stored and no sync is running.",
     "statusMap": {
       "title": "Status mapping",
       "jiraStatus": "Jira status",

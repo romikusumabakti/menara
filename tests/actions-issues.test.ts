@@ -122,6 +122,7 @@ const jobs = vi.hoisted(() => ({
   enqueue: vi.fn(async () => {}),
   scheduleJiraSweep: vi.fn(async () => {}),
   unscheduleJiraSweep: vi.fn(async () => {}),
+  jiraWorkPending: vi.fn(async (_projectId: string) => false),
 }));
 vi.mock("@/lib/queue", () => jobs);
 const jira = vi.hoisted(() => ({
@@ -459,6 +460,33 @@ describe("a project's Jira link on a scope", () => {
     await expect(
       jiraService.getJiraAttachmentCopyFor(staff, PROJECT_ID)
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("getJiraAttachmentCopyFor tells whether work is running and how the last sync ended", async () => {
+    state.rows.jira_project_links = [{ status: "partial" }];
+    jobs.jiraWorkPending.mockResolvedValueOnce(true);
+    await expect(
+      jiraService.getJiraAttachmentCopyFor(viewer, PROJECT_ID)
+    ).resolves.toMatchObject({ running: true, lastSyncStatus: "partial" });
+    expect(jobs.jiraWorkPending).toHaveBeenLastCalledWith(PROJECT_ID);
+  });
+
+  it("getJiraAttachmentCopyFor answers running null when the queue is unreachable or hangs", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    jobs.jiraWorkPending.mockRejectedValueOnce(new Error("no connection"));
+    await expect(
+      jiraService.getJiraAttachmentCopyFor(viewer, PROJECT_ID)
+    ).resolves.toMatchObject({ running: null });
+
+    vi.useFakeTimers();
+    try {
+      jobs.jiraWorkPending.mockReturnValueOnce(new Promise(() => {}));
+      const answer = jiraService.getJiraAttachmentCopyFor(viewer, PROJECT_ID);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await expect(answer).resolves.toMatchObject({ running: null });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("finds a connection by its name, any case", async () => {
@@ -1300,7 +1328,7 @@ describe("running the issue actions", () => {
       expect(JSON.stringify(read)).not.toContain(SECRET);
     });
 
-    it("get_jira_link answers total and stored", async () => {
+    it("get_jira_link answers total, stored and running", async () => {
       state.rows.jira_project_links = [
         {
           link: { jiraProjectKey: "KST", enabled: true, pushEnabled: false },
@@ -1308,11 +1336,14 @@ describe("running the issue actions", () => {
         },
       ];
       state.rows.issue_jira_attachments = [{ total: 5, stored: 3 }];
+      jobs.jiraWorkPending.mockResolvedValueOnce(true);
       await expect(
         runAgentAction(caller(admin), "jira.get", { project: "ACME" })
       ).resolves.toMatchObject({
         status: "ok",
-        output: { link: { attachments: { total: 5, stored: 3 } } },
+        output: {
+          link: { attachments: { total: 5, stored: 3, running: true } },
+        },
       });
     });
   });

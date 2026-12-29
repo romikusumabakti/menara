@@ -65,11 +65,15 @@ export const getJiraAttachmentCopyQuery = (
   queryOptions({
     queryKey: ["jira", "getJiraAttachmentCopy", args],
     queryFn: () => getJiraAttachmentCopy(...args),
-    // The copy runs in the background after a sync: follow it to the end.
+    // A sync and its copy run in the background: follow them to the end. A
+    // sync can bring files in after everything was stored, so not only while
+    // some are missing.
     refetchInterval: ({ state: { data } }) =>
-      data && data.stored < data.total ? 15_000 : false,
-    // Offline, fail at once instead of pausing: the card then decides on the
-    // counts it has.
+      data && (data.running !== false || data.stored < data.total)
+        ? 15_000
+        : false,
+    // Offline, fail at once instead of pausing: the card then says that it
+    // could not check.
     networkMode: "always",
   });
 

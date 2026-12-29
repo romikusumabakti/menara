@@ -3499,6 +3499,10 @@
     "attachmentsMore": "以及另外 {count, number} 个",
     "disableTitle": "关闭同步？",
     "attachmentsWarning": "{count, plural, other {# 个附件}}尚未存储到 Menara，之后将无法打开。",
+    "syncRunning": "同步或文件复制仍在进行。",
+    "runningWarning": "同步或文件复制仍在进行，可能还有其他文件缺失。",
+    "lastSyncWarning": "上次同步未成功，可能有 Menara 尚不知道的文件缺失。",
+    "uncheckedWarning": "无法确认所有文件是否都已存储，也无法确认是否有同步正在进行。",
     "statusMap": {
       "title": "状态映射",
       "jiraStatus": "Jira 状态",

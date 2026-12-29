@@ -3499,6 +3499,10 @@
     "attachmentsMore": "dan {count, number} lainnya",
     "disableTitle": "Matikan sinkronisasi?",
     "attachmentsWarning": "{count, plural, other {# lampiran}} belum tersimpan di Menara dan tidak akan bisa dibuka lagi.",
+    "syncRunning": "Sinkronisasi atau penyalinan file masih berjalan.",
+    "runningWarning": "Sinkronisasi atau penyalinan file masih berjalan, jadi mungkin masih ada file lain yang belum tersimpan.",
+    "lastSyncWarning": "Sinkronisasi terakhir tidak berhasil, jadi mungkin ada file yang belum diketahui Menara.",
+    "uncheckedWarning": "Tidak bisa memeriksa apakah semua file sudah tersimpan dan tidak ada sinkronisasi yang berjalan.",
     "statusMap": {
       "title": "Pemetaan status",
       "jiraStatus": "Status Jira",

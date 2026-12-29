@@ -4,6 +4,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { useTranslations } from "use-intl";
 import { JiraLinkCard } from "@/components/jira-link-card";
 import { PageHeader } from "@/components/page-header";
@@ -119,6 +120,16 @@ function ProjectSettingsPage() {
   const jiraLink = useSuspenseQuery(getJiraLinkQuery(project.id)).data;
   const attachmentCopyQuery = getJiraAttachmentCopyQuery(project.id);
   const jiraAttachments = useSuspenseQuery(attachmentCopyQuery).data;
+  // Only the counts are polled. A run that ends has a new outcome on the link.
+  const isJiraRunning = jiraAttachments.running;
+  useEffect(() => {
+    if (!isJiraRunning) return;
+    return () => {
+      queryClient.invalidateQueries({
+        queryKey: getJiraLinkQuery(project.id).queryKey,
+      });
+    };
+  }, [isJiraRunning, project.id, queryClient]);
   const jiraConnections =
     useQuery({
       ...getJiraConnectionsQuery(),

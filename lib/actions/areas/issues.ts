@@ -524,7 +524,7 @@ const jiraActions = [
     outputFilter: { secretLines: ["lastSyncError"] },
     mcpTitle: "Get Jira link",
     description:
-      "A project's Jira link, for org integration admins (as the project settings show it): the Jira site's name, the Jira project key, the JQL filter, whether sync and push are on, the last sweep's time and outcome, how many of the mirrored attachments are stored in Menara (the others open only while sync is on), and the status map (Jira status to Menara status). null when the project is not linked.",
+      "A project's Jira link, for org integration admins (as the project settings show it): the Jira site's name, the Jira project key, the JQL filter, whether sync and push are on, the last sweep's time and outcome, how many of the mirrored attachments are stored in Menara (the others open only while sync is on) and whether a sync or file copy is still running (the counts can then change; null when unknown), and the status map (Jira status to Menara status). null when the project is not linked.",
     input: jiraProject,
     permission: INTEGRATION_ADMIN,
     risk: "read",
@@ -535,7 +535,7 @@ const jiraActions = [
         throw new ForbiddenError();
       }
       const project = await resolveProject(viewerRef(scope), input.project);
-      const [link, { total, stored }] = await Promise.all([
+      const [link, { total, stored, running }] = await Promise.all([
         getJiraLinkFor(scope, project.id),
         getJiraAttachmentCopyFor(scope, project.id),
       ]);
@@ -550,7 +550,7 @@ const jiraActions = [
           lastSyncAt: link.lastSyncAt?.toISOString() ?? null,
           lastSyncStatus: link.lastSyncStatus ?? null,
           lastSyncError: link.lastSyncError ?? null,
-          attachments: { total, stored },
+          attachments: { total, stored, running },
           statusMap: (link.statusMap ?? []).map((entry) => ({
             jiraStatus: entry.name,
             status: entry.status,
@@ -593,7 +593,7 @@ const jiraActions = [
     mcpName: "link_jira_project",
     mcpTitle: "Link project to Jira",
     description:
-      "Link a project to a Jira project on one of Menara's Jira sites (by the site's name), or change its link: Menara then mirrors that Jira project's issues (a sweep starts at once when enabled) and, with push, sends issue edits back. The Jira project key is checked against Jira first. For org integration admins with environment update rights on the project; waits for the person's approval with a strong sign-in.",
+      "Link a project to a Jira project on one of Menara's Jira sites (by the site's name), or change its link: Menara then mirrors that Jira project's issues (a sweep starts at once when enabled) and, with push, sends issue edits back. With sync off, files not yet stored in Menara stop opening: check get_jira_link first. The Jira project key is checked against Jira first. For org integration admins with environment update rights on the project; waits for the person's approval with a strong sign-in.",
     input: jiraProject.extend({
       connection: z
         .string()
@@ -658,7 +658,7 @@ const jiraActions = [
     mcpName: "unlink_jira_project",
     mcpTitle: "Unlink project from Jira",
     description:
-      "Remove a project's Jira link: syncing stops; the mirrored issues stay in Menara and a later link re-imports cleanly.",
+      "Remove a project's Jira link: syncing stops; the mirrored issues stay in Menara and a later link re-imports cleanly. Files not yet stored in Menara stop opening: check get_jira_link first.",
     input: jiraProject,
     permission: INTEGRATION_ADMIN,
     risk: "write",

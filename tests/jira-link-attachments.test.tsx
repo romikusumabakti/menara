@@ -36,6 +36,8 @@ type Copy = {
   total: number;
   stored: number;
   missing: { issueKey: string; filename: string }[];
+  running?: boolean | null;
+  lastSyncStatus?: string | null;
 };
 
 const t = messages.jiraLink;
@@ -47,6 +49,8 @@ const MISSING_ONE: Copy = {
   missing: [{ issueKey: "BETA-7", filename: "recording.mp4" }],
 };
 const ALL_STORED: Copy = { total: 1656, stored: 1656, missing: [] };
+/** What a test's counts leave out: nothing running, the last sync worked. */
+const SETTLED = { running: false, lastSyncStatus: "ok" };
 const WARNING_ONE =
   "1 attachment is not stored in Menara yet and will stop opening.";
 
@@ -86,8 +90,10 @@ async function render(
             projectId={PROJECT}
             connections={[connection] as never}
             link={link as never}
-            attachments={shown}
-            onReloadAttachments={reload}
+            attachments={{ ...SETTLED, ...shown } as never}
+            onReloadAttachments={
+              (async () => ({ ...SETTLED, ...(await reload()) })) as never
+            }
           />
         </DialogProvider>
       </IntlProvider>
@@ -171,6 +177,20 @@ describe("stored attachments", () => {
   });
 });
 
+describe("running work", () => {
+  it("says that a sync or copy is running, also before the first file is known", async () => {
+    await render({ ...ALL_STORED, running: true });
+    expect(container.textContent).toContain(t.syncRunning);
+    await render({ total: 0, stored: 0, missing: [], running: true });
+    expect(container.textContent).toContain(t.syncRunning);
+  });
+
+  it.each([false, null])("says nothing at running %s", async (running) => {
+    await render({ ...ALL_STORED, running });
+    expect(container.textContent).not.toContain(t.syncRunning);
+  });
+});
+
 describe("turning sync off", () => {
   it("asks before saving with sync turned off while files are missing, and names the number", async () => {
     await render(MISSING_ONE);
@@ -251,12 +271,45 @@ describe("turning sync off", () => {
     expect(dialog()?.textContent).toContain("6 attachments are not stored");
   });
 
+  it.each([
+    ["a sync or copy is running", { running: true }, t.runningWarning],
+    ["the last sync failed", { lastSyncStatus: "failed" }, t.lastSyncWarning],
+    [
+      "the last sync was partial",
+      { lastSyncStatus: "partial" },
+      t.lastSyncWarning,
+    ],
+    ["it never synced", { lastSyncStatus: null }, t.lastSyncWarning],
+    ["the queue cannot be read", { running: null }, t.uncheckedWarning],
+  ])(
+    "asks with all files stored when %s, and says why",
+    async (_what, over, why) => {
+      await render(ALL_STORED, { fresh: { ...ALL_STORED, ...over } });
+      await click(syncSwitch());
+      await save();
+      expect(dialog()?.textContent).toContain(t.disableTitle);
+      expect(dialog()?.textContent).toContain(why);
+      expect(dialog()?.textContent).not.toContain("will stop opening");
+      expect(api.saveJiraLink).not.toHaveBeenCalled();
+    }
+  );
+
+  it("asks with all files stored when the counts cannot be reloaded", async () => {
+    await render(ALL_STORED);
+    reload.mockRejectedValue(new Error("offline"));
+    await click(syncSwitch());
+    await save();
+    expect(dialog()?.textContent).toContain(t.uncheckedWarning);
+    expect(api.saveJiraLink).not.toHaveBeenCalled();
+  });
+
   it("uses the last known counts when they cannot be reloaded", async () => {
     await render(MISSING_ONE);
     reload.mockRejectedValue(new Error("offline"));
     await click(syncSwitch());
     await save();
     expect(dialog()?.textContent).toContain(WARNING_ONE);
+    expect(dialog()?.textContent).toContain(t.uncheckedWarning);
     await click(button(t.save, dialog() as HTMLElement));
     expect(api.saveJiraLink).toHaveBeenCalledOnce();
   });
@@ -294,7 +347,19 @@ describe("unlinking", () => {
   it("asks as before when everything is stored", async () => {
     await render(ALL_STORED);
     await click(button(t.unlink));
-    expect(dialog()?.textContent).toContain(t.unlinkDescription);
-    expect(dialog()?.textContent).not.toContain("will stop opening");
+    expect(
+      dialog()?.querySelector("[data-slot=alert-dialog-description]")
+        ?.textContent
+    ).toBe(t.unlinkDescription);
+  });
+
+  it("says in the unlink dialog that work is running and the last sync failed", async () => {
+    await render(ALL_STORED, {
+      fresh: { ...ALL_STORED, running: true, lastSyncStatus: "failed" },
+    });
+    await click(button(t.unlink));
+    expect(dialog()?.textContent).toContain(t.runningWarning);
+    expect(dialog()?.textContent).toContain(t.lastSyncWarning);
+    expect(api.unlinkJiraProject).not.toHaveBeenCalled();
   });
 });

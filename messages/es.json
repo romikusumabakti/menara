@@ -3499,6 +3499,10 @@
     "attachmentsMore": "y {count, number} más",
     "disableTitle": "¿Desactivar la sincronización?",
     "attachmentsWarning": "{count, plural, one {# adjunto aún no está guardado en Menara y dejará de abrirse} other {# adjuntos aún no están guardados en Menara y dejarán de abrirse}}.",
+    "syncRunning": "Todavía hay una sincronización o copia de archivos en curso.",
+    "runningWarning": "Todavía hay una sincronización o copia de archivos en curso, así que pueden faltar más archivos.",
+    "lastSyncWarning": "La última sincronización no se completó correctamente, así que pueden faltar archivos que Menara no conoce.",
+    "uncheckedWarning": "No se pudo comprobar si todos los archivos están guardados y no hay ninguna sincronización en curso.",
     "statusMap": {
       "title": "Asignación de estados",
       "jiraStatus": "Estado de Jira",

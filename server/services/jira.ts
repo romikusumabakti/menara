@@ -36,7 +36,12 @@ import { JiraClient, JiraError, normalizeBaseUrl } from "@/lib/jira/client";
 import { applyStatusMapEdits, normalizeOverrides } from "@/lib/jira/mapping";
 import { credentialsFor, ENUM_VALUES, refreshStatusMap } from "@/lib/jira/sync";
 import type { OrgPermissions } from "@/lib/permissions";
-import { enqueue, scheduleJiraSweep, unscheduleJiraSweep } from "@/lib/queue";
+import {
+  enqueue,
+  jiraWorkPending,
+  scheduleJiraSweep,
+  unscheduleJiraSweep,
+} from "@/lib/queue";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import type { ActionResponse } from "@/lib/types";
 import {
@@ -525,15 +530,46 @@ export async function getJiraLinkFor(
 // The most missing files one read lists; the counts cover all of them.
 const MISSING_ATTACHMENTS_LIMIT = 100;
 
+// How long the counts wait for the queue. Its connection retries forever.
+const QUEUE_READ_TIMEOUT_MS = 2_000;
+
 export type JiraAttachmentCopy = {
   total: number;
   stored: number;
   missing: { issueKey: string; filename: string }[];
+  /**
+   * Whether a sync or a copy of the project is waiting or running, so the
+   * counts can still change. Null when the queue could not be asked.
+   */
+  running: boolean | null;
+  /** The last sync's outcome, null when unlinked or never synced. */
+  lastSyncStatus: JiraLinkWithConnection["lastSyncStatus"];
 };
+
+async function jiraWorkRunning(projectId: string): Promise<boolean | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      jiraWorkPending(projectId),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("the queue did not answer")),
+          QUEUE_READ_TIMEOUT_MS
+        );
+      }),
+    ]);
+  } catch (error) {
+    console.error(`Could not read the Jira jobs of ${projectId}:`, error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * How many of a project's mirrored attachments are stored in Menara, and the
- * first files that are not: those open only while the Jira link is on.
+ * first files that are not: those open only while the Jira link is on. The
+ * counts are final only when nothing is running and the last sync succeeded.
  */
 export async function getJiraAttachmentCopy(
   projectId: string
@@ -547,7 +583,9 @@ export async function getJiraAttachmentCopyFor(
   projectId: string
 ): Promise<JiraAttachmentCopy> {
   await requireProjectPermissionIn(scope, { projectId }, { project: ["read"] });
-  const [[counts], missing] = await Promise.all([
+  // Before the counts: work that ended by now is in them.
+  const running = await jiraWorkRunning(projectId);
+  const [[counts], missing, [link]] = await Promise.all([
     db
       .select({
         total: count(),
@@ -575,6 +613,11 @@ export async function getJiraAttachmentCopyFor(
       )
       .orderBy(asc(issues.number), asc(issueJiraAttachments.filename))
       .limit(MISSING_ATTACHMENTS_LIMIT),
+    db
+      .select({ status: jiraProjectLinks.lastSyncStatus })
+      .from(jiraProjectLinks)
+      .where(eq(jiraProjectLinks.projectId, projectId))
+      .limit(1),
   ]);
   return {
     total: counts?.total ?? 0,
@@ -583,6 +626,8 @@ export async function getJiraAttachmentCopyFor(
       issueKey: issueKey(row),
       filename: row.filename,
     })),
+    running,
+    lastSyncStatus: link?.status ?? null,
   };
 }
 

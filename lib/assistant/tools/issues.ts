@@ -1,6 +1,5 @@
 import type { z } from "zod";
 import { issueKey } from "@/lib/issue-key";
-import { resolveLink } from "@/lib/jira/sync";
 import { zonedDayStart } from "@/lib/timezone";
 import type { IssueQuery } from "@/server/services/issues";
 import type { ToolMeta, ToolResult } from "./code";
@@ -391,7 +390,6 @@ export async function getIssueTool(
 
   let issue = menara;
   let otherMatch: string | null = null;
-  let visible = jira && menara && jira.issue.id === menara.id ? jira : null;
   if (!issue && jira) {
     const project = (await ctx.data.projects()).find(
       (p) => p.id === jira.issue.projectId
@@ -402,7 +400,6 @@ export async function getIssueTool(
       project.key,
       jira.issue.number
     );
-    visible = jira;
   } else if (issue && jira && jira.issue.id !== issue.id) {
     const project = (await ctx.data.projects()).find(
       (p) => p.id === jira.issue.projectId
@@ -415,14 +412,7 @@ export async function getIssueTool(
   const data = detailData(issue, withheld);
   if (otherMatch) data.otherMatch = otherMatch;
   if (issue.jiraKey) {
-    // The attachment list is read live from Jira, through the project's link.
-    const mirrored = visible ?? {
-      issue,
-      link: await resolveLink(issue.projectId),
-    };
-    const { attachments, error } = await listIssueAttachments(mirrored);
-    data.attachments = attachments;
-    if (error) data.attachmentsError = error;
+    data.attachments = await listIssueAttachments({ issue });
   }
   return ok(
     data,

@@ -1,13 +1,10 @@
 import { db } from "@/lib/db";
 import type { Issue } from "@/lib/db/schema";
 import {
-  AttachmentTooLargeError,
-  JiraClient,
-  JiraError,
-  MAX_ATTACHMENT_BYTES,
-} from "@/lib/jira/client";
-import { type ResolvedLink, resolveLink } from "@/lib/jira/sync";
-import type { JiraAttachmentMeta } from "@/lib/jira/types";
+  JiraAttachmentUnavailable,
+  mirroredAttachmentBytes,
+} from "@/lib/jira/attachment-bytes";
+import { AttachmentTooLargeError, JiraError } from "@/lib/jira/client";
 import {
   HL_START,
   HL_STOP,
@@ -30,16 +27,19 @@ import type { AssistantViewer } from "../viewer";
 import type { ToolMeta, ToolResult } from "./code";
 
 /**
- * Context tools: Menara-mirrored Jira issues, their live attachments, and the
- * knowledge base. Every lookup is scoped to the asking user's visibility
- * (AssistantViewer); an issue the user cannot see is "not found" and causes
- * no Jira call.
+ * Context tools: Menara-mirrored Jira issues, their attachments as Menara
+ * mirrored them, and the knowledge base. Every lookup is scoped to the asking
+ * user's visibility (AssistantViewer); an issue the user cannot see is "not
+ * found" and causes no storage read and no Jira call. Jira is only asked for
+ * the bytes of a file Menara has no copy of.
  */
 
 export const MAX_DESCRIPTION_BYTES = 32 * 1024;
 export const MAX_COMMENT_BYTES = 8 * 1024;
 export const MAX_COMMENTS = 100;
 export const MAX_KNOWLEDGE_BYTES = 64 * 1024;
+/** Largest workbook (any file but an image or a PDF) read. */
+const MAX_WORKBOOK_BYTES = 20 * 1024 * 1024;
 
 function fail(error: string, meta: ToolMeta = {}): ToolResult<never> {
   return { ok: false, error, meta };
@@ -64,13 +64,13 @@ export function normalizeJiraKey(raw: string): string | null {
   return JIRA_KEY_PATTERN.test(key) ? key : null;
 }
 
-export type VisibleIssue = { issue: Issue; link: ResolvedLink | null };
+export type VisibleIssue = { issue: Issue };
 
 /**
  * Menara issue mirrored from Jira `key`, if its project is visible to the
- * viewer, with its project's Jira link (null when unlinked). Only issues the
- * Menara stores are reachable: the service account sees the whole Jira site,
- * so a key Menara does not mirror for a visible project is never fetched.
+ * viewer. Only issues Menara stores are reachable: the service account sees
+ * the whole Jira site, so a key Menara does not mirror for a visible project
+ * is never fetched.
  */
 export async function visibleIssueByKey(
   viewer: AssistantViewer,
@@ -88,20 +88,11 @@ export async function visibleIssueByKey(
         : { jiraKey: key, projectId: { in: viewer.projectIds } },
     orderBy: { jiraSyncedAt: "desc" },
   });
-  if (!issue) return null;
-  const link = await resolveLink(issue.projectId);
-  return { issue, link };
-}
-
-/** A client for the issue's link, or why there is none. */
-function jiraClientFor(visible: VisibleIssue): JiraClient | string {
-  if (!visible.link) return "this issue's project has no Jira link";
-  if (!visible.link.link.enabled)
-    return "Jira sync is disabled for this project";
-  return new JiraClient(visible.link.credentials);
+  return issue ? { issue } : null;
 }
 
 function jiraFailure(error: unknown): string {
+  if (error instanceof JiraAttachmentUnavailable) return error.message;
   if (error instanceof AttachmentTooLargeError) {
     return "attachment is too large to read";
   }
@@ -120,34 +111,76 @@ export type IssueAttachment = {
   sizeBytes: number;
 };
 
-function toAttachment(meta: JiraAttachmentMeta): IssueAttachment {
-  return {
-    id: meta.id,
-    filename: meta.filename,
-    mime: meta.mimeType,
-    sizeBytes: meta.sizeBytes,
-  };
+type IssueFile = IssueAttachment & { storageKey: string | null };
+
+/**
+ * The files Jira has on an issue, from Menara's own rows, newest first: the
+ * mirrored ones and the comment files Menara uploaded to Jira, which the sync
+ * does not mirror back. Ids are Jira's attachment ids.
+ */
+async function issueFiles(issueId: string): Promise<IssueFile[]> {
+  const columns = {
+    jiraAttachmentId: true,
+    filename: true,
+    mime: true,
+    sizeBytes: true,
+    storageKey: true,
+    createdAt: true,
+  } as const;
+  const [mirrored, uploads] = await Promise.all([
+    db.query.issueJiraAttachments.findMany({
+      where: { issueId },
+      columns: { ...columns, jiraCreatedAt: true },
+    }),
+    db.query.issueAttachments.findMany({
+      where: {
+        issueId,
+        state: "attached",
+        jiraAttachmentId: { isNotNull: true },
+      },
+      columns,
+    }),
+  ]);
+  // By id: a sync that ran while an upload was sent may have mirrored it too,
+  // and then the upload, whose bytes are always here, wins.
+  const files = new Map<string, IssueFile & { created: Date }>();
+  for (const a of [
+    ...mirrored.map((m) => ({
+      ...m,
+      createdAt: m.jiraCreatedAt ?? m.createdAt,
+    })),
+    ...uploads,
+  ]) {
+    if (!a.jiraAttachmentId) continue;
+    files.set(a.jiraAttachmentId, {
+      id: a.jiraAttachmentId,
+      filename: a.filename,
+      mime: a.mime,
+      sizeBytes: a.sizeBytes,
+      storageKey: a.storageKey,
+      created: a.createdAt,
+    });
+  }
+  return [...files.values()].sort(
+    (a, b) => b.created.getTime() - a.created.getTime()
+  );
 }
 
 /**
- * The live attachment list of a visible issue (from visibleIssueByKey), or
- * why it could not be fetched (English, for the model). Shared by get_issue
- * and the API's attachment tick list, so both list the same files.
+ * The attachments of a visible issue (from visibleIssueByKey), whatever the
+ * state of its project's Jira link. Shared by get_issue and the API's
+ * attachment tick list, so both list the same files.
  */
 export async function listIssueAttachments(
   visible: VisibleIssue
-): Promise<{ attachments: IssueAttachment[]; error: string | null }> {
-  const client = jiraClientFor(visible);
-  if (typeof client === "string") return { attachments: [], error: client };
-  const { issue } = visible;
-  try {
-    const list = await client.getAttachments(
-      issue.jiraIssueId ?? issue.jiraKey ?? ""
-    );
-    return { attachments: list.map(toAttachment), error: null };
-  } catch (error) {
-    return { attachments: [], error: jiraFailure(error) };
-  }
+): Promise<IssueAttachment[]> {
+  const files = await issueFiles(visible.issue.id);
+  return files.map(({ id, filename, mime, sizeBytes }) => ({
+    id,
+    filename,
+    mime,
+    sizeBytes,
+  }));
 }
 
 export type AttachmentContent =
@@ -188,20 +221,15 @@ export async function readAttachmentTool(
   const key = visible.issue.jiraKey ?? input.issueKey.trim().toUpperCase();
   const meta: ToolMeta = { issueKeys: [key] };
 
-  const client = jiraClientFor(visible);
-  if (typeof client === "string") return fail(client, meta);
-
-  let found: JiraAttachmentMeta | undefined;
-  try {
-    const list = await client.getAttachments(visible.issue.jiraIssueId ?? key);
-    found = list.find((a) => a.id === attachmentId);
-  } catch (error) {
-    return fail(jiraFailure(error), meta);
-  }
+  const files = await issueFiles(visible.issue.id);
+  const found = files.find((a) => a.id === attachmentId);
   if (!found)
     return fail(`attachment ${attachmentId} not found on ${key}`, meta);
 
-  const format = attachmentFormat(found);
+  const format = attachmentFormat({
+    mimeType: found.mime,
+    filename: found.filename,
+  });
   if (format === "unsupported") {
     return fail(
       `format not supported in v1 (${found.filename}); PDF, PNG, JPEG, GIF, WebP and XLSX can be read`,
@@ -213,16 +241,32 @@ export async function readAttachmentTool(
       ? MAX_IMAGE_BYTES
       : format === "pdf"
         ? MAX_PDF_BYTES
-        : MAX_ATTACHMENT_BYTES;
+        : MAX_WORKBOOK_BYTES;
   if (found.sizeBytes > limit)
     return fail("attachment is too large to read", meta);
 
   let bytes: Uint8Array;
   try {
-    ({ bytes } = await client.downloadAttachment(attachmentId, {
-      maxBytes: limit,
-    }));
+    bytes = await mirroredAttachmentBytes(
+      {
+        jiraAttachmentId: found.id,
+        storageKey: found.storageKey,
+        projectId: visible.issue.projectId,
+      },
+      { maxBytes: limit }
+    );
   } catch (error) {
+    if (found.storageKey) {
+      // Name only: the error text can carry the storage key.
+      console.error(
+        `Failed to read attachment ${attachmentId} on ${key}:`,
+        error instanceof Error ? error.name : "unknown error"
+      );
+      return fail(
+        "the attachment could not be read from storage, or is too large",
+        meta
+      );
+    }
     return fail(jiraFailure(error), meta);
   }
   const readMeta: ToolMeta = { ...meta, attachmentIds: [attachmentId] };

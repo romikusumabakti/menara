@@ -132,6 +132,11 @@ export type JobMap = {
   "jira/changelog.backfill": {
     projectId: string;
   };
+  // Copy the files of a project's mirrored issues that have no copy yet to
+  // object storage (lib/jira/attachment-copy.ts).
+  "jira/attachments.copy": {
+    projectId: string;
+  };
   // --- Menara deploy ---
   // Roll a deployment out. Carries only ids; the target, tag and SSH
   // credentials are re-read in the worker.
@@ -340,6 +345,38 @@ export async function pendingJobData<N extends JobName>(
       // Read like the worker reads them: a job queued before the rename still
       // carries projectId/sourceProjectId.
       .map((job) => migrateLegacyPayload(name, job.data) as JobMap[N])
+  );
+}
+
+const JIRA_WORK: ReadonlySet<string> = new Set<JobName>([
+  "jira/sync.project",
+  "jira/attachments.copy",
+]);
+
+/**
+ * Whether a sync (scheduled, asked for, or full) or an attachment copy of this
+ * project is waiting or running. By payload, not by job id: a scheduled sweep
+ * has an id of its own. The scheduler's next sweep, always in the queue until
+ * its time comes, does not count; a retry waiting for its backoff does.
+ */
+export async function jiraWorkPending(projectId: string): Promise<boolean> {
+  const jobs = await getQueue().getJobs([
+    "active",
+    "waiting",
+    "delayed",
+    "prioritized",
+  ]);
+  const now = Date.now();
+  return jobs.some(
+    (job) =>
+      job &&
+      JIRA_WORK.has(job.name) &&
+      job.data.projectId === projectId &&
+      !(
+        job.repeatJobKey &&
+        job.attemptsMade === 0 &&
+        job.timestamp + job.delay > now
+      )
   );
 }
 

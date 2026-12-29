@@ -14,6 +14,7 @@ import { publicRouter, sessionRouter } from "@/server/router";
 import {
   createJiraConnection,
   deleteJiraConnection,
+  getJiraAttachmentCopy,
   getJiraConnection,
   getJiraConnections,
   getJiraLink,
@@ -51,6 +52,12 @@ export const jiraRouter = sessionRouter()
     "/get-jira-link",
     query(z.object({ projectId: uuidSchema })),
     async (c) => c.json(await getJiraLink(c.req.valid("query").projectId))
+  )
+  .get(
+    "/get-jira-attachment-copy",
+    query(z.object({ projectId: uuidSchema })),
+    async (c) =>
+      c.json(await getJiraAttachmentCopy(c.req.valid("query").projectId))
   )
   .post(
     "/create-jira-connection",

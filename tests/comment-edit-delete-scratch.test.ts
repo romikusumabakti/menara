@@ -55,8 +55,8 @@ vi.mock("@/lib/notifications/bus", () => ({
 }));
 vi.mock("@/lib/storage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/storage")>()),
-  deleteObject: async (key: string) => {
-    jira.deletedObjects.push(key);
+  deleteStoredObjects: async (keys: readonly string[]) => {
+    jira.deletedObjects.push(...keys);
   },
 }));
 vi.mock("@/lib/instance-branding", () => ({

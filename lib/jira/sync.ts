@@ -30,6 +30,7 @@ import {
 } from "@/lib/db/schema";
 import { insertIssueWithNextNumber } from "@/lib/issue-number";
 import { decryptSecret } from "@/lib/secrets";
+import { deleteStoredObjects } from "@/lib/storage";
 import { lookupJiraAccounts } from "./account-lookup";
 import {
   type AttachmentRef,
@@ -460,9 +461,10 @@ async function syncLabels(
 
 /**
  * Mirror an issue's attachment metadata: upsert by Jira attachment id and drop
- * rows whose attachment is gone from Jira. The bytes are never copied. A file
- * Menara uploaded to Jira with a comment (its Jira id on an
- * `issue_attachments` row) is Menara's own and is not mirrored back.
+ * rows whose attachment is gone from Jira, with their stored copy if they have
+ * one (attachment-copy.ts makes the copies). A file Menara uploaded to Jira
+ * with a comment (its Jira id on an `issue_attachments` row) is Menara's own
+ * and is not mirrored back.
  */
 export async function syncAttachments(
   issueId: string,
@@ -480,9 +482,11 @@ export async function syncAttachments(
   const own = new Set(pushed.map((row) => row.jiraAttachmentId));
   const attachments = remoteAttachments.filter((a) => !own.has(a.id));
   if (attachments.length === 0) {
-    await db
+    const gone = await db
       .delete(issueJiraAttachments)
-      .where(eq(issueJiraAttachments.issueId, issueId));
+      .where(eq(issueJiraAttachments.issueId, issueId))
+      .returning({ storageKey: issueJiraAttachments.storageKey });
+    await deleteCopies(gone);
     return;
   }
   await db
@@ -510,14 +514,27 @@ export async function syncAttachments(
         jiraCreatedAt: sql`excluded.jira_created_at`,
       },
     });
-  await db.delete(issueJiraAttachments).where(
-    and(
-      eq(issueJiraAttachments.issueId, issueId),
-      notInArray(
-        issueJiraAttachments.jiraAttachmentId,
-        attachments.map((a) => a.id)
+  const gone = await db
+    .delete(issueJiraAttachments)
+    .where(
+      and(
+        eq(issueJiraAttachments.issueId, issueId),
+        notInArray(
+          issueJiraAttachments.jiraAttachmentId,
+          attachments.map((a) => a.id)
+        )
       )
     )
+    .returning({ storageKey: issueJiraAttachments.storageKey });
+  await deleteCopies(gone);
+}
+
+/** Remove the stored copies of deleted attachment rows (null: never copied). */
+async function deleteCopies(
+  rows: { storageKey: string | null }[]
+): Promise<void> {
+  await deleteStoredObjects(
+    rows.flatMap((row) => (row.storageKey ? [row.storageKey] : []))
   );
 }
 
@@ -714,8 +731,13 @@ export type ApplyResult = "applied" | "skipped";
  * Insert-or-update keyed on `jiraIssueId`. Stale revisions (remote `updated` no
  * newer than what we already applied) return `"skipped"` without a write, which
  * is what makes replay and sweep overlap free — except on a full sweep
- * (`ctx.full`), which re-applies them. Re-applying stores the same
- * `jiraUpdatedAt`, so the push-side conflict check is unaffected.
+ * (`ctx.full`), which re-applies them.
+ *
+ * The remote `updated` is stored in `jiraUpdatedAt` only once the attachment
+ * rows are in: a run that dies before that must not make the next one skip the
+ * issue, or its files would never be copied. Until then the row holds a time
+ * just before that revision, so the push-side conflict check treats the issue
+ * as moved in Jira instead of marking it applied.
  */
 export async function applyRemoteIssue(
   ctx: SyncContext,
@@ -754,7 +776,8 @@ export async function applyRemoteIssue(
     updatedAt: remoteUpdated,
     jiraIssueId: remote.id,
     jiraKey: remote.key,
-    jiraUpdatedAt: remoteUpdated,
+    // Not applied yet, see above.
+    jiraUpdatedAt: new Date(remoteUpdated.getTime() - 1),
     jiraSyncedAt: new Date(),
   };
 
@@ -769,7 +792,17 @@ export async function applyRemoteIssue(
   }
 
   await syncLabels(ctx, issueId, remote.fields.labels ?? []);
-  await syncAttachments(issueId, remote.fields.attachment ?? []);
+  // No field (Jira left it out, or hides it) says nothing about the files; only
+  // an explicit empty list means they are gone.
+  if (Array.isArray(remote.fields.attachment)) {
+    await syncAttachments(issueId, remote.fields.attachment);
+  }
+  // Before the comments: a comment call that keeps failing would otherwise
+  // hold the whole project's sweep at this issue.
+  await db
+    .update(issues)
+    .set({ jiraUpdatedAt: remoteUpdated })
+    .where(eq(issues.id, issueId));
   await syncComments(ctx, issueId, remote, attachmentRefs(remote));
   // The changes since the newest stored entry, as activity events. Never
   // fails the issue: its row already carries the new `jiraUpdatedAt`, so a
@@ -1013,17 +1046,24 @@ export async function pullProject(
  * and the issue is re-fetched here. That removes any need to authenticate the
  * body (Jira Cloud's system webhooks can't sign one) and sidesteps the
  * truncation Jira applies to large payloads.
+ *
+ * Also answers the linked project the issue was applied to, null when no
+ * enabled link owns it.
  */
 export async function syncIssueById(
   connectionId: string,
   jiraIssueId: string
-): Promise<ApplyResult | "unlinked"> {
+): Promise<{
+  result: ApplyResult | "unlinked";
+  projectId: string | null;
+}> {
+  const unlinked = { result: "unlinked", projectId: null } as const;
   const [connection] = await db
     .select()
     .from(jiraConnections)
     .where(eq(jiraConnections.id, connectionId))
     .limit(1);
-  if (!connection) return "unlinked";
+  if (!connection) return unlinked;
 
   const client = new JiraClient(credentialsFor(connection));
   const remote = await client.getIssue(jiraIssueId);
@@ -1042,12 +1082,12 @@ export async function syncIssueById(
       )
     )
     .limit(1);
-  if (!link) return "unlinked";
+  if (!link) return unlinked;
 
   const ctx = await createContext(link.projectId, link, client);
   const result = await applyRemoteIssue(ctx, remote);
   await linkParents(ctx);
-  return result;
+  return { result, projectId: link.projectId };
 }
 
 function errorMessage(error: unknown): string {

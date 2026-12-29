@@ -1,5 +1,10 @@
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { useTranslations } from "use-intl";
 import { JiraLinkCard } from "@/components/jira-link-card";
 import { PageHeader } from "@/components/page-header";
@@ -15,7 +20,11 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canOrg, canOrgAccess, canProject } from "@/lib/permissions";
-import { getJiraConnectionsQuery, getJiraLinkQuery } from "@/web/api/jira";
+import {
+  getJiraAttachmentCopyQuery,
+  getJiraConnectionsQuery,
+  getJiraLinkQuery,
+} from "@/web/api/jira";
 import {
   getMyProjectAccessQuery,
   getProjectByKeyWithEnvironmentsQuery,
@@ -78,6 +87,7 @@ export const Route = createFileRoute("/$locale/_app/$projectKey/settings")({
         ? loaderQuery(queryClient, getServersQuery())
         : null,
       loaderQuery(queryClient, getJiraLinkQuery(project.id)),
+      loaderQuery(queryClient, getJiraAttachmentCopyQuery(project.id)),
       loaderQuery(queryClient, listProjectSourcesQuery(project.id)),
       loaderQuery(queryClient, listServicesQuery()),
     ]);
@@ -106,7 +116,20 @@ function ProjectSettingsPage() {
   const canManageServices = canProject(roles[project.id] ?? null, {
     environment: ["create"],
   });
+  const queryClient = useQueryClient();
   const jiraLink = useSuspenseQuery(getJiraLinkQuery(project.id)).data;
+  const attachmentCopyQuery = getJiraAttachmentCopyQuery(project.id);
+  const jiraAttachments = useSuspenseQuery(attachmentCopyQuery).data;
+  // Only the counts are polled. A run that ends has a new outcome on the link.
+  const isJiraRunning = jiraAttachments.running;
+  useEffect(() => {
+    if (!isJiraRunning) return;
+    return () => {
+      queryClient.invalidateQueries({
+        queryKey: getJiraLinkQuery(project.id).queryKey,
+      });
+    };
+  }, [isJiraRunning, project.id, queryClient]);
   const jiraConnections =
     useQuery({
       ...getJiraConnectionsQuery(),
@@ -193,6 +216,13 @@ function ProjectSettingsPage() {
                 projectId={project.id}
                 connections={jiraConnections}
                 link={jiraLink}
+                attachments={jiraAttachments}
+                onReloadAttachments={() =>
+                  queryClient.fetchQuery({
+                    ...attachmentCopyQuery,
+                    staleTime: 0,
+                  })
+                }
               />
             </CardContent>
           </Card>

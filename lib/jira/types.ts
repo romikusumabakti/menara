@@ -249,23 +249,6 @@ export const ISSUE_FIELDS = [
   "attachment",
 ] as const;
 
-export const jiraIssueAttachmentsSchema = z
-  .object({
-    fields: z
-      .object({ attachment: z.array(jiraAttachmentSchema).nullish() })
-      .loose()
-      .default({}),
-  })
-  .loose();
-
-export type JiraAttachmentMeta = {
-  id: string;
-  filename: string;
-  mimeType: string;
-  sizeBytes: number;
-  created: string | null;
-};
-
 // --- Create metadata (Cloud: /issue/createmeta/{project}/issuetypes) --------
 
 export const jiraCreateMetaIssueTypesSchema = z

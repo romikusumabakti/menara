@@ -10,6 +10,7 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
 import { z } from "zod";
+import { AdvancedOptions } from "@/components/advanced-options";
 import { useDialog } from "@/components/dialog-provider";
 import { SearchSelect } from "@/components/search-select";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ import type {
 import { DATE_TIME } from "@/lib/format-date";
 import type { Serialized } from "@/web/api/client";
 import {
+  type getJiraAttachmentCopy,
   type getJiraLink,
   importJiraHistory,
   refreshJiraStatusMap,
@@ -53,6 +55,14 @@ type SafeJiraConnection = Serialized<SafeJiraConnectionRow>;
 type JiraLinkWithConnection = NonNullable<
   Awaited<ReturnType<typeof getJiraLink>>
 >;
+type JiraAttachmentCopy = Awaited<ReturnType<typeof getJiraAttachmentCopy>>;
+
+// Save and Unlink stay focusable while loading, so closing the dialog they
+// open gives the focus back. That sets aria-disabled, not disabled, which the
+// button's own disabled styles don't cover. The button ignores clicks itself:
+// with pointer-events-none a double click's second press would reach the page
+// behind it and take the focus away.
+const LOADING_CLASS = "aria-disabled:opacity-50";
 
 /**
  * The Jira tab of project settings: bind this project to a Jira project, and
@@ -65,16 +75,23 @@ export function JiraLinkCard({
   projectId,
   connections,
   link,
+  attachments,
+  onReloadAttachments,
 }: {
   projectId: string;
   connections: SafeJiraConnection[];
   link: JiraLinkWithConnection | null;
+  attachments: JiraAttachmentCopy;
+  /** Read the attachment counts again, past the cache. */
+  onReloadAttachments: () => Promise<JiraAttachmentCopy>;
 }) {
   const t = useTranslations("jiraLink");
   const tCommon = useTranslations("common");
   const dialog = useDialog();
   const format = useFormatter();
   const [isPending, startTransition] = useTransition();
+  // From the click on Unlink until its dialog is answered.
+  const [isUnlinkAsked, setIsUnlinkAsked] = useState(false);
   const [statusMap, setStatusMap] = useState<JiraStatusMapEntry[]>(
     link?.statusMap ?? []
   );
@@ -106,7 +123,41 @@ export function JiraLinkCard({
     },
   });
 
+  /**
+   * The warnings to show before sync stops, or null when every file is known
+   * to be stored: none missing, nothing running that could bring in more, and
+   * a last sync that saw them all. Syncs and copies run in the background, so
+   * this is read again first; when that fails, the dialog says so next to what
+   * is known from the screen.
+   */
+  async function stopWarnings() {
+    const fresh = await onReloadAttachments().catch(() => null);
+    const { total, stored, running, lastSyncStatus } = fresh ?? attachments;
+    const warnings: string[] = [];
+    if (total > stored) {
+      warnings.push(t("attachmentsWarning", { count: total - stored }));
+    }
+    if (running) warnings.push(t("runningWarning"));
+    if (lastSyncStatus !== "ok") warnings.push(t("lastSyncWarning"));
+    if (!fresh || running === null) warnings.push(t("uncheckedWarning"));
+    return warnings.length > 0 ? <Paragraphs lines={warnings} /> : null;
+  }
+
   async function onSubmit(values: z.infer<typeof schema>) {
+    if (link?.enabled && !values.enabled) {
+      const warnings = await stopWarnings();
+      if (
+        warnings &&
+        !(await dialog.confirm({
+          title: t("disableTitle"),
+          description: warnings,
+          confirmText: t("save"),
+          cancelText: tCommon("cancel"),
+        }))
+      ) {
+        return;
+      }
+    }
     const result = await saveJiraLink({
       projectId,
       connectionId: values.connectionId,
@@ -162,12 +213,20 @@ export function JiraLinkCard({
   }
 
   async function onUnlink() {
+    setIsUnlinkAsked(true);
+    const warnings = await stopWarnings();
     const ok = await dialog.confirm({
       title: t("unlinkTitle"),
-      description: t("unlinkDescription"),
+      description: (
+        <>
+          {t("unlinkDescription")}
+          {warnings && <span className="mt-2 block">{warnings}</span>}
+        </>
+      ),
       confirmText: t("unlink"),
       cancelText: tCommon("cancel"),
     });
+    setIsUnlinkAsked(false);
     if (!ok) return;
     startTransition(async () => {
       const result = await unlinkJiraProject(projectId);
@@ -185,11 +244,18 @@ export function JiraLinkCard({
     );
   }
 
-  const loading = form.formState.isSubmitting || isPending;
+  const loading = form.formState.isSubmitting || isPending || isUnlinkAsked;
 
   return (
     <div className="flex flex-col gap-6">
-      {link && <SyncStatus link={link} t={t} format={format} />}
+      {link && (
+        <SyncStatus
+          link={link}
+          attachments={attachments}
+          t={t}
+          format={format}
+        />
+      )}
 
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <FieldGroup>
@@ -356,7 +422,8 @@ export function JiraLinkCard({
                     size="sm"
                     onClick={onUnlink}
                     disabled={loading}
-                    className="text-destructive"
+                    focusableWhenDisabled
+                    className={`text-destructive ${LOADING_CLASS}`}
                   >
                     <LinkBroken className="size-4" />
                     {t("unlink")}
@@ -364,7 +431,12 @@ export function JiraLinkCard({
                 </>
               )}
             </div>
-            <Button type="submit" disabled={loading}>
+            <Button
+              type="submit"
+              disabled={loading}
+              focusableWhenDisabled
+              className={LOADING_CLASS}
+            >
               {loading ? <Spinner aria-hidden /> : null}
               {link ? t("save") : t("link")}
             </Button>
@@ -373,6 +445,15 @@ export function JiraLinkCard({
       </form>
     </div>
   );
+}
+
+/** Lines of a dialog description, which is a paragraph itself. */
+function Paragraphs({ lines }: { lines: string[] }) {
+  return lines.map((line) => (
+    <span key={line} className="block not-first:mt-2">
+      {line}
+    </span>
+  ));
 }
 
 const MENARA_STATUSES: IssueStatus[] = [
@@ -507,10 +588,12 @@ function StatusMapEditor({
 /** Last recorded sweep outcome. `null` status = linked but never swept yet. */
 function SyncStatus({
   link,
+  attachments,
   t,
   format,
 }: {
   link: JiraLinkWithConnection;
+  attachments: JiraAttachmentCopy;
   t: (key: string, values?: Record<string, string>) => string;
   format: ReturnType<typeof useFormatter>;
 }) {
@@ -553,6 +636,44 @@ function SyncStatus({
         <p className="mt-2 break-all font-mono text-sm text-destructive">
           {link.lastSyncError}
         </p>
+      )}
+      {attachments.total > 0 && <StoredAttachments {...attachments} />}
+      {attachments.running && (
+        <p className="mt-2 flex items-center gap-2 text-muted-foreground">
+          <Spinner aria-hidden />
+          {t("syncRunning")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** How many mirrored files Menara stores, and which ones are missing. */
+function StoredAttachments({ total, stored, missing }: JiraAttachmentCopy) {
+  const t = useTranslations("jiraLink");
+  const unlisted = total - stored - missing.length;
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <p className="text-muted-foreground">
+        {t("attachmentsStored", { stored, total })}
+      </p>
+      {missing.length > 0 && (
+        <AdvancedOptions label={t("attachmentsMissing")}>
+          <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
+            {missing.map(({ issueKey, filename }, index) => (
+              // One issue can hold two files of the same name.
+              <li key={`${index}-${issueKey}`} className="flex gap-2">
+                <span className="shrink-0 font-mono">{issueKey}</span>
+                <bdi className="min-w-0 break-words">{filename}</bdi>
+              </li>
+            ))}
+            {unlisted > 0 && (
+              <li className="text-muted-foreground">
+                {t("attachmentsMore", { count: unlisted })}
+              </li>
+            )}
+          </ul>
+        </AdvancedOptions>
       )}
     </div>
   );

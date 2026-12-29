@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import {
   type AccessScope,
   accessScopeFromSession,
@@ -20,20 +20,28 @@ import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
+  issueJiraAttachments,
   issues,
   type JiraConnection,
   type JiraLinkWithConnection,
   type JiraStatusMapEntry,
   jiraConnections,
   jiraProjectLinks,
+  projects,
   type SafeJiraConnection,
 } from "@/lib/db/schema";
+import { issueKey } from "@/lib/issue-key";
 import { enqueueChangelogBackfill } from "@/lib/jira/changelog-backfill";
 import { JiraClient, JiraError, normalizeBaseUrl } from "@/lib/jira/client";
 import { applyStatusMapEdits, normalizeOverrides } from "@/lib/jira/mapping";
 import { credentialsFor, ENUM_VALUES, refreshStatusMap } from "@/lib/jira/sync";
 import type { OrgPermissions } from "@/lib/permissions";
-import { enqueue, scheduleJiraSweep, unscheduleJiraSweep } from "@/lib/queue";
+import {
+  enqueue,
+  jiraWorkPending,
+  scheduleJiraSweep,
+  unscheduleJiraSweep,
+} from "@/lib/queue";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import type { ActionResponse } from "@/lib/types";
 import {
@@ -517,6 +525,110 @@ export async function getJiraLinkFor(
     .where(eq(jiraProjectLinks.projectId, projectId))
     .limit(1);
   return row ? { ...row.link, connection: row.connection } : null;
+}
+
+// The most missing files one read lists; the counts cover all of them.
+const MISSING_ATTACHMENTS_LIMIT = 100;
+
+// How long the counts wait for the queue. Its connection retries forever.
+const QUEUE_READ_TIMEOUT_MS = 2_000;
+
+export type JiraAttachmentCopy = {
+  total: number;
+  stored: number;
+  missing: { issueKey: string; filename: string }[];
+  /**
+   * Whether a sync or a copy of the project is waiting or running, so the
+   * counts can still change. Null when the queue could not be asked.
+   */
+  running: boolean | null;
+  /** The last sync's outcome, null when unlinked or never synced. */
+  lastSyncStatus: JiraLinkWithConnection["lastSyncStatus"];
+};
+
+async function jiraWorkRunning(projectId: string): Promise<boolean | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      jiraWorkPending(projectId),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("the queue did not answer")),
+          QUEUE_READ_TIMEOUT_MS
+        );
+      }),
+    ]);
+  } catch (error) {
+    console.error(`Could not read the Jira jobs of ${projectId}:`, error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * How many of a project's mirrored attachments are stored in Menara, and the
+ * first files that are not: those open only while the Jira link is on. The
+ * counts are final only when nothing is running and the last sync succeeded.
+ */
+export async function getJiraAttachmentCopy(
+  projectId: string
+): Promise<JiraAttachmentCopy> {
+  return getJiraAttachmentCopyFor(await accessScopeFromSession(), projectId);
+}
+
+/** getJiraAttachmentCopy for a scope (the session's, or an agent's). */
+export async function getJiraAttachmentCopyFor(
+  scope: AccessScope,
+  projectId: string
+): Promise<JiraAttachmentCopy> {
+  await requireProjectPermissionIn(scope, { projectId }, { project: ["read"] });
+  // Before the counts: work that ended by now is in them.
+  const running = await jiraWorkRunning(projectId);
+  const [[counts], missing, [link]] = await Promise.all([
+    db
+      .select({
+        total: count(),
+        // Counts the rows that have a key.
+        stored: count(issueJiraAttachments.storageKey),
+      })
+      .from(issueJiraAttachments)
+      .innerJoin(issues, eq(issues.id, issueJiraAttachments.issueId))
+      .where(eq(issues.projectId, projectId)),
+    db
+      .select({
+        projectKey: projects.key,
+        number: issues.number,
+        jiraKey: issues.jiraKey,
+        filename: issueJiraAttachments.filename,
+      })
+      .from(issueJiraAttachments)
+      .innerJoin(issues, eq(issues.id, issueJiraAttachments.issueId))
+      .innerJoin(projects, eq(projects.id, issues.projectId))
+      .where(
+        and(
+          eq(issues.projectId, projectId),
+          isNull(issueJiraAttachments.storageKey)
+        )
+      )
+      .orderBy(asc(issues.number), asc(issueJiraAttachments.filename))
+      .limit(MISSING_ATTACHMENTS_LIMIT),
+    db
+      .select({ status: jiraProjectLinks.lastSyncStatus })
+      .from(jiraProjectLinks)
+      .where(eq(jiraProjectLinks.projectId, projectId))
+      .limit(1),
+  ]);
+  return {
+    total: counts?.total ?? 0,
+    stored: counts?.stored ?? 0,
+    missing: missing.map((row) => ({
+      issueKey: issueKey(row),
+      filename: row.filename,
+    })),
+    running,
+    lastSyncStatus: link?.status ?? null,
+  };
 }
 
 /**

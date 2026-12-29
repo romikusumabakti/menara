@@ -63,8 +63,8 @@ vi.mock("@/lib/storage", async (importOriginal) => ({
   putObject: async (key: string) => {
     stub.stored.push(key);
   },
-  deleteObject: async (key: string) => {
-    stub.deletedObjects.push(key);
+  deleteStoredObjects: async (keys: readonly string[]) => {
+    stub.deletedObjects.push(...keys);
   },
   getObjectBytes: async () => new Uint8Array([1, 2, 3]),
 }));

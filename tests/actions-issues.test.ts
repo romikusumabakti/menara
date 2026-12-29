@@ -122,11 +122,13 @@ const jobs = vi.hoisted(() => ({
   enqueue: vi.fn(async () => {}),
   scheduleJiraSweep: vi.fn(async () => {}),
   unscheduleJiraSweep: vi.fn(async () => {}),
+  jiraWorkPending: vi.fn(async (_projectId: string) => false),
 }));
 vi.mock("@/lib/queue", () => jobs);
 const jira = vi.hoisted(() => ({
   getProject: vi.fn(async () => ({ key: "KST" })),
   downloadAttachment: vi.fn(async () => ({ bytes: new Uint8Array() })),
+  syncEnabled: true,
 }));
 vi.mock("@/lib/jira/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jira/client")>()),
@@ -139,10 +141,14 @@ vi.mock("@/lib/jira/sync", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jira/sync")>()),
   credentialsFor: () => ({}),
   refreshStatusMap: async () => null,
-  resolveLink: async () => ({ link: { enabled: true }, credentials: {} }),
+  resolveLink: async () => ({
+    link: { enabled: jira.syncEnabled },
+    credentials: {},
+  }),
 }));
 const storage = vi.hoisted(() => ({
   deleteObject: vi.fn(async () => {}),
+  deleteStoredObjects: vi.fn(async () => {}),
   getObjectBytes: vi.fn(async () => new Uint8Array()),
 }));
 vi.mock("@/lib/storage", () => storage);
@@ -446,6 +452,43 @@ describe("a project's Jira link on a scope", () => {
     ).resolves.toMatchObject({ success: false });
   });
 
+  it("getJiraAttachmentCopyFor needs project read", async () => {
+    state.rows.issue_jira_attachments = [{ total: 5, stored: 3 }];
+    await expect(
+      jiraService.getJiraAttachmentCopyFor(viewer, PROJECT_ID)
+    ).resolves.toMatchObject({ total: 5, stored: 3 });
+    await expect(
+      jiraService.getJiraAttachmentCopyFor(staff, PROJECT_ID)
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("getJiraAttachmentCopyFor tells whether work is running and how the last sync ended", async () => {
+    state.rows.jira_project_links = [{ status: "partial" }];
+    jobs.jiraWorkPending.mockResolvedValueOnce(true);
+    await expect(
+      jiraService.getJiraAttachmentCopyFor(viewer, PROJECT_ID)
+    ).resolves.toMatchObject({ running: true, lastSyncStatus: "partial" });
+    expect(jobs.jiraWorkPending).toHaveBeenLastCalledWith(PROJECT_ID);
+  });
+
+  it("getJiraAttachmentCopyFor answers running null when the queue is unreachable or hangs", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    jobs.jiraWorkPending.mockRejectedValueOnce(new Error("no connection"));
+    await expect(
+      jiraService.getJiraAttachmentCopyFor(viewer, PROJECT_ID)
+    ).resolves.toMatchObject({ running: null });
+
+    vi.useFakeTimers();
+    try {
+      jobs.jiraWorkPending.mockReturnValueOnce(new Promise(() => {}));
+      const answer = jiraService.getJiraAttachmentCopyFor(viewer, PROJECT_ID);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await expect(answer).resolves.toMatchObject({ running: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("finds a connection by its name, any case", async () => {
     await expect(
       jiraService.jiraConnectionByName("acme jira")
@@ -548,6 +591,77 @@ describe("an issue's attachments on a scope", () => {
     await expect(
       attachments.readIssueAttachmentTextFor(viewer, ISSUE_ID, ATTACHMENT_ID)
     ).rejects.toMatchObject({ code: "attachmentNotFound" });
+  });
+
+  describe("mirrored from Jira", () => {
+    const COPY = "issues/0197f3a0-1b2c-7def-8000-0123456789c9";
+    const mirror = (storageKey: string | null) => {
+      state.rows.issue_attachments = [];
+      state.rows.issue_jira_attachments = [
+        {
+          id: ATTACHMENT_ID,
+          issueId: ISSUE_ID,
+          jiraAttachmentId: "10001",
+          filename: "notes.txt",
+          mime: "text/plain",
+          storageKey,
+        },
+      ];
+    };
+    const read = () =>
+      attachments.readIssueAttachmentTextFor(viewer, ISSUE_ID, ATTACHMENT_ID);
+    beforeEach(() => {
+      jira.syncEnabled = true;
+      jira.downloadAttachment.mockClear();
+      storage.getObjectBytes.mockClear();
+    });
+
+    it("reads a copied file from storage with sync off", async () => {
+      jira.syncEnabled = false;
+      mirror(COPY);
+      storage.getObjectBytes.mockResolvedValueOnce(
+        new TextEncoder().encode("copied text")
+      );
+      await expect(read()).resolves.toMatchObject({
+        source: "jira",
+        text: "copied text",
+      });
+      expect(storage.getObjectBytes).toHaveBeenCalledWith(
+        COPY,
+        expect.any(Number)
+      );
+      expect(jira.downloadAttachment).not.toHaveBeenCalled();
+    });
+
+    it("reads a file without a copy through the Jira link", async () => {
+      mirror(null);
+      jira.downloadAttachment.mockResolvedValueOnce({
+        bytes: new TextEncoder().encode("from Jira"),
+      });
+      await expect(read()).resolves.toMatchObject({ text: "from Jira" });
+      expect(storage.getObjectBytes).not.toHaveBeenCalled();
+    });
+
+    it("refuses a file without a copy when sync is off", async () => {
+      jira.syncEnabled = false;
+      mirror(null);
+      await expect(read()).rejects.toMatchObject({
+        status: 502,
+        code: "attachmentUnavailable",
+      });
+      expect(jira.downloadAttachment).not.toHaveBeenCalled();
+    });
+
+    it("names storage when a copied file cannot be read, without asking Jira", async () => {
+      mirror(COPY);
+      storage.getObjectBytes.mockRejectedValueOnce(new Error("no such key"));
+      await expect(read()).rejects.toMatchObject({
+        status: 502,
+        code: "attachmentUnavailable",
+        message: expect.stringContaining("storage"),
+      });
+      expect(jira.downloadAttachment).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -1212,6 +1326,25 @@ describe("running the issue actions", () => {
         },
       });
       expect(JSON.stringify(read)).not.toContain(SECRET);
+    });
+
+    it("get_jira_link answers total, stored and running", async () => {
+      state.rows.jira_project_links = [
+        {
+          link: { jiraProjectKey: "KST", enabled: true, pushEnabled: false },
+          connection: { name: "ACME Jira" },
+        },
+      ];
+      state.rows.issue_jira_attachments = [{ total: 5, stored: 3 }];
+      jobs.jiraWorkPending.mockResolvedValueOnce(true);
+      await expect(
+        runAgentAction(caller(admin), "jira.get", { project: "ACME" })
+      ).resolves.toMatchObject({
+        status: "ok",
+        output: {
+          link: { attachments: { total: 5, stored: 3, running: true } },
+        },
+      });
     });
   });
 

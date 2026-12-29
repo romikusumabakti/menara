@@ -53,6 +53,30 @@ export const getJiraLinkQuery = (...args: Parameters<typeof getJiraLink>) =>
     queryFn: () => getJiraLink(...args),
   });
 
+export async function getJiraAttachmentCopy(projectId: string) {
+  return parseResponse(
+    routes["get-jira-attachment-copy"].$get({ query: { projectId } })
+  );
+}
+
+export const getJiraAttachmentCopyQuery = (
+  ...args: Parameters<typeof getJiraAttachmentCopy>
+) =>
+  queryOptions({
+    queryKey: ["jira", "getJiraAttachmentCopy", args],
+    queryFn: () => getJiraAttachmentCopy(...args),
+    // A sync and its copy run in the background: follow them to the end. A
+    // sync can bring files in after everything was stored, so not only while
+    // some are missing.
+    refetchInterval: ({ state: { data } }) =>
+      data && (data.running !== false || data.stored < data.total)
+        ? 15_000
+        : false,
+    // Offline, fail at once instead of pausing: the card then says that it
+    // could not check.
+    networkMode: "always",
+  });
+
 export async function createJiraConnection(
   data: Body<"create-jira-connection">["data"]
 ) {

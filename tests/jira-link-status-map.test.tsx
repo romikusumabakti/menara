@@ -96,6 +96,14 @@ async function render(statusMap: unknown) {
             ] as never
           }
           link={link(statusMap)}
+          attachments={{
+            total: 0,
+            stored: 0,
+            missing: [],
+            running: false,
+            lastSyncStatus: "ok",
+          }}
+          onReloadAttachments={vi.fn()}
         />
       </IntlProvider>
     );

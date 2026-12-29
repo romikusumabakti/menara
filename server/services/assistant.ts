@@ -684,8 +684,6 @@ export async function getAllowance(): Promise<Allowance> {
 export type IssueAttachmentList = {
   key: string;
   attachments: IssueAttachment[];
-  /** True when Jira could not list them (no link, sync off, Jira error). */
-  unavailable: boolean;
 };
 
 /**
@@ -703,8 +701,7 @@ export async function listIssueAttachmentsForPicker(
   const viewer = await loadAssistantViewer(session.user.id);
   const visible = await visibleIssueByKey(viewer, key);
   if (!visible) notFound();
-  const { attachments, error } = await listIssueAttachments(visible);
-  return { key, attachments, unavailable: error !== null };
+  return { key, attachments: await listIssueAttachments(visible) };
 }
 
 // --- drafts -----------------------------------------------------------------

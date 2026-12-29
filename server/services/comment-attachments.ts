@@ -7,7 +7,7 @@ import {
 import { db } from "@/lib/db";
 import { issueAttachments, issueComments } from "@/lib/db/schema";
 import type { CommentFile } from "@/lib/jira/push";
-import { deleteObject, putObject } from "@/lib/storage";
+import { deleteStoredObjects, putObject } from "@/lib/storage";
 import { ISSUE_ATTACHMENT_MAX_BYTES } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
@@ -199,21 +199,4 @@ export async function deleteStaleDrafts(now: Date): Promise<number> {
     console.info(`[issues] pruned ${gone.length} unposted comment files`);
   }
   return gone.length;
-}
-
-/** Remove files from object storage, best-effort. */
-export async function deleteStoredObjects(
-  storageKeys: readonly string[]
-): Promise<void> {
-  for (const key of storageKeys) {
-    try {
-      await deleteObject(key);
-    } catch (error) {
-      // The row is gone either way; an orphaned object can be swept later.
-      console.error(
-        `Failed to delete comment attachment object ${key}:`,
-        error instanceof Error ? error.name : "unknown error"
-      );
-    }
-  }
 }

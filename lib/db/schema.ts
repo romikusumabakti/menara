@@ -1724,6 +1724,7 @@ export const issues = pgTable(
     // The remote `fields.updated` of the last revision we applied. Guards
     // replay (webhook re-delivery, sweep overlap) and recognizes the echo of
     // our own push, both as `remote.updated <= jiraUpdatedAt -> skip`.
+    // While a revision is only partly applied it is 1 ms before it.
     jiraUpdatedAt: timestamp("jira_updated_at"),
     jiraSyncedAt: timestamp("jira_synced_at"),
   },
@@ -1943,9 +1944,10 @@ export const issueAttachments = pgTable(
   ]
 );
 
-// Metadata of the attachments on a mirrored Jira issue. The bytes stay in Jira
-// and are streamed through Menara on demand, so there is no storage key. Keyed
-// by the Jira attachment id, which is what inline image URLs carry.
+// Metadata of the attachments on a mirrored Jira issue. Keyed by the Jira
+// attachment id, which is what inline image URLs carry. `storage_key` names
+// Menara's own copy of the bytes in object storage (lib/jira/attachment-copy.ts);
+// null while the file has not been copied and is only in Jira.
 export const issueJiraAttachments = pgTable(
   "issue_jira_attachments",
   {
@@ -1960,6 +1962,7 @@ export const issueJiraAttachments = pgTable(
     filename: text("filename").notNull(),
     mime: text("mime").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
+    storageKey: text("storage_key"),
     jiraCreatedAt: timestamp("jira_created_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },

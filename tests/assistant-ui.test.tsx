@@ -2086,7 +2086,6 @@ describe("composer attachments", () => {
       ["assistant", "listIssueAttachments", ["KST-12"]],
       {
         key: "KST-12",
-        unavailable: false,
         attachments: [
           {
             id: "10001",
@@ -5046,7 +5045,6 @@ describe("attachment picker", () => {
   it("shows already-picked attachments locked and counts them in the limit", async () => {
     queryClient.setQueryData(["assistant", "listIssueAttachments", ["KST-1"]], {
       key: "KST-1",
-      unavailable: false,
       attachments: [
         {
           id: "1",

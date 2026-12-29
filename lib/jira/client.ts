@@ -1,7 +1,6 @@
 import type { z } from "zod";
 import {
   ISSUE_FIELDS,
-  type JiraAttachmentMeta,
   type JiraChangelogEntry,
   type JiraComment,
   type JiraCreateMetaField,
@@ -15,7 +14,6 @@ import {
   jiraCreatedIssueSchema,
   jiraCreateMetaFieldsSchema,
   jiraCreateMetaIssueTypesSchema,
-  jiraIssueAttachmentsSchema,
   jiraIssueChangelogSchema,
   jiraIssueSchema,
   jiraMyselfSchema,
@@ -84,7 +82,7 @@ export class AttachmentTooLargeError extends Error {
 }
 
 /** Default and hard ceiling for `downloadAttachment`. */
-export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
 
@@ -529,24 +527,9 @@ export class JiraClient {
     return { values: page.values, isLast };
   }
 
-  /** The issue's attachment list (metadata only), from its `attachment` field. */
-  async getAttachments(idOrKey: string): Promise<JiraAttachmentMeta[]> {
-    const result = await this.request(`/issue/${encodeURIComponent(idOrKey)}`, {
-      query: { fields: "attachment" },
-      schema: jiraIssueAttachmentsSchema,
-    });
-    return (result.fields.attachment ?? []).map((a) => ({
-      id: a.id,
-      filename: a.filename,
-      mimeType: a.mimeType ?? "application/octet-stream",
-      sizeBytes: a.size ?? 0,
-      created: a.created ?? null,
-    }));
-  }
-
   /**
    * Download one attachment's bytes, at most `maxBytes` (default and ceiling
-   * 20 MiB). Cloud answers `/attachment/content/{id}` with a redirect to the
+   * 25 MiB). Cloud answers `/attachment/content/{id}` with a redirect to the
    * media host; redirects are followed by hand so the Authorization header is
    * only ever sent to the Jira site's own origin, never to another host.
    */

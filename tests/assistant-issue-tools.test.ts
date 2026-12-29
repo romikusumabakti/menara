@@ -32,7 +32,6 @@ vi.mock("@/lib/assistant/tools/context", async (importOriginal) => ({
   visibleIssueByKey: jira.visible,
   listIssueAttachments: jira.attachments,
 }));
-vi.mock("@/lib/jira/sync", () => ({ resolveLink: vi.fn(async () => null) }));
 
 beforeAll(() => {
   vi.stubEnv("BETTER_AUTH_URL", "https://app.example.com");
@@ -157,9 +156,7 @@ const NO_FILTERS: ListIssuesInput = {
 
 beforeEach(() => {
   jira.visible.mockReset().mockResolvedValue(null);
-  jira.attachments
-    .mockReset()
-    .mockResolvedValue({ attachments: [], error: null });
+  jira.attachments.mockReset().mockResolvedValue([]);
 });
 
 describe("list_issues", () => {
@@ -455,7 +452,6 @@ describe("get_issue", () => {
   });
   const mirrored = (over: Record<string, unknown> = {}) => ({
     issue: { id: "row-45", projectId: BETA_ID, number: 45, jiraKey: "BETA-7" },
-    link: null,
     ...over,
   });
 
@@ -466,12 +462,9 @@ describe("get_issue", () => {
         key === "BETA" && number === 45 ? detail() : null
     );
     const ctx = contextFor(cores);
-    jira.attachments.mockResolvedValue({
-      attachments: [
-        { id: "900", filename: "a.pdf", mime: "application/pdf", sizeBytes: 3 },
-      ],
-      error: null,
-    });
+    jira.attachments.mockResolvedValue([
+      { id: "900", filename: "a.pdf", mime: "application/pdf", sizeBytes: 3 },
+    ]);
     jira.visible.mockImplementation(async (_v: unknown, key: string) =>
       key === "BETA-7" ? mirrored() : null
     );
@@ -813,7 +806,6 @@ describe("get_issue", () => {
         number: 45,
         jiraKey: "ACME-1",
       },
-      link: null,
     });
     const ctx = contextFor(cores);
     const both = await getIssueTool(ctx, "ACME-1", null);

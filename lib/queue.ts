@@ -132,6 +132,11 @@ export type JobMap = {
   "jira/changelog.backfill": {
     projectId: string;
   };
+  // Copy the files of a project's mirrored issues that have no copy yet to
+  // object storage (lib/jira/attachment-copy.ts).
+  "jira/attachments.copy": {
+    projectId: string;
+  };
   // --- Menara deploy ---
   // Roll a deployment out. Carries only ids; the target, tag and SSH
   // credentials are re-read in the worker.

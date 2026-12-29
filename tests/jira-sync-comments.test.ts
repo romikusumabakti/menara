@@ -479,9 +479,10 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
     );
     try {
       // Bot is unlinked and never checked: a sweep would look him up.
-      expect(await sync.syncIssueById(CONNECTION, REMOTE_ISSUE)).toBe(
-        "applied"
-      );
+      expect(await sync.syncIssueById(CONNECTION, REMOTE_ISSUE)).toEqual({
+        result: "applied",
+        projectId: ACME,
+      });
       expect(paths).toContain(`/rest/api/3/issue/${REMOTE_ISSUE}`);
       expect(paths.filter((p) => p.endsWith("/user/search"))).toEqual([]);
       const [bot] = await client<{ checked: boolean }[]>`

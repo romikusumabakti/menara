@@ -66,6 +66,11 @@ import { updateEnvironmentHealth } from "@/lib/health/repository";
 import { clearStopped, markStopped } from "@/lib/health/status";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
 import {
+  copyAttachments,
+  enqueueAttachmentCopy,
+  shouldStartAttachmentCopy,
+} from "@/lib/jira/attachment-copy";
+import {
   backfillChangelog,
   enqueueChangelogBackfill,
   shouldStartChangelogBackfill,
@@ -2207,13 +2212,6 @@ async function claimDatabaseRun(
   throw refusal;
 }
 
-// Dispatches a job to its handler by name. The Worker calls this for every job;
-// a thrown error propagates to BullMQ, which (with attempts: 1) marks the job
-// failed — the handlers have already recorded the run failure in Postgres.
-//
-// Every branch parses `job.data` against the payload contract in
-// lib/jobs/payloads before the handler sees it: BullMQ data is untyped JSON out
-// of Redis, and these handlers build shell pipelines and SQL DDL from it.
 /**
  * After a sweep: start the changelog backfill when the project never finished
  * one. Never fails the sweep; the next sweep asks again.
@@ -2231,6 +2229,30 @@ async function startChangelogBackfill(projectId: string): Promise<void> {
   }
 }
 
+/**
+ * After a sync: queue the copy of files that have none yet. Never fails the
+ * sync; the next one asks again.
+ */
+async function startAttachmentCopy(projectId: string): Promise<void> {
+  try {
+    if (await shouldStartAttachmentCopy(projectId)) {
+      await enqueueAttachmentCopy(projectId);
+    }
+  } catch (error) {
+    console.error(
+      `Could not start the Jira attachment copy for ${projectId}:`,
+      error
+    );
+  }
+}
+
+// Dispatches a job to its handler by name. The Worker calls this for every job;
+// a thrown error propagates to BullMQ, which (with attempts: 1) marks the job
+// failed — the handlers have already recorded the run failure in Postgres.
+//
+// Every branch parses `job.data` against the payload contract in
+// lib/jobs/payloads before the handler sees it: BullMQ data is untyped JSON out
+// of Redis, and these handlers build shell pipelines and SQL DDL from it.
 export async function processJob(job: Job): Promise<unknown> {
   const name = normalizeJobName(job.name);
   const raw = migrateLegacyPayload(name, job.data);
@@ -2274,11 +2296,19 @@ export async function processJob(job: Job): Promise<unknown> {
       const data = parseJobPayload(name, raw);
       const outcome = await pullProject(data.projectId, { full: data.full });
       await startChangelogBackfill(data.projectId);
+      await startAttachmentCopy(data.projectId);
       return outcome;
     }
     case "jira/issue.changed": {
       const data = parseJobPayload(name, raw);
-      return syncIssueById(data.connectionId, data.jiraIssueId);
+      const { result, projectId } = await syncIssueById(
+        data.connectionId,
+        data.jiraIssueId
+      );
+      if (result === "applied" && projectId) {
+        await startAttachmentCopy(projectId);
+      }
+      return result;
     }
     case "jira/push.issue": {
       const data = parseJobPayload(name, raw);
@@ -2292,6 +2322,8 @@ export async function processJob(job: Job): Promise<unknown> {
       });
     case "jira/changelog.backfill":
       return backfillChangelog(parseJobPayload(name, raw).projectId);
+    case "jira/attachments.copy":
+      return copyAttachments(parseJobPayload(name, raw).projectId);
     case "deploy/run.requested":
       return handleDeploy(parseJobPayload(name, raw));
     case "release/prepare.requested":

@@ -126,6 +126,9 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
   "jira/changelog.backfill": z.object({
     projectId: uuidSchema,
   }),
+  "jira/attachments.copy": z.object({
+    projectId: uuidSchema,
+  }),
   "deploy/run.requested": z.object({
     deploymentId: uuidSchema,
     runId: uuidSchema,

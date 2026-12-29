@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { issueJiraAttachments, issues } from "@/lib/db/schema";
+import {
+  issueJiraAttachments,
+  issues,
+  jiraProjectLinks,
+} from "@/lib/db/schema";
 import { safeMediaType } from "@/lib/inline-image";
+import { enqueue } from "@/lib/queue";
 import { deleteStoredObjects, putObject } from "@/lib/storage";
 import { ISSUE_ATTACHMENT_MAX_BYTES } from "@/lib/validation";
 import { BACKFILL_MIN_INTERVAL_MS, pacer, skipsItem } from "./backfill";
@@ -11,7 +16,8 @@ import { resolveLink } from "./sync";
 
 /**
  * Copies the files of a project's mirrored issues from Jira to object
- * storage, so they outlive the Jira site.
+ * storage, so they outlive the Jira site (job `jira/attachments.copy`, one
+ * project per run, queued after a sweep or a webhook sync).
  *
  * Walks the rows without a `storage_key` in id order, one file at a time and
  * at most two downloads per second, and sets the key once the object is
@@ -125,4 +131,29 @@ export async function hasUncopiedAttachments(
     .where(uncopiedIn(projectId))
     .limit(1);
   return row !== undefined;
+}
+
+/** Whether a sync of this project should queue a copy: files are missing. */
+export async function shouldStartAttachmentCopy(
+  projectId: string
+): Promise<boolean> {
+  const [link] = await db
+    .select({ enabled: jiraProjectLinks.enabled })
+    .from(jiraProjectLinks)
+    .where(eq(jiraProjectLinks.projectId, projectId))
+    .limit(1);
+  return !!link && link.enabled && (await hasUncopiedAttachments(projectId));
+}
+
+/** Queue the copy. One per project at a time (`jobId`). */
+export async function enqueueAttachmentCopy(projectId: string): Promise<void> {
+  await enqueue(
+    "jira/attachments.copy",
+    { projectId },
+    {
+      attempts: 3,
+      backoffMs: 30_000,
+      jobId: `jira-attachments-copy-${projectId}`,
+    }
+  );
 }

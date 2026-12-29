@@ -1030,17 +1030,24 @@ export async function pullProject(
  * and the issue is re-fetched here. That removes any need to authenticate the
  * body (Jira Cloud's system webhooks can't sign one) and sidesteps the
  * truncation Jira applies to large payloads.
+ *
+ * Also answers the linked project the issue was applied to, null when no
+ * enabled link owns it.
  */
 export async function syncIssueById(
   connectionId: string,
   jiraIssueId: string
-): Promise<ApplyResult | "unlinked"> {
+): Promise<{
+  result: ApplyResult | "unlinked";
+  projectId: string | null;
+}> {
+  const unlinked = { result: "unlinked", projectId: null } as const;
   const [connection] = await db
     .select()
     .from(jiraConnections)
     .where(eq(jiraConnections.id, connectionId))
     .limit(1);
-  if (!connection) return "unlinked";
+  if (!connection) return unlinked;
 
   const client = new JiraClient(credentialsFor(connection));
   const remote = await client.getIssue(jiraIssueId);
@@ -1059,12 +1066,12 @@ export async function syncIssueById(
       )
     )
     .limit(1);
-  if (!link) return "unlinked";
+  if (!link) return unlinked;
 
   const ctx = await createContext(link.projectId, link, client);
   const result = await applyRemoteIssue(ctx, remote);
   await linkParents(ctx);
-  return result;
+  return { result, projectId: link.projectId };
 }
 
 function errorMessage(error: unknown): string {

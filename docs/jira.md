@@ -59,11 +59,13 @@ project, in this order:
    never imported, are not in Menara, and neither they nor their files are in
    its counts. Widen the filter and sync, or export them from Jira.
 2. **Run Full re-import once**, while everyone still works in Jira. It reads
-   every issue again and brings in files an earlier sync missed. Never run it
-   after people have started editing only in Menara: it overwrites their
-   changes with what Jira has.
-3. **Wait for the sync to end.** Project settings → Jira must say **Last sync
-   succeeded**, with no sync or file copy still running.
+   every issue again and brings in files an earlier sync missed. If it ends
+   partial or failed, run it again: a normal sync does not go back to the
+   unchanged issues it did not reach. Never run it after people have started
+   editing only in Menara: it overwrites their changes with what Jira has.
+3. **Run Sync now once nobody works in Jira any more**, and wait for it to
+   end. Project settings → Jira must say **Last sync succeeded**, with no sync
+   or file copy still running.
 4. **Check that all files are stored**, on the same page. Missing files are
    tried again after each sync. A file over 25 MiB, one Jira refuses to hand
    out, or one whose size differs from the size Jira lists stays missing:

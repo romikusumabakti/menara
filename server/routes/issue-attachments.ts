@@ -10,7 +10,7 @@ import {
   issueJiraAttachments,
   issues,
 } from "@/lib/db/schema";
-import { isInlineImageMime, mimeEssence } from "@/lib/inline-image";
+import { isInlineImageMime, safeMediaType } from "@/lib/inline-image";
 import {
   AttachmentTooLargeError,
   JiraClient,
@@ -57,14 +57,6 @@ function sanitizeFilename(name: string): string {
 }
 
 const JIRA_ATTACHMENT_ID = /^\d{1,20}$/;
-
-/**
- * An RFC 9110 media type essence (`type/subtype`, token characters only). A
- * stored value that is anything else — Jira supplies it — would make the
- * response headers throw after the download, so it is served as
- * application/octet-stream instead.
- */
-const MEDIA_TYPE = /^[!#$%&'*+.^_`|~0-9a-z-]+\/[!#$%&'*+.^_`|~0-9a-z-]+$/;
 
 function jiraUnavailable(status: 502 | 503) {
   return new CodedHTTPException(
@@ -269,10 +261,7 @@ export const issueAttachmentFilesRouter = sessionRouter()
 
     // Everything that can throw on stored (Jira-supplied) text happens before
     // the download.
-    const stored = mimeEssence(row.mime);
-    const essence = MEDIA_TYPE.test(stored)
-      ? stored
-      : "application/octet-stream";
+    const essence = safeMediaType(row.mime);
     const inline = c.req.query("inline") === "1" && isInlineImageMime(essence);
     const plain = sanitizeFilename(row.filename);
     let encoded: string;

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { issueJiraAttachments, issues } from "@/lib/db/schema";
+import { safeMediaType } from "@/lib/inline-image";
 import { deleteStoredObjects, putObject } from "@/lib/storage";
 import { ISSUE_ATTACHMENT_MAX_BYTES } from "@/lib/validation";
 import { BACKFILL_MIN_INTERVAL_MS, pacer, skipsItem } from "./backfill";
@@ -97,7 +98,7 @@ async function storeCopy(
   bytes: Uint8Array
 ): Promise<boolean> {
   const storageKey = `issues/${randomUUID()}`;
-  await putObject(storageKey, Buffer.from(bytes), file.mime);
+  await putObject(storageKey, Buffer.from(bytes), safeMediaType(file.mime));
   const updated = await db
     .update(issueJiraAttachments)
     .set({ storageKey })

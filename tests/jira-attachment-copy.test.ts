@@ -104,7 +104,7 @@ beforeEach(() => {
 });
 
 describe("copyAttachments", () => {
-  it("stores each file under issues/<uuid> with the row's mime and sets the key", async () => {
+  it("stores each file under issues/<uuid> with the row's media type and sets the key", async () => {
     expect(await copy()).toEqual({ copied: 2, skipped: 0 });
     expect(state.putObject).toHaveBeenCalledTimes(2);
     for (const call of state.putObject.mock.calls) {
@@ -119,6 +119,24 @@ describe("copyAttachments", () => {
     );
     expect(state.rows[0]?.storageKey).not.toBe(state.rows[1]?.storageKey);
     expect(state.deleteStoredObjects).not.toHaveBeenCalled();
+  });
+
+  it.each(["image/png\nx: y", "image/p\u0100ng"])(
+    "stores a file whose mime is no media type (%j) as octet-stream and copies the next",
+    async (mime) => {
+      state.rows = [{ ...row("a1", "10001"), mime }, row("a2", "10002")];
+      expect(await copy()).toEqual({ copied: 2, skipped: 0 });
+      expect(state.putObject.mock.calls.map((call) => call[2])).toEqual([
+        "application/octet-stream",
+        "image/png",
+      ]);
+    }
+  );
+
+  it("stores a mime with parameters as its essence", async () => {
+    state.rows = [{ ...row("a1", "10001"), mime: "Text/Plain; charset=utf-8" }];
+    await copy();
+    expect(state.putObject.mock.calls[0]?.[2]).toBe("text/plain");
   });
 
   it("downloads with the 25 MiB cap", async () => {

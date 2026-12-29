@@ -344,17 +344,14 @@ describe("visibleIssueByKey and listIssueAttachments", () => {
 
   it("lists the mirrored files with no Jira call, with sync off and unlinked", async () => {
     mirror([spec]);
-    const expected = {
-      attachments: [
-        {
-          id: "900",
-          filename: "spec.pdf",
-          mime: "application/pdf",
-          sizeBytes: PDF.byteLength,
-        },
-      ],
-      error: null,
-    };
+    const expected = [
+      {
+        id: "900",
+        filename: "spec.pdf",
+        mime: "application/pdf",
+        sizeBytes: PDF.byteLength,
+      },
+    ];
     for (const link of [{ enabled: true }, { enabled: false }, undefined]) {
       state.links = { [KMEM]: link };
       expect(await listed()).toEqual(expected);
@@ -368,13 +365,13 @@ describe("visibleIssueByKey and listIssueAttachments", () => {
       upload({ state: "draft" }),
       upload({ jiraAttachmentId: null }),
     ];
-    expect(await listed()).toEqual({ attachments: [], error: null });
+    expect(await listed()).toEqual([]);
   });
 
   it("lists a file once, newest first, when Jira's copy of an upload was mirrored too", async () => {
     mirror([spec, { ...spec, id: "950", filename: "mirrored.png" }]);
     state.uploads = [upload()];
-    const { attachments: files } = await listed();
+    const files = await listed();
     expect(files.map((a) => [a.id, a.filename])).toEqual([
       ["950", "shot.png"],
       ["900", "spec.pdf"],
@@ -544,17 +541,14 @@ describe("readAttachmentTool", () => {
     state.links = {};
     const visible = await visibleIssueByKey(qa, "KST-10");
     if (!visible) throw new Error("expected a visible issue");
-    expect(await listIssueAttachments(visible)).toEqual({
-      attachments: [
-        {
-          id: "950",
-          filename: "shot.png",
-          mime: "image/png",
-          sizeBytes: PNG.byteLength,
-        },
-      ],
-      error: null,
-    });
+    expect(await listIssueAttachments(visible)).toEqual([
+      {
+        id: "950",
+        filename: "shot.png",
+        mime: "image/png",
+        sizeBytes: PNG.byteLength,
+      },
+    ]);
     const result = await read(qa, ["KST-10:950"], "950");
     if (!result.ok) throw new Error(result.error);
     expect(result.data).toEqual({

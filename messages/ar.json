@@ -5122,7 +5122,6 @@
     "issueKeyPlaceholder": "مثلًا KST-123",
     "showAttachments": "عرض",
     "noAttachments": "لا توجد مرفقات لهذه المشكلة.",
-    "attachmentsUnavailable": "تعذّر جلب مرفقات المشكلة الآن.",
     "attachmentLimit": "{max} مرفقات كحد أقصى لكل رسالة.",
     "useAttachments": "{count, plural, =0 {استخدام المرفقات} one {استخدام مرفق واحد} two {استخدام مرفقين} few {استخدام # مرفقات} many {استخدام # مرفقًا} other {استخدام # مرفق}}",
     "notFound": "غير موجود، أو لا يمكنك رؤيته.",

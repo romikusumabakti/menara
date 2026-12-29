@@ -132,12 +132,7 @@ export function AttachmentPicker({
         {list.isError && (
           <p className="text-sm text-destructive">{errorText(list.error)}</p>
         )}
-        {list.data?.unavailable && (
-          <p className="text-sm text-muted-foreground">
-            {t("attachmentsUnavailable")}
-          </p>
-        )}
-        {list.data && !list.data.unavailable && attachments.length === 0 && (
+        {list.data && attachments.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("noAttachments")}</p>
         )}
         {attachments.length > 0 && (

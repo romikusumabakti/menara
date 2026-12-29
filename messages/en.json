@@ -5122,7 +5122,6 @@
     "issueKeyPlaceholder": "e.g. KST-123",
     "showAttachments": "Show",
     "noAttachments": "This issue has no attachments.",
-    "attachmentsUnavailable": "The issue's attachments cannot be fetched right now.",
     "attachmentLimit": "At most {max} attachments per message.",
     "useAttachments": "{count, plural, =0 {Use attachments} one {Use # attachment} other {Use # attachments}}",
     "notFound": "Not found, or you cannot see it.",

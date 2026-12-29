@@ -156,9 +156,7 @@ const NO_FILTERS: ListIssuesInput = {
 
 beforeEach(() => {
   jira.visible.mockReset().mockResolvedValue(null);
-  jira.attachments
-    .mockReset()
-    .mockResolvedValue({ attachments: [], error: null });
+  jira.attachments.mockReset().mockResolvedValue([]);
 });
 
 describe("list_issues", () => {
@@ -464,12 +462,9 @@ describe("get_issue", () => {
         key === "BETA" && number === 45 ? detail() : null
     );
     const ctx = contextFor(cores);
-    jira.attachments.mockResolvedValue({
-      attachments: [
-        { id: "900", filename: "a.pdf", mime: "application/pdf", sizeBytes: 3 },
-      ],
-      error: null,
-    });
+    jira.attachments.mockResolvedValue([
+      { id: "900", filename: "a.pdf", mime: "application/pdf", sizeBytes: 3 },
+    ]);
     jira.visible.mockImplementation(async (_v: unknown, key: string) =>
       key === "BETA-7" ? mirrored() : null
     );

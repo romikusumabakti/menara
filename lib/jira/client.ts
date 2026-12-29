@@ -1,7 +1,6 @@
 import type { z } from "zod";
 import {
   ISSUE_FIELDS,
-  type JiraAttachmentMeta,
   type JiraChangelogEntry,
   type JiraComment,
   type JiraCreateMetaField,
@@ -15,7 +14,6 @@ import {
   jiraCreatedIssueSchema,
   jiraCreateMetaFieldsSchema,
   jiraCreateMetaIssueTypesSchema,
-  jiraIssueAttachmentsSchema,
   jiraIssueChangelogSchema,
   jiraIssueSchema,
   jiraMyselfSchema,
@@ -527,21 +525,6 @@ export class JiraClient {
           ? read >= page.total
           : page.values.length < (page.maxResults ?? PAGE_SIZE)));
     return { values: page.values, isLast };
-  }
-
-  /** The issue's attachment list (metadata only), from its `attachment` field. */
-  async getAttachments(idOrKey: string): Promise<JiraAttachmentMeta[]> {
-    const result = await this.request(`/issue/${encodeURIComponent(idOrKey)}`, {
-      query: { fields: "attachment" },
-      schema: jiraIssueAttachmentsSchema,
-    });
-    return (result.fields.attachment ?? []).map((a) => ({
-      id: a.id,
-      filename: a.filename,
-      mimeType: a.mimeType ?? "application/octet-stream",
-      sizeBytes: a.size ?? 0,
-      created: a.created ?? null,
-    }));
   }
 
   /**

@@ -5122,7 +5122,6 @@
     "issueKeyPlaceholder": "mis. KST-123",
     "showAttachments": "Tampilkan",
     "noAttachments": "Issue ini tidak punya lampiran.",
-    "attachmentsUnavailable": "Lampiran issue tidak dapat diambil saat ini.",
     "attachmentLimit": "Maksimal {max} lampiran per pesan.",
     "useAttachments": "{count, plural, =0 {Pakai lampiran} other {Pakai # lampiran}}",
     "notFound": "Tidak ditemukan, atau Anda tidak dapat melihatnya.",

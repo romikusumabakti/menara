@@ -31,54 +31,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("JiraClient.getAttachments", () => {
-  it("reads the issue's attachment field and normalizes it", async () => {
-    const calls = mockFetch(() =>
-      Response.json({
-        id: "100",
-        key: "KST-1",
-        fields: {
-          attachment: [
-            {
-              id: "10001",
-              filename: "spec.pdf",
-              mimeType: "application/pdf",
-              size: 1234,
-              created: "2026-11-01T10:00:00.000+0700",
-            },
-            { id: 10002, filename: "raw.bin" },
-          ],
-        },
-      })
-    );
-    const list = await cloud.getAttachments("KST-1");
-    expect(list).toEqual([
-      {
-        id: "10001",
-        filename: "spec.pdf",
-        mimeType: "application/pdf",
-        sizeBytes: 1234,
-        created: "2026-11-01T10:00:00.000+0700",
-      },
-      {
-        id: "10002",
-        filename: "raw.bin",
-        mimeType: "application/octet-stream",
-        sizeBytes: 0,
-        created: null,
-      },
-    ]);
-    const url = new URL(calls[0]?.url ?? "");
-    expect(url.pathname).toBe("/rest/api/3/issue/KST-1");
-    expect(url.searchParams.get("fields")).toBe("attachment");
-  });
-
-  it("returns an empty list when the field is absent", async () => {
-    mockFetch(() => Response.json({ id: "1", key: "KST-1", fields: {} }));
-    expect(await cloud.getAttachments("KST-1")).toEqual([]);
-  });
-});
-
 describe("JiraClient.downloadAttachment", () => {
   it("follows the media redirect without re-sending Authorization to another host", async () => {
     const calls = mockFetch((url) => {

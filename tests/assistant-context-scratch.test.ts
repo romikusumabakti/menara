@@ -195,13 +195,10 @@ describe.skipIf(!enabled)("assistant context tools on a real Postgres", () => {
         uploaded("draft.png", "951", "draft"),
         uploaded("local.png", null),
       ]);
-    expect(await listIssueAttachments(mirrored)).toEqual({
-      attachments: [
-        { ...file, id: "950", filename: "pushed.png" },
-        { ...file, id: "900", filename: "mirrored.png" },
-      ],
-      error: null,
-    });
+    expect(await listIssueAttachments(mirrored)).toEqual([
+      { ...file, id: "950", filename: "pushed.png" },
+      { ...file, id: "900", filename: "mirrored.png" },
+    ]);
 
     const collection = one(
       await d

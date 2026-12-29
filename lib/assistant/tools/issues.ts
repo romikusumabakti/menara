@@ -412,9 +412,7 @@ export async function getIssueTool(
   const data = detailData(issue, withheld);
   if (otherMatch) data.otherMatch = otherMatch;
   if (issue.jiraKey) {
-    const { attachments, error } = await listIssueAttachments({ issue });
-    data.attachments = attachments;
-    if (error) data.attachmentsError = error;
+    data.attachments = await listIssueAttachments({ issue });
   }
   return ok(
     data,

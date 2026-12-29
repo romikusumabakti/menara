@@ -5122,7 +5122,6 @@
     "issueKeyPlaceholder": "p. ej. KST-123",
     "showAttachments": "Mostrar",
     "noAttachments": "Esta incidencia no tiene adjuntos.",
-    "attachmentsUnavailable": "Ahora mismo no se pueden obtener los adjuntos de la incidencia.",
     "attachmentLimit": "Como máximo {max} adjuntos por mensaje.",
     "useAttachments": "{count, plural, =0 {Usar adjuntos} one {Usar # adjunto} other {Usar # adjuntos}}",
     "notFound": "No encontrado, o no puedes verlo.",

@@ -173,17 +173,14 @@ async function issueFiles(issueId: string): Promise<IssueFile[]> {
  */
 export async function listIssueAttachments(
   visible: VisibleIssue
-): Promise<{ attachments: IssueAttachment[]; error: string | null }> {
+): Promise<IssueAttachment[]> {
   const files = await issueFiles(visible.issue.id);
-  return {
-    attachments: files.map(({ id, filename, mime, sizeBytes }) => ({
-      id,
-      filename,
-      mime,
-      sizeBytes,
-    })),
-    error: null,
-  };
+  return files.map(({ id, filename, mime, sizeBytes }) => ({
+    id,
+    filename,
+    mime,
+    sizeBytes,
+  }));
 }
 
 export type AttachmentContent =

@@ -2510,17 +2510,14 @@ describe("list-issue-attachments", () => {
     const visible = { issue: { id: "i1", jiraKey: "KMEM-12" } };
     jira.viewer.mockResolvedValue({ userId: QA, projectIds: [PROJECT_KMEM] });
     jira.visible.mockResolvedValue(visible);
-    jira.list.mockResolvedValue({
-      attachments: [
-        {
-          id: "10001",
-          filename: "brd.pdf",
-          mime: "application/pdf",
-          sizeBytes: 9,
-        },
-      ],
-      error: null,
-    });
+    jira.list.mockResolvedValue([
+      {
+        id: "10001",
+        filename: "brd.pdf",
+        mime: "application/pdf",
+        sizeBytes: 9,
+      },
+    ]);
     const res = await get("/list-issue-attachments?issueKey=kmem-12");
     expect(await res.json()).toEqual({
       key: "KMEM-12",
@@ -2532,7 +2529,6 @@ describe("list-issue-attachments", () => {
           sizeBytes: 9,
         },
       ],
-      unavailable: false,
     });
     expect(jira.viewer).toHaveBeenCalledWith(QA);
     expect(jira.visible).toHaveBeenCalledWith(
@@ -2548,22 +2544,6 @@ describe("list-issue-attachments", () => {
     const res = await get("/list-issue-attachments?issueKey=HMEM-3");
     expect(res.status).toBe(404);
     expect(jira.list).not.toHaveBeenCalled();
-  });
-
-  it("reports an unavailable list instead of Jira's error text", async () => {
-    jira.viewer.mockResolvedValue({ userId: QA, projectIds: [PROJECT_KMEM] });
-    jira.visible.mockResolvedValue({ issue: { id: "i1" } });
-    jira.list.mockResolvedValue({
-      attachments: [],
-      error: "Jira request failed (HTTP 500)",
-    });
-    const res = await get("/list-issue-attachments?issueKey=KMEM-12");
-    const text = await res.text();
-    expect(text).not.toContain("HTTP 500");
-    expect(JSON.parse(text)).toMatchObject({
-      attachments: [],
-      unavailable: true,
-    });
   });
 });
 

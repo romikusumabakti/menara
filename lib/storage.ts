@@ -54,6 +54,23 @@ export async function deleteObject(key: string): Promise<void> {
   );
 }
 
+/** Remove objects whose rows are gone, best-effort. */
+export async function deleteStoredObjects(
+  storageKeys: readonly string[]
+): Promise<void> {
+  for (const key of storageKeys) {
+    try {
+      await deleteObject(key);
+    } catch (error) {
+      // The row is gone either way; an orphaned object can be swept later.
+      console.error(
+        `Failed to delete stored object ${key}:`,
+        error instanceof Error ? error.name : "unknown error"
+      );
+    }
+  }
+}
+
 /**
  * An object's bytes in memory, refused (throws) past `maxBytes` so a stored
  * object larger than expected never fills the heap.

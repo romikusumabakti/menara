@@ -1,10 +1,10 @@
 import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
-import { ZodError } from "zod";
 import { db } from "@/lib/db";
 import { issues, jiraProjectLinks } from "@/lib/db/schema";
 import { enqueue } from "@/lib/queue";
+import { BACKFILL_MIN_INTERVAL_MS, pacer, skipsItem } from "./backfill";
 import { importIssueChangelog } from "./changelog";
-import { JiraClient, JiraError } from "./client";
+import { JiraClient } from "./client";
 import { createContext, resolveLink } from "./sync";
 
 /**
@@ -15,7 +15,7 @@ import { createContext, resolveLink } from "./sync";
  * changelog (lib/jira/changelog.ts, idempotent), storing the last finished
  * issue on the link as its cursor: a run that fails part way resumes after
  * that issue. An issue whose history Jira refuses or answers unreadably is
- * logged and skipped (skipsIssue). Requests are spaced to at most two per second, so a project of
+ * logged and skipped (skipsItem). Requests are spaced to at most two per second, so a project of
  * a thousand issues takes about ten minutes and leaves the rate limit to the
  * sweeps and pushes.
  *
@@ -24,39 +24,10 @@ import { createContext, resolveLink } from "./sync";
  * import), and on demand from the project's Jira settings ("Import history").
  */
 
-/** Minimum time between two Jira requests: two per second. */
-export const BACKFILL_MIN_INTERVAL_MS = 500;
 const BATCH = 50;
 
 export type BackfillOutcome =
   { issues: number; events: number } | { skipped: "not-linked" | "disabled" };
-
-function pacer(minIntervalMs: number): () => Promise<void> {
-  let last = 0;
-  return async () => {
-    const wait = last + minIntervalMs - Date.now();
-    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-    last = Date.now();
-  };
-}
-
-/**
- * A failure that belongs to one issue, which the backfill skips: a Jira 4xx
- * (gone, no permission, bad request) other than 429 and 401, or an answer
- * that does not parse. Rate limits, 5xx, network errors and bad credentials
- * (401: every issue would fail) throw, so the job retries from the cursor.
- */
-function skipsIssue(error: unknown): boolean {
-  if (error instanceof JiraError) {
-    return (
-      error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 429 &&
-      error.status !== 401
-    );
-  }
-  return error instanceof ZodError || error instanceof SyntaxError;
-}
 
 export async function backfillChangelog(
   projectId: string,
@@ -94,7 +65,7 @@ export async function backfillChangelog(
           { pace }
         );
       } catch (error) {
-        if (!skipsIssue(error)) throw error;
+        if (!skipsItem(error)) throw error;
         // This issue's history can't be read (deleted or out of reach in
         // Jira, refused, or an answer we can't parse): log it and move on,
         // so one bad issue does not stop the backfill at the same cursor on

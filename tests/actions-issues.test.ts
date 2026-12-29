@@ -143,6 +143,7 @@ vi.mock("@/lib/jira/sync", async (importOriginal) => ({
 }));
 const storage = vi.hoisted(() => ({
   deleteObject: vi.fn(async () => {}),
+  deleteStoredObjects: vi.fn(async () => {}),
   getObjectBytes: vi.fn(async () => new Uint8Array()),
 }));
 vi.mock("@/lib/storage", () => storage);

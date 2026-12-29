@@ -1,8 +1,18 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-// Jira attachment metadata sync (upsert and prune) against a real Postgres.
+// Jira attachment metadata sync (upsert and prune) and the copy of the files to
+// object storage (lib/jira/attachment-copy.ts) against a real Postgres; object
+// storage and the Jira download are stubs.
 // Same setup as knowledge-writes-scratch.test.ts: the local menara-postgres
 // container, a scratch database migrated with `menara migrate` and dropped
 // afterwards; no other database is touched.
@@ -14,6 +24,24 @@ const DB_NAME = "jira_attachments_scratch";
 
 vi.mock("@/lib/auth", () => ({
   auth: { api: { getSession: async () => null }, handler: vi.fn() },
+}));
+
+const stub = vi.hoisted(() => ({
+  putObject: vi.fn(async (_key: string, ..._rest: unknown[]) => {}),
+  deletedObjects: [] as string[],
+  download: vi.fn(),
+}));
+vi.mock("@/lib/storage", () => ({
+  putObject: stub.putObject,
+  deleteStoredObjects: async (keys: readonly string[]) => {
+    stub.deletedObjects.push(...keys);
+  },
+}));
+vi.mock("@/lib/jira/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/jira/client")>()),
+  JiraClient: class {
+    downloadAttachment = stub.download;
+  },
 }));
 
 function psql(db: string, args: string[]) {
@@ -37,6 +65,7 @@ function psql(db: string, args: string[]) {
 }
 
 const ACME = "00000000-0000-7000-8000-0000000000a1";
+const OTHER = "00000000-0000-7000-8000-0000000000a2";
 
 const attachment = (id: string, filename: string, size = 10) => ({
   id,
@@ -129,7 +158,7 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
 
     sync = await import("@/lib/jira/sync");
 
-    await client`insert into projects (id, name, key) values (${ACME}::uuid, 'ACME', 'ACME')`;
+    await client`insert into projects (id, name, key) values (${ACME}::uuid, 'ACME', 'ACME'), (${OTHER}::uuid, 'Other', 'OTHR')`;
   }, 120_000);
 
   afterAll(async () => {
@@ -217,5 +246,137 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
     );
     // Same remote revision stored: a later push sees no false conflict.
     expect(after?.jira_updated_at).toEqual(before?.jira_updated_at);
+  });
+
+  describe("stored copies", () => {
+    const issueId = async (jiraIssueId: string) => {
+      const [row] = await client<{ id: string }[]>`
+        select id from issues where jira_issue_id = ${jiraIssueId}`;
+      if (!row) throw new Error(`no issue ${jiraIssueId}`);
+      return row.id;
+    };
+    const storeKey = (jiraAttachmentId: string, key: string | null) =>
+      client`update issue_jira_attachments set storage_key = ${key}
+        where jira_attachment_id = ${jiraAttachmentId}`;
+    const keys = async () =>
+      Object.fromEntries(
+        (
+          await client`select jira_attachment_id as id, storage_key
+            from issue_jira_attachments`
+        ).map((r) => [r.id, r.storage_key])
+      );
+
+    beforeEach(async () => {
+      await client`delete from issue_jira_attachments`;
+      stub.deletedObjects = [];
+      stub.putObject.mockReset();
+      stub.download.mockReset();
+      stub.download.mockResolvedValue({
+        mime: "image/png",
+        bytes: new Uint8Array([1]),
+      });
+    });
+
+    it("keeps the storage key when a later sync updates the row", async () => {
+      const id = await issueId("9001");
+      await sync.syncAttachments(id, [attachment("11", "a.png")]);
+      await storeKey("11", "issues/one");
+      await sync.syncAttachments(id, [attachment("11", "renamed.png", 99)]);
+      expect(await rows()).toEqual([
+        { id: "11", filename: "renamed.png", size_bytes: 99 },
+      ]);
+      expect(await keys()).toEqual({ "11": "issues/one" });
+      expect(stub.deletedObjects).toEqual([]);
+    });
+
+    it("deletes the object when Jira drops the attachment, one of several and the last one", async () => {
+      const id = await issueId("9001");
+      await sync.syncAttachments(id, [
+        attachment("11", "a.png"),
+        attachment("12", "b.png"),
+        attachment("13", "not-copied.png"),
+      ]);
+      await storeKey("11", "issues/one");
+      await storeKey("12", "issues/two");
+      await sync.syncAttachments(id, [attachment("12", "b.png")]);
+      expect(stub.deletedObjects).toEqual(["issues/one"]);
+      expect(await keys()).toEqual({ "12": "issues/two" });
+      await sync.syncAttachments(id, []);
+      expect(stub.deletedObjects).toEqual(["issues/one", "issues/two"]);
+      expect(await rows()).toEqual([]);
+    });
+
+    it("hasUncopiedAttachments follows the project's rows only", async () => {
+      const { hasUncopiedAttachments } = await import(
+        "@/lib/jira/attachment-copy"
+      );
+      const id = await issueId("9001");
+      expect(await hasUncopiedAttachments(ACME)).toBe(false);
+      await sync.syncAttachments(id, [
+        attachment("11", "a.png"),
+        attachment("12", "b.png"),
+      ]);
+      await storeKey("11", "issues/one");
+      expect(await hasUncopiedAttachments(ACME)).toBe(true);
+      expect(await hasUncopiedAttachments(OTHER)).toBe(false);
+      await storeKey("12", "issues/two");
+      expect(await hasUncopiedAttachments(ACME)).toBe(false);
+    });
+
+    it("copies the linked project's missing files, past one Jira refuses and one dropped meanwhile", async () => {
+      const { copyAttachments } = await import("@/lib/jira/attachment-copy");
+      const { JiraError } = await import("@/lib/jira/client");
+      const [connection] = await client`
+        insert into jira_connections (name, base_url, api_token, webhook_secret)
+        values ('Acme Jira', 'https://acme.example.com', 'not-encrypted', 'hook')
+        returning id`;
+      await client`insert into jira_project_links
+        (project_id, connection_id, jira_project_key)
+        values (${ACME}::uuid, ${connection?.id}::uuid, 'BETA')`;
+      const first = await issueId("9001");
+      const second = await issueId("9002");
+      const all = ["11", "12", "13", "14"].map((n) =>
+        attachment(n, `${n}.png`)
+      );
+      await sync.syncAttachments(first, all);
+      await storeKey("14", "issues/kept");
+      // Another project's file is not this copy's.
+      await client`update issues set project_id = ${OTHER}::uuid
+        where id = ${second}::uuid`;
+      await sync.syncAttachments(second, [attachment("21", "other.png")]);
+
+      stub.download.mockImplementation(async (id: string) => {
+        if (id === "11") throw new JiraError(403, "refused");
+        return { mime: "image/png", bytes: new Uint8Array([1]) };
+      });
+      // Jira drops 12 while its copy is being stored.
+      let dropped = "";
+      stub.putObject.mockImplementationOnce(async (key: string) => {
+        dropped = key;
+        await sync.syncAttachments(
+          first,
+          all.filter((a) => a.id !== "12")
+        );
+      });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      expect(await copyAttachments(ACME, { minIntervalMs: 0 })).toEqual({
+        copied: 1,
+        skipped: 1,
+      });
+      warn.mockRestore();
+      expect(stub.download.mock.calls.map(([id]) => id)).toEqual([
+        "11",
+        "12",
+        "13",
+      ]);
+      expect(stub.deletedObjects).toEqual([dropped]);
+      expect(await keys()).toEqual({
+        "11": null,
+        "13": expect.stringMatching(/^issues\/[0-9a-f-]{36}$/),
+        "14": "issues/kept",
+        "21": null,
+      });
+    });
   });
 });

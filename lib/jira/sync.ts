@@ -30,6 +30,7 @@ import {
 } from "@/lib/db/schema";
 import { insertIssueWithNextNumber } from "@/lib/issue-number";
 import { decryptSecret } from "@/lib/secrets";
+import { deleteStoredObjects } from "@/lib/storage";
 import { lookupJiraAccounts } from "./account-lookup";
 import {
   type AttachmentRef,
@@ -460,9 +461,10 @@ async function syncLabels(
 
 /**
  * Mirror an issue's attachment metadata: upsert by Jira attachment id and drop
- * rows whose attachment is gone from Jira. The bytes are never copied. A file
- * Menara uploaded to Jira with a comment (its Jira id on an
- * `issue_attachments` row) is Menara's own and is not mirrored back.
+ * rows whose attachment is gone from Jira, with their stored copy if they have
+ * one (attachment-copy.ts makes the copies). A file Menara uploaded to Jira
+ * with a comment (its Jira id on an `issue_attachments` row) is Menara's own
+ * and is not mirrored back.
  */
 export async function syncAttachments(
   issueId: string,
@@ -480,9 +482,11 @@ export async function syncAttachments(
   const own = new Set(pushed.map((row) => row.jiraAttachmentId));
   const attachments = remoteAttachments.filter((a) => !own.has(a.id));
   if (attachments.length === 0) {
-    await db
+    const gone = await db
       .delete(issueJiraAttachments)
-      .where(eq(issueJiraAttachments.issueId, issueId));
+      .where(eq(issueJiraAttachments.issueId, issueId))
+      .returning({ storageKey: issueJiraAttachments.storageKey });
+    await deleteCopies(gone);
     return;
   }
   await db
@@ -510,14 +514,27 @@ export async function syncAttachments(
         jiraCreatedAt: sql`excluded.jira_created_at`,
       },
     });
-  await db.delete(issueJiraAttachments).where(
-    and(
-      eq(issueJiraAttachments.issueId, issueId),
-      notInArray(
-        issueJiraAttachments.jiraAttachmentId,
-        attachments.map((a) => a.id)
+  const gone = await db
+    .delete(issueJiraAttachments)
+    .where(
+      and(
+        eq(issueJiraAttachments.issueId, issueId),
+        notInArray(
+          issueJiraAttachments.jiraAttachmentId,
+          attachments.map((a) => a.id)
+        )
       )
     )
+    .returning({ storageKey: issueJiraAttachments.storageKey });
+  await deleteCopies(gone);
+}
+
+/** Remove the stored copies of deleted attachment rows (null: never copied). */
+async function deleteCopies(
+  rows: { storageKey: string | null }[]
+): Promise<void> {
+  await deleteStoredObjects(
+    rows.flatMap((row) => (row.storageKey ? [row.storageKey] : []))
   );
 }
 

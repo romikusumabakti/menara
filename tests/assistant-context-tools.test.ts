@@ -348,6 +348,22 @@ describe("readAttachmentTool", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("refuses a workbook over 20 MiB without downloading it", async () => {
+    attachments = [
+      {
+        id: "900",
+        filename: "big.xlsx",
+        mimeType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        size: 20 * 1024 * 1024 + 1,
+        bytes: PDF,
+      },
+    ];
+    const result = await read(qa, ["KST-10:900"], "900");
+    expect(!result.ok && result.error).toMatch(/too large/);
+    expect(fetchCalls).toEqual(["/rest/api/3/issue/5010"]);
+  });
+
   it("refuses a PDF over 15 MiB without downloading it", async () => {
     attachments = [
       {

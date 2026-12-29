@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "3c74db0b-8858-4c8f-a9e3-e205aed4a0f5",
+  "prevIds": [
+    "d3e65b21-df99-43c1-917c-f163acaa6f7a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "issue_jira_attachments",
+        "storage_key"
+      ],
+      "writes": [
+        "s|col|public.issue_jira_attachments.storage_key",
+        "n|col|public.issue_jira_attachments.storage_key",
+        "e|col|public.issue_jira_attachments.storage_key"
+      ],
+      "reads": [
+        "n|tbl|public.issue_jira_attachments",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "issue_jira_attachments",
+        "name": "storage_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -114,6 +114,7 @@ import {
   recipientsExcept,
 } from "@/lib/notifications";
 import { enqueue, type JobMap } from "@/lib/queue";
+import { deleteStoredObjects } from "@/lib/storage";
 import type { ActionResponse, IssueCard, UserRef } from "@/lib/types";
 import {
   issueInputSchema,
@@ -127,7 +128,6 @@ import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 import {
   attachDrafts,
-  deleteStoredObjects,
   draftFiles,
   referencedAttachmentIds,
 } from "@/server/services/comment-attachments";

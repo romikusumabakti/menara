@@ -1230,7 +1230,7 @@ describe("attachments", () => {
     await mount({
       jiraUrl: "https://beta.example.com/browse/BETA-7",
       attachments: [
-        jiraRow({ sizeBytes: 21 * 1024 * 1024 }),
+        jiraRow({ sizeBytes: 26 * 1024 * 1024 }),
       ] as unknown as Props["attachments"],
     });
     const open = [...document.querySelectorAll("li a")].find(

@@ -4,7 +4,6 @@ import {
   AttachmentTooLargeError,
   JiraClient,
   JiraError,
-  MAX_ATTACHMENT_BYTES,
 } from "@/lib/jira/client";
 import { type ResolvedLink, resolveLink } from "@/lib/jira/sync";
 import type { JiraAttachmentMeta } from "@/lib/jira/types";
@@ -40,6 +39,8 @@ export const MAX_DESCRIPTION_BYTES = 32 * 1024;
 export const MAX_COMMENT_BYTES = 8 * 1024;
 export const MAX_COMMENTS = 100;
 export const MAX_KNOWLEDGE_BYTES = 64 * 1024;
+/** Largest workbook (any file but an image or a PDF) read from Jira. */
+const MAX_WORKBOOK_BYTES = 20 * 1024 * 1024;
 
 function fail(error: string, meta: ToolMeta = {}): ToolResult<never> {
   return { ok: false, error, meta };
@@ -213,7 +214,7 @@ export async function readAttachmentTool(
       ? MAX_IMAGE_BYTES
       : format === "pdf"
         ? MAX_PDF_BYTES
-        : MAX_ATTACHMENT_BYTES;
+        : MAX_WORKBOOK_BYTES;
   if (found.sizeBytes > limit)
     return fail("attachment is too large to read", meta);
 

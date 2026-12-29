@@ -84,7 +84,7 @@ export class AttachmentTooLargeError extends Error {
 }
 
 /** Default and hard ceiling for `downloadAttachment`. */
-export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 5;
 
@@ -546,7 +546,7 @@ export class JiraClient {
 
   /**
    * Download one attachment's bytes, at most `maxBytes` (default and ceiling
-   * 20 MiB). Cloud answers `/attachment/content/{id}` with a redirect to the
+   * 25 MiB). Cloud answers `/attachment/content/{id}` with a redirect to the
    * media host; redirects are followed by hand so the Authorization header is
    * only ever sent to the Jira site's own origin, never to another host.
    */

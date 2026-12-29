@@ -108,6 +108,9 @@ afterEach(() => {
 
 const button = (text: string, within: ParentNode = container) =>
   [...within.querySelectorAll("button")].find((b) => b.textContent === text);
+/** Disabled but still focusable, so not the `disabled` attribute. */
+const loading = (b: HTMLElement | undefined) =>
+  b?.getAttribute("aria-disabled") === "true";
 const dialog = () =>
   document.querySelector<HTMLElement>("[role=alertdialog][data-open]");
 const syncSwitch = () =>
@@ -138,6 +141,22 @@ describe("stored attachments", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toContain("BETA-7");
     expect(rows[0]).toContain("recording.mp4");
+  });
+
+  it("says how many missing files the list leaves out, and nothing at exactly 100", async () => {
+    const missing = Array.from({ length: 100 }, (_, n) => ({
+      issueKey: "BETA-7",
+      filename: `file-${n}.png`,
+    }));
+    const listed = () =>
+      [...container.querySelectorAll("li")].map((row) => row.textContent ?? "");
+    await render({ total: 1130, stored: 1000, missing });
+    await click(button(t.attachmentsMissing));
+    expect(listed().filter((row) => row.includes("BETA-7"))).toHaveLength(100);
+    expect(listed().at(-1)).toBe("and 30 more");
+    await render({ total: 1100, stored: 1000, missing });
+    expect(listed()).toHaveLength(100);
+    expect(listed().at(-1)).toContain("file-99.png");
   });
 
   it("shows no list when everything is stored, and no line when there are no attachments", async () => {
@@ -174,7 +193,31 @@ describe("turning sync off", () => {
     expect(dialog()).toBeNull();
     expect(api.saveJiraLink).not.toHaveBeenCalled();
     expect(syncSwitch()?.checked).toBe(false);
-    expect(button(t.save)?.disabled).toBe(false);
+    expect(loading(button(t.save))).toBe(false);
+  });
+
+  it("shows Save as disabled while saving", async () => {
+    await render(ALL_STORED);
+    const saving = Promise.withResolvers<{ success: true; message: string }>();
+    api.saveJiraLink.mockReturnValueOnce(saving.promise);
+    await save();
+    expect(loading(button(t.save))).toBe(true);
+    await act(async () => saving.resolve({ success: true, message: "saved" }));
+    expect(loading(button(t.save))).toBe(false);
+  });
+
+  it("asks once when Save is clicked again while the counts are read", async () => {
+    await render(MISSING_ONE);
+    await click(syncSwitch());
+    const counts = Promise.withResolvers<Copy>();
+    reload.mockReturnValue(counts.promise);
+    await click(button(t.save));
+    expect(loading(button(t.save))).toBe(true);
+    await click(button(t.save));
+    await click(button(t.unlink));
+    expect(reload).toHaveBeenCalledOnce();
+    await act(async () => counts.resolve(MISSING_ONE));
+    expect(dialog()?.textContent).toContain(t.disableTitle);
   });
 
   it("does not ask when nothing is missing or sync was already off", async () => {
@@ -227,6 +270,25 @@ describe("unlinking", () => {
     expect(dialog()?.textContent).toContain(WARNING_ONE);
     await click(button(t.unlink, dialog() as HTMLElement));
     expect(api.unlinkJiraProject).toHaveBeenCalledExactlyOnceWith(PROJECT);
+  });
+
+  it("asks once when Unlink is clicked again while the counts are read", async () => {
+    await render(MISSING_ONE);
+    const counts = Promise.withResolvers<Copy>();
+    reload.mockReturnValue(counts.promise);
+    await click(button(t.unlink));
+    expect(loading(button(t.unlink))).toBe(true);
+    expect(loading(button(t.save))).toBe(true);
+    await click(button(t.unlink));
+    await click(button(t.save));
+    expect(reload).toHaveBeenCalledOnce();
+    expect(api.saveJiraLink).not.toHaveBeenCalled();
+    await act(async () => counts.resolve(MISSING_ONE));
+    await click(button(messages.common.cancel, dialog() as HTMLElement));
+    expect(dialog()).toBeNull();
+    expect(api.unlinkJiraProject).not.toHaveBeenCalled();
+    expect(loading(button(t.unlink))).toBe(false);
+    expect(loading(button(t.save))).toBe(false);
   });
 
   it("asks as before when everything is stored", async () => {

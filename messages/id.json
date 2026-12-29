@@ -3496,6 +3496,7 @@
     "status_pending": "Belum pernah disinkronkan",
     "attachmentsStored": "{stored, number} dari {total, number} lampiran tersimpan di Menara",
     "attachmentsMissing": "Tampilkan file yang belum tersimpan",
+    "attachmentsMore": "dan {count, number} lainnya",
     "disableTitle": "Matikan sinkronisasi?",
     "attachmentsWarning": "{count, plural, other {# lampiran}} belum tersimpan di Menara dan tidak akan bisa dibuka lagi.",
     "statusMap": {

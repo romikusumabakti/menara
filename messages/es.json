@@ -3496,6 +3496,7 @@
     "status_pending": "Aún sin sincronizar",
     "attachmentsStored": "{stored, number} de {total, number} adjuntos guardados en Menara",
     "attachmentsMissing": "Mostrar los archivos que faltan",
+    "attachmentsMore": "y {count, number} más",
     "disableTitle": "¿Desactivar la sincronización?",
     "attachmentsWarning": "{count, plural, one {# adjunto aún no está guardado en Menara y dejará de abrirse} other {# adjuntos aún no están guardados en Menara y dejarán de abrirse}}.",
     "statusMap": {

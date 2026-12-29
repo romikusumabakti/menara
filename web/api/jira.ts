@@ -65,6 +65,12 @@ export const getJiraAttachmentCopyQuery = (
   queryOptions({
     queryKey: ["jira", "getJiraAttachmentCopy", args],
     queryFn: () => getJiraAttachmentCopy(...args),
+    // The copy runs in the background after a sync: follow it to the end.
+    refetchInterval: ({ state: { data } }) =>
+      data && data.stored < data.total ? 15_000 : false,
+    // Offline, fail at once instead of pausing: the card then decides on the
+    // counts it has.
+    networkMode: "always",
   });
 
 export async function createJiraConnection(

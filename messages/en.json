@@ -3496,6 +3496,7 @@
     "status_pending": "Not synced yet",
     "attachmentsStored": "{stored, number} of {total, number} attachments stored in Menara",
     "attachmentsMissing": "Show missing files",
+    "attachmentsMore": "and {count, number} more",
     "disableTitle": "Turn off sync?",
     "attachmentsWarning": "{count, plural, one {# attachment is} other {# attachments are}} not stored in Menara yet and will stop opening.",
     "statusMap": {

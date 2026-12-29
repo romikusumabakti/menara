@@ -57,6 +57,12 @@ type JiraLinkWithConnection = NonNullable<
 >;
 type JiraAttachmentCopy = Awaited<ReturnType<typeof getJiraAttachmentCopy>>;
 
+// Save and Unlink stay focusable while loading, so closing the dialog they
+// open gives the focus back. That sets aria-disabled, not disabled, which the
+// button's own disabled styles don't cover.
+const LOADING_CLASS =
+  "aria-disabled:pointer-events-none aria-disabled:opacity-50";
+
 /**
  * The Jira tab of project settings: bind this project to a Jira project, and
  * drive the sweep from there.
@@ -83,6 +89,8 @@ export function JiraLinkCard({
   const dialog = useDialog();
   const format = useFormatter();
   const [isPending, startTransition] = useTransition();
+  // From the click on Unlink until its dialog is answered.
+  const [isUnlinkAsked, setIsUnlinkAsked] = useState(false);
   const [statusMap, setStatusMap] = useState<JiraStatusMapEntry[]>(
     link?.statusMap ?? []
   );
@@ -198,6 +206,7 @@ export function JiraLinkCard({
   }
 
   async function onUnlink() {
+    setIsUnlinkAsked(true);
     const warning = await missingFilesWarning();
     const ok = await dialog.confirm({
       title: t("unlinkTitle"),
@@ -210,6 +219,7 @@ export function JiraLinkCard({
       confirmText: t("unlink"),
       cancelText: tCommon("cancel"),
     });
+    setIsUnlinkAsked(false);
     if (!ok) return;
     startTransition(async () => {
       const result = await unlinkJiraProject(projectId);
@@ -227,7 +237,7 @@ export function JiraLinkCard({
     );
   }
 
-  const loading = form.formState.isSubmitting || isPending;
+  const loading = form.formState.isSubmitting || isPending || isUnlinkAsked;
 
   return (
     <div className="flex flex-col gap-6">
@@ -405,7 +415,8 @@ export function JiraLinkCard({
                     size="sm"
                     onClick={onUnlink}
                     disabled={loading}
-                    className="text-destructive"
+                    focusableWhenDisabled
+                    className={`text-destructive ${LOADING_CLASS}`}
                   >
                     <LinkBroken className="size-4" />
                     {t("unlink")}
@@ -413,8 +424,12 @@ export function JiraLinkCard({
                 </>
               )}
             </div>
-            {/* Focusable, so canceling the dialog gives the focus back. */}
-            <Button type="submit" disabled={loading} focusableWhenDisabled>
+            <Button
+              type="submit"
+              disabled={loading}
+              focusableWhenDisabled
+              className={LOADING_CLASS}
+            >
               {loading ? <Spinner aria-hidden /> : null}
               {link ? t("save") : t("link")}
             </Button>
@@ -614,6 +629,7 @@ function SyncStatus({
 /** How many mirrored files Menara stores, and which ones are missing. */
 function StoredAttachments({ total, stored, missing }: JiraAttachmentCopy) {
   const t = useTranslations("jiraLink");
+  const unlisted = total - stored - missing.length;
   return (
     <div className="mt-2 flex flex-col gap-2">
       <p className="text-muted-foreground">
@@ -629,6 +645,11 @@ function StoredAttachments({ total, stored, missing }: JiraAttachmentCopy) {
                 <bdi className="min-w-0 break-words">{filename}</bdi>
               </li>
             ))}
+            {unlisted > 0 && (
+              <li className="text-muted-foreground">
+                {t("attachmentsMore", { count: unlisted })}
+              </li>
+            )}
           </ul>
         </AdvancedOptions>
       )}

@@ -3496,6 +3496,7 @@
     "status_pending": "尚未同步",
     "attachmentsStored": "{total, number} 个附件中已有 {stored, number} 个存储在 Menara",
     "attachmentsMissing": "显示缺少的文件",
+    "attachmentsMore": "以及另外 {count, number} 个",
     "disableTitle": "关闭同步？",
     "attachmentsWarning": "{count, plural, other {# 个附件}}尚未存储到 Menara，之后将无法打开。",
     "statusMap": {

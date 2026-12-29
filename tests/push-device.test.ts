@@ -245,12 +245,14 @@ describe("readDevicePushState", () => {
 describe("enableDevicePush", () => {
   it("is the explicit enable: the one save that may move an endpoint", async () => {
     fake.permission = "granted";
-    await enableDevicePush(SERVER_KEY, ME, env());
+    await enableDevicePush(async () => SERVER_KEY, ME, env());
     expect(api.modes).toEqual(["enable"]);
   });
 
   it("asks for permission, subscribes with the server's key and stores the subscription", async () => {
-    expect(await enableDevicePush(SERVER_KEY, ME, env())).toBe("on");
+    expect(await enableDevicePush(async () => SERVER_KEY, ME, env())).toBe(
+      "on"
+    );
     expect(fake.subscribeCalls).toHaveLength(1);
     expect(fake.subscribeCalls[0]?.userVisibleOnly).toBe(true);
     expect(
@@ -259,21 +261,34 @@ describe("enableDevicePush", () => {
     expect(api.saved).toEqual([fake.subscription?.toJSON()]);
   });
 
+  it("asks for permission before fetching the key, while the click still counts", async () => {
+    const getKey = vi.fn(async () => {
+      expect(fake.permission).toBe("granted");
+      return SERVER_KEY;
+    });
+    expect(await enableDevicePush(getKey, ME, env())).toBe("on");
+    expect(getKey).toHaveBeenCalledOnce();
+  });
+
   it("stops at a refused or dismissed permission", async () => {
     fake.answer = "denied";
-    expect(await enableDevicePush(SERVER_KEY, ME, env())).toBe("denied");
+    expect(await enableDevicePush(async () => SERVER_KEY, ME, env())).toBe(
+      "denied"
+    );
     fake.permission = "default";
     fake.answer = "default";
-    expect(await enableDevicePush(SERVER_KEY, ME, env())).toBe("off");
+    expect(await enableDevicePush(async () => SERVER_KEY, ME, env())).toBe(
+      "off"
+    );
     expect(fake.subscribeCalls).toEqual([]);
     expect(api.saved).toEqual([]);
   });
 
   it("drops the browser subscription when the server refuses it", async () => {
     api.failSave = true;
-    await expect(enableDevicePush(SERVER_KEY, ME, env())).rejects.toThrow(
-      "refused"
-    );
+    await expect(
+      enableDevicePush(async () => SERVER_KEY, ME, env())
+    ).rejects.toThrow("refused");
     expect(fake.subscription).toBeNull();
   });
 });
@@ -281,7 +296,7 @@ describe("enableDevicePush", () => {
 describe("disableDevicePush", () => {
   it("unsubscribes the browser and removes the endpoint on the server", async () => {
     fake.permission = "granted";
-    await enableDevicePush(SERVER_KEY, ME, env());
+    await enableDevicePush(async () => SERVER_KEY, ME, env());
     const sub = fake.subscription;
     expect(await disableDevicePush(ME, env())).toBe("off");
     expect(sub?.unsubscribed).toBe(true);
@@ -383,7 +398,7 @@ describe("syncDevicePush", () => {
 
 describe("this browser's endpoint is remembered", () => {
   it("from enable until disable", async () => {
-    await enableDevicePush(SERVER_KEY, ME, env());
+    await enableDevicePush(async () => SERVER_KEY, ME, env());
     const endpoint = fake.subscription?.endpoint;
     expect([...fake.storage.items.values()]).toEqual([
       JSON.stringify({ endpoint, userId: ME }),
@@ -397,7 +412,7 @@ describe("syncDevicePush when permission was revoked", () => {
   const getKey = vi.fn(async () => SERVER_KEY);
 
   it("drops the browser subscription and the server row", async () => {
-    await enableDevicePush(SERVER_KEY, ME, env());
+    await enableDevicePush(async () => SERVER_KEY, ME, env());
     const sub = fake.subscription;
     fake.permission = "denied";
     expect(await syncDevicePush(ME, getKey, env())).toBe("forgotten");
@@ -408,7 +423,7 @@ describe("syncDevicePush when permission was revoked", () => {
   });
 
   it("forgets the remembered endpoint when the browser already dropped it", async () => {
-    await enableDevicePush(SERVER_KEY, ME, env());
+    await enableDevicePush(async () => SERVER_KEY, ME, env());
     const endpoint = fake.subscription?.endpoint;
     fake.subscription = null;
     fake.permission = "denied";
@@ -425,7 +440,7 @@ describe("syncDevicePush when permission was revoked", () => {
 
 describe("forgetDevicePush (before sign-out)", () => {
   it("unsubscribes the browser and deletes the server row", async () => {
-    await enableDevicePush(SERVER_KEY, ME, env());
+    await enableDevicePush(async () => SERVER_KEY, ME, env());
     const sub = fake.subscription;
     await forgetDevicePush(ME, env());
     expect(sub?.unsubscribed).toBe(true);
@@ -434,7 +449,7 @@ describe("forgetDevicePush (before sign-out)", () => {
   });
 
   it("uses the remembered endpoint where push is unsupported now", async () => {
-    await enableDevicePush(SERVER_KEY, ME, env());
+    await enableDevicePush(async () => SERVER_KEY, ME, env());
     const endpoint = fake.subscription?.endpoint;
     await forgetDevicePush(ME, env({ PushManager: undefined }));
     expect(api.removed).toEqual([endpoint]);
@@ -492,7 +507,9 @@ describe("one browser profile, two accounts", () => {
 
   it("moves the device to the account that clicks Enable", async () => {
     remember(fake.subscription?.endpoint ?? "", ME);
-    expect(await enableDevicePush(SERVER_KEY, OTHER, env())).toBe("on");
+    expect(await enableDevicePush(async () => SERVER_KEY, OTHER, env())).toBe(
+      "on"
+    );
     expect(api.modes).toEqual(["enable"]);
     expect(fake.storage.items.get(KEY)).toBe(
       JSON.stringify({

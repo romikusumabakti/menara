@@ -181,6 +181,8 @@
     "title": "الإشعارات",
     "empty": "لا جديد لديك.",
     "markAllRead": "تحديد الكل كمقروء",
+    "pushOffer": "تلقَّ الإشعارات على هذا الجهاز حتى عندما يكون {{APP_NAME}} مغلقًا.",
+    "pushOfferDismiss": "ليس الآن",
     "ariaLabel": "الإشعارات",
     "issue_assigned": "أُسنِد إليك: {key}-{number} · {title}",
     "run_failed": "{description} فشل في {environment}",

@@ -1,7 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { BellOff, Smartphone } from "lucide-react";
-import * as React from "react";
-import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -23,23 +21,13 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import { useDevicePush } from "@/hooks/use-device-push";
 import { useOptimisticPreference } from "@/hooks/use-optimistic-preference";
 import type { NotificationType } from "@/lib/db/schema";
-import { ApiError } from "@/web/api/client";
 import {
   getNotificationPreferencesQuery,
-  getVapidPublicKey,
-  sendTestNotification,
   setNotificationPush,
 } from "@/web/api/notifications";
-import {
-  currentDeviceSubscription,
-  type DevicePushState,
-  disableDevicePush,
-  enableDevicePush,
-  readDevicePushState,
-  unsubscribeIfOwner,
-} from "@/web/push-device";
 
 // Account → Notifications: per kind, whether it also arrives as a push (the
 // inbox always gets it), and push on this browser.
@@ -74,8 +62,9 @@ export function NotificationsTab({
 }) {
   return (
     <div className="flex flex-col gap-6">
-      <PushPreferencesCard />
+      {/* First: the switches below reach this browser only once it is on. */}
       <ThisDeviceCard userId={userId} impersonated={impersonated} />
+      <PushPreferencesCard />
     </div>
   );
 }
@@ -154,16 +143,6 @@ function PushSwitch({
   );
 }
 
-const ERROR_CODES = new Set([
-  "pushEndpointInvalid",
-  "pushEndpointTaken",
-  "pushImpersonation",
-  "pushTestRateLimited",
-  "pushSubscriptionGone",
-  "pushSubscriptionNotFound",
-  "pushTestFailed",
-]);
-
 function ThisDeviceCard({
   userId,
   impersonated,
@@ -172,75 +151,7 @@ function ThisDeviceCard({
   impersonated: boolean;
 }) {
   const t = useTranslations("account.notifications.device");
-  const [state, setState] = React.useState<DevicePushState | "loading">(
-    "loading"
-  );
-  const [busy, setBusy] = React.useState<"toggle" | "test" | null>(null);
-
-  React.useEffect(() => {
-    let live = true;
-    readDevicePushState(userId)
-      .then((next) => {
-        if (live) setState(next);
-      })
-      .catch(() => {
-        if (live) setState("unsupported");
-      });
-    return () => {
-      live = false;
-    };
-  }, [userId]);
-
-  const failed = (error: unknown) => {
-    const code = error instanceof ApiError ? error.code : undefined;
-    toast.error(
-      code && ERROR_CODES.has(code) ? t(`errors.${code}`) : t("errors.failed")
-    );
-  };
-
-  async function run(
-    kind: "toggle" | "test",
-    action: () => Promise<DevicePushState | undefined>
-  ) {
-    setBusy(kind);
-    try {
-      const next = await action();
-      if (next) setState(next);
-    } catch (error) {
-      failed(error);
-      setState(await readDevicePushState(userId).catch(() => "off" as const));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const enable = () =>
-    run("toggle", async () => {
-      const { publicKey } = await getVapidPublicKey();
-      return enableDevicePush(publicKey, userId);
-    });
-  const disable = () => run("toggle", () => disableDevicePush(userId));
-  const sendTest = () =>
-    run("test", async () => {
-      const subscription = await currentDeviceSubscription();
-      if (!subscription) return "off";
-      try {
-        await sendTestNotification(subscription.endpoint);
-      } catch (error) {
-        // The server no longer has this browser: drop the browser's side
-        // too, so the page offers Enable again.
-        if (
-          error instanceof ApiError &&
-          (error.code === "pushSubscriptionGone" ||
-            error.code === "pushSubscriptionNotFound")
-        ) {
-          await unsubscribeIfOwner(userId, subscription).catch(() => undefined);
-        }
-        throw error;
-      }
-      toast.success(t("testSent"));
-      return undefined;
-    });
+  const { state, busy, enable, disable, sendTest } = useDevicePush(userId);
 
   return (
     <Card>

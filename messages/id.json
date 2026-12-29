@@ -181,6 +181,8 @@
     "title": "Notifikasi",
     "empty": "Semua sudah terbaca.",
     "markAllRead": "Tandai semua dibaca",
+    "pushOffer": "Terima notifikasi di perangkat ini meskipun {{APP_NAME}} sedang ditutup.",
+    "pushOfferDismiss": "Nanti saja",
     "ariaLabel": "Notifikasi",
     "issue_assigned": "Ditugaskan ke Anda: {key}-{number} · {title}",
     "run_failed": "{description} gagal di {environment}",

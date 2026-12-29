@@ -181,6 +181,8 @@
     "title": "Notifications",
     "empty": "You're all caught up.",
     "markAllRead": "Mark all read",
+    "pushOffer": "Get notified on this device, even when {{APP_NAME}} is closed.",
+    "pushOfferDismiss": "Not now",
     "ariaLabel": "Notifications",
     "issue_assigned": "Assigned to you: {key}-{number} · {title}",
     "run_failed": "{description} failed in {environment}",

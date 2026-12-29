@@ -47,6 +47,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const { NotificationsTab } = await import(
   "@/web/routes/$locale/_app/-components/account/notifications-tab"
 );
+const { pushOfferDismissed } = await import("@/web/push-device");
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -175,6 +176,7 @@ const button = (label: string) =>
   );
 
 beforeEach(() => {
+  localStorage.clear();
   api.prefs = {};
   api.setPush = [];
   api.saved = [];
@@ -229,6 +231,14 @@ describe("NotificationsTab preferences", () => {
 });
 
 describe("NotificationsTab this device", () => {
+  it("comes before the per-kind switches, which need it", async () => {
+    api.prefs = DEFAULTS;
+    await render();
+    const { title, device } = messages.account.notifications;
+    expect(text().indexOf(device.title)).toBeGreaterThanOrEqual(0);
+    expect(text().indexOf(device.title)).toBeLessThan(text().indexOf(title));
+  });
+
   it("says when the browser cannot receive push", async () => {
     api.prefs = DEFAULTS;
     browser.push = false;
@@ -294,5 +304,7 @@ describe("NotificationsTab this device", () => {
       "https://fcm.googleapis.com/fcm/send/this-device",
     ]);
     expect(button(messages.account.notifications.device.enable)).toBeDefined();
+    // A deliberate Disable also answers the bell's offer.
+    expect(pushOfferDismissed()).toBe(true);
   });
 });

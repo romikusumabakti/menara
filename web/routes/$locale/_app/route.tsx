@@ -194,6 +194,8 @@ function SignedInShell({
                       <NotificationBell
                         initialNotifications={notifications}
                         initialUnread={unreadCount}
+                        userId={user.id}
+                        impersonated={me.session.impersonated}
                       />
                     </div>
                   </header>

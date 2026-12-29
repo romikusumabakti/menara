@@ -181,6 +181,8 @@
     "title": "通知",
     "empty": "全部已读。",
     "markAllRead": "全部标为已读",
+    "pushOffer": "即使 {{APP_NAME}} 已关闭，也能在此设备上收到通知。",
+    "pushOfferDismiss": "暂不",
     "ariaLabel": "通知",
     "issue_assigned": "已分配给你：{key}-{number} · {title}",
     "run_failed": "{description} 在 {environment} 失败",

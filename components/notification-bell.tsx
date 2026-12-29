@@ -10,6 +10,7 @@ import {
   ShieldQuestionMark,
 } from "lucide-react";
 import * as React from "react";
+import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { failingChecksText } from "@/components/health-check-label";
 import { RelativeTime } from "@/components/relative-time";
@@ -20,7 +21,9 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { useDevicePush } from "@/hooks/use-device-push";
 import { Link } from "@/i18n/navigation";
 import type { HealthCheck } from "@/lib/health/types";
 import type { Notification } from "@/web/api/notifications";
@@ -28,6 +31,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from "@/web/api/notifications";
+import { pushOfferDismissed, setPushOfferDismissed } from "@/web/push-device";
 
 type NotificationGroup = {
   head: Notification;
@@ -101,15 +105,21 @@ function NotificationIcon({ type }: { type: string }) {
 export function NotificationBell({
   initialNotifications,
   initialUnread,
+  userId,
+  impersonated,
 }: {
   initialNotifications: Notification[];
   initialUnread: number;
+  userId: string;
+  /** An admin acting as the user, who may not enable push. */
+  impersonated: boolean;
 }) {
   const t = useTranslations("notifications");
 
   const [items, setItems] = React.useState(initialNotifications);
   const [unread, setUnread] = React.useState(initialUnread);
   const [open, setOpen] = React.useState(false);
+  const popupRef = React.useRef<HTMLDivElement>(null);
 
   // Re-sync when the queries refetch (after a mutation, or on focus).
   React.useEffect(() => setItems(initialNotifications), [initialNotifications]);
@@ -158,7 +168,7 @@ export function NotificationBell({
           ) : null}
         </PopoverTrigger>
       </TooltipHint>
-      <PopoverContent align="end" className="w-96 gap-0 p-0">
+      <PopoverContent ref={popupRef} align="end" className="w-96 gap-0 p-0">
         <div className="flex items-center justify-between px-3 py-2.5 border-b">
           <span className="text-sm font-medium">{t("title")}</span>
           {unread > 0 ? (
@@ -172,6 +182,12 @@ export function NotificationBell({
             </Button>
           ) : null}
         </div>
+        {impersonated ? null : (
+          <PushOffer
+            userId={userId}
+            onAnswered={() => popupRef.current?.focus()}
+          />
+        )}
         {items.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">
             {t("empty")}
@@ -200,6 +216,63 @@ export function NotificationBell({
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * Offers push on this browser where it can be turned on. It lives in the
+ * bell because opening it is when notifications are on the user's mind; the
+ * browser's own prompt follows only a click on Enable. "Not now" is final
+ * for this browser (Account → Notifications still has the button).
+ * `onAnswered` runs as the offer goes away, to keep keyboard focus in the
+ * popover when the focused button disappears.
+ */
+function PushOffer({
+  userId,
+  onAnswered,
+}: {
+  userId: string;
+  onAnswered: () => void;
+}) {
+  const t = useTranslations("notifications");
+  const tDevice = useTranslations("account.notifications.device");
+  const { state, busy, enable } = useDevicePush(userId);
+  const [dismissed, setDismissed] = React.useState(pushOfferDismissed);
+
+  if (dismissed || state !== "off") return null;
+  return (
+    <div
+      data-slot="push-offer"
+      className="flex flex-col gap-2 border-b bg-muted/40 px-3 py-2.5"
+    >
+      <p className="text-sm">{t("pushOffer")}</p>
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          disabled={busy !== null}
+          onClick={async () => {
+            const next = await enable();
+            if (next === "on") toast.success(tDevice("on"));
+            if (next && next !== "off") onAnswered();
+          }}
+        >
+          {busy === "toggle" && <Spinner aria-hidden />}
+          {tDevice("enable")}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy !== null}
+          onClick={() => {
+            setPushOfferDismissed(true);
+            setDismissed(true);
+            onAnswered();
+          }}
+        >
+          {t("pushOfferDismiss")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

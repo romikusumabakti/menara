@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../messages/en.json";
 
 const markNotificationRead = vi.fn(async (_id: string) => {});
@@ -10,6 +10,16 @@ vi.mock("@/web/api/notifications", () => ({
   markNotificationRead: (id: string) => markNotificationRead(id),
   markAllNotificationsRead: vi.fn(async () => {}),
 }));
+const push = vi.hoisted(() => ({
+  state: "unsupported" as string,
+  enabled: "on" as string,
+}));
+vi.mock("@/web/push-device", async (original) => ({
+  ...(await original<typeof import("@/web/push-device")>()),
+  readDevicePushState: async () => push.state,
+  enableDevicePush: async () => push.enabled,
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ href, children, ...rest }: React.ComponentProps<"a">) => (
     <a href={href} {...rest}>
@@ -31,6 +41,12 @@ type Notification = Parameters<
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+
+beforeEach(() => {
+  localStorage.clear();
+  push.state = "unsupported";
+  push.enabled = "on";
+});
 
 afterEach(() => {
   act(() => root.unmount());
@@ -61,7 +77,7 @@ const RUN = {
   description: "Deploy web v1 (manual)",
 };
 
-async function open(items: Notification[]) {
+async function open(items: Notification[], impersonated = false) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -71,6 +87,8 @@ async function open(items: Notification[]) {
         <NotificationBell
           initialNotifications={items}
           initialUnread={items.filter((i) => !i.readAt).length}
+          userId="u1"
+          impersonated={impersonated}
         />
       </IntlProvider>
     );
@@ -161,6 +179,66 @@ describe("NotificationBell", () => {
         .map((i) => i.id)
         .sort()
     );
+  });
+});
+
+describe("NotificationBell push offer", () => {
+  const offer = () => document.querySelector("[data-slot=push-offer]");
+  const click = async (label: string) => {
+    const target = [...(offer()?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent?.trim() === label
+    );
+    if (!target) throw new Error(`no ${label} button`);
+    await act(async () => target.click());
+  };
+  const reopen = async () => {
+    act(() => root.unmount());
+    container.remove();
+    await open([]);
+  };
+
+  it("is offered while push can be turned on here, and goes once it is on", async () => {
+    push.state = "off";
+    await open([]);
+    expect(offer()).not.toBeNull();
+    await click(messages.account.notifications.device.enable);
+    expect(offer()).toBeNull();
+  });
+
+  it("stays when the browser's prompt is closed without an answer", async () => {
+    push.state = "off";
+    push.enabled = "off";
+    await open([]);
+    await click(messages.account.notifications.device.enable);
+    expect(offer()).not.toBeNull();
+  });
+
+  it("does not come back after Not now", async () => {
+    push.state = "off";
+    await open([]);
+    await click(messages.notifications.pushOfferDismiss);
+    expect(offer()).toBeNull();
+    // The focused button is gone; focus stays in the popover.
+    expect(document.activeElement?.getAttribute("data-slot")).toBe(
+      "popover-content"
+    );
+    await reopen();
+    expect(offer()).toBeNull();
+  });
+
+  it.each(["on", "denied", "unsupported", "ios-install"])(
+    "is not shown when push is %s",
+    async (state) => {
+      push.state = state;
+      await open([]);
+      expect(offer()).toBeNull();
+    }
+  );
+
+  it("is not shown in an impersonation session", async () => {
+    push.state = "off";
+    await open([], true);
+    expect(offer()).toBeNull();
   });
 });
 

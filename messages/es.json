@@ -181,6 +181,8 @@
     "title": "Notificaciones",
     "empty": "Estás al día.",
     "markAllRead": "Marcar todo como leído",
+    "pushOffer": "Recibe notificaciones en este dispositivo aunque {{APP_NAME}} esté cerrado.",
+    "pushOfferDismiss": "Ahora no",
     "ariaLabel": "Notificaciones",
     "issue_assigned": "Asignada a ti: {key}-{number} · {title}",
     "run_failed": "{description} falló en {environment}",

@@ -256,13 +256,34 @@ async function subscribeAndSave(
   }
 }
 
+// Set once the bell's offer to turn push on was answered with "Not now", or
+// push was turned off on purpose: this browser is not asked again.
+const OFFER_DISMISSED_KEY = "menara:push-offer-dismissed";
+
+/** Without usable storage "Not now" could not last, so nothing is offered. */
+export function pushOfferDismissed(): boolean {
+  const storage = browserStorage();
+  return !storage || storage.getItem(OFFER_DISMISSED_KEY) !== null;
+}
+
+export function setPushOfferDismissed(dismissed: boolean): void {
+  try {
+    if (dismissed) browserStorage()?.setItem(OFFER_DISMISSED_KEY, "1");
+    else browserStorage()?.removeItem(OFFER_DISMISSED_KEY);
+  } catch {
+    // Storage full: the offer may show again.
+  }
+}
+
 /**
  * Turns push on in this browser: asks for permission (a click must lead
  * here), subscribes with the server's VAPID key and stores the subscription.
+ * The key is fetched after the prompt: a browser shows the prompt only
+ * shortly after the click, which a slow request would use up.
  * Resolves with the new state; a dismissed prompt leaves it `off`.
  */
 export async function enableDevicePush(
-  publicKey: string,
+  getPublicKey: () => Promise<string>,
   userId: string,
   env: PushEnv = browserEnv()
 ): Promise<DevicePushState> {
@@ -282,7 +303,7 @@ export async function enableDevicePush(
     env,
     userId,
     registration,
-    keyBytes(publicKey),
+    keyBytes(await getPublicKey()),
     "enable"
   );
   return "on";

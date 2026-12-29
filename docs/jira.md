@@ -55,15 +55,26 @@ Files that are not stored in Menara stop opening once sync is off or the
 project is unlinked. Before you close the Jira site, do this for each linked
 project, in this order:
 
-1. **Get all files stored.** Project settings → Jira shows how many
-   attachments are stored in Menara. The missing files are tried again after
-   each sync. A file over 25 MiB, or one Jira refuses to hand out, stays
-   missing: download it from Jira if you need it.
-2. **Run the last sync** once nobody works in Jira any more (**Sync now**), and
-   check that the files it brought in are stored too.
-3. **Turn sync off** (**Sync enabled**) and save. Menara warns you if files are
-   still missing.
-4. **Unlink** the project. The mirrored issues, comments and stored files stay.
+1. **Find what Menara never had.** Issues outside the link's JQL filter, or
+   never imported, are not in Menara, and neither they nor their files are in
+   its counts. Widen the filter and sync, or export them from Jira.
+2. **Run Full re-import once**, while everyone still works in Jira. It reads
+   every issue again and brings in files an earlier sync missed. Never run it
+   after people have started editing only in Menara: it overwrites their
+   changes with what Jira has.
+3. **Wait for the sync to end.** Project settings → Jira must say **Last sync
+   succeeded**, with no sync or file copy still running.
+4. **Check that all files are stored**, on the same page. Missing files are
+   tried again after each sync. A file over 25 MiB, one Jira refuses to hand
+   out, or one whose size differs from the size Jira lists stays missing:
+   download it from Jira if you need it.
+5. **Get an instance backup** that started after step 4 and succeeded.
+6. **Open a few files** in Menara, including the largest one.
+7. **Turn off push and sync** (**Write changes back to Jira**, **Sync
+   enabled**) and save. Menara asks first if files are missing, a sync or copy
+   is running, or the last sync did not succeed.
+8. **Unlink later**, once you are sure you don't need Jira again. The mirrored
+   issues, comments and stored files stay.
 
 ## Security
 

@@ -44,6 +44,7 @@ export function ChatPane({
     conversationId: selectedId,
     conversation,
     chatOpen,
+    focusKey,
     emptyChat,
     allowance,
     capped,
@@ -162,7 +163,7 @@ export function ChatPane({
           capResetsAt={capped ? allowance.resetsAt : null}
           readsImages={allowance.readsImages}
           onSend={send}
-          focusKey={selectedId ?? "new"}
+          focusKey={focusKey}
           draftKey={draftKey}
           userId={userId}
           context={context}

@@ -719,3 +719,10 @@
 .dark .hljs-class {
   color: oklch(0.78 0.1 210);
 }
+
+/* Toasts sit at the bottom right, over the question box of the Assistant
+   docked there: keep them beside it (its 25rem and Sonner's own 24px). In
+   Arabic it docks on the other side. */
+:root:dir(ltr):has(aside#assistant-panel) [data-sonner-toaster] {
+  right: calc(25rem + 24px);
+}

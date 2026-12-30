@@ -1,11 +1,8 @@
-import { useEffect } from "react";
-import { usePathname, useRouter } from "@/i18n/navigation";
-
-/**
- * The id of the page's own question box (the Assistant's, Home's), so the
- * shortcut can focus it in place.
- */
-export const ASSISTANT_COMPOSER_ID = "assistant-composer";
+import { useEffect, useEffectEvent } from "react";
+import {
+  ASSISTANT_PANEL_ID,
+  useAssistantPanel,
+} from "./assistant-panel-provider";
 
 /** The shortcut as the palette shows Ctrl K: `⌘J` on a Mac, else `Ctrl J`. */
 export function assistantShortcutLabel(modKey: string): string {
@@ -46,59 +43,47 @@ function inRichText(target: EventTarget | null): boolean {
 }
 
 /**
- * Opens the assistant: focuses its question box when already there, else
- * navigates to `/assistant`, whose box takes focus as it mounts.
+ * A modal dialog, sheet or menu is open: it holds the focus, so the box
+ * cannot take it. The panel's own sheet does not count, nor do popovers,
+ * which are not modal.
  */
-export function openAssistant(
-  router: { push: (href: string) => void },
-  pathname: string
-) {
-  if (pathname === "/assistant") {
-    document.getElementById(ASSISTANT_COMPOSER_ID)?.focus();
-  } else {
-    router.push("/assistant");
-  }
+function modalOpen(): boolean {
+  return [
+    ...document.querySelectorAll(
+      ':is([role="dialog"], [role="alertdialog"], [role="menu"])[data-open]'
+    ),
+  ].some(
+    (el) =>
+      el.id !== ASSISTANT_PANEL_ID &&
+      !el.matches('[data-slot="popover-content"]')
+  );
 }
 
 /**
- * Opens the Assistant's new chat: `/assistant` without `?c=` (the open chat,
- * if any, is left), its question box focused.
- */
-export function openNewChat(
-  router: { push: (href: string) => void },
-  pathname: string
-) {
-  router.push("/assistant");
-  // Already there: the box is mounted (a left chat refocuses it as well).
-  if (pathname === "/assistant") {
-    document.getElementById(ASSISTANT_COMPOSER_ID)?.focus();
-  }
-}
-
-/**
- * Ctrl/Cmd+J anywhere in the app opens the assistant, like Ctrl/Cmd+K opens
- * the command palette; Ctrl/Cmd+Shift+O starts a new chat. Both yield to the
- * rich-text editor and to any handler that already claimed the key
- * (`preventDefault`). Mounted by the app shell only while the assistant is
- * on and the user sees a project.
+ * Ctrl/Cmd+J on any page opens the assistant's panel, moves to its question
+ * box, or, from inside it, closes it; Ctrl/Cmd+Shift+O starts a new chat in
+ * it. On the Assistant page both work on that page. They yield to the
+ * rich-text editor, to an open dialog and to any handler that already claimed
+ * the key (`preventDefault`). Mounted by the app shell; idle while the panel
+ * is not available.
  */
 export function AssistantShortcut() {
-  const router = useRouter();
-  const pathname = usePathname();
+  const { available, toggle, openPanel } = useAssistantPanel();
 
+  const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
+    const open = isAssistantShortcut(e);
+    if (!(open || isNewChatShortcut(e)) || e.defaultPrevented) return;
+    if (inRichText(e.target) || modalOpen()) return;
+    e.preventDefault();
+    if (open) toggle();
+    else openPanel({ newChat: true });
+  });
   useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      const open = isAssistantShortcut(e);
-      const fresh = !open && isNewChatShortcut(e);
-      if (!(open || fresh) || e.defaultPrevented) return;
-      if (inRichText(e.target)) return;
-      e.preventDefault();
-      if (open) openAssistant(router, pathname);
-      else openNewChat(router, pathname);
-    };
-    document.addEventListener("keydown", down);
-    return () => document.removeEventListener("keydown", down);
-  }, [router, pathname]);
+    if (!available) return;
+    const listener = (e: KeyboardEvent) => onKeyDown(e);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [available]);
 
   return null;
 }

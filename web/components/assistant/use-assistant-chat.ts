@@ -121,7 +121,11 @@ export function useAssistantChat({
     setSeenProp(conversationId);
     if (conversationId !== selectedId) setSelectedIdState(conversationId);
   }
+  // A chat that turned out to be gone: New chat takes its place without
+  // taking the focus.
+  const [gone, setGone] = React.useState<string | null>(null);
   const select = (id: string | null) => {
+    setGone(null);
     setSelectedIdState(id);
     onConversationChange(id);
   };
@@ -140,6 +144,7 @@ export function useAssistantChat({
     // A preselection meant for that chat belongs to New chat now.
     setPreselect((p) => (p?.key === selectedId ? { ...p, key: NEW_CHAT } : p));
     select(null);
+    setGone(selectedId);
   });
   React.useEffect(() => {
     if (foreign) dropForeign();
@@ -343,6 +348,8 @@ export function useAssistantChat({
     conversation,
     /** A chat is selected and not known to be gone. */
     chatOpen,
+    /** Changes when the user opens another chat: the box takes the focus. */
+    focusKey: selectedId ?? gone ?? NEW_CHAT,
     /** Nothing asked yet: a new chat, or one whose first send failed. */
     emptyChat: !chatOpen || (loaded && conversation.messages.length === 0),
     /** Opens a chat, or New chat (its draft as it was left) with null. */

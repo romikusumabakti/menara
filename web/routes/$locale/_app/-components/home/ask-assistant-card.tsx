@@ -13,7 +13,7 @@ import {
   sendMessage,
 } from "@/web/api/assistant";
 import { listProjectsQuery } from "@/web/api/project-catalog";
-import { ASSISTANT_COMPOSER_ID } from "@/web/components/assistant/assistant-shortcut";
+import { ASSISTANT_COMPOSER_ID } from "@/web/components/assistant/assistant-panel-provider";
 import { Composer } from "@/web/components/assistant/composer";
 import {
   composerDrafts,
@@ -113,7 +113,12 @@ export function AskAssistantCard() {
           capResetsAt={capped ? allowance.resetsAt : null}
           readsImages={allowance.readsImages}
         />
-        {!capped && <SuggestionChips draftKey={NEW_CHAT} />}
+        {!capped && (
+          <SuggestionChips
+            draftKey={NEW_CHAT}
+            composerId={ASSISTANT_COMPOSER_ID}
+          />
+        )}
         {/* Nothing until the chats load. */}
         {recents === undefined ? null : recents.length > 0 ? (
           <div

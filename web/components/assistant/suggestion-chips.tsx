@@ -3,7 +3,6 @@ import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import type { Suggestion } from "@/lib/assistant/suggestions";
 import { assistantSuggestionsQuery } from "@/web/api/assistant";
-import { ASSISTANT_COMPOSER_ID } from "./assistant-shortcut";
 import {
   composerDrafts,
   type DraftKey,
@@ -36,11 +35,11 @@ function contextOf(s: Suggestion) {
  */
 export function SuggestionChips({
   draftKey,
-  composerId = ASSISTANT_COMPOSER_ID,
+  composerId,
 }: {
   draftKey: DraftKey;
   /** The DOM id of the box these chips fill. */
-  composerId?: string;
+  composerId: string;
 }) {
   const tSuggestions = useTranslations("assistant.suggestions");
   const items = useQuery(assistantSuggestionsQuery()).data?.items;

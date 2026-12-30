@@ -39,6 +39,17 @@ const ALLOWED: Allowed[] = [
     reason: "UI component file names and the Base UI panel-open data attribute",
   },
   {
+    path: ANY,
+    construct:
+      /\b(?:use)?AssistantPanel(?:Provider|Toggle)?\b|\b(?:openPanel|clearPanelState)\b|\bassistant-panel\b/g,
+    reason: "the assistant's side panel: its component, hook and file names",
+  },
+  {
+    path: /^(?:web\/components\/assistant\/assistant-(?:panel(?:-provider|-storage)?|shortcut)\.tsx?|tests\/assistant-(?:panel|shortcut)\.test\.tsx)$/,
+    construct: /[Pp]anels?|PANEL/g,
+    reason: "the assistant's side panel itself, and what opens it",
+  },
+  {
     path: /^(?:components\/ui\/resizable\.tsx|web\/routes\/.*\/db-client\/sql-tab\.tsx|package\.json)$/,
     construct:
       /react-resizable-panels|ResizablePrimitive\.PanelProps|\bpanelIds\b/g,

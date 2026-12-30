@@ -43,6 +43,25 @@ describe("signOut", () => {
     expect(order.steps).toEqual(["forget", "signOut"]);
   });
 
+  it("forgets the tab's open Assistant chat, in an impersonation session too", async () => {
+    const removeItem = vi.fn();
+    vi.stubGlobal("sessionStorage", { removeItem });
+    try {
+      await signOut();
+      queryClient.setQueryData(ME_QUERY_KEY, {
+        user: { id: "u1" },
+        session: { id: "s1", impersonated: true },
+      });
+      await signOut();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(removeItem.mock.calls).toEqual([
+      ["menara:assistant-panel"],
+      ["menara:assistant-panel"],
+    ]);
+  });
+
   it("leaves this browser's push alone in an impersonation session", async () => {
     // The browser's subscription is the admin's own, not the user's.
     queryClient.setQueryData(ME_QUERY_KEY, {

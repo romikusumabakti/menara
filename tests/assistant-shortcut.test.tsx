@@ -4,15 +4,19 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const push = vi.hoisted(() => vi.fn());
-const nav = vi.hoisted(() => ({ pathname: "/projects" }));
-vi.mock("@/i18n/navigation", () => ({
-  useRouter: () => ({ push, replace: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => nav.pathname,
+// Which keys reach the panel; what it does with them is
+// tests/assistant-panel.test.tsx.
+const panel = vi.hoisted(() => ({
+  available: true,
+  toggle: vi.fn(),
+  openPanel: vi.fn(),
+}));
+vi.mock("@/web/components/assistant/assistant-panel-provider", () => ({
+  ASSISTANT_PANEL_ID: "assistant-panel",
+  useAssistantPanel: () => panel,
 }));
 
 import {
-  ASSISTANT_COMPOSER_ID,
   AssistantShortcut,
   assistantShortcutLabel,
   newChatShortcutLabel,
@@ -35,8 +39,8 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
-  push.mockClear();
-  nav.pathname = "/projects";
+  panel.toggle.mockClear();
+  panel.openPanel.mockClear();
 });
 
 /** Presses a key on `target`; returns the event to read defaultPrevented. */
@@ -56,23 +60,23 @@ function press(
 }
 
 describe("Ctrl/Cmd+J opens the assistant", () => {
-  it("navigates from a plain page and claims the key", () => {
+  it("toggles the panel from a plain page and claims the key", () => {
     const event = press(document.body);
-    expect(push).toHaveBeenCalledExactlyOnceWith("/assistant");
+    expect(panel.toggle).toHaveBeenCalledTimes(1);
     expect(event.defaultPrevented).toBe(true);
   });
 
   it("works with Cmd on a Mac and with caps lock on", () => {
     press(document.body, { key: "j", metaKey: true });
     press(document.body, { key: "J", ctrlKey: true });
-    expect(push).toHaveBeenCalledTimes(2);
+    expect(panel.toggle).toHaveBeenCalledTimes(2);
   });
 
   it("works from a plain text field", () => {
     const input = document.createElement("input");
     document.body.append(input);
     press(input);
-    expect(push).toHaveBeenCalledWith("/assistant");
+    expect(panel.toggle).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing inside a contenteditable (the rich-text editor)", () => {
@@ -82,7 +86,7 @@ describe("Ctrl/Cmd+J opens the assistant", () => {
     editor.append(paragraph);
     document.body.append(editor);
     const event = press(paragraph);
-    expect(push).not.toHaveBeenCalled();
+    expect(panel.toggle).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
   });
 
@@ -91,7 +95,7 @@ describe("Ctrl/Cmd+J opens the assistant", () => {
     field.addEventListener("keydown", (e) => e.preventDefault());
     document.body.append(field);
     press(field);
-    expect(push).not.toHaveBeenCalled();
+    expect(panel.toggle).not.toHaveBeenCalled();
   });
 
   it("ignores other chords", () => {
@@ -99,41 +103,34 @@ describe("Ctrl/Cmd+J opens the assistant", () => {
     press(document.body, { key: "j", ctrlKey: true, altKey: true });
     press(document.body, { key: "j" });
     press(document.body, { key: "k", ctrlKey: true });
-    expect(push).not.toHaveBeenCalled();
+    expect(panel.toggle).not.toHaveBeenCalled();
   });
 
-  it("on the assistant page focuses the question box instead", async () => {
-    nav.pathname = "/assistant";
-    await act(async () => root.render(<AssistantShortcut key="again" />));
-    const box = document.createElement("textarea");
-    box.id = ASSISTANT_COMPOSER_ID;
-    document.body.append(box);
+  it("works while a popover is open, not while a dialog or menu is", () => {
+    const popup = document.createElement("div");
+    popup.setAttribute("role", "dialog");
+    popup.setAttribute("data-open", "");
+    document.body.append(popup);
+    expect(press(document.body).defaultPrevented).toBe(false);
+    popup.setAttribute("role", "menu");
+    expect(press(document.body).defaultPrevented).toBe(false);
+    expect(panel.toggle).not.toHaveBeenCalled();
+    popup.setAttribute("role", "dialog");
+    popup.dataset.slot = "popover-content";
     press(document.body);
-    expect(push).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(box);
+    expect(panel.toggle).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("Ctrl/Cmd+Shift+O starts a new chat", () => {
   const chord = { key: "O", ctrlKey: true, shiftKey: true };
 
-  it("opens the Assistant's new chat from any page and claims the key", () => {
+  it("opens the panel's new chat from any page and claims the key", () => {
     const event = press(document.body, chord);
-    expect(push).toHaveBeenCalledExactlyOnceWith("/assistant");
+    expect(panel.openPanel).toHaveBeenCalledExactlyOnceWith({ newChat: true });
     expect(event.defaultPrevented).toBe(true);
     press(document.body, { key: "o", metaKey: true, shiftKey: true });
-    expect(push).toHaveBeenCalledTimes(2);
-  });
-
-  it("on the assistant page leaves the open chat (drops ?c=) and focuses the box", async () => {
-    nav.pathname = "/assistant";
-    await act(async () => root.render(<AssistantShortcut key="again" />));
-    const box = document.createElement("textarea");
-    box.id = ASSISTANT_COMPOSER_ID;
-    document.body.append(box);
-    press(document.body, chord);
-    expect(push).toHaveBeenCalledExactlyOnceWith("/assistant");
-    expect(document.activeElement).toBe(box);
+    expect(panel.openPanel).toHaveBeenCalledTimes(2);
   });
 
   it("ignores Ctrl+O, Ctrl+Alt+Shift+O and the rich-text editor", () => {
@@ -143,7 +140,7 @@ describe("Ctrl/Cmd+Shift+O starts a new chat", () => {
     editor.setAttribute("contenteditable", "true");
     document.body.append(editor);
     press(editor, chord);
-    expect(push).not.toHaveBeenCalled();
+    expect(panel.openPanel).not.toHaveBeenCalled();
   });
 });
 

@@ -35,7 +35,7 @@ export type ComposerDraft = {
   attachments: PickedAttachment[];
   files: PendingFile[];
   notice: string | null;
-  /** null: not chosen yet (the workspace seeds it). */
+  /** null: not chosen yet (useAssistantChat seeds it). */
   context: QuestionContextInput | null;
 };
 

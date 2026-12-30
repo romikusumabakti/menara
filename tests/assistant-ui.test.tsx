@@ -133,7 +133,7 @@ import {
   AllowanceBadge,
   showMeter,
 } from "@/web/components/assistant/allowance-badge";
-import { ASSISTANT_COMPOSER_ID } from "@/web/components/assistant/assistant-shortcut";
+import { ASSISTANT_COMPOSER_ID } from "@/web/components/assistant/assistant-panel-provider";
 import { AssistantWorkspace } from "@/web/components/assistant/assistant-workspace";
 import { AttachmentPicker } from "@/web/components/assistant/attachment-picker";
 import { ChatThread } from "@/web/components/assistant/chat-thread";

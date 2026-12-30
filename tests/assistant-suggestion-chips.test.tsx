@@ -6,7 +6,7 @@ import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { locales } from "@/i18n/locales";
 import { GENERAL_QUESTIONS } from "@/lib/assistant/suggestions";
-import { ASSISTANT_COMPOSER_ID } from "@/web/components/assistant/assistant-shortcut";
+import { ASSISTANT_COMPOSER_ID } from "@/web/components/assistant/assistant-panel-provider";
 import {
   composerDrafts,
   NEW_CHAT,
@@ -89,7 +89,10 @@ async function render(items: object[] | null = ITEMS) {
     root.render(
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={enMessages} timeZone="UTC">
-          <SuggestionChips draftKey={NEW_CHAT} />
+          <SuggestionChips
+            draftKey={NEW_CHAT}
+            composerId={ASSISTANT_COMPOSER_ID}
+          />
         </IntlProvider>
       </QueryClientProvider>
     );

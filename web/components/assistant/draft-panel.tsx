@@ -4,12 +4,14 @@ import * as React from "react";
 import { useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
   getConversationQuery,
   listDraftProjectsQuery,
 } from "@/web/api/assistant";
 import { BrdDraftForm } from "./brd-draft-form";
 import { JiraDraftForm } from "./jira-draft-form";
+import type { AssistantChat } from "./use-assistant-chat";
 
 /**
  * The drafts the assistant saved in the conversation when asked: a BRD
@@ -84,5 +86,33 @@ export function DraftPanel({
         </article>
       ))}
     </section>
+  );
+}
+
+/** The open chat's drafts in a sheet, where no column is left for them. */
+export function DraftsSheet({
+  chat: { chatOpen, conversationId, drafts },
+  side = "right",
+}: {
+  chat: AssistantChat;
+  side?: "left" | "right";
+}) {
+  const t = useTranslations("assistant");
+  if (!chatOpen || !conversationId) return null;
+  return (
+    <Sheet open={drafts.open} onOpenChange={drafts.setOpen}>
+      <SheetContent
+        side={side}
+        showCloseButton={false}
+        aria-label={t("draftsTitle")}
+        className="overflow-y-auto p-4"
+      >
+        <DraftPanel
+          conversationId={conversationId}
+          selectedId={drafts.selectedId}
+          onClose={() => drafts.setOpen(false)}
+        />
+      </SheetContent>
+    </Sheet>
   );
 }

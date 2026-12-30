@@ -23,6 +23,10 @@ vi.mock("@/components/motif-provider", () => ({
 }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { signOut: vi.fn() } }));
 vi.mock("@/web/api/session", () => ({ resetSession: vi.fn() }));
+const openPanel = vi.hoisted(() => vi.fn());
+vi.mock("@/web/components/assistant/assistant-panel-provider", () => ({
+  useAssistantPanel: () => ({ openPanel }),
+}));
 // The caller's chats (own only: the list endpoint is per user).
 const chats = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("@/web/api/assistant", () => ({
@@ -365,14 +369,16 @@ describe("command palette Ask the assistant entry", () => {
       item.textContent?.startsWith(messages.commandPalette.askAssistant)
     );
 
-  it("opens the assistant once it is enabled", async () => {
+  it("opens the assistant beside the page once it is enabled", async () => {
     await openPalette("qa", "qa", true);
     // The same label format as the Ctrl K hint.
     expect(askItem()?.textContent).toBe(
       `${messages.commandPalette.askAssistant}Ctrl J`
     );
+    push.mockClear();
     await act(async () => askItem()?.click());
-    expect(push).toHaveBeenCalledWith("/assistant");
+    expect(openPanel).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("is hidden while the assistant is off", async () => {

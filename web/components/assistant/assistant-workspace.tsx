@@ -7,7 +7,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
   WORKSPACE_SIDEBAR_PADDING,
   WorkspaceLayout,
@@ -15,11 +14,11 @@ import {
 import { useContainerMin } from "@/hooks/use-container-width";
 import type { QuestionContextInput } from "@/lib/assistant/context";
 import { cn } from "@/lib/utils";
-import { ASSISTANT_COMPOSER_ID } from "./assistant-shortcut";
+import { ASSISTANT_COMPOSER_ID } from "./assistant-panel-provider";
 import { ChatPane } from "./chat-pane";
 import { useContextOptions } from "./context-picker";
 import { ConversationList } from "./conversation-list";
-import { DraftPanel } from "./draft-panel";
+import { DraftPanel, DraftsSheet } from "./draft-panel";
 import { useAssistantChat } from "./use-assistant-chat";
 
 /**
@@ -127,18 +126,7 @@ export function AssistantWorkspace({
         variant="page"
         autoFocus
       />
-      {draftPanel && !isLarge && (
-        <Sheet open={drafts.open} onOpenChange={drafts.setOpen}>
-          <SheetContent
-            side="right"
-            showCloseButton={false}
-            aria-label={t("draftsTitle")}
-            className="overflow-y-auto p-4"
-          >
-            {draftPanel}
-          </SheetContent>
-        </Sheet>
-      )}
+      {!isLarge && <DraftsSheet chat={chat} />}
     </WorkspaceLayout>
   );
 }

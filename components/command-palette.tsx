@@ -77,10 +77,8 @@ import {
 import { listConversationsQuery } from "@/web/api/assistant";
 import type { EnvironmentListItem } from "@/web/api/environments";
 import { resetSession } from "@/web/api/session";
-import {
-  assistantShortcutLabel,
-  openAssistant,
-} from "@/web/components/assistant/assistant-shortcut";
+import { useAssistantPanel } from "@/web/components/assistant/assistant-panel-provider";
+import { assistantShortcutLabel } from "@/web/components/assistant/assistant-shortcut";
 import { signOut } from "@/web/sign-out";
 
 // Chats shown before anything is typed; a search matches every chat.
@@ -200,6 +198,7 @@ export function CommandPalette({
   const canOpenVariables =
     hereProject !== undefined &&
     canProject(projectRoles[hereProject.id] ?? null, SECTION_PERMS.variables);
+  const { openPanel } = useAssistantPanel();
   const favorites = useFavoriteEnvironments();
   const environmentGroups = useMemo(
     () => groupEnvironmentsByProject(projects, environments),
@@ -361,7 +360,7 @@ export function CommandPalette({
             {seesProjects && assistantEnabled && projects.length > 0 && (
               <CommandItem
                 value="ask assistant ai chat code question"
-                onSelect={() => run(() => openAssistant(router, pathname))}
+                onSelect={() => run(() => openPanel())}
               >
                 <Bot />
                 {t("askAssistant")}

@@ -292,6 +292,7 @@ describe("issue menus", () => {
     await choose(en.issues.columnStatus);
     await choose(en.issues.status.resolved);
     expect(onStatusChange).toHaveBeenCalledWith("i1", "resolved");
+    expect(items()).toEqual([]);
   });
 
   it("a synced row sets a Jira status, and is read-only when its own is not mapped", async () => {

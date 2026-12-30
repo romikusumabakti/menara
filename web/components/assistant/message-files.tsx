@@ -57,7 +57,7 @@ export function MadeFiles({ files }: { files: UploadedFile[] }) {
   const t = useTranslations("assistant");
   if (files.length === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-2" aria-label={t("madeFiles")}>
+    <ul className="flex flex-wrap items-end gap-2" aria-label={t("madeFiles")}>
       {files.map((file) => (
         <li key={file.id} data-made-file className="max-w-full min-w-0">
           <StoredFile file={file} size="sm" />
@@ -73,7 +73,7 @@ export function SentFiles({ files }: { files: UploadedFile[] }) {
   if (files.length === 0) return null;
   return (
     <ul
-      className="flex max-w-[85%] flex-wrap justify-end gap-1.5"
+      className="flex max-w-[85%] flex-wrap items-end justify-end gap-1.5"
       aria-label={t("attachedFiles")}
     >
       {files.map((file) => (

@@ -38,8 +38,8 @@ export function ImageAttachment({
   const src = fileUrl(file.id);
   return (
     <Dialog>
-      <Attachment orientation="vertical" className="overflow-hidden">
-        <AttachmentMedia variant="image" className="rounded-none">
+      <Attachment orientation="vertical">
+        <AttachmentMedia variant="image">
           <img src={src} alt="" decoding="async" onError={onError} />
         </AttachmentMedia>
         <TooltipHint
@@ -54,7 +54,7 @@ export function ImageAttachment({
           />
         </TooltipHint>
       </Attachment>
-      <DialogContent className="sm:w-fit sm:max-w-[min(64rem,calc(100%-2rem))] sm:min-w-md">
+      <DialogContent className="sm:w-max sm:max-w-[min(64rem,calc(100%-2rem))] sm:min-w-md">
         <DialogHeader className="min-w-0 pe-8">
           <DialogTitle className="leading-snug wrap-anywhere">
             <bdi>{file.filename}</bdi>

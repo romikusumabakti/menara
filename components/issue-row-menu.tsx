@@ -49,7 +49,11 @@ export function IssueRowMenu({
             }
           >
             {statusMap?.map((entry) => (
-              <DropdownMenuRadioItem key={entry.id} value={entry.id}>
+              <DropdownMenuRadioItem
+                key={entry.id}
+                value={entry.id}
+                closeOnClick
+              >
                 <span
                   className={cn(
                     "size-2 rounded-full",
@@ -66,7 +70,7 @@ export function IssueRowMenu({
             onValueChange={(s: Status) => onStatusChange(issue.id, s)}
           >
             {STATUSES.map((s) => (
-              <DropdownMenuRadioItem key={s} value={s}>
+              <DropdownMenuRadioItem key={s} value={s} closeOnClick>
                 <span className={cn("size-2 rounded-full", STATUS_DOT[s])} />
                 {t(`status.${s}`)}
               </DropdownMenuRadioItem>

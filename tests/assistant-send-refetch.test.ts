@@ -7,6 +7,7 @@ import {
   sendMessage,
   stopAnswer,
 } from "@/web/api/assistant";
+import { sendQuestion } from "@/web/components/assistant/send-question";
 import { queryClient } from "@/web/query-client";
 
 // The chat's own requests settle with the server's answer. Any other change
@@ -62,4 +63,32 @@ it.each([
   ]);
   expect(settled).toBe("settled");
   expect(pageRead).not.toHaveBeenCalled();
+});
+
+it.each([
+  [
+    "the label's object is gone: the page is read again",
+    404,
+    "assistant.subject_gone",
+    1,
+  ],
+  [
+    "the day's limit is reached: the page is left alone",
+    429,
+    "assistant.daily_cap",
+    0,
+  ],
+])("a refusal, %s", async (_name, status, code, reads) => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    Response.json({ error: "Refused", code }, { status })
+  );
+  const settled = await Promise.race([
+    sendQuestion(queryClient, ID, {
+      text: "Why?",
+      context: { kind: "auto" },
+    }).catch((error) => error.code),
+    new Promise((resolve) => setTimeout(() => resolve("held"), 100)),
+  ]);
+  expect(settled).toBe(code);
+  expect(pageRead).toHaveBeenCalledTimes(reads);
 });

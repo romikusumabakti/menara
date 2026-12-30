@@ -7,6 +7,7 @@ import {
   sendMessage,
 } from "@/web/api/assistant";
 import { ApiError } from "@/web/api/client";
+import { refetchChanged } from "@/web/query-client";
 import { composerDrafts, NEW_CHAT } from "./composer-drafts";
 
 /**
@@ -73,6 +74,14 @@ export async function sendQuestion(
         composerDrafts.forgetCreated(id);
       }
       void refreshChat(queryClient, id);
+      // What the page shows (the label came from it) was deleted since it was
+      // read: the page finds out now, not at its next refetch.
+      if (
+        error instanceof ApiError &&
+        error.code === "assistant.subject_gone"
+      ) {
+        void refetchChanged(queryClient, { except: "assistant" });
+      }
     }
     throw error;
   }

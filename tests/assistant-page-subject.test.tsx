@@ -540,6 +540,16 @@ describe("Home and the full page", () => {
     expect(composerDrafts.get(C1).subject).toBeNull();
   });
 
+  it("Open full page without a label takes an older carried one away", async () => {
+    await act(async () => button(t.openFullPage)?.click());
+    expect(composerDrafts.get(NEW_CHAT).subject).not.toBeNull();
+    await go("/list");
+    expect(label()).toBeNull();
+    await act(async () => button(t.openFullPage)?.click());
+    await go("/assistant");
+    expect(labelIn(main())).toBeNull();
+  });
+
   it("a carried label can be removed, and Home shows it too", async () => {
     await act(async () => button(t.openFullPage)?.click());
     await go("/");
@@ -786,6 +796,26 @@ describe("a sent question's label", () => {
     });
     expect(shown?.textContent).toBe("ACME-12 (deleted)");
     expect(shown?.querySelector("a")).toBeNull();
+  });
+
+  it("of something deleted cuts only a long name, not the mark", async () => {
+    const shown = await show(
+      { ...base, kind: "document", label: "Release guide", deleted: true },
+      {
+        context: {
+          kind: "project",
+          label: "Acme",
+          deleted: true,
+          projectId: "p1",
+          environmentId: null,
+        },
+      }
+    );
+    const cut = shown?.parentElement?.querySelectorAll(".truncate") ?? [];
+    expect([...cut].map((el) => el.textContent)).toEqual([
+      "Acme",
+      "Release guide",
+    ]);
   });
 
   it("the reader can no longer open is plain text", async () => {

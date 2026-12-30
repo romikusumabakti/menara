@@ -121,6 +121,7 @@ import {
   ASSISTANT_PANEL_ID,
   AssistantPanelProvider,
   PANEL_COMPOSER_ID,
+  useAssistantPanel,
 } from "@/web/components/assistant/assistant-panel-provider";
 import { composerDrafts } from "@/web/components/assistant/composer-drafts";
 import type { PageSubject } from "@/web/components/assistant/page-subject";
@@ -149,8 +150,14 @@ let root: ReturnType<typeof createRoot>;
 let queryClient: QueryClient;
 let available: boolean;
 let docked: boolean;
+let assistant: ReturnType<typeof useAssistantPanel>;
 /** Ends the animations of menus and sheets, which take as long as this waits. */
 let animated: Promise<void> | null;
+
+function Probe() {
+  assistant = useAssistantPanel();
+  return null;
+}
 
 /** Lets closing menus and sheets finish and the chat's code load. */
 async function settle() {
@@ -173,6 +180,7 @@ async function render(page: React.ReactNode) {
             {/* biome-ignore lint/a11y/useValidAriaRole: project role, not an ARIA role */}
             <ProjectRoleProvider role="viewer">
               <AssistantPanelProvider userId="user-1" available={available}>
+                <Probe />
                 <main id="main-content" tabIndex={-1}>
                   {page}
                 </main>
@@ -206,7 +214,9 @@ async function click(el: HTMLElement | null | undefined) {
 const openMenu = (name: string) =>
   click(document.querySelector<HTMLElement>(`[aria-label="${name}"]`));
 
-function expectAsked(label: string) {
+/** What a question would now be about: the object itself, not only its name. */
+function expectAsked(label: string, subject: PageSubject["subject"]) {
+  expect(assistant.subject?.subject).toEqual(subject);
   expect(side()?.querySelector("[data-subject-chip]")?.textContent).toBe(label);
   const box = document.getElementById(PANEL_COMPOSER_ID);
   expect(box).not.toBeNull();
@@ -307,7 +317,7 @@ describe("the button and the menu item", () => {
     await render(<AskAboutThisButton subject={ISSUE} />);
     await click(askButton());
     expect(side()?.getAttribute("role")).toBe("dialog");
-    expectAsked("ACME-1");
+    expectAsked("ACME-1", ISSUE.subject);
   });
 
   it("are worded in every locale", async () => {
@@ -318,32 +328,48 @@ describe("the button and the menu item", () => {
   });
 });
 
+const RUN = {
+  id: "r1",
+  environmentId: "e1",
+  description: "Deploy 1.4.0",
+  kind: "deploy",
+  tag: "1.4.0",
+  status: "failed",
+  runAt: "2026-11-16T01:00:00Z",
+  completedAt: "2026-11-16T01:01:00Z",
+  user: null,
+  autoUser: null,
+  triggeredBy: null,
+  backupFile: null,
+  errorCode: null,
+  errorMessage: null,
+  errorParams: null,
+};
+
 describe("a run's page", () => {
   it.each(["failed", "success"])(
     "asks about a run that ended in %s",
     async (status) => {
       queryClient.setQueryData(getRunQuery("r1").queryKey, {
-        id: "r1",
-        environmentId: "e1",
-        description: "Deploy 1.4.0",
-        kind: "deploy",
-        tag: "1.4.0",
+        ...RUN,
         status,
-        runAt: "2026-11-16T01:00:00Z",
-        completedAt: "2026-11-16T01:01:00Z",
-        user: null,
-        autoUser: null,
-        triggeredBy: null,
-        backupFile: null,
-        errorCode: null,
-        errorMessage: null,
-        errorParams: null,
       } as never);
       await render(<RunPage runId="r1" envPath="/ACME/dev" />);
       await click(askButton());
-      expectAsked("Deploy 1.4.0");
+      expectAsked("Deploy 1.4.0", { kind: "run", runId: "r1" });
     }
   );
+});
+
+it("a run's page shows its header buttons in the order Tab reaches them", async () => {
+  queryClient.setQueryData(getRunQuery("r1").queryKey, RUN as never);
+  await render(<RunPage runId="r1" envPath="/ACME/dev" />);
+  const actions = askButton()?.parentElement;
+  expect([...(actions?.children ?? [])].map((el) => el.textContent)).toEqual([
+    ASK,
+    messages.history.runBackToHistory,
+  ]);
+  expect(actions?.className).not.toContain("reverse");
 });
 
 describe("a service's logs", () => {
@@ -368,7 +394,11 @@ describe("a service's logs", () => {
       })
     );
     await click(askButton());
-    expectAsked("Backend logs");
+    expectAsked("Backend logs", {
+      kind: "serviceLogs",
+      environmentId: "e1",
+      role: "backend",
+    });
   });
 
   it("are not where the page tells the assistant nothing", async () => {
@@ -425,7 +455,7 @@ describe("an issue's page", () => {
     const jira = document.querySelector('a[href^="https://jira.example.com"]');
     expect(askButton()?.parentElement?.contains(jira)).toBe(true);
     await click(askButton());
-    expectAsked("ACME-1");
+    expectAsked("ACME-1", ISSUE.subject);
   });
 
   it("asks for an issue that is not in Jira too", async () => {
@@ -455,7 +485,7 @@ describe("a document's menu", () => {
     await openMenu("More");
     await click(byText('[role="menuitem"]', ASK));
     expect(items()).toEqual([]);
-    expectAsked("Release guide");
+    expectAsked("Release guide", { kind: "document", documentId: "d1" });
   });
 
   it("does not while the assistant is not available", async () => {
@@ -540,10 +570,12 @@ describe("a deploy's row", () => {
     expect(items()).toEqual(["View log", ASK]);
     await click(byText('[role="menuitem"]', ASK));
     expect(items()).toEqual([]);
-    expectAsked("Deploy 1.4.0");
+    expectAsked("Deploy 1.4.0", { kind: "run", runId: "r1" });
   });
 
-  it("whose redeploy failed asks about that run", async () => {
+  // "View log" opens the successful run's log there, so the item says which
+  // run it means.
+  it("whose redeploy failed asks about that run, and says so", async () => {
     await render(
       page(
         [
@@ -554,7 +586,12 @@ describe("a deploy's row", () => {
       )
     );
     await menu("1.4.0");
-    expect(items()).toContain(ASK);
+    const item = byText(
+      '[role="menuitem"]',
+      `${ASK}${messages.deploys.row.redeployFailed}`
+    );
+    await click(item);
+    expectAsked("Deploy 1.4.0", { kind: "run", runId: "r2" });
   });
 
   it.each([
@@ -635,7 +672,11 @@ describe("the CI pipeline's sheet", () => {
     await click(askButton());
     expect(nav.search).toBe("");
     expect(sheet()).toBeNull();
-    expectAsked("web-app #12");
+    expectAsked("web-app #12", {
+      kind: "pipeline",
+      targetId: TARGET,
+      number: 12,
+    });
   });
 
   it("opened again before it had closed asks nothing when it closes later", async () => {

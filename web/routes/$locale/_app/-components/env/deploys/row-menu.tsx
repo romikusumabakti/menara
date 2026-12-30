@@ -140,11 +140,20 @@ export function TimelineRowMenu({
   const failed = failedDeployment(row);
   const ask =
     failed?.runId && actions.askAbout({ runId: failed.runId, tag: row.tag });
+  // On a row whose redeploy failed "View log" is the successful run's, so
+  // the item says which run it asks about.
+  const askItem: RowAction | null = ask
+    ? {
+        ...ask,
+        description:
+          failed === row.laterFailure ? t("row.redeployFailed") : undefined,
+      }
+    : null;
 
   return (
     <RowActions
       label={t("rowActionsLabel", { tag: row.tag })}
-      items={ask ? [...items, ask] : items}
+      items={askItem ? [...items, askItem] : items}
     />
   );
 }

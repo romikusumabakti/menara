@@ -122,13 +122,14 @@ function PanelHeader({ chat }: { chat: AssistantChat }) {
                   ? `${ASSISTANT_PATH}?c=${conversationId}`
                   : ASSISTANT_PATH
               }
-              // The question goes on there, and so does what it is about.
+              // The question goes on there, and so does what it is about,
+              // also when that is nothing: a label carried earlier goes.
               // Not for a new tab: its drafts are its own.
               onClick={(e) => {
-                if (!subject || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                if (e.ctrlKey || e.metaKey || e.shiftKey) return;
                 composerDrafts.update(chat.draftKey, (d) => ({
                   ...d,
-                  subject: { ...subject },
+                  subject: subject && { ...subject },
                 }));
               }}
             />

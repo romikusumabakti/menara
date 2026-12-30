@@ -100,8 +100,11 @@ export function SubjectLabel({ subject }: { subject: MessageSubject }) {
       ) : (
         <span className="truncate" title={name}>
           <bdi>{name}</bdi>
-          {deleted && ` ${t("contextDeleted")}`}
         </span>
+      )}
+      {/* Beside the name, so a long one is cut and the mark is not. */}
+      {!href && deleted && (
+        <span className="shrink-0">{` ${t("contextDeleted")}`}</span>
       )}
     </span>
   );

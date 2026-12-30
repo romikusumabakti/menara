@@ -71,11 +71,18 @@ function QuestionContextLabel({ context }: { context: MessageContext }) {
     label = qualifiedEnvName(context.label, project.name);
   }
   return (
-    <span className="flex min-w-0 max-w-full items-center gap-1">
+    <span
+      data-question-context
+      className="flex min-w-0 max-w-full items-center gap-1"
+    >
       <Icon className="size-3 shrink-0" aria-hidden />
-      <span data-question-context className="truncate" title={label}>
-        {context.deleted ? `${label} ${t("contextDeleted")}` : label}
+      <span className="truncate" title={label}>
+        {label}
       </span>
+      {/* Beside the name, so a long one is cut and the mark is not. */}
+      {context.deleted && (
+        <span className="shrink-0">{` ${t("contextDeleted")}`}</span>
+      )}
     </span>
   );
 }

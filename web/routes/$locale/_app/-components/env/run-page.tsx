@@ -98,7 +98,7 @@ export function RunPage({
           </span>
         }
         action={
-          <div className="flex flex-col-reverse items-end gap-2 @xl/page:flex-row">
+          <div className="flex flex-col items-end gap-2 @xl/page:flex-row">
             <AskAboutThisButton subject={subject} />
             <Button
               render={<Link href={`${envPath}/history`} />}

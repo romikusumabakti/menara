@@ -34,7 +34,7 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useFromMd, useMediaQuery } from "@/hooks/use-media-query";
+import { useContainerMin, useFromMd } from "@/hooks/use-container-width";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -404,7 +404,7 @@ export function DataTable<TData extends RowData>({
     [facetIdsKey]
   );
   const t = useTranslations("dataTable");
-  // Card layout is chosen with CSS (md: breakpoint), not a JS width hook, so the
+  // Card layout is chosen with CSS (md:@lg/page:), not a JS width hook, so the
   // correct layout renders on the first paint — no hydration flash or layout
   // shift while a resize listener catches up. Both layouts share the same row
   // model; only one is visible at any breakpoint.
@@ -450,10 +450,11 @@ export function DataTable<TData extends RowData>({
     },
     [controlledRowSelection, onRowSelectionChange]
   );
-  // Tailwind's `xl` and `2xl`. The user's own choices stay in `columnVisibility`;
-  // the breakpoint defaults are layered on at render and never written back.
-  const fromXl = useMediaQuery("(min-width: 80rem)");
-  const from2xl = useMediaQuery("(min-width: 96rem)");
+  // The page widths of `@5xl/page:` and `@7xl/page:`. The user's own choices
+  // stay in `columnVisibility`; the breakpoint defaults are layered on at
+  // render and never written back.
+  const fromXl = useContainerMin(64);
+  const from2xl = useContainerMin(80);
   const tableLayout = useFromMd();
 
   const columnsWithSelect = React.useMemo<
@@ -1107,7 +1108,7 @@ export function DataTable<TData extends RowData>({
               render={
                 <Button
                   variant="outline"
-                  className={cn(hasCardLayout && "hidden md:flex")}
+                  className={cn(hasCardLayout && "hidden md:@lg/page:flex")}
                 />
               }
             >
@@ -1142,7 +1143,7 @@ export function DataTable<TData extends RowData>({
         <div
           ref={setCardScrollElement}
           className={cn(
-            "flex flex-col gap-3 md:hidden transition-opacity",
+            "flex flex-col gap-3 md:@lg/page:hidden transition-opacity",
             fillHeight && "flex-1 min-h-0 overflow-y-auto",
             busy && "opacity-60"
           )}
@@ -1196,7 +1197,7 @@ export function DataTable<TData extends RowData>({
         className={cn(
           "rounded-md border transition-opacity",
           busy && "opacity-60",
-          hasCardLayout && "hidden md:block",
+          hasCardLayout && "hidden md:@lg/page:block",
           // A defined surface so the sticky header (bg-card) reads seamlessly
           // with the rows scrolling under it, whether the table sits on the
           // page background or inside a Card. Without one the table shows the
@@ -1206,7 +1207,7 @@ export function DataTable<TData extends RowData>({
             : "[--table-surface:var(--color-background)]",
           fillHeight &&
             (hasCardLayout
-              ? "md:flex md:flex-col md:max-h-full md:min-h-0 overflow-hidden"
+              ? "md:@lg/page:flex md:@lg/page:flex-col md:@lg/page:max-h-full md:@lg/page:min-h-0 overflow-hidden"
               : "flex flex-col max-h-full min-h-0 overflow-hidden")
         )}
       >
@@ -1466,10 +1467,11 @@ declare module "@tanstack/react-table" {
      */
     label?: string;
     /**
-     * Show the column only from this breakpoint (Tailwind's `xl` = 80rem,
-     * `2xl` = 96rem) unless the user turned it on or off in the columns menu.
-     * Decided in the column visibility, not with CSS, so every colspan and the
-     * fixed layout see the columns that are really there.
+     * Show the column only from this page width (`xl` = 64rem, `2xl` = 80rem: a
+     * window of that Tailwind breakpoint less the open sidebar) unless the user
+     * turned it on or off in the columns menu. Decided in the column
+     * visibility, not with CSS, so every colspan and the fixed layout see the
+     * columns that are really there.
      */
     showFrom?: "xl" | "2xl";
   }

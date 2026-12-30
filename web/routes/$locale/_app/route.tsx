@@ -199,23 +199,32 @@ function SignedInShell({
                       />
                     </div>
                   </header>
-                  {/* `main`, not the document, is the scroller: the router resets
-                  it on navigation and restores it on back/forward
-                  (web/router.tsx). scroll-pt-6 matches py-6 so a
-                  scrolled-to anchor keeps the top padding. */}
-                  <main
-                    id="main-content"
-                    tabIndex={-1}
-                    data-app-main
-                    data-scroll-restoration-id="main-content"
-                    className="flex-1 min-h-0 overflow-y-auto scroll-pt-6 flex flex-col gap-6 px-4 sm:px-6 lg:px-8 py-6 focus:outline-none"
+                  {/* The page's own width, which page layouts follow with
+                  `@…/page:` variants (the window's minus the sidebar). It has
+                  no padding and does not scroll: a container measures its
+                  content box, and `main` itself could not use its own. */}
+                  <div
+                    data-page-container
+                    className="@container/page flex min-h-0 min-w-0 flex-1 flex-col"
                   >
-                    <StrongSignInBanner />
-                    {!user.timezone && (
-                      <TimezoneHint appTimeZone={bootstrap.appTimeZone} />
-                    )}
-                    {children}
-                  </main>
+                    {/* `main`, not the document, is the scroller: the router resets
+                    it on navigation and restores it on back/forward
+                    (web/router.tsx). scroll-pt-6 matches py-6 so a
+                    scrolled-to anchor keeps the top padding. */}
+                    <main
+                      id="main-content"
+                      tabIndex={-1}
+                      data-app-main
+                      data-scroll-restoration-id="main-content"
+                      className="flex-1 min-h-0 overflow-y-auto scroll-pt-6 flex flex-col gap-6 px-4 sm:px-6 @3xl/page:px-8 py-6 focus:outline-none"
+                    >
+                      <StrongSignInBanner />
+                      {!user.timezone && (
+                        <TimezoneHint appTimeZone={bootstrap.appTimeZone} />
+                      )}
+                      {children}
+                    </main>
+                  </div>
                 </SidebarInset>
                 <KeyboardShortcuts assistant={assistantOpen} />
                 {assistantOpen && <AssistantShortcut />}

@@ -48,7 +48,7 @@ export function ServerPending() {
   return (
     <>
       <PageHeaderSkeleton />
-      <div className="grid gap-6 lg:grid-cols-[1fr_18rem] max-w-5xl w-full">
+      <div className="grid gap-6 @3xl/page:grid-cols-[1fr_18rem] max-w-5xl w-full">
         <FormCardSkeleton />
         <Card className="h-fit">
           <CardHeader>

@@ -63,15 +63,16 @@ export function EnvironmentRowList({
 }
 
 /**
- * The environment row's grid from xl (dot, name, DB type, DB name, owner,
- * activity). Shared with the Projects page skeleton so the rows do not jump.
+ * The environment row's grid from @5xl/page (dot, name, DB type, DB name,
+ * owner, activity). Shared with the Projects page skeleton so the rows do not
+ * jump.
  */
 export const ENV_ROW_GRID =
-  "xl:grid xl:grid-cols-[0.875rem_minmax(0,1fr)_5.5rem_10rem_10rem_9rem]";
+  "@5xl/page:grid @5xl/page:grid-cols-[0.875rem_minmax(0,1fr)_5.5rem_10rem_10rem_9rem]";
 
 /** The grid with the running version in place of the DB type. */
 export const ENV_ROW_RUNNING_GRID =
-  "xl:grid xl:grid-cols-[0.875rem_minmax(0,1fr)_7.5rem_10rem_10rem_9rem]";
+  "@5xl/page:grid @5xl/page:grid-cols-[0.875rem_minmax(0,1fr)_7.5rem_10rem_10rem_9rem]";
 
 export function EnvironmentRow({
   env,
@@ -103,10 +104,11 @@ export function EnvironmentRow({
   // (z-10) and keep their own hover/click (the dot links to the same place); decorative
   // icons are pointer-events-none so a hover transform can't lift them over it.
   //
-  // Below xl the row is a flex line with a stacked detail line. From xl it is
-  // a grid: the two wrappers become `contents` so the name line, DB type, DB
-  // name, owner and activity are direct cells of fixed tracks, aligned across
-  // every row (a missing value renders an empty cell to keep the columns).
+  // Below @5xl/page the row is a flex line with a stacked detail line. From
+  // @5xl/page it is a grid: the two wrappers become `contents` so the name
+  // line, DB type, DB name, owner and activity are direct cells of fixed
+  // tracks, aligned across every row (a missing value renders an empty cell to
+  // keep the columns).
   const dbType = env.dbType ? tDash(`dbTypes.${env.dbType}`) : null;
   return (
     <div
@@ -118,7 +120,7 @@ export function EnvironmentRow({
         stoppedBy={stoppedBy}
         href={`/${projectKey}/${env.slug}`}
       />
-      <span className="flex flex-col min-w-0 flex-1 gap-0.5 xl:contents">
+      <span className="flex flex-col min-w-0 flex-1 gap-0.5 @5xl/page:contents">
         <span className="flex items-center gap-2 min-w-0">
           <Link
             href={`/${projectKey}/${env.slug}`}
@@ -138,7 +140,7 @@ export function EnvironmentRow({
             </Badge>
           ) : null}
         </span>
-        <span className="flex items-center gap-2 text-xs text-muted-foreground min-w-0 xl:contents">
+        <span className="flex items-center gap-2 text-xs text-muted-foreground min-w-0 @5xl/page:contents">
           {running && (
             <EnvironmentRunning
               items={running.isPending ? "loading" : running.data?.[env.id]}
@@ -148,12 +150,15 @@ export function EnvironmentRow({
           {dbType ? (
             // Beside a running version it moves into the DB name's title.
             <span
-              className={cn("shrink-0 xl:truncate", running && "xl:hidden")}
+              className={cn(
+                "shrink-0 @5xl/page:truncate",
+                running && "@5xl/page:hidden"
+              )}
             >
               {dbType}
             </span>
           ) : (
-            !running && <span className="hidden xl:block" />
+            !running && <span className="hidden @5xl/page:block" />
           )}
           {env.dbName ? (
             <code
@@ -165,26 +170,26 @@ export function EnvironmentRow({
               {env.dbName}
             </code>
           ) : (
-            <span className="hidden xl:block" />
+            <span className="hidden @5xl/page:block" />
           )}
           {env.owner ? (
             <span
               title={env.owner.name}
               className="hidden min-w-0 items-center gap-1 sm:flex"
             >
-              <span aria-hidden className="xl:hidden">
+              <span aria-hidden className="@5xl/page:hidden">
                 ·
               </span>
               <EnvironmentOwner owner={env.owner} />
             </span>
           ) : (
-            <span className="hidden xl:block" />
+            <span className="hidden @5xl/page:block" />
           )}
         </span>
       </span>
       {/* The star follows the activity text, whose width varies per row, so it
           lines up across rows (next to the chevron) at every width. */}
-      <span className="contents xl:flex xl:items-center xl:justify-end xl:gap-3">
+      <span className="contents @5xl/page:flex @5xl/page:items-center @5xl/page:justify-end @5xl/page:gap-3">
         <TooltipHint
           label={
             activity
@@ -200,7 +205,7 @@ export function EnvironmentRow({
             href={`/${projectKey}/${env.slug}`}
             tabIndex={-1}
             className={cn(
-              "relative z-10 text-xs shrink-0 hidden sm:inline xl:min-w-0 xl:shrink xl:truncate",
+              "relative z-10 text-xs shrink-0 hidden sm:inline @5xl/page:min-w-0 @5xl/page:shrink @5xl/page:truncate",
               activity?.status === "failed"
                 ? "text-destructive"
                 : "text-muted-foreground"

@@ -36,7 +36,7 @@ function DocumentHistoryPage() {
     <div className="flex h-full min-h-0 flex-col">
       {/* Static toolbar — the content below is the scroll region, so the
           toolbar stays put without sticky positioning. */}
-      <div className="flex shrink-0 items-center justify-between gap-4 bg-background px-4 pt-4 pb-3 sm:px-6 lg:px-8">
+      <div className="flex shrink-0 items-center justify-between gap-4 bg-background px-4 pt-4 pb-3 sm:px-6 @3xl/page:px-8">
         <div className="min-w-0 flex-1">
           <KnowledgeBreadcrumb
             items={[
@@ -58,7 +58,7 @@ function DocumentHistoryPage() {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-6 pb-6 sm:px-6 lg:px-8">
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-6 pb-6 sm:px-6 @3xl/page:px-8">
         <PageHeader
           title={t("historyOf", { title: doc.title })}
           subtitle={t("historyHint")}

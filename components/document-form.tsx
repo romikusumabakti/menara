@@ -235,7 +235,7 @@ export function DocumentForm({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-4 bg-background px-4 pt-4 pb-3 sm:px-6 lg:px-8">
+      <div className="flex shrink-0 items-center justify-between gap-4 bg-background px-4 pt-4 pb-3 sm:px-6 @3xl/page:px-8">
         <div className="min-w-0 flex-1">{toolbarStart}</div>
         <div className="flex shrink-0 items-center gap-2">
           <Tooltip>
@@ -345,7 +345,7 @@ export function DocumentForm({
 
       <div
         data-scroll-shadow
-        className="flex min-h-0 flex-1 justify-center gap-10 overflow-y-auto px-4 sm:px-6 lg:px-8"
+        className="flex min-h-0 flex-1 justify-center gap-10 overflow-y-auto px-4 sm:px-6 @3xl/page:px-8"
       >
         <div className="flex w-full min-w-0 max-w-[46rem] flex-col gap-4 pt-6 pb-6">
           {/* Same size, weight and position as the read view's PageHeader h1. */}
@@ -435,7 +435,7 @@ export function DocumentForm({
 
         {/* Takes the read view's contents rail's place, so the column sits at
             the same x in both views. */}
-        <div aria-hidden className="hidden w-56 shrink-0 xl:block" />
+        <div aria-hidden className="hidden w-56 shrink-0 @5xl/page:block" />
       </div>
     </div>
   );

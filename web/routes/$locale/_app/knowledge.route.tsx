@@ -54,7 +54,7 @@ function KnowledgeLayout() {
           <>
             <div
               className={cn(
-                "flex flex-col gap-3 lg:shrink-0",
+                "flex flex-col gap-3 @3xl/page:shrink-0",
                 WORKSPACE_SIDEBAR_PADDING
               )}
             >
@@ -87,7 +87,7 @@ function KnowledgeLayout() {
             </div>
             <div
               data-scroll-shadow
-              className="max-h-40 overflow-y-auto px-2 pb-4 lg:max-h-none lg:min-h-0 lg:flex-1"
+              className="max-h-40 overflow-y-auto px-2 pb-4 @3xl/page:max-h-none @3xl/page:min-h-0 @3xl/page:flex-1"
             >
               <KnowledgeTree
                 collections={collections}

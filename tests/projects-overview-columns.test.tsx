@@ -148,14 +148,14 @@ describe("ProjectsOverview columns", () => {
 
   it("lists projects in one column", () => {
     const grid = container.querySelector("div.grid");
-    expect(grid?.className).not.toContain("xl:grid-cols-2");
+    expect(grid?.className).not.toContain("@5xl/page:grid-cols-2");
     expect(grid?.className).toContain("grid-cols-1");
   });
 
   it("turns each environment row into an aligned grid from xl", () => {
     const row = rowAt(0);
-    expect(row.className).toContain("xl:grid");
-    const m = row.className.match(/xl:grid-cols-\[([^\]]+)\]/);
+    expect(row.className).toContain("@5xl/page:grid");
+    const m = row.className.match(/@5xl\/page:grid-cols-\[([^\]]+)\]/);
     expect(m).not.toBeNull();
     const tracks = (m?.[1] ?? "").split("_");
     expect(tracks).toContain("minmax(0,1fr)");
@@ -165,7 +165,7 @@ describe("ProjectsOverview columns", () => {
     // every row emits the same number of grid cells, so columns stay aligned
     const cells = (r: Element) =>
       [...r.children].flatMap((c) =>
-        c.className.includes("xl:contents") ? [...c.children] : [c]
+        c.className.includes("@5xl/page:contents") ? [...c.children] : [c]
       );
     expect(cells(rowAt(1))).toHaveLength(cells(rowAt(0)).length);
   });
@@ -191,11 +191,11 @@ describe("ProjectsOverview columns", () => {
 
   it("lets the activity cell truncate instead of overflowing", () => {
     const never = [
-      ...container.querySelectorAll<HTMLElement>("a.xl\\:truncate"),
+      ...container.querySelectorAll<HTMLElement>("a.\\@5xl\\/page\\:truncate"),
     ].find((el) => el.textContent === messages.home.noRuns);
     expect(never).toBeDefined();
-    expect(never?.className).toContain("xl:min-w-0");
-    expect(never?.className).toContain("xl:shrink");
+    expect(never?.className).toContain("@5xl/page:min-w-0");
+    expect(never?.className).toContain("@5xl/page:shrink");
     // the favorite star, then the chevron, stay beside it
     const star = never?.nextElementSibling;
     expect(star?.getAttribute("aria-label")).toBe(

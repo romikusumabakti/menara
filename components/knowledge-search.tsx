@@ -202,7 +202,7 @@ export function KnowledgeSearchTrigger() {
         {t("searchPlaceholder")}
       </button>
       <InputGroupAddon align="inline-end" onClick={open}>
-        <kbd className="pointer-events-none hidden h-5 select-none items-center rounded border bg-background px-1.5 font-mono text-xs md:inline-flex">
+        <kbd className="pointer-events-none hidden h-5 select-none items-center rounded border bg-background px-1.5 font-mono text-xs md:@lg/page:inline-flex">
           /
         </kbd>
       </InputGroupAddon>

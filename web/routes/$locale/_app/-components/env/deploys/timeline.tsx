@@ -193,7 +193,7 @@ function TimelineRowItem({
           // Not a tab stop: "Show more" moves focus here.
           tabIndex={-1}
           className={cn(
-            "flex flex-col gap-2 md:flex-row md:items-center md:gap-3",
+            "flex flex-col gap-2 md:@lg/page:flex-row md:@lg/page:items-center md:@lg/page:gap-3",
             "rounded-lg px-2 py-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
             row.status === "live" && "bg-success/5"
           )}
@@ -202,12 +202,12 @@ function TimelineRowItem({
     >
       {/* Below md the dot, main text and menu share line 1 and the rest
           wraps beneath; from md every child is a cell of the one row. */}
-      <div className="flex min-w-0 items-start gap-2 md:contents">
+      <div className="flex min-w-0 items-start gap-2 md:@lg/page:contents">
         <span
           data-slot="row-status-dot"
           aria-hidden="true"
           className={cn(
-            "mt-1.5 size-2 shrink-0 rounded-full md:mt-0",
+            "mt-1.5 size-2 shrink-0 rounded-full md:@lg/page:mt-0",
             STATUS_DOT[row.status]
           )}
         />
@@ -250,7 +250,7 @@ function TimelineRowItem({
             />
           </span>
         </div>
-        <div className="md:order-last">
+        <div className="md:@lg/page:order-last">
           <TimelineRowMenu
             row={row}
             plans={plans}
@@ -261,17 +261,17 @@ function TimelineRowItem({
           />
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 ps-4 md:contents">
-        <div className="md:w-44 md:shrink-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 ps-4 md:@lg/page:contents">
+        <div className="md:@lg/page:w-44 md:@lg/page:shrink-0">
           <RowStatus row={row} onViewLog={actions.viewLog} />
         </div>
-        <div className="flex min-w-0 flex-col gap-1 md:w-56 md:shrink-0">
+        <div className="flex min-w-0 flex-col gap-1 md:@lg/page:w-56 md:@lg/page:shrink-0">
           <SubjectMeta deployment={row.subject} />
           <RowHistory row={row} onViewLog={actions.viewLog} />
         </div>
         <span
           data-slot="row-time"
-          className="text-xs text-muted-foreground md:w-24 md:shrink-0 md:text-sm"
+          className="text-xs text-muted-foreground md:@lg/page:w-24 md:@lg/page:shrink-0 md:@lg/page:text-sm"
         >
           {row.shownAt && <RelativeTime date={row.shownAt} />}
         </span>

@@ -27,6 +27,7 @@ import {
   WORKSPACE_SIDEBAR_PADDING,
   WorkspaceLayout,
 } from "@/components/workspace-layout";
+import { useContainerMin } from "@/hooks/use-container-width";
 import { useModKey } from "@/hooks/use-is-mac";
 import { Link } from "@/i18n/navigation";
 import type { AttachmentRef } from "@/lib/assistant/attachment-refs";
@@ -64,20 +65,6 @@ import { ConversationList } from "./conversation-list";
 import { DraftPanel } from "./draft-panel";
 import { useAssistantErrorText } from "./error-text";
 import { SuggestionChips } from "./suggestion-chips";
-
-const LARGE = "(min-width: 64rem)"; // Tailwind `lg`
-
-/** Whether the viewport is at least Tailwind's `lg` breakpoint. */
-function useIsLarge() {
-  return React.useSyncExternalStore(
-    (onChange) => {
-      const media = window.matchMedia(LARGE);
-      media.addEventListener("change", onChange);
-      return () => media.removeEventListener("change", onChange);
-    },
-    () => window.matchMedia(LARGE).matches
-  );
-}
 
 const AUTO: QuestionContextInput = { kind: "auto" };
 
@@ -237,7 +224,8 @@ export function AssistantWorkspace({
     contextOptions
   );
 
-  const isLarge = useIsLarge();
+  // As WorkspaceLayout: from here its columns sit side by side.
+  const isLarge = useContainerMin(48);
   const [draftsOpen, setDraftsOpen] = React.useState(false);
   const draftCount = conversation?.drafts.length ?? 0;
   // The draft chosen from a chip, or the one the assistant just saved.
@@ -474,7 +462,7 @@ export function AssistantWorkspace({
       sidebar={
         <div
           className={cn(
-            "flex max-h-40 min-h-0 flex-1 flex-col overflow-y-auto lg:max-h-none",
+            "flex max-h-40 min-h-0 flex-1 flex-col overflow-y-auto @3xl/page:max-h-none",
             WORKSPACE_SIDEBAR_PADDING
           )}
         >
@@ -502,7 +490,7 @@ export function AssistantWorkspace({
       }
     >
       {heading}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-6 sm:px-6 lg:px-8">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-6 sm:px-6 @3xl/page:px-8">
         {toolbar}
         {emptyChat || !selectedId ? null : (
           <ChatThread

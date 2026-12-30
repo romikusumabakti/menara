@@ -97,7 +97,7 @@ export function DatabasesTabs({
       // From md up the tabs fill the page column and each tab scrolls its own
       // region (the page does not); below md they are as tall as their
       // content and the page (main) scrolls.
-      className="flex flex-col gap-4 md:min-h-0 md:flex-1"
+      className="flex flex-col gap-4 md:@lg/page:min-h-0 md:@lg/page:flex-1"
     >
       {/* Page navigation: as wide as its tabs, at the start of the page. */}
       <TabsList variant="line" className="shrink-0">
@@ -128,7 +128,7 @@ export function DatabasesTabs({
       {canListBackups ? (
         <TabsContent
           value="backup"
-          className="flex flex-col gap-4 md:min-h-0 md:flex-1"
+          className="flex flex-col gap-4 md:@lg/page:min-h-0 md:@lg/page:flex-1"
         >
           {backupListError ? (
             <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
@@ -149,7 +149,7 @@ export function DatabasesTabs({
 
       <TabsContent
         value="manage"
-        className="flex flex-col gap-4 md:min-h-0 md:flex-1 md:overflow-y-auto"
+        className="flex flex-col gap-4 md:@lg/page:min-h-0 md:@lg/page:flex-1 md:@lg/page:overflow-y-auto"
       >
         {listError && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
@@ -170,7 +170,7 @@ export function DatabasesTabs({
         <TabsContent
           value="data"
           keepMounted
-          className="flex flex-col gap-4 md:min-h-0 md:flex-1"
+          className="flex flex-col gap-4 md:@lg/page:min-h-0 md:@lg/page:flex-1"
         >
           <DataTab
             environmentId={environment.id}
@@ -188,7 +188,7 @@ export function DatabasesTabs({
         <TabsContent
           value="sql"
           keepMounted
-          className="flex flex-col gap-4 md:min-h-0 md:flex-1"
+          className="flex flex-col gap-4 md:@lg/page:min-h-0 md:@lg/page:flex-1"
         >
           <SqlTab
             environmentId={environment.id}

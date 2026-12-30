@@ -541,7 +541,7 @@ describe("header and sidebar cleanup", () => {
     await mount();
     expect(
       document.querySelector('[data-slot="issue-layout"]')?.className
-    ).toContain("lg:grid-cols-[minmax(0,1fr)_20rem]");
+    ).toContain("@3xl/page:grid-cols-[minmax(0,1fr)_20rem]");
   });
 
   it("lets a long assignee name wrap to two lines instead of truncating", async () => {

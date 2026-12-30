@@ -78,7 +78,7 @@ function EditServerPage() {
           </Button>
         }
       />
-      <div className="grid gap-6 lg:grid-cols-[1fr_18rem] max-w-5xl w-full">
+      <div className="grid gap-6 @3xl/page:grid-cols-[1fr_18rem] max-w-5xl w-full">
         <div className="flex flex-col gap-6">
           <ServerAccessCard server={server} canManage={canManage} />
           <Card>
@@ -98,7 +98,7 @@ function EditServerPage() {
           </Card>
         </div>
 
-        <div className="lg:col-span-2">
+        <div className="@3xl/page:col-span-2">
           <ProxmoxCard
             serverId={id}
             serverName={server.name}
@@ -108,12 +108,12 @@ function EditServerPage() {
           />
         </div>
 
-        <div className="lg:col-span-2">
+        <div className="@3xl/page:col-span-2">
           <DiskCard serverId={id} disk={server.disk} canCheck={canManage} />
         </div>
 
         {canManage ? (
-          <div className="lg:col-span-2">
+          <div className="@3xl/page:col-span-2">
             <PreflightCard serverId={id} />
           </div>
         ) : null}

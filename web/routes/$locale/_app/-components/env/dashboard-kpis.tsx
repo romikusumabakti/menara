@@ -72,13 +72,13 @@ export function DashboardKpis({ environmentId }: { environmentId: string }) {
 // One card, four items in a row (two by two on narrow screens), each item a
 // fixed height so the skeleton and the data line up.
 const ITEM =
-  "flex h-20 min-w-0 flex-col justify-center gap-1 px-4 border-border/60 even:border-s nth-[n+3]:border-t lg:nth-[n+3]:border-t-0 lg:not-first:border-s";
+  "flex h-20 min-w-0 flex-col justify-center gap-1 px-4 border-border/60 even:border-s nth-[n+3]:border-t @3xl/page:nth-[n+3]:border-t-0 @3xl/page:not-first:border-s";
 
 function KpiStrip({ children }: { children: React.ReactNode }) {
   return (
     <Card>
       <CardContent className="p-0">
-        <dl className="grid grid-cols-2 lg:grid-cols-4">{children}</dl>
+        <dl className="grid grid-cols-2 @3xl/page:grid-cols-4">{children}</dl>
       </CardContent>
     </Card>
   );

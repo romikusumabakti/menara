@@ -202,7 +202,7 @@ export function MailDetailPane({
               title={message.Subject || t("noSubject")}
               srcDoc={html}
               sandbox="allow-popups allow-popups-to-escape-sandbox"
-              className="h-[60svh] w-full rounded-md border bg-white lg:h-auto lg:min-h-0 lg:flex-1"
+              className="h-[60svh] w-full rounded-md border bg-white @3xl/page:h-auto @3xl/page:min-h-0 @3xl/page:flex-1"
             />
           ) : (
             <p className="text-sm text-muted-foreground">{t("noHtml")}</p>
@@ -211,7 +211,7 @@ export function MailDetailPane({
 
         <TabsContent
           value="text"
-          className="max-h-[60svh] min-h-0 overflow-auto lg:max-h-none"
+          className="max-h-[60svh] min-h-0 overflow-auto @3xl/page:max-h-none"
         >
           {message.Text ? (
             <pre className="whitespace-pre-wrap break-words text-sm">
@@ -224,7 +224,7 @@ export function MailDetailPane({
 
         <TabsContent
           value="headers"
-          className="max-h-[60svh] min-h-0 overflow-auto lg:max-h-none"
+          className="max-h-[60svh] min-h-0 overflow-auto @3xl/page:max-h-none"
         >
           <dl className="text-xs">
             {Object.entries(headers).flatMap(([name, values]) =>
@@ -243,10 +243,10 @@ export function MailDetailPane({
 
         <TabsContent
           value="raw"
-          className="max-h-[60svh] min-h-0 overflow-auto lg:max-h-none"
+          className="max-h-[60svh] min-h-0 overflow-auto @3xl/page:max-h-none"
         >
           {source?.id !== message.ID || loading ? (
-            <Skeleton className="h-[50svh] w-full lg:h-full" />
+            <Skeleton className="h-[50svh] w-full @3xl/page:h-full" />
           ) : source.result.success ? (
             <>
               {source.result.data.truncated && (

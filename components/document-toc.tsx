@@ -80,7 +80,7 @@ export function DocumentToc({ containerId }: { containerId: string }) {
  */
 export function DocumentTocRail({ docKey }: { docKey: string }) {
   return (
-    <aside className="sticky top-0 hidden max-h-[calc(100svh-8rem)] w-56 shrink-0 self-start overflow-y-auto pt-6 xl:block">
+    <aside className="sticky top-0 hidden max-h-[calc(100svh-8rem)] w-56 shrink-0 self-start overflow-y-auto pt-6 @5xl/page:block">
       <DocumentToc key={docKey} containerId="doc-body" />
     </aside>
   );

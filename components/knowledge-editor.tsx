@@ -306,7 +306,7 @@ export function KnowledgeEditor({
           // The block handle (32px) hangs at the inline-start side of the
           // text column. Borderless surfaces keep the text on the same
           // column as what sits above them (an issue title), so the handle
-          // sits in the container's margin: the page's lg:px-8, the New issue
+          // sits in the container's margin: the page's px-8, the New issue
           // dialog's ps-8. A framed surface holds it in its own padding.
           borderless
             ? "py-1"
@@ -640,12 +640,14 @@ export function KnowledgeEditor({
           editor={editor}
           labels={blockHandleLabels}
           // A framed editor keeps the handle inside its own padding at every
-          // width; a borderless one hangs it in the page's lg:px-8 margin,
-          // which narrower layouts lack. Touch has no hover, so the handle
-          // never helps there: the `/` menu is the touch and keyboard path.
+          // width; a borderless one hangs it in the page's px-8 margin,
+          // which narrower layouts lack (`@max-3xl/page` in a page, `max-lg` in
+          // the New issue dialog, which the page container does not reach).
+          // Touch has no hover, so the handle never helps there: the `/` menu
+          // is the touch and keyboard path.
           className={
             borderless
-              ? "max-lg:hidden pointer-coarse:hidden"
+              ? "max-lg:hidden @max-3xl/page:hidden pointer-coarse:hidden"
               : "pointer-coarse:hidden"
           }
         />

@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 // Shaped like the landing: title, then the recently updated rows.
 export function KnowledgeLandingPending() {
   return (
-    <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8">
+    <div className="h-full overflow-y-auto px-4 sm:px-6 @3xl/page:px-8">
       <div className="flex w-full max-w-3xl flex-col gap-6 py-6">
         <Skeleton className="h-8 w-56" />
         <div className="flex flex-col gap-2">

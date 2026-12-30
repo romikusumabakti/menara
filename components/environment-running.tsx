@@ -46,7 +46,7 @@ export function EnvironmentRunning({
     (a, b) => SERIOUSNESS[a.status.kind] - SERIOUSNESS[b.status.kind]
   );
   const [first] = sorted;
-  if (!first) return <span className="hidden xl:block" />;
+  if (!first) return <span className="hidden @5xl/page:block" />;
 
   const { kind, liveTag } = first.status;
   const others = new Set(sorted.map((i) => i.status.liveTag)).size - 1;

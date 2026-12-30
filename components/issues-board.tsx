@@ -606,11 +606,14 @@ const CARD_GAP = 8;
 const LIST_PADDING = 8;
 
 // The board's rows (the headers, the columns, each swimlane band) share one
-// layout so their cells line up: a grid that wraps below xl, from xl a row
-// where a collapsed column is a narrow strip and the others share the rest.
-const BOARD_ROW = "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:flex";
+// layout so their cells line up: a grid that wraps below @5xl/page, from
+// @5xl/page a row where a collapsed column is a narrow strip and the others
+// share the rest.
+const BOARD_ROW = "grid grid-cols-1 gap-3 sm:grid-cols-2 @5xl/page:flex";
 const cellClass = (collapsed: boolean) =>
-  collapsed ? "xl:w-10 xl:flex-none" : "xl:min-w-0 xl:flex-1";
+  collapsed
+    ? "@5xl/page:w-10 @5xl/page:flex-none"
+    : "@5xl/page:min-w-0 @5xl/page:flex-1";
 
 function StatusName({ status }: { status: Status }) {
   const t = useTranslations("issues");
@@ -661,8 +664,8 @@ function ColumnHeader({
   );
 }
 
-// A collapsed column: a strip with its status and count that expands on
-// click (from xl a narrow vertical strip, below a one-line row). Still a drop
+// A collapsed column: a strip with its status and count that expands on click
+// (from @5xl/page a narrow vertical strip, below a one-line row). Still a drop
 // target, so a card can be moved there without opening it.
 function CollapsedColumn({
   status,
@@ -680,7 +683,7 @@ function CollapsedColumn({
     <ColumnDropZone
       status={status}
       lane={lane}
-      className="rounded-lg border bg-muted/40 xl:h-full"
+      className="rounded-lg border bg-muted/40 @5xl/page:h-full"
     >
       <div data-board-collapsed={status} data-board-header={status}>
         <button
@@ -692,16 +695,16 @@ function CollapsedColumn({
             count: total,
           })}
           onClick={() => onToggle(status)}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 xl:flex-col xl:py-2"
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 @5xl/page:flex-col @5xl/page:py-2"
         >
           <ChevronsLeftRight className="size-3.5 shrink-0 text-muted-foreground" />
           <span
             className={cn(
-              "size-2 shrink-0 rounded-full xl:order-first",
+              "size-2 shrink-0 rounded-full @5xl/page:order-first",
               STATUS_DOT[status]
             )}
           />
-          <span className="text-sm font-medium xl:[writing-mode:vertical-rl]">
+          <span className="text-sm font-medium @5xl/page:[writing-mode:vertical-rl]">
             {t(`status.${status}`)}
           </span>
           <span className="text-xs text-muted-foreground tabular-nums">
@@ -823,8 +826,8 @@ function VirtualCards({
   );
 }
 
-// A status column without swimlanes: its own scroll box (filling the
-// board's height from xl, capped below) that loads the next page as its end
+// A status column without swimlanes: its own scroll box (filling the board's
+// height from @5xl/page, capped below) that loads the next page as its end
 // scrolls into view, virtualized once it holds many cards.
 function ScrollingColumn({
   status,
@@ -871,7 +874,7 @@ function ScrollingColumn({
       lane=""
       scroll
       onElement={setScroller}
-      className="max-h-[70vh] overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1"
+      className="max-h-[70vh] overflow-y-auto @5xl/page:max-h-none @5xl/page:min-h-0 @5xl/page:flex-1"
     >
       {cards}
       <ColumnMore column={column} sentinel={sentinel} />
@@ -1024,9 +1027,9 @@ export function IssueBoard({
   );
   const draggingId = useCardDrops(move);
   const lanes = swimlane === "assignee";
-  // The outer scroll (the whole board below xl, the bands with swimlanes)
-  // scrolls too when a drag nears its edge. A ref callback, so it follows
-  // the root element when the swimlane mode swaps it.
+  // The outer scroll (the whole board below @5xl/page, the bands with
+  // swimlanes) scrolls too when a drag nears its edge. A ref callback, so it
+  // follows the root element when the swimlane mode swaps it.
   const scrollRef = React.useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
     return autoScrollForElements({
@@ -1056,10 +1059,10 @@ export function IssueBoard({
     return (
       <div
         ref={scrollRef}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto xl:overflow-hidden"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto @5xl/page:overflow-hidden"
       >
         {live}
-        <div className={cn(BOARD_ROW, "xl:min-h-0 xl:flex-1")}>
+        <div className={cn(BOARD_ROW, "@5xl/page:min-h-0 @5xl/page:flex-1")}>
           {STATUSES.map((status) =>
             isCollapsed(status) && onToggleCollapsed ? (
               <div key={status} className={cellClass(true)}>
@@ -1074,7 +1077,7 @@ export function IssueBoard({
               <div
                 key={status}
                 className={cn(
-                  "flex flex-col gap-2 xl:min-h-0",
+                  "flex flex-col gap-2 @5xl/page:min-h-0",
                   cellClass(false)
                 )}
               >

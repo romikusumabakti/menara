@@ -135,8 +135,8 @@ export function TargetHeader({
       <TargetSubtitle target={target} serverName={serverName} />
 
       {(latest || rollbackTag) && (
-        <CardAction className="col-start-1 row-span-1 row-start-auto flex flex-col items-start gap-1.5 justify-self-start md:col-start-2 md:row-span-2 md:row-start-1 md:items-end md:justify-self-end">
-          <div className="flex flex-wrap justify-start gap-2 md:justify-end">
+        <CardAction className="col-start-1 row-span-1 row-start-auto flex flex-col items-start gap-1.5 justify-self-start md:@lg/page:col-start-2 md:@lg/page:row-span-2 md:@lg/page:row-start-1 md:@lg/page:items-end md:@lg/page:justify-self-end">
+          <div className="flex flex-wrap justify-start gap-2 md:@lg/page:justify-end">
             {rollbackTag && (
               <TooltipHint label={t("rollbackTo", { tag: rollbackTag })}>
                 <Button
@@ -190,7 +190,7 @@ export function TargetHeader({
               key={r.id}
               id={r.id}
               data-slot="deploy-actions-reason"
-              className="max-w-xs text-start text-xs md:text-end text-muted-foreground"
+              className="max-w-xs text-start text-xs md:@lg/page:text-end text-muted-foreground"
             >
               {r.text}
             </p>

@@ -13,7 +13,7 @@ export function AssistantPending() {
       sidebar={
         <div
           className={cn(
-            "flex max-h-40 min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:max-h-none",
+            "flex max-h-40 min-h-0 flex-1 flex-col gap-3 overflow-hidden @3xl/page:max-h-none",
             WORKSPACE_SIDEBAR_PADDING
           )}
         >
@@ -30,7 +30,7 @@ export function AssistantPending() {
     >
       <div
         data-slot="main-skeleton"
-        className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-6 sm:px-6 lg:px-8"
+        className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-6 sm:px-6 @3xl/page:px-8"
       >
         <Skeleton className="min-h-0 flex-1 rounded-lg" />
         <Skeleton className="h-24 shrink-0 rounded-lg" />

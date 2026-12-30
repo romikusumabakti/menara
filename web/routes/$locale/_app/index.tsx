@@ -72,7 +72,7 @@ function ProjectHome() {
     <HomeIssueDialogProvider projects={projects} defaultTarget={target}>
       <HomeHeader action={<NewIssueButton />} />
       <AttentionStrip />
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-1 items-start gap-4 @3xl/page:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <MainColumn />
         </div>
@@ -89,7 +89,7 @@ function HomePending() {
   return (
     <>
       <PageHeaderSkeleton withAction withSubtitle={false} />
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-1 items-start gap-4 @3xl/page:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <MainColumnSkeleton />
         </div>

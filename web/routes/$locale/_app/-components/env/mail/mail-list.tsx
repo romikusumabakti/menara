@@ -61,7 +61,7 @@ export function MailList({
   }
 
   return (
-    <div className="flex max-h-[70svh] min-h-0 flex-col rounded-lg border lg:max-h-none">
+    <div className="flex max-h-[70svh] min-h-0 flex-col rounded-lg border @3xl/page:max-h-none">
       <div className="flex items-center gap-2 border-b px-3 py-2 text-xs text-muted-foreground">
         <Checkbox
           checked={allChecked}

@@ -133,7 +133,7 @@ export function PeopleClient({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 @5xl/page:grid-cols-3">
           {shown.map((p) => (
             <li key={p.id}>
               {/* The name link stretches over the whole card (after:inset-0),

@@ -59,7 +59,7 @@ export function MyIssuesList({ items }: { items: MyIssue[] }) {
               {i.title}
             </span>
           </Link>
-          <span className="hidden shrink-0 text-xs text-muted-foreground md:inline">
+          <span className="hidden shrink-0 text-xs text-muted-foreground md:@lg/page:inline">
             {i.projectName}
           </span>
           {i.canWrite ? (

@@ -21,10 +21,5 @@ export function useMediaQuery(query: string): boolean {
   );
 }
 
-/** Tailwind's `md` breakpoint, where the card layouts give way to bounded tables. */
+/** Tailwind's `md` breakpoint. */
 export const MD_QUERY = "(min-width: 48rem)";
-
-/** Whether the viewport is at least Tailwind's `md` wide. */
-export function useFromMd(): boolean {
-  return useMediaQuery(MD_QUERY);
-}

@@ -85,7 +85,7 @@ export function BlockHandle({
         target.current = node && pos >= 0 ? { node, pos } : null;
       }}
       // 2px from the block: with the 16px "+" and the 14px grip the handle
-      // is 32px wide, so it fits the page's inline padding (lg:px-8) and the
+      // is 32px wide, so it fits the page's inline padding (px-8) and the
       // New issue dialog's (ps-8) when it hangs outside the text column.
       className={cn("pe-0.5", className)}
     >

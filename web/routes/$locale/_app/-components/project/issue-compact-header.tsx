@@ -75,7 +75,7 @@ export function IssueCompactHeader({
       <div
         data-slot="issue-compact-bar"
         hidden={!shown}
-        className="absolute inset-x-0 top-0 -mx-4 h-12 border-b bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+        className="absolute inset-x-0 top-0 -mx-4 h-12 border-b bg-background px-4 sm:-mx-6 sm:px-6 @3xl/page:-mx-8 @3xl/page:px-8"
       >
         <div className="flex h-full w-full max-w-6xl items-center gap-2">
           <span className="shrink-0 font-mono text-sm text-muted-foreground">

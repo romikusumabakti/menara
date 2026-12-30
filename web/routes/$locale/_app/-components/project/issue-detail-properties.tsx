@@ -120,7 +120,7 @@ function PropertyList({
 }
 
 /**
- * From `lg`: the properties sidebar, with the read-only dates. It sticks
+ * From `@3xl/page`: the properties sidebar, with the read-only dates. It sticks
  * right under the issue's compact header (3rem at the scroller's top, across
  * both columns): measured in Chromium and Firefox, sticky offsets count from
  * the scroller's content edge (inside its py-6) and apply to the border box,
@@ -137,7 +137,7 @@ export function IssuePropertiesSidebar(props: PropertiesProps) {
   return (
     <aside
       aria-label={t("properties")}
-      className="sticky top-6 -m-1 hidden max-h-[calc(100svh-8rem)] min-w-0 flex-col gap-0.5 self-start overflow-y-auto p-1 lg:col-start-2 lg:row-start-1 lg:flex"
+      className="sticky top-6 -m-1 hidden max-h-[calc(100svh-8rem)] min-w-0 flex-col gap-0.5 self-start overflow-y-auto p-1 @3xl/page:col-start-2 @3xl/page:row-start-1 @3xl/page:flex"
     >
       <PropertyList variant="row" {...props} />
       <div
@@ -150,28 +150,28 @@ export function IssuePropertiesSidebar(props: PropertiesProps) {
   );
 }
 
-/** Below `lg`: the same properties as a chip row under the title. */
+/** Below `@3xl/page`: the same properties as a chip row under the title. */
 export function IssuePropertyChips(props: PropertiesProps) {
   const t = useTranslations("issues");
   return (
     <div
       role="group"
       aria-label={t("properties")}
-      className="flex flex-wrap items-center gap-1.5 lg:hidden"
+      className="flex flex-wrap items-center gap-1.5 @3xl/page:hidden"
     >
       <PropertyList variant="chip" {...props} />
     </div>
   );
 }
 
-/** Below `lg`: the sidebar's Updated date as a muted line under the chip row
- *  (Created is in the meta line under the title). */
+/** Below `@3xl/page`: the sidebar's Updated date as a muted line under the chip
+ *  row (Created is in the meta line under the title). */
 export function IssueDatesLine({ issue }: { issue: PropertiesProps["issue"] }) {
   const t = useTranslations("issues");
   return (
     <p
       data-slot="issue-dates-inline"
-      className="-mt-4 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground lg:hidden"
+      className="-mt-4 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground @3xl/page:hidden"
     >
       <span>
         {t("columnUpdated")} <RelativeTime date={issue.updatedAt} />

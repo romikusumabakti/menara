@@ -179,7 +179,8 @@ export function EnvironmentSettingsTabs({
         // the form tabs keep normal page scroll.
         className={cn(
           "w-full max-w-4xl",
-          tab === "variables" && "md:flex md:min-h-0 md:flex-1 md:flex-col"
+          tab === "variables" &&
+            "md:@lg/page:flex md:@lg/page:min-h-0 md:@lg/page:flex-1 md:@lg/page:flex-col"
         )}
       >
         <TabsList variant="line" className="h-auto flex-wrap">
@@ -227,7 +228,7 @@ export function EnvironmentSettingsTabs({
         {canReadVariables && (
           <TabsContent
             value="variables"
-            className="md:flex md:min-h-0 md:flex-1 md:flex-col"
+            className="md:@lg/page:flex md:@lg/page:min-h-0 md:@lg/page:flex-1 md:@lg/page:flex-col"
           >
             <VariablesTab environmentId={environment.id} />
           </TabsContent>

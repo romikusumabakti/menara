@@ -179,9 +179,9 @@ async function downloadJiraAttachment(
 }
 
 /**
- * The issue page (Linear pattern): from `lg` a main column (title,
+ * The issue page (Linear pattern): from `@3xl/page` a main column (title,
  * description, subtasks, attachments, test runs, comments) next to a
- * properties sidebar; below `lg` the properties are a chip row under the
+ * properties sidebar; below `@3xl/page` the properties are a chip row under the
  * title. The properties sidebar stays in view while the page scrolls; once
  * the title has scrolled away a compact header (key, title, jumps, Comment)
  * sticks to the top, a description over 480px starts collapsed, and `c`
@@ -691,7 +691,7 @@ function IssueDetailView({
       />
       <div
         data-slot="issue-layout"
-        className="grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]"
+        className="grid w-full max-w-6xl grid-cols-1 gap-8 @3xl/page:grid-cols-[minmax(0,1fr)_20rem]"
       >
         <div
           data-slot="issue-main"

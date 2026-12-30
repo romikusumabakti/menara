@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useFromMd } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-container-width";
 import { CELL_LIMIT, RESULT_ROWS } from "@/lib/db-client/limits";
 import { isBytesCell, type WireCell } from "@/lib/db-client/wire";
 import type { DatabaseType } from "@/lib/services";
@@ -292,7 +292,7 @@ function ResultTable({ target, result }: { target: Target; result: OkResult }) {
           {summary}
         </p>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col max-md:h-96 max-md:flex-none">
+        <div className="flex h-96 min-h-0 flex-none flex-col md:@lg/page:h-auto md:@lg/page:flex-1">
           <DataTable
             columns={columns}
             data={rows}

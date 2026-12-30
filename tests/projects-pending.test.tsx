@@ -64,9 +64,11 @@ describe("Projects pending skeleton", () => {
     expect(row).not.toBeNull();
     for (const cls of ENV_ROW_GRID.split(" "))
       expect(row?.classList.contains(cls)).toBe(true);
-    // the two-line detail bar is hidden at xl; xl-only bars stand in for the
-    // DB type, DB name and owner cells
-    expect(row?.querySelectorAll(".xl\\:hidden")).toHaveLength(1);
-    expect(row?.querySelectorAll(".hidden.xl\\:block")).toHaveLength(3);
+    // the two-line detail bar is hidden from @5xl/page; bars shown only there
+    // stand in for the DB type, DB name and owner cells
+    expect(row?.querySelectorAll(".\\@5xl\\/page\\:hidden")).toHaveLength(1);
+    expect(row?.querySelectorAll(".hidden.\\@5xl\\/page\\:block")).toHaveLength(
+      3
+    );
   });
 });

@@ -236,10 +236,10 @@ describe("issue page layout", () => {
     const layout = document.querySelector(
       '[data-slot="issue-layout"]'
     ) as HTMLElement;
-    expect(layout.className).toContain("lg:grid-cols-");
+    expect(layout.className).toContain("@3xl/page:grid-cols-");
     expect(sidebar().className).toContain("hidden");
-    expect(sidebar().className).toContain("lg:flex");
-    expect(chipRow()?.className).toContain("lg:hidden");
+    expect(sidebar().className).toContain("@3xl/page:flex");
+    expect(chipRow()?.className).toContain("@3xl/page:hidden");
     // Title and description sit in the main column, borderless.
     const main = document.querySelector('[data-slot="issue-main"]');
     expect(main?.contains(titleInput())).toBe(true);
@@ -254,7 +254,7 @@ describe("issue page layout", () => {
     const line = document.querySelector(
       '[data-slot="issue-dates-inline"]'
     ) as HTMLElement;
-    expect(line.className).toContain("lg:hidden");
+    expect(line.className).toContain("@3xl/page:hidden");
     expect(line.className).toContain("text-muted-foreground");
     expect(spoken(line)).toMatch(/^Updated .+$/);
     expect(line.querySelectorAll("time")).toHaveLength(1);

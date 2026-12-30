@@ -464,7 +464,7 @@ function GlobalIssuesClient({
       <DataTable
         fillHeight
         dense
-        // Below 2xl the fixed columns (select, key, status, priority,
+        // Below @7xl/page the fixed columns (select, key, status, priority,
         // assignee) take 34.5rem; + 20rem keeps the title at least 20rem
         // (narrower screens scroll the table instead of squeezing it). At
         // 1280px with the sidebar open that leaves 50+ title characters,

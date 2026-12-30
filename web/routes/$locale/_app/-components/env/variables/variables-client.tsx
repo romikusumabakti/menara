@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
 import { Spinner } from "@/components/ui/spinner";
-import { useFromMd } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-container-width";
 import { facetFilterFn } from "@/lib/facet-filter";
 import { canOrg } from "@/lib/permissions";
 import { useMe } from "@/web/api/session";
@@ -330,7 +330,7 @@ export function VariablesClient({
         </div>
       </div>
 
-      <div className="flex flex-col gap-4 md:min-h-0 md:flex-1">
+      <div className="flex flex-col gap-4 md:@lg/page:min-h-0 md:@lg/page:flex-1">
         {!listing.envFileManaged && canPreview && (
           <Alert>
             <FileText />

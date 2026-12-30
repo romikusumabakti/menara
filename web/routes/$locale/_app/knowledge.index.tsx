@@ -57,7 +57,7 @@ function KnowledgeHome() {
 
   return (
     // WorkspaceLayout's main neither scrolls nor pads, so the page does both.
-    <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8">
+    <div className="h-full overflow-y-auto px-4 sm:px-6 @3xl/page:px-8">
       <div className="flex w-full max-w-3xl flex-col gap-6 py-6">
         <PageHeader title={tNav("knowledge")} />
         <RecentlyUpdated canWrite={canWrite} />

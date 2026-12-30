@@ -140,7 +140,7 @@ describe("knowledge landing", () => {
         "overflow-y-auto",
         "px-4",
         "sm:px-6",
-        "lg:px-8",
+        "@3xl/page:px-8",
       ])
     );
   });

@@ -582,7 +582,7 @@ describe("edit column", () => {
     }
     const spacer = row.querySelector(":scope > [aria-hidden]") as HTMLElement;
     expect(spacer.className).toContain("w-56");
-    expect(spacer.className).toContain("xl:block");
+    expect(spacer.className).toContain("@5xl/page:block");
     expect(spacer.className).toContain("hidden");
   });
 });

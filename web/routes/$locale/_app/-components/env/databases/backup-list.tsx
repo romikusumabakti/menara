@@ -43,7 +43,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
-import { useFromMd } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-container-width";
 import { matchBackupDatabase } from "@/lib/backups/match-database";
 import { backupFolderMount, mountStatus } from "@/lib/disk/status";
 import { facetFilterFn } from "@/lib/facet-filter";
@@ -483,7 +483,7 @@ export function BackupList({
   return (
     <section
       aria-label={t("backupListTitle")}
-      className="flex flex-col gap-3 md:min-h-0 md:flex-1"
+      className="flex flex-col gap-3 md:@lg/page:min-h-0 md:@lg/page:flex-1"
     >
       <DataTable
         // From md up the section is bounded: the toolbar and header stay put

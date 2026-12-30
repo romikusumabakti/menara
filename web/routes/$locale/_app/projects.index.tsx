@@ -166,16 +166,17 @@ function ProjectsPending() {
                     {/* Bar heights track the line boxes they stand in for —
                         `text-sm` name (20px) over `text-xs` detail (16px), with
                         the row's own `gap-0.5` — so the row does not grow when
-                        the real content lands. From xl the detail line becomes
-                        three cells in the row's grid, like the real row. */}
-                    <div className="flex flex-col gap-0.5 min-w-0 flex-1 xl:contents">
+                        the real content lands. From @5xl/page the detail line
+                        becomes three cells in the row's grid, like the real
+                        row. */}
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1 @5xl/page:contents">
                       <Skeleton className="h-5 w-40" />
-                      <Skeleton className="h-4 w-28 xl:hidden" />
-                      <Skeleton className="hidden h-4 w-14 xl:block" />
-                      <Skeleton className="hidden h-4 w-28 xl:block" />
-                      <Skeleton className="hidden h-4 w-24 xl:block" />
+                      <Skeleton className="h-4 w-28 @5xl/page:hidden" />
+                      <Skeleton className="hidden h-4 w-14 @5xl/page:block" />
+                      <Skeleton className="hidden h-4 w-28 @5xl/page:block" />
+                      <Skeleton className="hidden h-4 w-24 @5xl/page:block" />
                     </div>
-                    <div className="contents xl:flex xl:items-center xl:justify-end xl:gap-3">
+                    <div className="contents @5xl/page:flex @5xl/page:items-center @5xl/page:justify-end @5xl/page:gap-3">
                       <Skeleton className="h-3 w-16 shrink-0 hidden sm:block" />
                       <Skeleton className="size-4 shrink-0" />
                     </div>

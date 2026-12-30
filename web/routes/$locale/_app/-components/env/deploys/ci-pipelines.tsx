@@ -198,7 +198,7 @@ function PipelineRow({
           data-slot="ci-pipeline-row"
           data-number={pipeline.number}
           data-state={pipeline.state}
-          className="relative flex flex-col gap-2 rounded-lg px-2 py-2 hover:bg-muted/50 md:flex-row md:items-center md:gap-3"
+          className="relative flex flex-col gap-2 rounded-lg px-2 py-2 hover:bg-muted/50 md:@lg/page:flex-row md:@lg/page:items-center md:@lg/page:gap-3"
         />
       }
     >
@@ -213,11 +213,11 @@ function PipelineRow({
       )}
       {/* Below md the dot, main text and menu share line 1 and the rest
           wraps beneath; from md every child is a cell of the one row. */}
-      <div className="flex min-w-0 items-start gap-2 md:contents">
+      <div className="flex min-w-0 items-start gap-2 md:@lg/page:contents">
         <span
           aria-hidden="true"
           className={cn(
-            "mt-1.5 size-2 shrink-0 rounded-full md:mt-0",
+            "mt-1.5 size-2 shrink-0 rounded-full md:@lg/page:mt-0",
             STATE_DOT[pipeline.state]
           )}
         />
@@ -247,7 +247,7 @@ function PipelineRow({
             )}
           </span>
         </div>
-        <div className="relative md:order-last">
+        <div className="relative md:@lg/page:order-last">
           <RowActions
             label={t("actionsLabel", { number: pipeline.number })}
             items={actions}
@@ -255,15 +255,15 @@ function PipelineRow({
           />
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 ps-4 md:contents">
-        <div className="flex min-w-0 flex-col items-start gap-1 md:w-44 md:shrink-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 ps-4 md:@lg/page:contents">
+        <div className="flex min-w-0 flex-col items-start gap-1 md:@lg/page:w-44 md:@lg/page:shrink-0">
           <PipelineStateBadge state={pipeline.state} />
           <PipelineHint pipeline={pipeline} />
         </div>
-        <span className="text-xs text-muted-foreground md:w-56 md:shrink-0">
+        <span className="text-xs text-muted-foreground md:@lg/page:w-56 md:@lg/page:shrink-0">
           <PipelineDuration pipeline={pipeline} />
         </span>
-        <span className="text-xs text-muted-foreground md:w-24 md:shrink-0 md:text-sm">
+        <span className="text-xs text-muted-foreground md:@lg/page:w-24 md:@lg/page:shrink-0 md:@lg/page:text-sm">
           <RelativeTime
             date={
               pipeline.finishedAt ?? pipeline.startedAt ?? pipeline.createdAt

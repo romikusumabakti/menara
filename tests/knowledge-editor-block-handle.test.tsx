@@ -239,7 +239,11 @@ describe("block handle", () => {
     // Borderless: that margin exists from lg up; never on touch.
     const bareHandle = container.querySelector('[data-testid="drag-handle"]');
     expect(bareHandle?.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["max-lg:hidden", "pointer-coarse:hidden"])
+      expect.arrayContaining([
+        "max-lg:hidden",
+        "@max-3xl/page:hidden",
+        "pointer-coarse:hidden",
+      ])
     );
   });
 

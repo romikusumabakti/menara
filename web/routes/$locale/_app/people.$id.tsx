@@ -63,7 +63,7 @@ function PersonPending() {
           <Skeleton className="h-4 w-full max-w-md" />
         </div>
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 @3xl/page:grid-cols-2">
         <Skeleton className="h-40 rounded-xl" />
         <Skeleton className="h-40 rounded-xl" />
       </div>
@@ -241,7 +241,7 @@ function PersonPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 @3xl/page:grid-cols-2">
         <ProfileProjectsCard projects={projects} />
         <ProfileOpenIssuesCard userId={id} openIssues={openIssues} />
       </div>

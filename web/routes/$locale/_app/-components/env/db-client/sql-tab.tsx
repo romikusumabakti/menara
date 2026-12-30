@@ -18,7 +18,7 @@ import {
   ResizablePane,
 } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useFromMd } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-container-width";
 import type { EnvironmentKind } from "@/lib/actions/types";
 import { dbClientOffersDatabase } from "@/lib/db-client/access";
 import type { DatabaseType } from "@/lib/services";

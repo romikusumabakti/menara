@@ -316,11 +316,11 @@ export function issueTableColumns({
           onChange={(a) => onAssigneeChange(row.original.id, a)}
         />
       ),
-      // "Unassigned" fits in w-32. Below 2xl the extra room goes to the title
-      // (50+ title characters at 1280 with the sidebar open); from 2xl names
-      // get w-40.
+      // "Unassigned" fits in w-32. Below @7xl/page the extra room goes to the
+      // title (50+ title characters at 1280 with the sidebar open); from
+      // @7xl/page names get w-40.
       meta: {
-        headClassName: "w-32 2xl:w-40",
+        headClassName: "w-32 @7xl/page:w-40",
         cellClassName: "px-1",
         label: t("columnAssignee"),
       },

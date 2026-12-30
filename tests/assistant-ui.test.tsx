@@ -2594,7 +2594,7 @@ describe("drafts panel in the workspace", () => {
     await renderWorkspace();
     const chatsNav = document.querySelector("nav");
     const left = chatsNav?.closest("aside");
-    expect(left?.className).toContain("lg:w-64");
+    expect(left?.className).toContain("@3xl/page:w-64");
     expect(left?.nextElementSibling?.tagName).toBe("MAIN");
     queryClient.setQueryData(conversationKey, {
       ...conversation,
@@ -2606,7 +2606,7 @@ describe("drafts panel in the workspace", () => {
     await act(async () => item?.click());
     await act(async () => toggle(1)?.click());
     const right = panel()?.closest("aside");
-    expect(right?.className).toContain("lg:w-96");
+    expect(right?.className).toContain("@3xl/page:w-96");
     expect(right).not.toBe(left);
   });
 

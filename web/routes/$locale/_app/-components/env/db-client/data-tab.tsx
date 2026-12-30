@@ -207,7 +207,7 @@ function DataWorkspace({
         </DbClientAlert>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 items-stretch gap-3 max-md:flex-col">
+      <div className="flex min-h-0 flex-1 flex-col items-stretch gap-3 md:@lg/page:flex-row">
         <ObjectTree
           head={
             <>
@@ -361,7 +361,7 @@ function ObjectTree({
   return (
     <nav
       aria-label={t("objectsLabel")}
-      className="flex min-h-0 w-64 shrink-0 flex-col gap-2 self-stretch overflow-hidden rounded-lg border p-2 max-md:h-[32rem] max-md:w-full"
+      className="flex h-[32rem] min-h-0 w-full shrink-0 flex-col gap-2 self-stretch overflow-hidden rounded-lg border p-2 md:@lg/page:h-auto md:@lg/page:w-64"
     >
       {head}
       <Input

@@ -237,7 +237,7 @@ describe("Deploy timeline layout", () => {
     const cls = [...first.classList];
     expect(cls).toContain("flex");
     expect(cls).toContain("flex-col");
-    expect(cls).toContain("md:flex-row");
+    expect(cls).toContain("md:@lg/page:flex-row");
     expect(cls.some((c) => c.includes("grid"))).toBe(false);
     expect(slot("row-status-dot", first)).not.toBeNull();
     expect(slot("row-time", first)?.textContent).not.toBe("");

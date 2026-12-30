@@ -193,7 +193,7 @@ export function ServicesCard({
     return (
       <Card>
         <CardContent>
-          <Empty className="p-6 md:p-6">
+          <Empty className="p-6">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <Boxes />

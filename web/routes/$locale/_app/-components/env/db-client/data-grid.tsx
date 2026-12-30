@@ -30,7 +30,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { RowActions } from "@/components/ui/row-actions";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useFromMd } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-container-width";
 import type { DbColumn, DbObject } from "@/lib/db-client/catalog";
 import { CELL_LIMIT, RESULT_ROWS } from "@/lib/db-client/limits";
 import type {

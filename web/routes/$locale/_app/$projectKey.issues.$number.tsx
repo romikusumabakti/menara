@@ -23,7 +23,6 @@ import {
   usePagePlace,
   usePageSubject,
 } from "@/web/components/assistant/page-subject";
-import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
 import { loaderQuery } from "@/web/query-client";
 import { issueDetailSearch } from "@/web/search-params";
 import { IssueDetailClient } from "./-components/project/issue-detail-client";
@@ -73,11 +72,8 @@ function IssueDetailPage() {
   const issue = useSuspenseQuery(
     getIssueDetailQuery(projectKey, issueNumber(number) ?? 0)
   ).data;
-  // Deleted while open: a refetch finds nothing. Shown in place, since a
-  // `notFound()` thrown while rendering belongs to this route alone and ends
-  // at the router's bare error screen, taking the shell, and a question being
-  // sent beside the page, with it.
-  if (!issue) return <LocaleNotFoundContent />;
+  // Deleted while open: a refetch finds nothing.
+  if (!issue) throw notFound();
   return <IssueDetailContent issue={issue} />;
 }
 

@@ -1,5 +1,5 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { CatchNotFound, createFileRoute, Outlet } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { AccentProvider } from "@/components/accent-provider";
@@ -75,9 +75,10 @@ export const Route = createFileRoute("/$locale/_app")({
     ]);
   },
   component: AppShell,
-  // A page's `throw notFound()` lands here — the nearest route with a
-  // notFoundComponent — and TanStack renders this in place of the shell, so
-  // it brings the shell back around the 404. Pages need no opt-in.
+  // A `throw notFound()` in a page's beforeLoad or loader lands here — the
+  // nearest route with a notFoundComponent — and TanStack renders this in
+  // place of the shell, so it brings the shell back around the 404. One
+  // thrown while a page renders does not (see Page). Pages need no opt-in.
   notFoundComponent: () => (
     <AppShell>
       <LocaleNotFoundContent />
@@ -91,7 +92,21 @@ function AppShell({ children }: { children?: ReactNode }) {
   // away, so the shell re-renders with null for a moment: render nothing
   // then rather than a shell with no user.
   if (!me) return null;
-  return <SignedInShell me={me}>{children ?? <Outlet />}</SignedInShell>;
+  return <SignedInShell me={me}>{children ?? <Page />}</SignedInShell>;
+}
+
+// The page. One that throws `notFound()` while rendering, because a refetch
+// found its object deleted, is replaced here by the 404, and the shell stays
+// as it is, with a question being typed beside the page. Without this the
+// shell would go too: the router hands such an error to the page's own route
+// only (no notFoundComponent of a parent, nor defaultNotFoundComponent, takes
+// it) and ends at its bare error screen.
+function Page() {
+  return (
+    <CatchNotFound fallback={() => <LocaleNotFoundContent />}>
+      <Outlet />
+    </CatchNotFound>
+  );
 }
 
 function SignedInShell({

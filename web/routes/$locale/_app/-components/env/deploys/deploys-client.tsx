@@ -250,6 +250,7 @@ export function DeploysClient({
                 lockedReason={lockedReason}
                 environmentBusy={environmentBusy}
                 environmentId={environment.id}
+                projectId={environment.projectId}
                 onRun={onRun}
                 onViewLog={onViewLog}
                 onOpenPipeline={onOpenPipeline}

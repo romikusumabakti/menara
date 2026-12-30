@@ -85,6 +85,8 @@ type Props = {
   onStateChange?: (state: LogViewerState) => void;
   // Show the severity dropdown. Off by default to keep the toolbar lean.
   showLevelFilter?: boolean;
+  // More controls for the end of the toolbar.
+  actions?: React.ReactNode;
   // Sizing/layout applied to the root — parents own height (page flex-1, …).
   // The viewer fills whatever box it's given.
   className?: string;
@@ -97,6 +99,7 @@ export function LogViewer({
   initial,
   onStateChange,
   showLevelFilter = false,
+  actions,
   className,
 }: Props) {
   const t = useTranslations("services");
@@ -422,54 +425,59 @@ export function LogViewer({
           <Braces className="size-4" />
         </Button>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={togglePause}
-          disabled={isConnecting}
-          className="ml-auto"
-        >
-          {isPaused || streamState === "idle" || streamState === "error" ? (
-            <>
-              <Play className="size-4" />
-              {t("logs.resume")}
-            </>
-          ) : (
-            <>
-              <Pause className="size-4" />
-              {t("logs.pause")}
-            </>
-          )}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => connect(initialLines)}
-          disabled={isConnecting}
-          aria-label={t("logs.reconnect")}
-        >
-          <RefreshCw className={cn("size-4", isConnecting && "animate-spin")} />
-        </Button>
-        {entries.length > 0 && (
-          <CopyButton
-            value={copyText}
-            label={t("logs.copy")}
-            variant="outline"
-          />
-        )}
-        {entries.length > 0 && (
+        {/* One group, so that a narrow page moves it to a line of its own whole. */}
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={onDownload}
-            aria-label={t("logs.download")}
+            onClick={togglePause}
+            disabled={isConnecting}
           >
-            <Download className="size-4" />
+            {isPaused || streamState === "idle" || streamState === "error" ? (
+              <>
+                <Play className="size-4" />
+                {t("logs.resume")}
+              </>
+            ) : (
+              <>
+                <Pause className="size-4" />
+                {t("logs.pause")}
+              </>
+            )}
           </Button>
-        )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => connect(initialLines)}
+            disabled={isConnecting}
+            aria-label={t("logs.reconnect")}
+          >
+            <RefreshCw
+              className={cn("size-4", isConnecting && "animate-spin")}
+            />
+          </Button>
+          {entries.length > 0 && (
+            <CopyButton
+              value={copyText}
+              label={t("logs.copy")}
+              variant="outline"
+            />
+          )}
+          {entries.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onDownload}
+              aria-label={t("logs.download")}
+            >
+              <Download className="size-4" />
+            </Button>
+          )}
+          {actions}
+        </div>
       </div>
 
       <div className="rounded-md border bg-card overflow-hidden flex flex-col min-h-0 flex-1 relative">

@@ -19,6 +19,7 @@ import { useMe } from "@/web/api/session";
 import { listIssueTestRunsQuery } from "@/web/api/test-runs";
 import { listAssignableUsersQuery } from "@/web/api/users";
 import {
+  type PageSubject,
   usePagePlace,
   usePageSubject,
 } from "@/web/components/assistant/page-subject";
@@ -88,12 +89,13 @@ function IssueDetailContent({ issue }: { issue: IssueDetail }) {
   const detailQuery = getIssueDetailQuery(projectKey, issueNumber(number) ?? 0);
   const projectId = issue.project.id;
   usePagePlace({ projectId, environmentId: null });
-  usePageSubject({
+  const subject: PageSubject = {
     subject: { kind: "issue", issueId: issue.id },
     label: issueKey({ ...issue, projectKey: issue.project.key }),
     projectId,
     environmentId: issue.environmentId,
-  });
+  };
+  usePageSubject(subject);
   const project = useSuspenseQuery(
     getProjectWithEnvironmentsQuery(issue.project.id)
   ).data;
@@ -142,6 +144,7 @@ function IssueDetailContent({ issue }: { issue: IssueDetail }) {
       allLabels={allLabels}
       canEdit={canEdit}
       jiraUrl={jiraUrl}
+      subject={subject}
       viewerId={me?.user.id ?? null}
       focusCommentId={focusCommentId ?? null}
       // Always from the server, bypassing the cache's freshness.

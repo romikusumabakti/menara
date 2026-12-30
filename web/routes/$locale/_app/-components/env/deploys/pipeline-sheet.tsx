@@ -40,8 +40,11 @@ import {
   pipelineStepLogQuery,
   restartComponentPipeline,
 } from "@/web/api/service-catalog";
+import { AskAboutThisButton } from "@/web/components/assistant/ask-about-this";
+import { useAssistantPanel } from "@/web/components/assistant/assistant-panel-provider";
 import {
   type PagePlace,
+  type PageSubject,
   usePageSubject,
 } from "@/web/components/assistant/page-subject";
 import {
@@ -90,30 +93,51 @@ export function PipelineSheet({
   ) {
     setShown(opened);
   }
+  // "Ask about this" waits here until the sheet, which is modal, has closed:
+  // by then the URL is without it too, and that change would have closed an
+  // assistant opened before (a sheet itself on a small screen).
+  const { ask } = useAssistantPanel();
+  const [asking, setAsking] = React.useState<PageSubject | null>(null);
+  const isOpen = opened !== null;
+  // Opened again before it had closed: that question is off.
+  React.useEffect(() => {
+    if (isOpen) setAsking(null);
+  }, [isOpen]);
   const target = shown
     ? targets.find((candidate) => candidate.id === shown.targetId)
     : undefined;
 
   return (
     <Sheet
-      open={opened !== null}
+      open={isOpen}
       onOpenChange={(open) => {
         if (!open) onClose();
+      }}
+      onOpenChangeComplete={(open) => {
+        if (open || !asking) return;
+        setAsking(null);
+        ask(asking);
       }}
     >
       <SheetContent
         side={isRtlLocale(locale) ? "left" : "right"}
+        // The assistant's box takes the focus, not what had it before.
+        finalFocus={asking ? false : undefined}
         className="gap-0 data-[side=left]:w-full data-[side=right]:w-full data-[side=left]:sm:max-w-2xl data-[side=right]:sm:max-w-2xl data-[side=left]:lg:max-w-5xl data-[side=right]:lg:max-w-5xl"
       >
         {shown &&
           (target ? (
             <PipelineDetail
               key={`${target.id}:${shown.number}`}
-              open={opened !== null}
+              open={isOpen}
               place={place}
               target={target}
               number={shown.number}
               onOpenPipeline={onOpenPipeline}
+              onAsk={(subject) => {
+                setAsking(subject);
+                onClose();
+              }}
             />
           ) : (
             <PipelineMissing number={shown.number} />
@@ -144,6 +168,7 @@ function PipelineDetail({
   target,
   number,
   onOpenPipeline,
+  onAsk,
 }: {
   // False while the sheet closes with its last content.
   open: boolean;
@@ -151,6 +176,8 @@ function PipelineDetail({
   target: DeployTargetState;
   number: number;
   onOpenPipeline: (ci: string) => void;
+  // "Ask about this" was pressed.
+  onAsk: (subject: PageSubject) => void;
 }) {
   const t = useTranslations("deploys.ci");
   const tErrors = useTranslations("actionErrors");
@@ -158,15 +185,12 @@ function PipelineDetail({
   const { componentKey, sourceBranch: branch } = target;
   const query = useQuery(componentPipelineQuery(componentKey, branch, number));
   const pipeline = query.data;
-  usePageSubject(
-    open && pipeline
-      ? {
-          subject: { kind: "pipeline", targetId: target.id, number },
-          label: `${componentKey} #${number}`,
-          ...place,
-        }
-      : null
-  );
+  const subject: PageSubject = {
+    subject: { kind: "pipeline", targetId: target.id, number },
+    label: `${componentKey} #${number}`,
+    ...place,
+  };
+  usePageSubject(open && pipeline ? subject : null);
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
 
   if (!pipeline) {
@@ -202,6 +226,9 @@ function PipelineDetail({
         pipeline={pipeline}
         refetchError={query.isRefetchError ? query.error : null}
         onOpenPipeline={onOpenPipeline}
+        askButton={
+          <AskAboutThisButton subject={subject} size="sm" onAsk={onAsk} />
+        }
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
         <nav
@@ -251,12 +278,14 @@ function PipelineHeader({
   pipeline,
   refetchError,
   onOpenPipeline,
+  askButton,
 }: {
   target: DeployTargetState;
   pipeline: ComponentPipelineDetail;
   // Set when the last refetch failed: the pipeline shown may be stale.
   refetchError: Error | null;
   onOpenPipeline: (ci: string) => void;
+  askButton: React.ReactNode;
 }) {
   const t = useTranslations("deploys.ci");
   const tDeploys = useTranslations("deploys");
@@ -355,54 +384,53 @@ function PipelineHeader({
           </dd>
         </div>
       </dl>
-      {(pipeline.url || canRun) && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          {pipeline.url && (
-            // A link styled as a button: Button's render prop would give it
-            // role="button".
-            <a
-              href={pipeline.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+      <div className="flex flex-wrap gap-2 pt-1 empty:hidden">
+        {pipeline.url && (
+          // A link styled as a button: Button's render prop would give it
+          // role="button".
+          <a
+            href={pipeline.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+          >
+            <ExternalLink data-icon="inline-start" />
+            {t("openInWoodpecker")}
+            <span className="sr-only"> {tDeploys("opensInNewTab")}</span>
+          </a>
+        )}
+        {canRun &&
+          (active ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => cancel.mutate()}
             >
-              <ExternalLink data-icon="inline-start" />
-              {t("openInWoodpecker")}
-              <span className="sr-only"> {tDeploys("opensInNewTab")}</span>
-            </a>
-          )}
-          {canRun &&
-            (active ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => cancel.mutate()}
-              >
-                {cancel.isPending ? (
-                  <Spinner data-icon="inline-start" aria-hidden />
-                ) : (
-                  <CircleStop data-icon="inline-start" />
-                )}
-                {t("cancel")}
-              </Button>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => restart.mutate()}
-              >
-                {restart.isPending ? (
-                  <Spinner data-icon="inline-start" aria-hidden />
-                ) : (
-                  <RotateCw data-icon="inline-start" />
-                )}
-                {t("restart")}
-              </Button>
-            ))}
-        </div>
-      )}
+              {cancel.isPending ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <CircleStop data-icon="inline-start" />
+              )}
+              {t("cancel")}
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => restart.mutate()}
+            >
+              {restart.isPending ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <RotateCw data-icon="inline-start" />
+              )}
+              {t("restart")}
+            </Button>
+          ))}
+        {askButton}
+      </div>
     </SheetHeader>
   );
 }

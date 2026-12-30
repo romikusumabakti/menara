@@ -29,17 +29,22 @@ import {
 import { TooltipHint } from "@/components/ui/tooltip";
 import { Link, useRouter } from "@/i18n/navigation";
 import { deleteDocument } from "@/web/api/knowledge";
+import { AskAboutThisItem } from "@/web/components/assistant/ask-about-this";
+import type { PageSubject } from "@/web/components/assistant/page-subject";
 
 export function DocumentActions({
   documentId,
   slug,
   canWrite,
   canDelete,
+  subject,
 }: {
   documentId: string;
   slug: string;
   canWrite: boolean;
   canDelete: boolean;
+  /** The document, as the assistant names it. */
+  subject: PageSubject;
 }) {
   const t = useTranslations("knowledge");
   const tCommon = useTranslations("common");
@@ -111,6 +116,7 @@ export function DocumentActions({
             <LinkHorizontal className="size-4" />
             {t("copyLink")}
           </DropdownMenuItem>
+          <AskAboutThisItem subject={subject} />
           {canDelete && (
             <>
               <DropdownMenuSeparator />

@@ -10,6 +10,7 @@ import { useTranslations } from "use-intl";
 import { type RowAction, RowActions } from "@/components/ui/row-actions";
 import type { CardActions } from "./target-header";
 import {
+  failedDeployment,
   logDeployment,
   type RowActionPlan,
   releaseDeployment,
@@ -19,6 +20,7 @@ import {
 /**
  * The row's ⋯ menu. Every deploy and rollback goes through the card's
  * confirming `actions`; the plan (from `rowActions`) decides what is offered.
+ * A failed deploy can also be asked about, while there is an assistant.
  */
 export function TimelineRowMenu({
   row,
@@ -135,7 +137,14 @@ export function TimelineRowMenu({
     }
   });
 
+  const failed = failedDeployment(row);
+  const ask =
+    failed?.runId && actions.askAbout({ runId: failed.runId, tag: row.tag });
+
   return (
-    <RowActions label={t("rowActionsLabel", { tag: row.tag })} items={items} />
+    <RowActions
+      label={t("rowActionsLabel", { tag: row.tag })}
+      items={ask ? [...items, ask] : items}
+    />
   );
 }

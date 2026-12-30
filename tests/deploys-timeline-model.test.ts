@@ -5,6 +5,7 @@ import {
   deploymentDurationMs,
   deploysPollInterval,
   elapsedMs,
+  failedDeployment,
   headerState,
   logDeployment,
   releaseDeployment,
@@ -379,6 +380,32 @@ describe("buildTimeline", () => {
     expect(row(rows, "v1").laterFailure).toBeNull();
     expect(row(rows, "v0").status).toBe("failed");
     expect(row(rows, "v0").laterFailure).toBeNull();
+  });
+
+  it("failedDeployment: the failure a row shows, when it has a run", () => {
+    const rows = buildTimeline(
+      input({
+        currentTag: "v3",
+        currentStatus: "success",
+        recentDeployments: [
+          deployment("v3", "failed", {
+            id: "v3-redo",
+            runId: "r3",
+            createdAt: at(50),
+          }),
+          deployment("v3", "success", { runId: "r2", createdAt: at(40) }),
+          deployment("v2", "failed", { runId: "r1", createdAt: at(30) }),
+          deployment("v1", "failed", { runId: null, createdAt: at(25) }),
+          deployment("v1", "success", { runId: "r0", createdAt: at(20) }),
+          deployment("v0", "success", { runId: "r", createdAt: at(10) }),
+        ],
+      })
+    );
+    expect(failedDeployment(row(rows, "v3"))?.runId).toBe("r3");
+    expect(failedDeployment(row(rows, "v2"))?.runId).toBe("r1");
+    expect(row(rows, "v1").status).toBe("failed");
+    expect(failedDeployment(row(rows, "v1"))).toBeNull();
+    expect(failedDeployment(row(rows, "v0"))).toBeNull();
   });
 
   it("durations", () => {

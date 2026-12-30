@@ -484,7 +484,8 @@ describe("header and sidebar cleanup", () => {
     expect(h1.compareDocumentPosition(link as Node)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING
     );
-    expect(link?.parentElement).toBe(h1.parentElement);
+    // On the title's row.
+    expect(h1.parentElement?.contains(link as Node)).toBe(true);
   });
 
   it("read-only, the title text is the h1", async () => {

@@ -437,6 +437,15 @@ export function logDeployment(row: TimelineRow): TimelineDeployment | null {
   return row.deployments.find((d) => d.runId) ?? null;
 }
 
+/**
+ * The failed deployment a row shows, as its status or after a success, when
+ * it has a run: what there is to ask about.
+ */
+export function failedDeployment(row: TimelineRow): TimelineDeployment | null {
+  const failed = row.status === "failed" ? row.subject : row.laterFailure;
+  return failed?.runId ? failed : null;
+}
+
 export function rowActions(
   row: TimelineRow,
   ctx: {

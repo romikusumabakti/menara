@@ -88,11 +88,11 @@ function LogsPage() {
   ).data;
 
   const canReadLogs = useProjectCan({ service: ["logs"] });
-  usePageSubject(
+  const subject =
     environment && canReadLogs
       ? logsSubject(environment, role as ServiceRole)
-      : null
-  );
+      : null;
+  usePageSubject(subject);
 
   // The viewer's state is mirrored into the URL, which changes `search`; the
   // viewer only reads its initial state, so pin it to the first one.
@@ -140,6 +140,7 @@ function LogsPage() {
         role={typedRole}
         serviceName={serviceName}
         initial={initial}
+        subject={subject}
       />
     </div>
   );

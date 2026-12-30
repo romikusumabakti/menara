@@ -28,6 +28,7 @@ import {
 import { lockHoldText } from "@/lib/deploy/lock";
 import { DATE_TIME } from "@/lib/format-date";
 import type { DeployTargetState } from "@/web/api/deploys";
+import type { AskAction } from "@/web/components/assistant/ask-about-this";
 import { ViewLogButton } from "./deployment-parts";
 import type { HeaderState, TimelineDeployment } from "./timeline-model";
 
@@ -40,6 +41,8 @@ export type CardActions = {
   rollback(): Promise<void>;
   markRelease(d: TimelineDeployment): void;
   viewLog(d: { runId: string; tag: string }): void;
+  /** The action that asks the assistant about a run; null without it. */
+  askAbout(d: { runId: string; tag: string }): AskAction | null;
   pending: PendingAction | null;
 };
 

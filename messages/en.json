@@ -5565,6 +5565,7 @@
     "allChats": "All chats",
     "openFullPage": "Open full page",
     "closeAssistant": "Close the assistant",
+    "askAboutThis": "Ask about this",
     "chatCrashed": "The assistant could not be shown. The page still works.",
     "reloadPage": "Reload the page",
     "noProjectsTitle": "Nothing to ask about yet",

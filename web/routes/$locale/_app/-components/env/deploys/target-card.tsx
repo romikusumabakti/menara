@@ -10,6 +10,7 @@ import {
   deployTag,
   rollbackTarget,
 } from "@/web/api/deploys";
+import { useAskAboutThis } from "@/web/components/assistant/ask-about-this";
 import { CiPipelines } from "./ci-pipelines";
 import { useDeployLock } from "./deploy-lock";
 import { MarkReleaseDialog, type ReleaseSource } from "./mark-release-dialog";
@@ -37,6 +38,7 @@ export function TargetCard({
   lockedReason,
   environmentBusy,
   environmentId,
+  projectId,
   onRun,
   onViewLog,
   onOpenPipeline,
@@ -48,6 +50,7 @@ export function TargetCard({
   // A deploy is queued or running somewhere in the environment.
   environmentBusy: boolean;
   environmentId: string;
+  projectId: string;
   // A deploy or rollback started.
   onRun: (run: ActiveRun) => void;
   // A past run's log was asked for.
@@ -58,6 +61,7 @@ export function TargetCard({
   const t = useTranslations("deploys");
   const tCommon = useTranslations("common");
   const dialog = useDialog();
+  const askAboutThis = useAskAboutThis();
   const canRun = useProjectCan({ deploy: ["run"] });
   const canRollback = useProjectCan({ deploy: ["rollback"] });
   const canRelease = useProjectCan({ release: ["create"] });
@@ -181,6 +185,17 @@ export function TargetCard({
     },
     viewLog({ runId }) {
       onViewLog(runId);
+    },
+    askAbout({ runId, tag }) {
+      return (
+        askAboutThis?.({
+          subject: { kind: "run", runId },
+          label: tag,
+          runKind: "deploy",
+          projectId,
+          environmentId,
+        }) ?? null
+      );
     },
     pending,
   };

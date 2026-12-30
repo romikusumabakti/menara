@@ -10,7 +10,9 @@ import { useRunErrorText } from "@/hooks/use-run-error-text";
 import { Link } from "@/i18n/navigation";
 import { DATE_TIME } from "@/lib/format-date";
 import { getRunQuery } from "@/web/api/runs";
+import { AskAboutThisButton } from "@/web/components/assistant/ask-about-this";
 import {
+  type PageSubject,
   useEnvironmentPlace,
   usePageSubject,
 } from "@/web/components/assistant/page-subject";
@@ -37,13 +39,14 @@ export function RunPage({
   const query = getRunQuery(runId);
   const run = useSuspenseQuery(query).data;
   const running = run.status === "started";
-  usePageSubject({
+  const subject: PageSubject = {
     subject: { kind: "run", runId },
     // As the server names it: a deploy by its tag, any other by its kind.
     label: (run.kind === "deploy" && run.tag) || "",
     ...(run.kind ? { runKind: run.kind } : {}),
     ...useEnvironmentPlace(run.environmentId),
-  });
+  };
+  usePageSubject(subject);
 
   // Tick while running so the elapsed time advances.
   const [now, setNow] = React.useState(() => Date.now());
@@ -95,14 +98,17 @@ export function RunPage({
           </span>
         }
         action={
-          <Button
-            render={<Link href={`${envPath}/history`} />}
-            nativeButton={false}
-            variant="outline"
-          >
-            <ArrowLeft className="size-4" />
-            {t("runBackToHistory")}
-          </Button>
+          <div className="flex flex-col-reverse items-end gap-2 @xl/page:flex-row">
+            <AskAboutThisButton subject={subject} />
+            <Button
+              render={<Link href={`${envPath}/history`} />}
+              nativeButton={false}
+              variant="outline"
+            >
+              <ArrowLeft className="size-4" />
+              {t("runBackToHistory")}
+            </Button>
+          </div>
         }
       />
       <LiveRunPanel

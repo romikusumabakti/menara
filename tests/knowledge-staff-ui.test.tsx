@@ -100,6 +100,13 @@ afterEach(() => {
 const hrefs = () =>
   [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
 
+const SUBJECT = {
+  subject: { kind: "document" as const, documentId: "d1" },
+  label: "Intro",
+  projectId: null,
+  environmentId: null,
+};
+
 describe("knowledge for a staff user", () => {
   it("orders the sidebar New document, then Collections, with no title link", async () => {
     state.role = "admin";
@@ -155,6 +162,7 @@ describe("knowledge for a staff user", () => {
         slug="intro"
         canWrite={false}
         canDelete={false}
+        subject={SUBJECT}
       />
     );
     expect(hrefs()).toEqual([]);
@@ -167,6 +175,7 @@ describe("knowledge for a staff user", () => {
         slug="intro"
         canWrite
         canDelete={false}
+        subject={SUBJECT}
       />
     );
     expect(hrefs()).toEqual([
@@ -182,6 +191,7 @@ describe("knowledge for a staff user", () => {
         slug="intro"
         canWrite={false}
         canDelete={false}
+        subject={SUBJECT}
       />
     );
     await act(async () => {

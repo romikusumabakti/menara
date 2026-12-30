@@ -76,6 +76,8 @@ import {
 import { listTreeNodesQuery } from "@/web/api/knowledge";
 import { setIssueLabels } from "@/web/api/labels";
 import { recordTestRun, type TestRunRow } from "@/web/api/test-runs";
+import { AskAboutThisButton } from "@/web/components/assistant/ask-about-this";
+import type { PageSubject } from "@/web/components/assistant/page-subject";
 import { CollapsibleDescription } from "./collapsible-description";
 import { CommentMenu } from "./comment-menu";
 import { CommentReactions } from "./comment-reactions";
@@ -221,6 +223,8 @@ type IssueDetailProps = {
   canEdit: boolean;
   /** The issue in Jira (`<base url>/browse/<key>`), when it is mirrored. */
   jiraUrl?: string | null;
+  /** The issue, as the assistant names it. */
+  subject?: PageSubject | null;
   /** Loads the issue's current server version (Reload after a conflict). */
   onReload: () => Promise<IssueDetail | null>;
   /** The signed-in user: a reply to their own comment mentions nobody. */
@@ -240,6 +244,7 @@ function IssueDetailView({
   allLabels,
   canEdit,
   jiraUrl = null,
+  subject = null,
   onReload,
   viewerId = null,
   focusCommentId = null,
@@ -752,8 +757,9 @@ function IssueDetailView({
 
           {/* The page's h1 is the editable title, with its save status beside
           it (nothing reserved under it, nothing shifts when "Saving…"
-          appears) and "Open in Jira" at the end for a mirrored issue. The
-          meta line under it says who opened the issue and when. */}
+          appears), "Ask about this" and, for a mirrored issue, "Open in
+          Jira" at the end. The meta
+          line under it says who opened the issue and when. */}
           <header ref={titleRowRef} className="flex flex-col gap-1.5">
             <div className="flex items-start gap-3">
               <h1 className="min-w-0 flex-1 text-xl font-semibold break-words">
@@ -779,24 +785,26 @@ function IssueDetailView({
                   inline
                 />
               ) : null}
-              {jiraUrl ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0"
-                  nativeButton={false}
-                  render={
-                    <a
-                      href={jiraUrl}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                    />
-                  }
-                >
-                  {t("openInJira")}
-                  <ExternalLink data-icon="inline-end" />
-                </Button>
-              ) : null}
+              <div className="flex shrink-0 flex-col items-end gap-2 empty:hidden @xl/page:flex-row">
+                <AskAboutThisButton subject={subject} size="sm" />
+                {jiraUrl ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    nativeButton={false}
+                    render={
+                      <a
+                        href={jiraUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                      />
+                    }
+                  >
+                    {t("openInJira")}
+                    <ExternalLink data-icon="inline-end" />
+                  </Button>
+                ) : null}
+              </div>
             </div>
             <p
               data-slot="issue-meta"

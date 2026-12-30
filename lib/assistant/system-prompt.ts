@@ -356,6 +356,12 @@ export type ScreenSubject =
 /** A name quoted as data: it cannot close its backticks or start a line. */
 const quoted = (name: string) => `\`${name.replace(/[`\s]+/g, " ")}\``;
 
+/**
+ * The find_actions search a pipeline's note suggests: words that return both
+ * pipeline tools within MAX_FOUND_ACTIONS for every role that views deploys.
+ */
+export const PIPELINE_TOOLS_SEARCH = "build pipeline step log";
+
 /** The object and how to read it, for subjectNote. */
 function screenLines(subject: ScreenSubject): { shown: string; read: string } {
   switch (subject.kind) {
@@ -377,7 +383,7 @@ function screenLines(subject: ScreenSubject): { shown: string; read: string } {
     case "pipeline":
       return {
         shown: `CI pipeline ${quoted(String(subject.number))} of ${quoted(subject.componentKey)} on branch ${quoted(subject.branch)}`,
-        read: 'Find get_build_pipeline and get_build_step_log with find_actions (search "ci pipeline") and read the failed step first.',
+        read: `Find get_build_pipeline and get_build_step_log with find_actions (search "${PIPELINE_TOOLS_SEARCH}") and read the failed step first.`,
       };
     case "serviceLogs":
       return {

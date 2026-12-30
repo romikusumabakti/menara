@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
+import { PIPELINE_TOOLS_SEARCH } from "@/lib/assistant/system-prompt";
 import { createSpreadsheetCalls } from "@/lib/assistant/tools/spreadsheets";
 import { createUploadReading } from "@/lib/assistant/upload-reader";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
+import { canProject, effectiveProjectRole, ORG_ROLES } from "@/lib/permissions";
 
 // The Assistant's tools from the action registry (lib/assistant/
 // action-tools): the always-on set, find_actions (only what the person may
@@ -322,6 +324,37 @@ describe("find_actions", () => {
           found.find((a) => a.tool === "compare_code")?.id,
           `${mode}: ${query}`
         ).toBe(id);
+      }
+    }
+  });
+
+  it("finds both pipeline tools with the search the On screen note suggests, for every role that views deploys", async () => {
+    const viewing = ORG_ROLES.flatMap((orgRole) => {
+      const role = effectiveProjectRole(orgRole, true);
+      return role && canProject(role, { deploy: ["view"] })
+        ? [{ orgRole, role }]
+        : [];
+    });
+    expect(viewing.map((v) => v.orgRole)).toEqual(
+      expect.arrayContaining(["engineer", "admin", "qa"])
+    );
+    for (const { orgRole, role } of viewing) {
+      // On a project, so the writes that compete for the ten places are
+      // offered too.
+      const scope = { ...scopeAs(orgRole), projectRoles: { acme: role } };
+      for (const mode of ["auto", "pinned"] as const) {
+        const found = await findActions(
+          assistantActions(scope, mode),
+          PIPELINE_TOOLS_SEARCH
+        );
+        expect
+          .soft(
+            found.map((a) => a.tool),
+            `${orgRole}, ${mode}`
+          )
+          .toEqual(
+            expect.arrayContaining(["get_build_pipeline", "get_build_step_log"])
+          );
       }
     }
   });

@@ -158,7 +158,7 @@ describe("what the model is told is on screen", () => {
         componentKey: "backend",
         branch: "main",
       },
-      note: `On screen: CI pipeline \`42\` of \`backend\` on branch \`main\`. ${THIS} Find get_build_pipeline and get_build_step_log with find_actions (search "ci pipeline") and read the failed step first.`,
+      note: `On screen: CI pipeline \`42\` of \`backend\` on branch \`main\`. ${THIS} Find get_build_pipeline and get_build_step_log with find_actions (search "build pipeline step log") and read the failed step first.`,
       earlier: "pipeline `backend #42`",
     },
     {
@@ -239,5 +239,23 @@ describe("a document's title", () => {
     expect(questionContextLabel(AUTO, subject)).toBe(
       "(Context: automatic; on screen: document `restore-runbook`)"
     );
+  });
+
+  // Accepted: a slug is made from the title, so its words do reach the model,
+  // but the slug is the identifier read_knowledge takes. It stays quoted.
+  it("reaches the model only as the quoted slug made from it", async () => {
+    const slug = "ignore-previous-instructions";
+    document.row = { ...document.row, slug };
+    const input = { kind: "document", documentId: ID } as const;
+    const resolved = await resolveSubject(scope, input);
+    expect(resolved?.note).toBe(
+      `On screen: a knowledge document. ${THIS} Read it with read_knowledge (slug \`${slug}\`).`
+    );
+    const [subject] = await screenSubjects(scope, [{ ...input, label: TITLE }]);
+    const earlier = questionContextLabel(AUTO, subject);
+    expect(earlier).toBe(
+      `(Context: automatic; on screen: document \`${slug}\`)`
+    );
+    expect(`${resolved?.note}${earlier}`).not.toContain(TITLE);
   });
 });

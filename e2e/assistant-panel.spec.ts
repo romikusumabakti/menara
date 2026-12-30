@@ -58,6 +58,16 @@ test.beforeAll(async ({ browser, baseURL }) => {
     });
     expect(issue.ok()).toBe(true);
     issueKey = `${env.key}-1`;
+    const variable = await page.request.put(
+      `/api/environments/${env.id}/variables/A_RATHER_LONG_VARIABLE_NAME`,
+      {
+        data: {
+          kind: "plain",
+          value: `https://example.com/${"x".repeat(110)}`,
+        },
+      }
+    );
+    expect(variable.ok()).toBe(true);
   } finally {
     await context.close();
   }
@@ -297,7 +307,15 @@ test("below 1280px it is a sheet: a link in an answer closes it and shows its pa
   const panel = sheet(page);
   await expect(boxIn(panel)).toBeFocused();
   await expect(docked(page)).toHaveCount(0);
-  await ask(panel, `bad links for ${env.key}`, "changed");
+  const question = `bad links for ${env.key}`;
+  await ask(panel, question, "changed");
+
+  // A reload does not bring it back over the page; the chat is kept.
+  await page.reload();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(panel).toHaveCount(0);
+  await toggle(page).click();
+  await expect(threadIn(panel).getByText(question)).toBeVisible();
 
   await panel.getByRole("link", { name: env.key, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/en/${env.key}$`));
@@ -305,15 +323,8 @@ test("below 1280px it is a sheet: a link in an answer closes it and shows its pa
   await expect(
     page.getByRole("heading", { level: 1, name: projectName })
   ).toBeVisible();
-
-  // Nor does a reload bring it back over the page; the chat is kept.
-  await page.reload();
-  await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
-  await expect(panel).toHaveCount(0);
   await toggle(page).click();
-  await expect(
-    threadIn(panel).getByText(`bad links for ${env.key}`)
-  ).toBeVisible();
+  await expect(threadIn(panel).getByText(question)).toBeVisible();
 });
 
 test("crossing 1280px with it open keeps the chat and the text being typed", async ({
@@ -389,27 +400,36 @@ test("in Arabic it docks on the left", async ({ page }) => {
   await expectSideBySide(page);
 });
 
-// Every page a question usually starts from, and the widest ones.
+// A sample, not every page: those a question usually starts from, and the
+// widest ones the seed above can open. Storage shows its empty state only: no
+// object storage is connected here.
 const PAGES = (): string[] => [
   "/en",
   "/en/projects",
   `/en/${env.key}`,
   `/en/${env.key}/issues`,
   issuePath(),
+  `/en/${env.key}/releases`,
   `/en/${env.key}/settings`,
+  `/en/${env.key}/settings?tab=members`,
   `/en/${env.key}/environments/new`,
   environmentPath(),
   `${environmentPath()}/deploys`,
   `${environmentPath()}/history`,
   `${environmentPath()}/history/${failedRunId}`,
+  `${environmentPath()}/databases`,
+  `${environmentPath()}/storage`,
   `${environmentPath()}/services/backend/logs`,
   `${environmentPath()}/settings`,
+  `${environmentPath()}/settings?tab=variables`,
   "/en/knowledge",
   `/en/knowledge/${documentSlug}`,
   "/en/servers",
   "/en/people",
   "/en/account",
   "/en/admin/users",
+  "/en/admin/users?tab=access",
+  "/en/admin/activity",
 ];
 for (const width of [1280, 1536]) {
   test(`at ${width}px no page beside it overflows sideways or overlaps its controls`, async ({
@@ -421,6 +441,40 @@ for (const width of [1280, 1536]) {
       route.fulfill({
         contentType: "text/event-stream",
         body: "event: ready\ndata: {}\n\nevent: close\ndata: {}\n\n",
+      })
+    );
+    // Nor is a database host.
+    await page.route("**/api/backups/get-backup-list**", (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: [
+            {
+              name: "app_20261201_080000_before_migration_v42.sql.gz",
+              size: 498_765_432,
+              modifiedAt: "2026-12-01T08:00:00.000Z",
+              note: "before the V42 migration rollout",
+              createdBy: null,
+              recorded: false,
+              database: "app",
+            },
+          ],
+        },
+      })
+    );
+    await page.route("**/api/databases/get-database-list**", (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: ["app", "app_copy"].map((name) => ({
+            name,
+            isDefault: name === "app",
+            sizeBytes: 1024,
+            hasPreviousCopy: false,
+            hasUnrecordedPreviousCopy: false,
+          })),
+          orphanedCopies: [],
+        },
       })
     );
     await page.setViewportSize({ width, height: 743 });

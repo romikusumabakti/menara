@@ -481,7 +481,9 @@ describe("an explicit label", () => {
 
 describe("a label whose object is gone", () => {
   it("keeps the question, says so, and sends once the label is removed", async () => {
-    api.sendMessage.mockRejectedValueOnce(new ApiError(404, "Not found"));
+    api.sendMessage.mockRejectedValueOnce(
+      new ApiError(404, "Not found", "assistant.subject_gone")
+    );
     await send("Why is it open?");
     expect(side()?.querySelector('[role="alert"]')?.textContent).toBe(
       "Not sent: ACME-1 may have been deleted, or you can no longer see it. You can send the question without its label."
@@ -494,6 +496,18 @@ describe("a label whose object is gone", () => {
     expect(box().value).toBe("");
     // Into the chat the refused question had made.
     expect(api.createConversation).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("anything else that is gone", () => {
+  it("is not blamed on the label", async () => {
+    api.sendMessage.mockRejectedValueOnce(new ApiError(404, "Not Found"));
+    await send("Why is it open?");
+    expect(side()?.querySelector('[role="alert"]')?.textContent).toBe(
+      t.notFound
+    );
+    expect(box().value).toBe("Why is it open?");
+    expect(label()).toBe("ACME-1");
   });
 });
 
@@ -546,6 +560,49 @@ describe("Home and the full page", () => {
     });
     // A new tab has drafts of its own; this one stays where it is.
     expect(composerDrafts.get(NEW_CHAT).subject).toBeNull();
+  });
+
+  it("a carried label is not for the pages beside the assistant", async () => {
+    await act(async () => button(t.openFullPage)?.click());
+    await go("/assistant");
+    expect(labelIn(main())).toBe("ACME-1");
+    // Left without sending, for a page of Beta that shows no one object.
+    pages["/beta-list"] = { place: place("p2") };
+    await go("/beta-list");
+    expect(label()).toBeNull();
+    expect(chip()).toBe("Beta");
+    await send();
+    expect(sent()).not.toHaveProperty("subject");
+    expect(sent().context).toEqual(inProject("p2"));
+  });
+
+  it("a send beside a page leaves no carried label behind", async () => {
+    await act(async () => button(t.openFullPage)?.click());
+    await go("/list");
+    await send();
+    await act(async () => assistant.closePanel());
+    await go("/");
+    expect(labelIn(main())).toBeNull();
+    await go("/assistant");
+    expect(labelIn(main())).toBeNull();
+    // Nor in a chat that was already open.
+    await go("/a");
+    await act(async () => assistant.openPanel());
+    await act(async () => assistant.openConversation(C1));
+    await render();
+    await act(async () => button(t.openFullPage)?.click());
+    expect(composerDrafts.get(C1).subject).not.toBeNull();
+    await go("/list");
+    await send();
+    expect(composerDrafts.get(C1).subject).toBeNull();
+  });
+
+  it("nor does one carried on while its question is being sent", async () => {
+    const finish = await sendPending();
+    await act(async () => button(t.openFullPage)?.click());
+    await finish();
+    expect(composerDrafts.get(NEW_CHAT).subject).toBeNull();
+    expect(composerDrafts.get(C1).subject).toBeNull();
   });
 
   it("a carried label gives way to the page's", async () => {
@@ -653,12 +710,12 @@ describe("the project and environment chip", () => {
 });
 
 describe("a sent question's label", () => {
-  const show = async (subject: object | null) => {
+  const show = async (subject: object | null, over: object = {}) => {
     await act(async () =>
       root.render(
         <QueryClientProvider client={queryClient}>
           <IntlProvider locale="en" messages={messages}>
-            <MessageView message={question({ subject }) as never} />
+            <MessageView message={question({ subject, ...over }) as never} />
           </IntlProvider>
         </QueryClientProvider>
       )
@@ -685,6 +742,39 @@ describe("a sent question's label", () => {
       (shown?.compareDocumentPosition(bubble) ?? 0) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
+  });
+
+  it("shares one line with the project or environment, which comes first", async () => {
+    const context = {
+      kind: "environment",
+      label: "Dev",
+      deleted: true,
+      projectId: "p1",
+      environmentId: null,
+    };
+    const shown = await show(
+      { ...base, kind: "issue", label: "ACME-12", deleted: true },
+      { context, attachmentIds: ["ACME-12:1"] }
+    );
+    const line = shown?.parentElement as HTMLElement;
+    expect([...line.children].map((el) => el.textContent)).toEqual([
+      "Acme · Dev (deleted)",
+      "ACME-12 (deleted)",
+    ]);
+    const all = container.textContent ?? "";
+    const at = (text: string) => all.indexOf(text);
+    // Above the bubble; the count of attached files stays below it.
+    expect(at("Acme · Dev")).toBe(0);
+    expect(all).toMatch(/\(deleted\)Q1 /);
+    // On its own too, and an automatic question names only the object.
+    await show(null, { context });
+    expect(container.textContent).toBe("Acme · Dev (deleted)Q");
+    await show(
+      { ...base, kind: "issue", label: "ACME-12" },
+      { context: { ...context, kind: "auto", label: null } }
+    );
+    expect(container.querySelector("[data-question-context]")).toBeNull();
+    expect(container.textContent).toBe("ACME-12Q");
   });
 
   it("of a deleted object is marked, without a link", async () => {

@@ -55,7 +55,7 @@ const renderStepText = (text: string) => (
 );
 
 /**
- * What a question was asked about, under its bubble: the project, or the
+ * What a question was asked about, above its bubble: the project, or the
  * environment with its project's name (when the caller still sees that
  * project; else the name stored with the question), marked "(deleted)" once
  * that project or environment is gone. An automatic question (the default)
@@ -71,9 +71,9 @@ function QuestionContextLabel({ context }: { context: MessageContext }) {
     label = qualifiedEnvName(context.label, project.name);
   }
   return (
-    <span className="flex items-center gap-1">
-      <Icon className="size-3" aria-hidden />
-      <span data-question-context>
+    <span className="flex min-w-0 max-w-full items-center gap-1">
+      <Icon className="size-3 shrink-0" aria-hidden />
+      <span data-question-context className="truncate" title={label}>
         {context.deleted ? `${label} ${t("contextDeleted")}` : label}
       </span>
     </span>
@@ -184,8 +184,8 @@ export type ShownMessage = Omit<ConversationMessage, "parts"> & {
 };
 
 /**
- * One message of the thread: the user's question, with what was on screen,
- * what it asked about and its attachments, or the assistant's answer.
+ * One message of the thread: the user's question, with what it asked about,
+ * what was on screen and its attachments, or the assistant's answer.
  */
 export function MessageView({
   message,
@@ -235,13 +235,19 @@ export function MessageView({
 
   if (message.role === "user") {
     // Automatic is the default: only a project or environment is named.
-    const labeled = !!message.context && message.context.kind !== "auto";
+    const context =
+      message.context?.kind === "auto" ? null : (message.context ?? null);
     return (
       <div
         data-message-role="user"
         className="group/message flex flex-col items-end gap-1"
       >
-        {message.subject && <SubjectLabel subject={message.subject} />}
+        {(context || message.subject) && (
+          <div className="flex max-w-[85%] flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {context && <QuestionContextLabel context={context} />}
+            {message.subject && <SubjectLabel subject={message.subject} />}
+          </div>
+        )}
         {editing && onEdit ? (
           <QuestionEditor
             initial={message.content}
@@ -278,18 +284,11 @@ export function MessageView({
           </>
         )}
         <SentFiles files={message.files} />
-        {(labeled || message.attachmentIds.length > 0) && (
-          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {labeled && message.context && (
-              <QuestionContextLabel context={message.context} />
-            )}
-            {message.attachmentIds.length > 0 && (
-              <span className="flex items-center gap-1">
-                <Paperclip className="size-3" />
-                {t("attachedCount", { count: message.attachmentIds.length })}
-              </span>
-            )}
-          </div>
+        {message.attachmentIds.length > 0 && (
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Paperclip className="size-3" />
+            {t("attachedCount", { count: message.attachmentIds.length })}
+          </span>
         )}
       </div>
     );

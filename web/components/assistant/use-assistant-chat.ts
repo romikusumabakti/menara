@@ -235,10 +235,11 @@ export function useAssistantChat({
       d.context === null ? { ...d, context: seed } : d
     );
   }, [userId, draftKey, draft.context, seed]);
-  const subject = screen?.subject ?? draft.subject;
+  // Beside a page only what it shows, or what was asked about there, counts:
+  // a label the draft carries is for the full page and Home.
+  const subject = screen ? screen.subject : draft.subject;
   const removeSubject = () => {
-    screen?.removeSubject();
-    if (!draft.subject) return;
+    if (screen) return screen.removeSubject();
     composerDrafts.update(draftKey, (d) => ({ ...d, subject: null }));
   };
   // Beside a page the chip follows it: what a draft kept is only its seed,

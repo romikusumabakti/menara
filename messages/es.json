@@ -5084,6 +5084,7 @@
     "modelNoDrafts": "El modelo configurado no puede redactar borradores estructurados. Pide a un administrador que elija otro modelo.",
     "environmentGone": "Se eliminó el entorno al que se refería esta pregunta. Elige otra fuente (o las ramas del proyecto) y vuelve a preguntar.",
     "contextGone": "El proyecto al que se refería esta pregunta se eliminó o ya no lo puedes ver. Elige otro contexto y vuelve a preguntar.",
+    "subjectGone": "Puede que aquello a lo que se refiere esta pregunta se haya eliminado o que ya no puedas verlo. Puedes enviar la pregunta sin su etiqueta.",
     "nothingToDraft": "Todavía no hay ninguna respuesta en este chat para redactar un borrador. Pregunta primero al asistente.",
     "invalidDraft": "Este borrador está incompleto, es demasiado largo o el gestor rechazó uno de sus campos. Revisa los campos e inténtalo de nuevo.",
     "jiraPushDisabled": "La sincronización de incidencias con el gestor está desactivada en este proyecto. Pide a un administrador que la active.",

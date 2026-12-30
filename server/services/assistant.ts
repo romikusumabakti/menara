@@ -147,7 +147,7 @@ export type SendMessageInput = z.infer<typeof sendMessageInputSchema>;
  * clients; `params` (a Date sent as ISO) let the client word it itself.
  */
 export async function refusal(
-  status: 400 | 409 | 413 | 415 | 422 | 429 | 502 | 503,
+  status: 400 | 404 | 409 | 413 | 415 | 422 | 429 | 502 | 503,
   code: AssistantErrorCodeKey,
   params?: Record<string, string | number | Date>
 ): Promise<CodedHTTPException> {
@@ -374,12 +374,16 @@ export async function resolveQuestionContext(
   }
 }
 
-/** What the question names as on screen; 404 when the caller cannot open it. */
+/**
+ * What the question names as on screen. One the caller cannot open is a 404
+ * with its own code, whether it is missing or hidden from them: the client
+ * tells it from anything else a send may not find.
+ */
 async function requireSubject(
   input: QuestionSubjectInput
 ): Promise<StoredSubject> {
   const resolved = await resolveSubject(await accessScopeFromSession(), input);
-  if (!resolved) notFound();
+  if (!resolved) throw await refusal(404, "assistant.subject_gone");
   return resolved.stored;
 }
 

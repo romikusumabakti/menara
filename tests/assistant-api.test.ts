@@ -3,6 +3,7 @@ import type {
   QuestionSubjectInput,
   StoredSubject,
 } from "@/lib/assistant/subject";
+import enMessages from "../messages/en.json";
 
 // The assistant chat API end to end through the Hono app, over an in-memory
 // conversation store. Authorization is simulated per project membership; the
@@ -459,6 +460,7 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
             projectName: string;
           };
       subject: StoredSubject | null;
+      fileIds: string[];
       now: Date;
     }) => {
       const busy = store.messages.some(
@@ -474,6 +476,8 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
       ) {
         return "context_gone";
       }
+      // Files run against a real Postgres elsewhere: no upload exists here.
+      if (p.fileIds.length > 0) return "files_gone";
       const base = { conversationId: p.conversationId, errorCode: null };
       const ctx = p.context;
       const question: Message = {
@@ -1364,8 +1368,30 @@ describe("what is on screen", () => {
       subject: { kind: "issue", issueId: UNKNOWN_ID },
     });
     expect(res.status).toBe(404);
+    // Its own code, the same for a missing and a hidden one.
+    expect(await res.json()).toEqual({
+      error: enMessages.assistantErrors.subjectGone,
+      code: "assistant.subject_gone",
+    });
     expect(store.messages).toEqual([]);
     expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("anything else missing is a 404 without the subject's code", async () => {
+    const id = await newConversation();
+    const goneContext = await send(id, "Why?", {
+      subject: ISSUE,
+      context: { kind: "project", projectId: UNKNOWN_ID },
+    });
+    const goneChat = await send(UNKNOWN_ID, "Why?", { subject: ISSUE });
+    const goneUpload = await send(id, "Why?", {
+      subject: ISSUE,
+      fileIds: [UNKNOWN_ID],
+    });
+    for (const res of [goneContext, goneChat, goneUpload]) {
+      expect(res.status).toBe(404);
+      expect(await res.json()).not.toHaveProperty("code");
+    }
   });
 
   it("refuses a label or any other content from the client", async () => {

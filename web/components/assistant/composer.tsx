@@ -184,8 +184,9 @@ export function Composer({
     const key = draftKey;
     // The files this question carries; one added while it is sent stays.
     const sentFiles = new Set(uploads.files.map((f) => f.key));
-    // So does a label carried into the draft while it is sent.
-    const sentSubject = draft.subject;
+    // So does another label carried into the draft while it is sent.
+    const carried = draft.subject;
+    const sentSubject = JSON.stringify(subject?.subject);
     setSending(true);
     setRefused(null);
     try {
@@ -200,14 +201,18 @@ export function Composer({
         ...EMPTY_DRAFT,
         context: d.context,
         contextPicked: d.contextPicked,
-        subject: d.subject === sentSubject ? null : d.subject,
+        subject:
+          d.subject === carried ||
+          JSON.stringify(d.subject?.subject) === sentSubject
+            ? null
+            : d.subject,
         files: d.files.filter((f) => !sentFiles.has(f.key)),
       }));
       if (focusNearby(textareaRef.current)) textareaRef.current?.focus();
     } catch (e) {
-      // The API does not say what was not found: with a label, most likely
-      // its object. Without it the question can be sent.
-      const gone = subject && e instanceof ApiError && e.status === 404;
+      // The label's object: named, since the page may have dropped its label.
+      const gone =
+        subject && e instanceof ApiError && e.code === "assistant.subject_gone";
       setRefused({
         key,
         message: gone

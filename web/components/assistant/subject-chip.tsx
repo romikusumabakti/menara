@@ -86,7 +86,7 @@ export function SubjectLabel({ subject }: { subject: MessageSubject }) {
   return (
     <span
       data-question-subject
-      className="flex max-w-[85%] items-center gap-1 text-xs text-muted-foreground"
+      className="flex min-w-0 max-w-full items-center gap-1"
     >
       <Icon className="size-3 shrink-0" aria-hidden />
       {href ? (

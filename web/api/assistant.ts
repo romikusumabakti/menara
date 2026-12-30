@@ -13,6 +13,10 @@ import {
 // rejects with an ApiError (rule 2 of web/api/client.ts's error contract):
 // a refused send carries `code` (`assistant.busy`, …) and, for the daily cap,
 // `params` `{ resetsAt }`, worded with the `assistantErrors` messages.
+//
+// Asking (create, send, retry, edit, stop) is NO_REFETCH: it changes nothing
+// of the page beside the chat, whose slowest query it would else wait for. The
+// caller refreshes the chat's own reads (refreshChat).
 
 const routes = api.api.assistant;
 type Body<K extends keyof typeof routes> = PostJson<typeof routes, K>;
@@ -101,7 +105,9 @@ export const listIssueAttachmentsQuery = (
 export async function createConversation(
   input: Body<"create-conversation"> = {}
 ) {
-  return parseResponse(routes["create-conversation"].$post({ json: input }));
+  return parseResponse(
+    routes["create-conversation"].$post({ json: input }, NO_REFETCH)
+  );
 }
 
 /** Pins or unpins the caller's chat; a temporary one is refused. */
@@ -115,7 +121,9 @@ export async function pinConversation(input: Body<"pin-conversation">) {
  * runs.
  */
 export async function editLastQuestion(input: Body<"edit-last-question">) {
-  return parseResponse(routes["edit-last-question"].$post({ json: input }));
+  return parseResponse(
+    routes["edit-last-question"].$post({ json: input }, NO_REFETCH)
+  );
 }
 
 /** Renames the caller's chat (1..80 characters, one line). */
@@ -140,14 +148,14 @@ export async function deleteConversation(conversationId: string) {
 /** Stops the chat's running answer; `id` is null when none was pending. */
 export async function stopAnswer(conversationId: string) {
   return parseResponse(
-    routes["stop-answer"].$post({ json: { conversationId } })
+    routes["stop-answer"].$post({ json: { conversationId } }, NO_REFETCH)
   );
 }
 
 /** Replaces the last answer with a new one; `assistantMessageId` is it. */
 export async function retryAnswer(conversationId: string) {
   return parseResponse(
-    routes["retry-answer"].$post({ json: { conversationId } })
+    routes["retry-answer"].$post({ json: { conversationId } }, NO_REFETCH)
   );
 }
 
@@ -168,7 +176,9 @@ export async function rateAnswer(input: Body<"rate-answer">) {
  * (lib/assistant/subject.ts); one the caller cannot open is a 404.
  */
 export async function sendMessage(input: Body<"send-message">) {
-  return parseResponse(routes["send-message"].$post({ json: input }));
+  return parseResponse(
+    routes["send-message"].$post({ json: input }, NO_REFETCH)
+  );
 }
 
 export type UploadedFile = UploadSummary;

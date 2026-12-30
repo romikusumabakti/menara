@@ -49,6 +49,15 @@ export type ComposerDraft = {
    * kept here: Home shows New chat's draft too.
    */
   subject: PageSubject | null;
+  /**
+   * It is being sent. Here, not in a box: any box that shows the draft waits
+   * for it, also one opened after the box it was sent from is gone.
+   */
+  sending: boolean;
+  /** Why the last send was refused, until the next one. */
+  error: string | null;
+  /** New chat's: the chat made for a first question whose send then failed. */
+  created: { id: string; temporary: boolean } | null;
 };
 
 export const EMPTY_DRAFT: ComposerDraft = {
@@ -59,6 +68,9 @@ export const EMPTY_DRAFT: ComposerDraft = {
   context: null,
   contextPicked: false,
   subject: null,
+  sending: false,
+  error: null,
+  created: null,
 };
 
 /** The chip a draft asks for by itself: a pick, its label's place, its chip. */
@@ -85,6 +97,7 @@ type Listener = () => void;
 
 function createDrafts() {
   let userId: string | null = null;
+  let session = {};
   let drafts = new Map<DraftKey, ComposerDraft>();
   /** In-flight uploads: file key -> its controller. */
   const controllers = new Map<string, AbortController>();
@@ -162,17 +175,37 @@ function createDrafts() {
       });
   };
 
+  const startSession = () => {
+    for (const draft of drafts.values()) abortFiles(draft.files);
+    session = {};
+    drafts = new Map();
+    emit();
+  };
+
   return {
     /**
      * Drops every draft (aborting uploads) when another user signs in. Called
-     * from an effect (`useDraftOwner`), never during render.
+     * from an effect (`useDraftUser`), never during render.
      */
     forUser(id: string) {
       if (userId === id) return;
-      for (const draft of drafts.values()) abortFiles(draft.files);
       userId = id;
-      drafts = new Map();
-      emit();
+      startSession();
+    },
+    /** Drops every draft at sign-out, also if the same user signs in next. */
+    signedOut: startSession,
+    /**
+     * Changes when the drafts were dropped for a sign-out or another user:
+     * what a request sent before that brings is not for this store any more.
+     */
+    session(): object {
+      return session;
+    },
+    /** `id` is no longer the chat to send New chat's question into. */
+    forgetCreated(id: string) {
+      update(NEW_CHAT, (d) =>
+        d.created?.id === id ? { ...d, created: null } : d
+      );
     },
     /** The draft as `id` may see it: empty unless `id` is the store's user. */
     read(id: string, key: DraftKey): ComposerDraft {

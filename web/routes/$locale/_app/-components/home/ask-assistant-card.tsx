@@ -1,17 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import * as React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
 import { Card, CardContent } from "@/components/ui/card";
 import { Link, useRouter } from "@/i18n/navigation";
 import type { AttachmentRef } from "@/lib/assistant/attachment-refs";
 import type { QuestionContextInput } from "@/lib/assistant/context";
-import {
-  createConversation,
-  getAllowanceQuery,
-  listConversationsQuery,
-  sendMessage,
-} from "@/web/api/assistant";
+import { getAllowanceQuery, listConversationsQuery } from "@/web/api/assistant";
 import { listProjectsQuery } from "@/web/api/project-catalog";
 import { ASSISTANT_COMPOSER_ID } from "@/web/components/assistant/assistant-panel-provider";
 import { Composer } from "@/web/components/assistant/composer";
@@ -26,6 +20,7 @@ import {
   useContextOptions,
   visibleContext,
 } from "@/web/components/assistant/context-picker";
+import { sendQuestion } from "@/web/components/assistant/send-question";
 import { SuggestionChips } from "@/web/components/assistant/suggestion-chips";
 
 const AUTO: QuestionContextInput = { kind: "auto" };
@@ -44,6 +39,7 @@ export function AskAssistantCard() {
   const t = useTranslations("homePage");
   const tAssistant = useTranslations("assistant");
   const router = useRouter();
+  const queryClient = useQueryClient();
   const allowance = useQuery(getAllowanceQuery()).data;
   const projects = useQuery(listProjectsQuery()).data;
   const conversations = useQuery({
@@ -58,11 +54,6 @@ export function AskAssistantCard() {
   // New chat's chip, Automatic until picked (as on the Assistant page).
   const context = visibleContext(draftContext(draft) ?? AUTO, options);
 
-  // The chat made for a send that then failed: a retry reuses it instead of
-  // leaving another empty one behind. Chats are global, so a changed
-  // context does not matter.
-  const created = React.useRef<string | null>(null);
-
   if (!allowance?.enabled || !projects || projects.length === 0) return null;
 
   const capped = allowance.capReached;
@@ -72,17 +63,18 @@ export function AskAssistantCard() {
     attachments: AttachmentRef[],
     fileIds: string[]
   ) => {
-    const id = created.current ?? (await createConversation()).id;
-    created.current = id;
-    await sendMessage({
-      conversationId: id,
-      text,
-      context,
-      ...(subject ? { subject: subject.subject } : {}),
-      ...(attachments.length > 0 ? { attachments } : {}),
-      ...(fileIds.length > 0 ? { fileIds } : {}),
-    });
-    created.current = null;
+    const id = await sendQuestion(
+      queryClient,
+      { temporary: false },
+      {
+        text,
+        context,
+        ...(subject ? { subject: subject.subject } : {}),
+        ...(attachments.length > 0 ? { attachments } : {}),
+        ...(fileIds.length > 0 ? { fileIds } : {}),
+      }
+    );
+    if (id === null) return;
     // As after a first question on the Assistant page: New chat's chip
     // starts over (the composer empties what was sent), and the chat it
     // made keeps the context just sent.

@@ -2742,6 +2742,13 @@ describe("context picker", () => {
     role: "assistant",
     content: "Jawaban",
   };
+  /** What a send into the open chat reads again. */
+  const openChat = {
+    id: CONV_ID,
+    title: "Iuran",
+    drafts: [],
+    messages: [answer],
+  };
   const chip = () =>
     container.querySelector<HTMLElement>('[data-slot="combobox-trigger"]');
   const items = () =>
@@ -2912,6 +2919,42 @@ describe("context picker", () => {
     );
   });
 
+  it("a chat made for a failed temporary question is not used for a kept one", async () => {
+    api.createConversation.mockResolvedValue({ id: CONV_ID });
+    api.sendMessage.mockRejectedValueOnce(new Error("boom"));
+    api.sendMessage.mockResolvedValue({});
+    await renderWorkspace();
+    await act(async () => button(t.temporaryChat)?.click());
+    await typeAndSend("Di mana?");
+    await settle();
+    await act(async () => button(t.temporaryChat)?.click());
+    await act(async () => button(t.send)?.click());
+    await settle();
+    expect(api.createConversation.mock.calls).toEqual([
+      [{ temporary: true }],
+      [{ temporary: false }],
+    ]);
+  });
+
+  it("a question in an open chat reads that chat, the list and the allowance again", async () => {
+    const chat = {
+      id: CONV_ID,
+      title: "Iuran",
+      drafts: [],
+      messages: [userMessage("u1", null), answer],
+    };
+    conversationFetch.set(CONV_ID, async () => chat);
+    api.sendMessage.mockResolvedValue({});
+    await renderWorkspace({ conversationId: CONV_ID }, chat.messages);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await typeAndSend("Lagi?");
+    await settle();
+    const keys = invalidate.mock.calls.map((c) => c[0]?.queryKey);
+    expect(keys).toContainEqual(["assistant", "getConversation", [CONV_ID]]);
+    expect(keys).toContainEqual(["assistant", "listConversations"]);
+    expect(keys).toContainEqual(["assistant", "getAllowance"]);
+  });
+
   it("starts on the ?project project and the ?env environment", async () => {
     await renderWorkspace({
       initialContext: { kind: "project", projectId: "p1" },
@@ -3004,6 +3047,7 @@ describe("context picker", () => {
 
   it("sends the environment or project picked in the chip", async () => {
     api.sendMessage.mockResolvedValue({});
+    conversationFetch.set(CONV_ID, async () => openChat);
     await renderWorkspace({ conversationId: CONV_ID }, [answer]);
     await act(async () => chip()?.click());
     await settle();
@@ -4326,6 +4370,7 @@ describe("context picker", () => {
             finishSend = () => resolve({});
           })
       );
+      conversationFetch.set(CONV_ID, async () => openChat);
       await renderWorkspace({ conversationId: CONV_ID }, [answer]);
       await attach("sent.txt");
       await typeAndSend("Dengan file");

@@ -37,6 +37,10 @@ vi.mock("@/web/api/assistant", () => ({
     queryKey: ["assistant", "suggestions"],
     queryFn: () => new Promise(() => {}),
   }),
+  getConversationQuery: (id: string) => ({
+    queryKey: ["assistant", "getConversation", [id]],
+    queryFn: () => new Promise(() => {}),
+  }),
   listConversationsQuery: () => ({
     queryKey: ["assistant", "listConversations"],
     queryFn: api.listConversations,
@@ -68,6 +72,7 @@ vi.mock("@/i18n/navigation", () => ({
   ),
 }));
 
+import { ApiError } from "@/web/api/client";
 import { AskAssistantCard } from "@/web/routes/$locale/_app/-components/home/ask-assistant-card";
 
 const PROJECTS = [
@@ -380,7 +385,9 @@ describe("home ask-the-assistant card", () => {
     await renderCard({});
     await type("Where is login handled?");
     await pressEnter();
-    expect(api.createConversation).toHaveBeenCalledExactlyOnceWith();
+    expect(api.createConversation).toHaveBeenCalledExactlyOnceWith({
+      temporary: false,
+    });
     expect(api.sendMessage).toHaveBeenCalledWith({
       conversationId: "c1",
       text: "Where is login handled?",
@@ -489,6 +496,102 @@ describe("home ask-the-assistant card", () => {
     await pressEnter();
     expect(api.createConversation).toHaveBeenCalledTimes(1);
     expect(api.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  /** A first question on its way: its settling, from outside. */
+  async function sendPending() {
+    let resolve: () => void = () => {};
+    let reject: (error: Error) => void = () => {};
+    api.createConversation.mockResolvedValue({ id: "c1" });
+    api.sendMessage.mockReturnValueOnce(
+      new Promise<void>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      })
+    );
+    await renderCard({});
+    await type("Hello");
+    await pressEnter();
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    return {
+      resolve: () => act(async () => resolve()),
+      reject: () => act(async () => reject(new Error("boom"))),
+    };
+  }
+
+  it("stays disabled when left and come back to while the question is sent", async () => {
+    const sent = await sendPending();
+    await remount();
+    expect(box().value).toBe("Hello");
+    expect(sendButton()?.disabled).toBe(true);
+    await pressEnter();
+    await act(async () => sendButton()?.click());
+    await sent.resolve();
+    expect(box().value).toBe("");
+    expect(api.createConversation).toHaveBeenCalledTimes(1);
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("a send that fails after leaving gives the text back, and is retried into its chat", async () => {
+    const sent = await sendPending();
+    await remount();
+    await sent.reject();
+    expect(box().value).toBe("Hello");
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(sendButton()?.disabled).toBe(false);
+    // Still there for a box that comes after.
+    await remount();
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    api.sendMessage.mockResolvedValue({});
+    await pressEnter();
+    expect(api.createConversation).toHaveBeenCalledTimes(1);
+    expect(api.sendMessage).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(box().value).toBe("");
+  });
+
+  it("a send that settles after another user signed in touches nothing of theirs", async () => {
+    const sent = await sendPending();
+    await act(async () => {
+      queryClient.setQueryData(ME_QUERY_KEY, {
+        user: { id: "user-2" },
+        orgRole: "member",
+        timeZone: "UTC",
+      });
+    });
+    await remount();
+    expect(box().value).toBe("");
+    await type("Mine");
+    expect(sendButton()?.disabled).toBe(false);
+    await sent.resolve();
+    expect(box().value).toBe("Mine");
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it("a chat gone since a failed send is not tried again", async () => {
+    api.createConversation.mockResolvedValue({ id: "c1" });
+    api.sendMessage.mockRejectedValueOnce(new ApiError(404, "Not found"));
+    api.sendMessage.mockResolvedValue({});
+    await renderCard({});
+    await type("Hello");
+    await pressEnter();
+    api.createConversation.mockResolvedValue({ id: "c2" });
+    await pressEnter();
+    expect(api.sendMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ conversationId: "c2" })
+    );
+  });
+
+  it("reads the chats and the allowance again after a send", async () => {
+    api.createConversation.mockResolvedValue({ id: "c1" });
+    api.sendMessage.mockResolvedValue({});
+    await renderCard({});
+    await type("Hello");
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await pressEnter();
+    const keys = invalidate.mock.calls.map((c) => c[0]?.queryKey);
+    expect(keys).toContainEqual(["assistant", "listConversations"]);
+    expect(keys).toContainEqual(["assistant", "getAllowance"]);
   });
 
   it("@ mentions a project anywhere in the box and sets the chip", async () => {

@@ -638,6 +638,24 @@ describe("a send that settles late", () => {
     expect(document.activeElement?.id).toBe("field");
   });
 
+  it("keeps Send disabled in a box opened meanwhile, so it is asked once", async () => {
+    const finish = await sendPending();
+    await act(async () => panel.closePanel());
+    await act(async () => panel.openPanel());
+    await settle();
+    const again = box() as HTMLTextAreaElement;
+    expect(again.value).toBe("Why?");
+    const send = () => button(t.send) as HTMLButtonElement;
+    expect(send().disabled).toBe(true);
+    await press({ key: "Enter", ctrlKey: false }, again);
+    await act(async () => send().click());
+    await finish();
+    expect(api.createConversation).toHaveBeenCalledTimes(1);
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    expect(panel.conversationId).toBe(C1);
+    expect((box() as HTMLTextAreaElement).value).toBe("");
+  });
+
   it("does not replace a chat opened since", async () => {
     const finish = await sendPending();
     await act(async () => panel.closePanel());

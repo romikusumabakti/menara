@@ -62,7 +62,9 @@ function focusNearby(box: HTMLElement | null): boolean {
  * rounded container with the disclaimer under it. An `@` mention
  * anywhere in the text sets the chip too (see `useMentions`). A refused send
  * (daily cap, busy, not configured) is shown above the box, worded from its
- * code; the text and files are kept so it can be sent again. What the
+ * code; the text and files are kept so it can be sent again. That it is being
+ * sent, and the refusal, are part of the draft too: a box opened meanwhile
+ * shows the same and cannot send the question a second time. What the
  * question names as on screen (`subject`) is a removable label inside the box.
  *
  * What is typed, attached and picked is the draft of `draftKey` (the open
@@ -127,7 +129,7 @@ export function Composer({
   const { errorText } = useAssistantErrorText();
   const subjectName = useSubjectName();
   const [draft, updateDraft] = useComposerDraft(userId, draftKey);
-  const { text, attachments } = draft;
+  const { text, attachments, sending, error } = draft;
   const setText = (next: string) => updateDraft((d) => ({ ...d, text: next }));
   const setAttachments = (
     change: (prev: PickedAttachment[]) => PickedAttachment[]
@@ -135,13 +137,6 @@ export function Composer({
   const setContext = (next: QuestionContextInput) =>
     updateDraft((d) => ({ ...d, context: next, contextPicked: true }));
   const [pickerOpen, setPickerOpen] = React.useState(false);
-  const [sending, setSending] = React.useState(false);
-  // A refused send, shown only on the chat it was sent from.
-  const [refused, setRefused] = React.useState<{
-    key: DraftKey;
-    message: string;
-  } | null>(null);
-  const error = refused?.key === draftKey ? refused.message : null;
 
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   // An addon focuses its first `input` on a click, which here is the hidden
@@ -179,22 +174,24 @@ export function Composer({
     attachments.length > 0 || uploads.files.length > 0 || !!uploads.notice;
 
   const send = async () => {
-    if (!canSend || !userId) return;
     // The chat it is sent from: the user may open another before it resolves.
     const key = draftKey;
+    // Asked of the store: another box may have sent it since this one drew.
+    if (!canSend || !userId || composerDrafts.get(key).sending) return;
+    const session = composerDrafts.session();
     // The files this question carries; one added while it is sent stays.
     const sentFiles = new Set(uploads.files.map((f) => f.key));
     // So does another label carried into the draft while it is sent.
     const carried = draft.subject;
     const sentSubject = JSON.stringify(subject?.subject);
-    setSending(true);
-    setRefused(null);
+    composerDrafts.update(key, (d) => ({ ...d, sending: true, error: null }));
     try {
       await onSend(
         text.trim(),
         attachments.map((a) => ({ issueKey: a.issueKey, attachmentId: a.id })),
         uploads.fileIds
       );
+      if (composerDrafts.session() !== session) return;
       // Sent: the text, attachments and files belong to the question now;
       // the chip keeps the context just sent.
       composerDrafts.update(key, (d) => ({
@@ -210,19 +207,14 @@ export function Composer({
       }));
       if (focusNearby(textareaRef.current)) textareaRef.current?.focus();
     } catch (e) {
+      if (composerDrafts.session() !== session) return;
       // The label's object: named, since the page may have dropped its label.
       const gone =
         subject && e instanceof ApiError && e.code === "assistant.subject_gone";
-      setRefused({
-        key,
-        message: gone
-          ? tSubject("gone", {
-              name: subjectName(subject.subject.kind, subject),
-            })
-          : errorText(e),
-      });
-    } finally {
-      setSending(false);
+      const error = gone
+        ? tSubject("gone", { name: subjectName(subject.subject.kind, subject) })
+        : errorText(e);
+      composerDrafts.update(key, (d) => ({ ...d, sending: false, error }));
     }
   };
 

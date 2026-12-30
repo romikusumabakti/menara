@@ -27,6 +27,9 @@ vi.mock("@/lib/auth-client", () => ({
 
 const { signOut } = await import("@/web/sign-out");
 const { ME_QUERY_KEY, queryClient } = await import("@/web/query-client");
+const { composerDrafts, EMPTY_DRAFT } = await import(
+  "@/web/components/assistant/composer-drafts"
+);
 
 beforeEach(() => {
   order.steps = [];
@@ -60,6 +63,17 @@ describe("signOut", () => {
       ["menara:assistant-panel"],
       ["menara:assistant-panel"],
     ]);
+  });
+
+  it("forgets unsent questions and one still being sent", async () => {
+    composerDrafts.forUser("u1");
+    composerDrafts.update("new", (d) => ({
+      ...d,
+      text: "Why?",
+      sending: true,
+    }));
+    await signOut();
+    expect(composerDrafts.get("new")).toBe(EMPTY_DRAFT);
   });
 
   it("leaves this browser's push alone in an impersonation session", async () => {

@@ -128,4 +128,27 @@ describe("composerDrafts", () => {
     expect(composerDrafts.get("new").notice).toBeNull();
     expect(composerDrafts.get("new").files).toHaveLength(9);
   });
+
+  it("signing out drops every draft, a send in flight included", () => {
+    const session = composerDrafts.session();
+    composerDrafts.update("new", (d) => ({
+      ...d,
+      text: "Why?",
+      sending: true,
+    }));
+    composerDrafts.signedOut();
+    expect(composerDrafts.session()).not.toBe(session);
+    expect(composerDrafts.get("new")).toBe(EMPTY_DRAFT);
+    // The same user signs in again: a clean box, not one stuck on sending.
+    composerDrafts.forUser("u1");
+    expect(composerDrafts.read("u1", "new")).toBe(EMPTY_DRAFT);
+  });
+
+  it("another user starts a session of their own; the same one keeps theirs", () => {
+    const session = composerDrafts.session();
+    composerDrafts.forUser("u1");
+    expect(composerDrafts.session()).toBe(session);
+    composerDrafts.forUser("u2");
+    expect(composerDrafts.session()).not.toBe(session);
+  });
 });

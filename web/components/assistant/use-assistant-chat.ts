@@ -9,13 +9,11 @@ import type { AttachmentRef } from "@/lib/assistant/attachment-refs";
 import type { QuestionContextInput } from "@/lib/assistant/context";
 import {
   type Conversation,
-  createConversation,
   editLastQuestion,
   getAllowanceQuery,
   getConversationQuery,
   type MessageContext,
   retryAnswer,
-  sendMessage,
   stopAnswer,
 } from "@/web/api/assistant";
 import { ApiError } from "@/web/api/client";
@@ -36,6 +34,7 @@ import {
   type PagePlace,
   type PageSubject,
 } from "./page-subject";
+import { refreshChat, sendQuestion } from "./send-question";
 
 const AUTO: QuestionContextInput = { kind: "auto" };
 
@@ -282,9 +281,7 @@ export function useAssistantChat({
     setStopping(true);
     try {
       await stopAnswer(selectedId);
-      await queryClient.invalidateQueries({
-        queryKey: getConversationQuery(selectedId).queryKey,
-      });
+      await refreshChat(queryClient, selectedId);
     } catch (e) {
       toast.error(errorText(e));
     } finally {
@@ -300,14 +297,7 @@ export function useAssistantChat({
     setRetrying(true);
     try {
       await retryAnswer(selectedId);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: getConversationQuery(selectedId).queryKey,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: getAllowanceQuery().queryKey,
-        }),
-      ]);
+      await refreshChat(queryClient, selectedId);
     } catch (e) {
       toast.error(errorText(e));
     } finally {
@@ -328,17 +318,9 @@ export function useAssistantChat({
       throw e;
     }
     // Not waited for: the edit is stored, the thread follows the new answer.
-    void queryClient.invalidateQueries({
-      queryKey: getConversationQuery(selectedId).queryKey,
-    });
-    void queryClient.invalidateQueries({
-      queryKey: getAllowanceQuery().queryKey,
-    });
+    void refreshChat(queryClient, selectedId);
   };
 
-  // The conversation made for a first question whose send then failed: the
-  // retry sends into it rather than leaving another empty one behind.
-  const created = React.useRef<string | null>(null);
   // New chat's Temporary toggle: the next chat it creates is temporary
   // (never listed, searched or titled; deleted 24 h after its last
   // activity). It stays as set for further new chats, as in ChatGPT.
@@ -358,19 +340,14 @@ export function useAssistantChat({
   ) => {
     const choice = choices.current;
     const openCreated = selectedId === null ? watchCreated?.() : undefined;
-    let id = selectedId;
-    if (!id) {
-      id = created.current ?? (await createConversation({ temporary })).id;
-      created.current = id;
-    }
-    await sendMessage({
-      conversationId: id,
+    const id = await sendQuestion(queryClient, selectedId ?? { temporary }, {
       text,
       context,
       ...(subject ? { subject: subject.subject } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(fileIds.length > 0 ? { fileIds } : {}),
     });
+    if (id === null) return;
     screen?.subjectSent(subject);
     if (!selectedId && userId) {
       // A first question: New chat's chip starts over (the composer empties
@@ -393,36 +370,29 @@ export function useAssistantChat({
         d.contextPicked ? d : { ...d, context }
       );
     }
-    if (id !== selectedRef.current) {
-      created.current = null;
-      // Only if the user is still on the new-conversation view: one who
-      // opened another conversation, or New chat again, while the send ran
-      // stays there.
-      if (
-        selectedId === null &&
-        selectedRef.current === null &&
-        choices.current === choice
-      ) {
-        // Opened only once its first question is stored: a read racing the
-        // send could come back empty, and nothing would read it again.
-        if (!openCreated) change(id);
-        else if (openCreated(id)) setSelectedIdState(id);
-      }
+    // Only if the user is still on the new-conversation view: one who opened
+    // another conversation, or New chat again, while the send ran stays there.
+    if (
+      selectedId === null &&
+      selectedRef.current === null &&
+      choices.current === choice
+    ) {
+      // Opened only once its first question is stored: a read racing the
+      // send could come back empty, and nothing would read it again.
+      if (!openCreated) change(id);
+      else if (openCreated(id)) setSelectedIdState(id);
     }
   };
 
-  // New chat's toggle. A chat made for a failed send keeps its kind: start
-  // afresh.
-  const toggleTemporary = () => {
-    created.current = null;
-    setTemporary(!temporary);
-  };
+  const toggleTemporary = () => setTemporary(!temporary);
 
   // After a chat was deleted, before its cached read is dropped.
   const forget = (id: string) => {
-    if (created.current === id) created.current = null;
     // Its unsent text goes, and its unsent uploads are deleted.
-    if (userId) composerDrafts.drop(id);
+    if (userId) {
+      composerDrafts.forgetCreated(id);
+      composerDrafts.drop(id);
+    }
     // Deleting the open chat returns to a new one (and clears ?c=).
     if (id !== selectedRef.current) return;
     select(null);

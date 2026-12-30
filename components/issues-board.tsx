@@ -433,7 +433,14 @@ function IssueCardMenu({
   const t = useTranslations("issues");
   const moveTo = (
     <DropdownMenuSub>
-      <DropdownMenuSubTrigger>{t("board.moveTo")}</DropdownMenuSubTrigger>
+      <DropdownMenuSubTrigger>
+        {/* The status it has now; as wide as an icon. */}
+        <span
+          aria-hidden
+          className={cn("mx-1 size-2 rounded-full", STATUS_DOT[issue.status])}
+        />
+        {t("board.moveTo")}
+      </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         {moveTargets(issue.status).map((s) => (
           <DropdownMenuItem key={s} onClick={() => onMove(issue.id, s)}>

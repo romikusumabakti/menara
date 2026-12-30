@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IssueRowMenu } from "@/components/issue-row-menu";
-import { IssueBoard } from "@/components/issues-board";
+import { IssueBoard, STATUS_DOT } from "@/components/issues-board";
 import { DataTable } from "@/components/ui/data-table";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { RowActions } from "@/components/ui/row-actions";
@@ -348,6 +348,13 @@ describe("issue menus", () => {
     await choose(en.issues.status.resolved);
     expect(onStatusChange).toHaveBeenCalledWith("i1", "resolved");
     expect(items()).toEqual([]);
+  });
+
+  it("the Status item shows the status the row has now", async () => {
+    await render(table({ issue: { ...issue, status: "in_progress" } }));
+    await rightClick("#row");
+    const dot = item(en.issues.columnStatus)?.querySelector("span");
+    expect(dot?.className).toContain(STATUS_DOT.in_progress);
   });
 
   it("choosing the current status changes nothing", async () => {

@@ -38,6 +38,11 @@ export function IssueRowMenu({
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger disabled={mapped && !known}>
+        {/* The status it has now, as in its cell; as wide as an icon. */}
+        <span
+          aria-hidden
+          className={cn("mx-1 size-2 rounded-full", STATUS_DOT[issue.status])}
+        />
         {t("columnStatus")}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="max-h-72 overflow-y-auto">

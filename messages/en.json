@@ -4,6 +4,9 @@
     "runsInProgress": "Runs in progress"
   },
   "common": {
+    "openInNewTab": "Open in new tab",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied",
     "close": "Close",
     "loading": "Loading…",
     "cancel": "Cancel",

@@ -18,6 +18,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { DeployTargetState } from "@/web/api/deploys";
@@ -182,18 +183,22 @@ function TimelineRowItem({
     (row.tag === sha || row.tag.slice(tagPrefix.length) === sha);
 
   return (
-    <li
-      // biome-ignore lint/a11y/noRedundantRoles: list-none drops the list role in Safari.
-      role="listitem"
-      data-slot="timeline-row"
-      data-status={row.status}
-      // Not a tab stop: "Show more" moves focus here.
-      tabIndex={-1}
-      className={cn(
-        "flex flex-col gap-2 md:flex-row md:items-center md:gap-3",
-        "rounded-lg px-2 py-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-        row.status === "live" && "bg-success/5"
-      )}
+    <RowContextMenu
+      render={
+        <li
+          // biome-ignore lint/a11y/noRedundantRoles: list-none drops the list role in Safari.
+          role="listitem"
+          data-slot="timeline-row"
+          data-status={row.status}
+          // Not a tab stop: "Show more" moves focus here.
+          tabIndex={-1}
+          className={cn(
+            "flex flex-col gap-2 md:flex-row md:items-center md:gap-3",
+            "rounded-lg px-2 py-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+            row.status === "live" && "bg-success/5"
+          )}
+        />
+      }
     >
       {/* Below md the dot, main text and menu share line 1 and the rest
           wraps beneath; from md every child is a cell of the one row. */}
@@ -271,7 +276,7 @@ function TimelineRowItem({
           {row.shownAt && <RelativeTime date={row.shownAt} />}
         </span>
       </div>
-    </li>
+    </RowContextMenu>
   );
 }
 

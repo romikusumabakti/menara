@@ -20,6 +20,7 @@ import {
   type DataTableColumnDef,
   DataTableColumnHeader,
 } from "@/components/ui/data-table";
+import { ROW_LINK } from "@/components/ui/row-context-menu";
 import { Link } from "@/i18n/navigation";
 import type { JiraStatusMapEntry } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
@@ -209,6 +210,7 @@ export function issueTableColumns({
         <Link
           href={issueHref(row.original)}
           title={shownKey(row.original)}
+          {...ROW_LINK}
           className="font-mono text-sm text-muted-foreground hover:text-foreground hover:underline"
         >
           {shownKey(row.original)}

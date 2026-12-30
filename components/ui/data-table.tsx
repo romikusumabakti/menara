@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { FacetedFilter, type FacetOption } from "@/components/ui/faceted-filter";
+import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLoadMore } from "@/hooks/use-load-more";
 import { parseFacetParam, serializeFacetParam } from "@/lib/facet-filter";
@@ -108,7 +109,7 @@ export type DataTableColumn<TData extends RowData, TValue = unknown> = Column<
  * exactly. Keep the percentages in step with those row classes.
  */
 const PINNED_CELL_BASE =
-  "sticky z-1 bg-(--table-surface) transition-colors group-data-[state=selected]/row:bg-muted group-data-[active=true]/row:bg-[color-mix(in_srgb,var(--color-accent)_60%,var(--table-surface))]";
+  "sticky z-1 bg-(--table-surface) transition-colors group-data-[state=selected]/row:bg-muted group-data-[active=true]/row:bg-[color-mix(in_srgb,var(--color-accent)_60%,var(--table-surface))] group-data-popup-open/row:bg-muted";
 const PINNED_CELL = `${PINNED_CELL_BASE} group-hover/row:bg-[color-mix(in_srgb,var(--color-muted)_30%,var(--table-surface))]`;
 const PINNED_CLICKABLE_CELL = `${PINNED_CELL_BASE} group-hover/row:bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--table-surface))]`;
 /** A pinned header cell: the surface the other header cells show. */
@@ -247,6 +248,11 @@ type DataTableProps<TData extends RowData> = {
    */
   onRowClick?: (row: TData) => void;
   /**
+   * Menu items for a right-click on a row, for tables without a `RowActions`
+   * column (one of those already fills the row's context menu by itself).
+   */
+  rowMenu?: (row: TData) => React.ReactNode;
+  /**
    * Rich empty state (icon + message + optional action) shown when there are
    * no rows — including when a filter excludes everything. Falls back to the
    * plain `emptyMessage` text when not provided.
@@ -367,6 +373,7 @@ export function DataTable<TData extends RowData>({
   urlKey,
   renderCard,
   onRowClick,
+  rowMenu,
   emptyState,
   fillHeight,
   infinite,
@@ -930,24 +937,29 @@ export function DataTable<TData extends RowData>({
   const visibleColumnCount = table.getVisibleLeafColumns().length;
 
   const renderTableRow = (row: Row<DataTableFeatures, TData>, index: number) => (
-    <TableRow
+    <RowContextMenu
       key={row.id}
-      ref={virtualize ? rowVirtualizer.measureElement : undefined}
-      data-index={index}
-      aria-rowindex={headerGroups.length + index + 1}
-      data-state={row.getIsSelected() && "selected"}
-      data-active={index === shownActiveIndex || undefined}
-      onClick={onRowClick ? handleRowClick(row.original) : undefined}
-      onKeyDown={onRowClick ? handleRowKeyDown(row.original) : undefined}
-      // No role override here: a <tr> must stay a `row` for the
-      // table's semantics to survive. Focusability + Enter/Space is
-      // enough to make the shortcut reachable without a pointer.
-      tabIndex={onRowClick ? 0 : undefined}
-      className={cn(
-        "group/row data-[active=true]:bg-accent/60",
-        onRowClick &&
-          "cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      )}
+      menu={rowMenu?.(row.original)}
+      render={
+        <TableRow
+          ref={virtualize ? rowVirtualizer.measureElement : undefined}
+          data-index={index}
+          aria-rowindex={headerGroups.length + index + 1}
+          data-state={row.getIsSelected() && "selected"}
+          data-active={index === shownActiveIndex || undefined}
+          onClick={onRowClick ? handleRowClick(row.original) : undefined}
+          onKeyDown={onRowClick ? handleRowKeyDown(row.original) : undefined}
+          // No role override here: a <tr> must stay a `row` for the
+          // table's semantics to survive. Focusability + Enter/Space is
+          // enough to make the shortcut reachable without a pointer.
+          tabIndex={onRowClick ? 0 : undefined}
+          className={cn(
+            "group/row data-[active=true]:bg-accent/60 data-popup-open:bg-muted",
+            onRowClick &&
+              "cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          )}
+        />
+      }
     >
       {row.getVisibleCells().map((cell) => (
         <TableCell
@@ -962,21 +974,26 @@ export function DataTable<TData extends RowData>({
           {flexRender(cell.column.columnDef.cell, cell.getContext())}
         </TableCell>
       ))}
-    </TableRow>
+    </RowContextMenu>
   );
 
   const renderCardItem = (row: Row<DataTableFeatures, TData>) => (
-    <div
-      data-state={row.getIsSelected() ? "selected" : undefined}
-      onClick={onRowClick ? handleRowClick(row.original) : undefined}
-      onKeyDown={onRowClick ? handleRowKeyDown(row.original) : undefined}
-      role={onRowClick ? "link" : undefined}
-      tabIndex={onRowClick ? 0 : undefined}
-      className={cn(
-        "rounded-lg border bg-card p-4 data-[state=selected]:border-primary data-[state=selected]:ring-1 data-[state=selected]:ring-primary",
-        onRowClick &&
-          "cursor-pointer hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      )}
+    <RowContextMenu
+      menu={rowMenu?.(row.original)}
+      render={
+        <div
+          data-state={row.getIsSelected() ? "selected" : undefined}
+          onClick={onRowClick ? handleRowClick(row.original) : undefined}
+          onKeyDown={onRowClick ? handleRowKeyDown(row.original) : undefined}
+          role={onRowClick ? "link" : undefined}
+          tabIndex={onRowClick ? 0 : undefined}
+          className={cn(
+            "rounded-lg border bg-card p-4 data-[state=selected]:border-primary data-[state=selected]:ring-1 data-[state=selected]:ring-primary",
+            onRowClick &&
+              "cursor-pointer hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          )}
+        />
+      }
     >
       {bulkActions && row.getCanSelect() && (
         <div className="mb-3 flex items-center">
@@ -988,7 +1005,7 @@ export function DataTable<TData extends RowData>({
         </div>
       )}
       {renderCard?.(row.original)}
-    </div>
+    </RowContextMenu>
   );
 
   // Virtualised table rows sit between two spacer rows that stand in for the

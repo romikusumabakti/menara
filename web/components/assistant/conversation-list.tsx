@@ -40,6 +40,10 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import {
+  RowContextMenu,
+  RowContextMenuItems,
+} from "@/components/ui/row-context-menu";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
 import {
@@ -191,101 +195,113 @@ export function ConversationList({
     rename.mutate({ conversationId: conversation.id, title });
   };
 
-  const renderRow = (c: ConversationSummary, pinned: boolean) => (
-    <li key={c.id} className="group relative">
-      {editingId === c.id ? (
-        <div className="flex flex-col gap-1">
-          <Input
-            autoFocus
-            aria-label={t("chatTitle")}
-            aria-invalid={titleTooLong || undefined}
-            aria-describedby={
-              titleTooLong ? `chat-title-error-${c.id}` : undefined
-            }
-            defaultValue={c.title}
-            onFocus={(event) => event.currentTarget.select()}
-            onChange={() => setTitleTooLong(false)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                saveTitle(c, event.currentTarget.value);
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                stopEditing();
-              }
-            }}
-            onBlur={(event) => saveTitle(c, event.currentTarget.value)}
-          />
-          {titleTooLong && (
-            <p
-              id={`chat-title-error-${c.id}`}
-              className="px-1 text-xs text-destructive"
-            >
-              {t("chatTitleTooLong", { max: TITLE_MAX_CHARS })}
-            </p>
-          )}
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => onSelect(c.id)}
-          aria-current={c.id === selectedId ? "true" : undefined}
-          title={c.title || t("untitled")}
-          className={cn(
-            "flex h-8 w-full items-center rounded-lg px-2 group-hover:pe-9 group-focus-within:pe-9 group-has-data-popup-open:pe-9 pointer-coarse:pe-9 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
-            c.id === selectedId && "bg-muted font-medium"
-          )}
+  const renderRow = (c: ConversationSummary, pinned: boolean) => {
+    const onMenuClosed = (open: boolean) => {
+      if (open || renameAfterClose !== c.id) return;
+      setRenameAfterClose(null);
+      startEditing(c.id);
+    };
+    // The ⋯ menu and the row's right-click menu.
+    const items = (
+      <>
+        <DropdownMenuItem
+          onClick={() => pin.mutate({ conversationId: c.id, pinned: !pinned })}
         >
-          <span className="min-w-0 truncate">{c.title || t("untitled")}</span>
-        </button>
-      )}
-      <DropdownMenu
-        onOpenChangeComplete={(open) => {
-          if (open || renameAfterClose !== c.id) return;
-          setRenameAfterClose(null);
-          startEditing(c.id);
-        }}
+          {pinned ? <PinOff /> : <Pin />}
+          {pinned ? t("unpinChat") : t("pinChat")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setRenameAfterClose(c.id)}>
+          <Pencil />
+          {t("renameChat")}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={() => setDeleting(c)}>
+          <Trash />
+          {t("deleteChat")}
+        </DropdownMenuItem>
+      </>
+    );
+    return (
+      <RowContextMenu
+        key={c.id}
+        onOpenChangeComplete={onMenuClosed}
+        render={<li className="group relative" />}
       >
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("chatActions")}
-              className={cn(
-                "absolute end-1 top-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100",
-                editingId === c.id && "hidden"
-              )}
+        {editingId === c.id ? (
+          <div className="flex flex-col gap-1">
+            <Input
+              autoFocus
+              aria-label={t("chatTitle")}
+              aria-invalid={titleTooLong || undefined}
+              aria-describedby={
+                titleTooLong ? `chat-title-error-${c.id}` : undefined
+              }
+              defaultValue={c.title}
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={() => setTitleTooLong(false)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  saveTitle(c, event.currentTarget.value);
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  stopEditing();
+                }
+              }}
+              onBlur={(event) => saveTitle(c, event.currentTarget.value)}
             />
-          }
-        >
-          <Ellipsis />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" finalFocus={renameAfterClose !== c.id}>
-          <DropdownMenuItem
-            onClick={() =>
-              pin.mutate({ conversationId: c.id, pinned: !pinned })
+            {titleTooLong && (
+              <p
+                id={`chat-title-error-${c.id}`}
+                className="px-1 text-xs text-destructive"
+              >
+                {t("chatTitleTooLong", { max: TITLE_MAX_CHARS })}
+              </p>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onSelect(c.id)}
+            aria-current={c.id === selectedId ? "true" : undefined}
+            title={c.title || t("untitled")}
+            className={cn(
+              "flex h-8 w-full items-center rounded-lg px-2 group-hover:pe-9 group-focus-within:pe-9 group-has-data-popup-open:pe-9 pointer-coarse:pe-9 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+              c.id === selectedId && "bg-muted font-medium"
+            )}
+          >
+            <span className="min-w-0 truncate">{c.title || t("untitled")}</span>
+          </button>
+        )}
+        <DropdownMenu onOpenChangeComplete={onMenuClosed}>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t("chatActions")}
+                className={cn(
+                  "absolute end-1 top-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100",
+                  editingId === c.id && "hidden"
+                )}
+              />
             }
           >
-            {pinned ? <PinOff /> : <Pin />}
-            {pinned ? t("unpinChat") : t("pinChat")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setRenameAfterClose(c.id)}>
-            <Pencil />
-            {t("renameChat")}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            variant="destructive"
-            onClick={() => setDeleting(c)}
+            <Ellipsis />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            finalFocus={renameAfterClose !== c.id}
           >
-            <Trash />
-            {t("deleteChat")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </li>
-  );
+            {items}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <RowContextMenuItems finalFocus={renameAfterClose !== c.id}>
+          {items}
+        </RowContextMenuItems>
+      </RowContextMenu>
+    );
+  };
 
   return (
     <nav aria-label={t("chats")} className="flex min-h-0 flex-col gap-3">

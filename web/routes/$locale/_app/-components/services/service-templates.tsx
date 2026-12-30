@@ -14,6 +14,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
+import { RowContextMenu } from "@/components/ui/row-context-menu";
 import {
   Table,
   TableBody,
@@ -111,7 +112,7 @@ export function ServiceTemplates({ componentKey }: { componentKey: string }) {
             </TableHeader>
             <TableBody>
               {templates.map((template) => (
-                <TableRow key={template.id}>
+                <RowContextMenu key={template.id} render={<TableRow />}>
                   <TableCell>
                     <div className="flex flex-wrap items-center gap-2">
                       <code className="font-mono text-sm">{template.name}</code>
@@ -166,7 +167,7 @@ export function ServiceTemplates({ componentKey }: { componentKey: string }) {
                       ]}
                     />
                   </TableCell>
-                </TableRow>
+                </RowContextMenu>
               ))}
             </TableBody>
           </Table>

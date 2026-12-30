@@ -24,6 +24,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { type RowAction, RowActions } from "@/components/ui/row-actions";
+import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { UserName } from "@/components/user/user-name";
 import { canOrg } from "@/lib/permissions";
@@ -239,7 +240,14 @@ function ReleaseRow({
   ];
 
   return (
-    <li data-slot="release-row" className="flex items-center gap-3 px-6 py-3">
+    <RowContextMenu
+      render={
+        <li
+          data-slot="release-row"
+          className="flex items-center gap-3 px-6 py-3"
+        />
+      }
+    >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -299,7 +307,7 @@ function ReleaseRow({
         })}
         items={items}
       />
-    </li>
+    </RowContextMenu>
   );
 }
 

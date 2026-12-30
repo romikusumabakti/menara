@@ -127,6 +127,41 @@ afterEach(async () => {
 });
 
 describe("collection header actions", () => {
+  it.each([
+    [true, ["Edit collection", "Delete collection"]],
+    [false, []],
+  ])(
+    "a right-click on the header offers the menu's items (manager: %s)",
+    async (canManage, labels) => {
+      await render(
+        <KnowledgeTree
+          collections={collections}
+          nodes={nodes}
+          canManage={canManage}
+          canWrite
+        />
+      );
+      const header = [...container.querySelectorAll("*")].find(
+        (el) => el.childElementCount === 0 && el.textContent === "Handbook"
+      );
+      const event = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      });
+      await act(async () => {
+        header?.dispatchEvent(event);
+      });
+      await settle();
+      expect(
+        [...document.querySelectorAll('[role="menuitem"]')].map((el) =>
+          el.textContent?.trim()
+        )
+      ).toEqual(labels);
+      expect(event.defaultPrevented).toBe(canManage);
+    }
+  );
+
   it("shows + and the actions menu to a manager", async () => {
     await render(
       <KnowledgeTree

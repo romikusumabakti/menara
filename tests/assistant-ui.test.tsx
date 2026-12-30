@@ -4650,6 +4650,32 @@ describe("context picker", () => {
       });
     });
 
+    it("a right-click on a row offers the ⋯ menu's items, and Rename keeps the title field", async () => {
+      await renderList();
+      const row = [...(nav()?.querySelectorAll("li") ?? [])].find((li) =>
+        li.textContent?.includes("Tagihan")
+      );
+      await act(async () => {
+        row?.querySelector("button")?.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+          })
+        );
+      });
+      await settle();
+      expect(menuItem(t.pinChat)).toBeDefined();
+      expect(menuItem(t.deleteChat)).toBeDefined();
+      await act(async () => menuItem(t.renameChat)?.click());
+      await settle();
+      const field = nav()?.querySelector<HTMLInputElement>(
+        `input[aria-label="${t.chatTitle}"]`
+      );
+      expect(field?.value).toBe("Tagihan");
+      expect(document.activeElement).toBe(field);
+    });
+
     it("a search replaces the list with one flat result list, newest first", async () => {
       await renderList();
       queryClient.setQueryData(

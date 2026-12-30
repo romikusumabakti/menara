@@ -39,6 +39,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  ROW_LINK,
+  RowContextMenu,
+  RowContextMenuItems,
+} from "@/components/ui/row-context-menu";
+import {
   Select,
   SelectContent,
   SelectGroup,
@@ -426,34 +431,38 @@ function IssueCardMenu({
   onMove: (id: string, status: Status) => void;
 }) {
   const t = useTranslations("issues");
+  const moveTo = (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>{t("board.moveTo")}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        {moveTargets(issue.status).map((s) => (
+          <DropdownMenuItem key={s} onClick={() => onMove(issue.id, s)}>
+            <span className={cn("size-2 rounded-full", STATUS_DOT[s])} />
+            {t(`status.${s}`)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="ml-auto shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
-            aria-label={t("board.cardMenu", { key: label })}
-          />
-        }
-      >
-        <Ellipsis />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>{t("board.moveTo")}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            {moveTargets(issue.status).map((s) => (
-              <DropdownMenuItem key={s} onClick={() => onMove(issue.id, s)}>
-                <span className={cn("size-2 rounded-full", STATUS_DOT[s])} />
-                {t(`status.${s}`)}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="ml-auto shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
+              aria-label={t("board.cardMenu", { key: label })}
+            />
+          }
+        >
+          <Ellipsis />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">{moveTo}</DropdownMenuContent>
+      </DropdownMenu>
+      <RowContextMenuItems>{moveTo}</RowContextMenuItems>
+    </>
   );
 }
 
@@ -495,13 +504,17 @@ function IssueCard({
   }, [issue.id, issue.status, lane]);
 
   return (
-    <div
-      ref={ref}
-      data-board-card=""
-      className={cn(
-        "group flex shrink-0 cursor-grab flex-col gap-2 rounded-md border bg-card p-2.5 active:cursor-grabbing",
-        dragging && "opacity-50"
-      )}
+    <RowContextMenu
+      render={
+        <div
+          ref={ref}
+          data-board-card=""
+          className={cn(
+            "group flex shrink-0 cursor-grab flex-col gap-2 rounded-md border bg-card p-2.5 active:cursor-grabbing",
+            dragging && "opacity-50"
+          )}
+        />
+      }
     >
       <div className="flex items-center gap-2">
         {issue.type ? <TypeIcon type={issue.type} /> : null}
@@ -509,6 +522,7 @@ function IssueCard({
         {/* Links are draggable by default; off, a drag that starts on them
             moves the card instead of dragging the URL. */}
         <Link
+          {...ROW_LINK}
           href={`/${issue.keyPrefix}/issues/${issue.number}`}
           draggable={false}
           className="font-mono text-sm text-muted-foreground hover:text-foreground hover:underline"
@@ -550,7 +564,7 @@ function IssueCard({
           {issue.assignee ? <UserName user={issue.assignee} avatar /> : null}
         </div>
       ) : null}
-    </div>
+    </RowContextMenu>
   );
 }
 

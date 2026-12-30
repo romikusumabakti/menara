@@ -10,6 +10,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { RowContextMenuItems } from "@/components/ui/row-context-menu";
 import {
   Tooltip,
   TooltipContent,
@@ -95,9 +96,30 @@ function MenuEntry({ action }: { action: RowAction }) {
   );
 }
 
+/** The actions as menu items, the destructive ones last after a separator. */
+function MenuEntries({ items }: { items: RowAction[] }) {
+  const regular = items.filter((i) => !i.destructive);
+  const destructive = items.filter((i) => i.destructive);
+  return (
+    <>
+      {regular.map((a) => (
+        <MenuEntry key={a.label} action={a} />
+      ))}
+      {regular.length > 0 && destructive.length > 0 ? (
+        <DropdownMenuSeparator />
+      ) : null}
+      {destructive.map((a) => (
+        <MenuEntry key={a.label} action={a} />
+      ))}
+    </>
+  );
+}
+
 // One primary action as a ghost icon button, everything else behind a ⋯ menu,
 // destructive items last after a separator. Rows are not clickable; navigation
-// happens only through these controls.
+// happens only through these controls. Inside a `RowContextMenu` (every
+// DataTable row is one) a right-click on the row offers the same actions, the
+// primary one first.
 export function RowActions({
   primary,
   items,
@@ -111,8 +133,7 @@ export function RowActions({
   /** Disables both controls, e.g. while a mutation is pending. */
   disabled?: boolean;
 }) {
-  const regular = items.filter((i) => !i.destructive);
-  const destructive = items.filter((i) => i.destructive);
+  const all = primary ? [primary, ...items] : items;
   const PrimaryIcon = primary?.icon;
 
   return (
@@ -152,17 +173,14 @@ export function RowActions({
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {regular.map((a) => (
-              <MenuEntry key={a.label} action={a} />
-            ))}
-            {regular.length > 0 && destructive.length > 0 ? (
-              <DropdownMenuSeparator />
-            ) : null}
-            {destructive.map((a) => (
-              <MenuEntry key={a.label} action={a} />
-            ))}
+            <MenuEntries items={items} />
           </DropdownMenuContent>
         </DropdownMenu>
+      ) : null}
+      {all.length > 0 && !disabled ? (
+        <RowContextMenuItems>
+          <MenuEntries items={all} />
+        </RowContextMenuItems>
       ) : null}
     </div>
   );

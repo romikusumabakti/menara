@@ -16,6 +16,7 @@ import { useNow, useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { type RowAction, RowActions } from "@/components/ui/row-actions";
+import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/web/api/client";
@@ -189,13 +190,17 @@ function PipelineRow({
   const sha = shortSha(pipeline.commitSha);
 
   return (
-    <li
-      // biome-ignore lint/a11y/noRedundantRoles: list-none drops the list role in Safari.
-      role="listitem"
-      data-slot="ci-pipeline-row"
-      data-number={pipeline.number}
-      data-state={pipeline.state}
-      className="relative flex flex-col gap-2 rounded-lg px-2 py-2 hover:bg-muted/50 md:flex-row md:items-center md:gap-3"
+    <RowContextMenu
+      render={
+        <li
+          // biome-ignore lint/a11y/noRedundantRoles: list-none drops the list role in Safari.
+          role="listitem"
+          data-slot="ci-pipeline-row"
+          data-number={pipeline.number}
+          data-state={pipeline.state}
+          className="relative flex flex-col gap-2 rounded-lg px-2 py-2 hover:bg-muted/50 md:flex-row md:items-center md:gap-3"
+        />
+      }
     >
       {/* The whole row opens the pipeline; the menu sits above this layer. */}
       {onOpen && (
@@ -266,7 +271,7 @@ function PipelineRow({
           />
         </span>
       </div>
-    </li>
+    </RowContextMenu>
   );
 }
 

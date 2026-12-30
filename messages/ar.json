@@ -4,6 +4,9 @@
     "runsInProgress": "عمليات تشغيل جارية"
   },
   "common": {
+    "openInNewTab": "فتح في علامة تبويب جديدة",
+    "copyLink": "نسخ الرابط",
+    "linkCopied": "تم نسخ الرابط",
     "close": "إغلاق",
     "loading": "جارٍ التحميل…",
     "cancel": "إلغاء",

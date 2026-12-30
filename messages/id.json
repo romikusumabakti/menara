@@ -4,6 +4,9 @@
     "runsInProgress": "Run sedang berjalan"
   },
   "common": {
+    "openInNewTab": "Buka di tab baru",
+    "copyLink": "Salin tautan",
+    "linkCopied": "Tautan disalin",
     "close": "Tutup",
     "loading": "Memproses…",
     "cancel": "Batal",

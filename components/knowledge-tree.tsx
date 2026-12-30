@@ -30,6 +30,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  RowContextMenu,
+  RowContextMenuItems,
+} from "@/components/ui/row-context-menu";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import type {
   KnowledgeCollectionView,
@@ -489,45 +493,83 @@ export function KnowledgeTree({
             ? dropCollectionAt.zone
             : null;
         const isOpen = !collapsed.has(collection.id);
+        // The ⋯ menu and the header's right-click menu.
+        const menuItems = (
+          <>
+            <DropdownMenuItem
+              className="normal-case tracking-normal"
+              onClick={() =>
+                setRenaming({
+                  id: collection.id,
+                  name: collection.name,
+                  visibleToRoles: collection.visibleToRoles ?? [],
+                })
+              }
+            >
+              <Pencil />
+              {t("editCollection")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              className="normal-case tracking-normal"
+              onClick={() =>
+                setDeleting({
+                  id: collection.id,
+                  name: collection.name,
+                  docCount: nodes.filter(
+                    (n) => n.collectionId === collection.id
+                  ).length,
+                })
+              }
+            >
+              <Trash />
+              {t("deleteCollection")}
+            </DropdownMenuItem>
+          </>
+        );
         return (
           <div key={collection.id}>
-            {/* biome-ignore lint/a11y/noStaticElementInteractions: collection header is a drag handle (reorder, canManage) and a drop target (doc → collection root) */}
-            <div
-              draggable={canManage}
-              onDragStart={(e) => {
-                e.dataTransfer.effectAllowed = "move";
-                ctx.onDragStart(collection.id, "collection");
-              }}
-              onDragEnd={ctx.onDragEnd}
-              onDragOver={(e) => {
-                if (draggingKind === "doc") {
-                  e.preventDefault();
-                  setDropCollectionId(collection.id);
-                  setDropTarget(null);
-                } else if (
-                  draggingKind === "collection" &&
-                  draggingId !== collection.id
-                ) {
-                  e.preventDefault();
-                  setDropCollectionAt({
-                    id: collection.id,
-                    zone: edgeFromEvent(e),
-                  });
-                }
-              }}
-              onDrop={(e) => {
-                if (draggingKind === "doc") {
-                  e.preventDefault();
-                  dropOnCollection(collection.id);
-                } else if (draggingKind === "collection") {
-                  e.preventDefault();
-                  reorderCollection(collection.id, edgeFromEvent(e));
-                }
-              }}
-              className={cn(
-                "group/col relative mb-1 flex items-center gap-1 rounded-md pr-2 text-xs font-medium uppercase tracking-wide text-muted-foreground hover:bg-accent/60",
-                isCollectionDropTarget && "ring-2 ring-primary ring-inset"
-              )}
+            <RowContextMenu
+              render={
+                // biome-ignore lint/a11y/noStaticElementInteractions: collection header is a drag handle (reorder, canManage) and a drop target (doc → collection root)
+                <div
+                  draggable={canManage}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = "move";
+                    ctx.onDragStart(collection.id, "collection");
+                  }}
+                  onDragEnd={ctx.onDragEnd}
+                  onDragOver={(e) => {
+                    if (draggingKind === "doc") {
+                      e.preventDefault();
+                      setDropCollectionId(collection.id);
+                      setDropTarget(null);
+                    } else if (
+                      draggingKind === "collection" &&
+                      draggingId !== collection.id
+                    ) {
+                      e.preventDefault();
+                      setDropCollectionAt({
+                        id: collection.id,
+                        zone: edgeFromEvent(e),
+                      });
+                    }
+                  }}
+                  onDrop={(e) => {
+                    if (draggingKind === "doc") {
+                      e.preventDefault();
+                      dropOnCollection(collection.id);
+                    } else if (draggingKind === "collection") {
+                      e.preventDefault();
+                      reorderCollection(collection.id, edgeFromEvent(e));
+                    }
+                  }}
+                  className={cn(
+                    "group/col relative mb-1 flex items-center gap-1 rounded-md pr-2 text-xs font-medium uppercase tracking-wide text-muted-foreground hover:bg-accent/60",
+                    isCollectionDropTarget && "ring-2 ring-primary ring-inset"
+                  )}
+                />
+              }
             >
               {collectionDropEdge === "before" && (
                 <span className="pointer-events-none absolute inset-x-1 -top-px h-0.5 rounded-full bg-primary" />
@@ -597,41 +639,16 @@ export function KnowledgeTree({
                         <Ellipsis />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          className="normal-case tracking-normal"
-                          onClick={() =>
-                            setRenaming({
-                              id: collection.id,
-                              name: collection.name,
-                              visibleToRoles: collection.visibleToRoles ?? [],
-                            })
-                          }
-                        >
-                          <Pencil />
-                          {t("editCollection")}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          variant="destructive"
-                          className="normal-case tracking-normal"
-                          onClick={() =>
-                            setDeleting({
-                              id: collection.id,
-                              name: collection.name,
-                              docCount: nodes.filter(
-                                (n) => n.collectionId === collection.id
-                              ).length,
-                            })
-                          }
-                        >
-                          <Trash />
-                          {t("deleteCollection")}
-                        </DropdownMenuItem>
+                        {menuItems}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   )}
+                  {canManage && (
+                    <RowContextMenuItems>{menuItems}</RowContextMenuItems>
+                  )}
                 </div>
               )}
-            </div>
+            </RowContextMenu>
             {isOpen &&
               (items.length > 0 ? (
                 <ul>

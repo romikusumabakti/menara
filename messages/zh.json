@@ -4,6 +4,9 @@
     "runsInProgress": "运行进行中"
   },
   "common": {
+    "openInNewTab": "在新标签页中打开",
+    "copyLink": "复制链接",
+    "linkCopied": "链接已复制",
     "close": "关闭",
     "loading": "加载中…",
     "cancel": "取消",

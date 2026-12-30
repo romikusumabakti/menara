@@ -9,6 +9,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
+import { IssueRowMenu } from "@/components/issue-row-menu";
 import {
   issueHref,
   issueTableColumns,
@@ -492,6 +493,14 @@ function GlobalIssuesClient({
         countLabel={(count) => t("count", { count })}
         isPending={isPending}
         emptyState={<IssuesEmpty />}
+        rowMenu={(issue) => (
+          <IssueRowMenu
+            issue={issue}
+            statusMap={jiraStatusMaps?.[issue.projectId]}
+            onStatusChange={onStatusChange}
+            onJiraStatusChange={onJiraStatusChange}
+          />
+        )}
         renderCard={(issue) => (
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">

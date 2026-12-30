@@ -24,6 +24,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
+import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
@@ -183,7 +184,7 @@ export function RoutesClient({
             </TableHeader>
             <TableBody>
               {view.routes.map((route) => (
-                <TableRow key={route.hostname}>
+                <RowContextMenu key={route.hostname} render={<TableRow />}>
                   <TableCell>
                     <a
                       href={`https://${route.hostname}/`}
@@ -259,7 +260,7 @@ export function RoutesClient({
                       />
                     </TableCell>
                   ) : null}
-                </TableRow>
+                </RowContextMenu>
               ))}
             </TableBody>
           </Table>

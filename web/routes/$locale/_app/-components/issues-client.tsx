@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
 import { IssueCreateDialog } from "@/components/issue-create-dialog";
+import { IssueRowMenu } from "@/components/issue-row-menu";
 import { issueTableColumns } from "@/components/issue-table-columns";
 import {
   type IssueView,
@@ -18,6 +19,7 @@ import {
   type AssignableUser,
   type Priority,
   STATUSES,
+  type Status,
   type Swimlane,
 } from "@/components/issues-board";
 import { PageHeader } from "@/components/page-header";
@@ -405,6 +407,29 @@ function ProjectIssuesTable({
   // issue page.
   const jiraStatusMaps = useQuery(getJiraStatusMapsQuery()).data;
 
+  const onStatusChange = React.useCallback(
+    (id: string, status: Status) =>
+      edit(
+        { type: "patch", ids: [id], changes: { status } },
+        (o) => setIssueStatus(id, status, o),
+        t("statusUpdated")
+      ),
+    [edit, t]
+  );
+  const onJiraStatusChange = React.useCallback(
+    (id: string, jiraStatusId: string) =>
+      edit(
+        {
+          type: "patch",
+          ids: [id],
+          changes: jiraStatusChanges(jiraStatusMaps?.[projectId], jiraStatusId),
+        },
+        (o) => updateIssue(id, { jiraStatusId }, o),
+        t("statusUpdated")
+      ),
+    [edit, jiraStatusMaps, projectId, t]
+  );
+
   const columns = React.useMemo(
     () =>
       issueTableColumns({
@@ -414,12 +439,7 @@ function ProjectIssuesTable({
         showEnvironment: true,
         secondaryFrom: "xl",
         usersFor: () => users,
-        onStatusChange: (id, status) =>
-          edit(
-            { type: "patch", ids: [id], changes: { status } },
-            (o) => setIssueStatus(id, status, o),
-            t("statusUpdated")
-          ),
+        onStatusChange,
         onPriorityChange: (id, priority: Priority) =>
           edit({ type: "patch", ids: [id], changes: { priority } }, (o) =>
             updateIssue(id, { priority }, o)
@@ -430,21 +450,17 @@ function ProjectIssuesTable({
             (o) => updateIssue(id, { assigneeId }, o)
           ),
         jiraStatusMaps,
-        onJiraStatusChange: (id, jiraStatusId) =>
-          edit(
-            {
-              type: "patch",
-              ids: [id],
-              changes: jiraStatusChanges(
-                jiraStatusMaps?.[projectId],
-                jiraStatusId
-              ),
-            },
-            (o) => updateIssue(id, { jiraStatusId }, o),
-            t("statusUpdated")
-          ),
+        onJiraStatusChange,
       }),
-    [assigneeChanges, edit, jiraStatusMaps, projectId, t, users]
+    [
+      assigneeChanges,
+      edit,
+      jiraStatusMaps,
+      onJiraStatusChange,
+      onStatusChange,
+      t,
+      users,
+    ]
   );
 
   async function onBulkDelete(ids: string[], clearSelection: () => void) {
@@ -493,6 +509,14 @@ function ProjectIssuesTable({
       }}
       // The toolbar's search and status live outside the table's own params.
       resetKey={JSON.stringify([query.q, query.status])}
+      rowMenu={(issue) => (
+        <IssueRowMenu
+          issue={issue}
+          statusMap={jiraStatusMaps?.[issue.projectId]}
+          onStatusChange={onStatusChange}
+          onJiraStatusChange={onJiraStatusChange}
+        />
+      )}
       keyboardNavigation={{
         onOpen: (issue) => router.push(`/${projectKey}/issues/${issue.number}`),
       }}

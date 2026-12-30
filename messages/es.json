@@ -4,6 +4,9 @@
     "runsInProgress": "Ejecuciones en curso"
   },
   "common": {
+    "openInNewTab": "Abrir en una pestaña nueva",
+    "copyLink": "Copiar enlace",
+    "linkCopied": "Enlace copiado",
     "close": "Cerrar",
     "loading": "Cargando…",
     "cancel": "Cancelar",

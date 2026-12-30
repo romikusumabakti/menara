@@ -1414,6 +1414,9 @@ export const deployments = pgTable(
       t.targetId,
       t.createdAt.desc().nullsFirst()
     ),
+    // A run's deploy (its page, toast and the run stream's every poll) and the
+    // cascade on run prune.
+    index("deployments_run_id_idx").on(t.runId),
     // DB-level guarantee of at most one running deploy per environment.
     uniqueIndex("deployments_one_running_per_env_idx")
       .on(t.environmentId)

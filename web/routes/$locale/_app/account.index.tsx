@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useActiveTabInView } from "@/hooks/use-active-tab-in-view";
 import { useRouter } from "@/i18n/navigation";
 import { useSession } from "@/lib/auth-client";
 import type { WorkingHours } from "@/lib/user-display";
@@ -84,6 +85,7 @@ function AccountPage() {
     tab === "usage" && !allowance.isPending && !assistantEnabled
       ? "profile"
       : (tab ?? "profile");
+  const stripRef = useActiveTabInView<HTMLDivElement>(value);
   if (!me) return null;
   const { user } = me;
 
@@ -103,7 +105,7 @@ function AccountPage() {
         {/* On a narrow page the strip scrolls, not the page. The padding keeps
             the active tab's line inside the scroll box; the margin takes it
             back, so the gap below stays the same. */}
-        <div className="-mb-1.5 overflow-x-auto pb-1.5">
+        <div ref={stripRef} className="-mb-1.5 overflow-x-auto pb-1.5">
           <TabsList variant="line">
             <TabsTrigger value="profile">
               <UserRound className="size-4" />

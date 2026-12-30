@@ -231,13 +231,13 @@ describe("Deploy timeline layout", () => {
       ...container.querySelectorAll<HTMLElement>('[data-slot="timeline-row"]'),
     ].find((r) => slot("row-tag", r)?.textContent === tag);
 
-  it("a row is one flex line on a 42rem page and stacks below", async () => {
+  it("a row is one flex line on a 56rem page and stacks below", async () => {
     await mount([liveTarget()]);
     const first = slot("timeline-row") as HTMLElement;
     const cls = [...first.classList];
     expect(cls).toContain("flex");
     expect(cls).toContain("flex-col");
-    expect(cls).toContain("md:@2xl/page:flex-row");
+    expect(cls).toContain("md:@4xl/page:flex-row");
     expect(cls.some((c) => c.includes("grid"))).toBe(false);
     expect(slot("row-status-dot", first)).not.toBeNull();
     expect(slot("row-time", first)?.textContent).not.toBe("");

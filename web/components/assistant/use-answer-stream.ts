@@ -37,6 +37,8 @@ function statusOf(metadata: unknown): Settled {
  * - When the stream ends (its `finish` chunk, or an error) the conversation
  *   and the allowance are refetched and `onSettled` gets the finish's status
  *   (null without one).
+ * - A follow that ended without either (a 204: nothing to follow) reads them
+ *   too, as the answer may have ended just before its stream was asked for.
  * - While `pendingId` is set and no stream delivers it (waiting for the
  *   first chunk, a 204, an error, a stream cut early, a finish whose row is
  *   not read yet), the conversation (and the allowance) is read every 5 s;
@@ -74,7 +76,10 @@ export function useAnswerStream(
   // The answer whose stream carried its finish: shown live until its row
   // is read, and never followed again.
   const [finishedId, setFinishedId] = React.useState<string | null>(null);
+  // The follow in flight told its end itself, by a finish or an error.
+  const settled = React.useRef(false);
   const settle = (status: Settled) => {
+    settled.current = true;
     if (status) setFinishedId(pendingRef.current);
     refetch();
     onSettledRef.current(status);
@@ -103,12 +108,15 @@ export function useAnswerStream(
   const follow = React.useCallback(() => {
     const seq = ++latestFollow.current;
     inFlight.current = true;
+    settled.current = false;
     void resumeStream().finally(() => {
       if (latestFollow.current !== seq) return;
       inFlight.current = false;
+      // A 204: the SDK calls neither onFinish nor onError.
+      if (pendingRef.current && !settled.current) refetch();
       setEnded((n) => n + 1);
     });
-  }, [resumeStream]);
+  }, [resumeStream, refetch]);
   React.useEffect(follow, [follow]);
 
   const followed = React.useRef(pendingId);

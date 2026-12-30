@@ -1469,6 +1469,35 @@ describe("answer stream", () => {
     }
   });
 
+  // The conversation is read while the answer runs, the answer ends, and only
+  // then does the server look for its stream: a 204, which the SDK reports
+  // neither as a finish nor as an error.
+  it("an answer that ended before its stream was opened is read at once", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    try {
+      queryClient.setQueryData(key, conversation("streaming"));
+      const fetches = vi.fn(async () =>
+        withAnswer("done", { content: "Selesai.", parts: null })
+      );
+      conversationFetch.set("c1", fetches);
+      await render(<ChatThread conversationId="c1" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(text()).toContain("Selesai.");
+      expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(fetches).toHaveBeenCalledTimes(1);
+      expect(transport.reconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reconnects a dropped stream with backoff while the answer is pending, showing the stored row meanwhile", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],

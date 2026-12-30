@@ -155,11 +155,10 @@ async function ask(panel: Locator, question: string, answer = ANSWER) {
   await expect(threadIn(panel).getByText(answer)).toBeVisible({
     timeout: 30_000,
   });
-  // Ended: a page that read the answer a moment too early reads it again
-  // after 5 s (ANSWER_REFETCH_MS).
+  // Ended.
   await expect(
     panel.getByRole("button", { name: "Copy answer" }).last()
-  ).toBeVisible({ timeout: 30_000 });
+  ).toBeVisible();
   // One, so nothing had been asked before it either.
   const asked = stub.questions.slice(before);
   expect(asked).toHaveLength(1);

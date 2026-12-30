@@ -94,6 +94,8 @@ Work is organized as **projects**, each with **environments** (Dev, QA, Demo,
 - Answers members' questions about the projects they can see. It reads the
   source at the commits an environment runs (or at the project's branches),
   issues, deploys and, through the DB client, the environment's database.
+- Opens beside any page (Ctrl/⌘+J) and knows which issue, document, run,
+  pipeline or service log is on screen.
 - Does everything the person can do in the UI, as them (servers, files,
   commands, people and instance settings included; only restoring Menara
   itself and secret values stay UI-only): the same actions MCP clients get,

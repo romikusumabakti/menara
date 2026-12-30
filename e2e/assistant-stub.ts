@@ -165,11 +165,17 @@ function lastUserText(messages: ChatMessage[]): string {
 export type AssistantStub = {
   /** The base URL to configure as the provider's (ends in /v1). */
   baseUrl: string;
+  /**
+   * The question of every answer asked for, as the model got it: the typed
+   * text with the notes the server adds to it. Titles are not counted.
+   */
+  questions: string[];
   close: () => Promise<void>;
 };
 
 export async function startAssistantStub(): Promise<AssistantStub> {
   const seenSlow = new Set<string>();
+  const questions: string[] = [];
   const server: Server = createServer((req, res) => {
     if (req.method !== "POST" || !req.url?.endsWith("/chat/completions")) {
       res.writeHead(404).end();
@@ -208,6 +214,7 @@ export async function startAssistantStub(): Promise<AssistantStub> {
         );
         return;
       }
+      questions.push(question);
       const slow =
         question.includes("slow") &&
         !question.includes("long answer") &&
@@ -325,6 +332,7 @@ export async function startAssistantStub(): Promise<AssistantStub> {
   const { port } = server.address() as AddressInfo;
   return {
     baseUrl: `http://127.0.0.1:${port}/v1`,
+    questions,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

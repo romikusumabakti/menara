@@ -8,8 +8,8 @@ import {
   mcpAuthorizeUrl,
   OAUTH_CALLBACK,
   seedPublicOAuthClient,
+  signInPastRateLimit,
   submitCode,
-  submitCredentials,
   totpCode,
 } from "./support";
 
@@ -45,25 +45,6 @@ test.beforeAll(async ({ baseURL }) => {
   await enableMcp(origin);
   clientId = await seedPublicOAuthClient(origin, CLIENT_NAME);
 });
-
-/**
- * The password step, retried once the sign-in rate limit (5 a minute, one
- * shared bucket on the e2e server) has reset: auth.spec.ts signs in several
- * times just before this spec when it runs alone.
- */
-async function signInPastRateLimit(page: Page) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const answer = page.waitForResponse((r) =>
-      r.url().endsWith("/api/auth/sign-in/email")
-    );
-    await submitCredentials(page, "Sign in");
-    const response = await answer;
-    if (response.status() !== 429) return;
-    const wait = Number(response.headers()["x-retry-after"] ?? "60");
-    await page.waitForTimeout((wait + 1) * 1000);
-  }
-  throw new Error("sign-in stayed rate-limited");
-}
 
 /** Catches the redirect to the agent's loopback server; nothing listens there. */
 async function catchCallback(page: Page) {

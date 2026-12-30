@@ -35,6 +35,25 @@ export async function submitCredentials(page: Page, submitName: string) {
   await page.getByRole("button", { name: submitName, exact: true }).click();
 }
 
+/**
+ * The password step, retried once the sign-in rate limit (5 a minute, one
+ * shared bucket on the e2e server) has reset: auth.spec.ts signs in several
+ * times, and may have just run.
+ */
+export async function signInPastRateLimit(page: Page) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const answer = page.waitForResponse((r) =>
+      r.url().endsWith("/api/auth/sign-in/email")
+    );
+    await submitCredentials(page, "Sign in");
+    const response = await answer;
+    if (response.status() !== 429) return;
+    const wait = Number(response.headers()["x-retry-after"] ?? "60");
+    await page.waitForTimeout((wait + 1) * 1000);
+  }
+  throw new Error("sign-in stayed rate-limited");
+}
+
 // better-auth's two-factor plugin allows 3 verifications per client, and the
 // counter only resets after 10 quiet seconds since the last one. The specs run
 // from one address, so rather than loosen that limit the helpers below pace
@@ -242,4 +261,67 @@ export async function expectNoPageScroll(page: Page) {
     .locator("#main-content")
     .evaluate((main) => main.scrollHeight - main.clientHeight);
   expect(overflow).toBeLessThanOrEqual(1);
+}
+
+/**
+ * The page is no wider than its room, and no two of its controls cover each
+ * other. Polled: a page may still be filling in.
+ */
+export async function expectSideBySide(page: Page) {
+  await expect
+    .poll(() => page.evaluate(layoutProblems), { message: page.url() })
+    .toEqual([]);
+}
+
+/** Runs in the page. */
+export function layoutProblems(): string[] {
+  const main = document.querySelector<HTMLElement>("#main-content");
+  if (!main) return ["no page"];
+  const problems: string[] = [];
+  for (const box of [document.documentElement, main]) {
+    if (box.scrollWidth > box.clientWidth) {
+      problems.push(`${box.tagName} ${box.scrollWidth} > ${box.clientWidth}`);
+    }
+  }
+  const name = (el: Element) =>
+    `${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}"`;
+  // What is left of a control's box inside everything that clips it.
+  const visible = (el: Element) => {
+    const { left, top, right, bottom } = el.getBoundingClientRect();
+    const box = { left, top, right, bottom };
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflow === "visible") continue;
+      const clip = p.getBoundingClientRect();
+      box.left = Math.max(box.left, clip.left);
+      box.top = Math.max(box.top, clip.top);
+      box.right = Math.min(box.right, clip.right);
+      box.bottom = Math.min(box.bottom, clip.bottom);
+    }
+    return box;
+  };
+  const controls = [
+    ...document.querySelectorAll(
+      "[data-app-header] :is(a, button), #main-content :is(a, button, input, textarea, select, [role=combobox], [role=switch], [role=checkbox])"
+    ),
+  ]
+    .filter(
+      (el) =>
+        !el.closest("[aria-hidden=true]") &&
+        el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    )
+    .map((el) => ({ el, box: visible(el) }))
+    .filter(({ box }) => box.right - box.left > 1 && box.bottom - box.top > 1);
+  for (const [i, a] of controls.entries()) {
+    for (const b of controls.slice(i + 1)) {
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const across =
+        Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+      const down =
+        Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+      if (across > 1 && down > 1) {
+        problems.push(`${name(a.el)} overlaps ${name(b.el)}`);
+      }
+    }
+  }
+  return problems;
 }

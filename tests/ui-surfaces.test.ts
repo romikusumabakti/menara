@@ -14,8 +14,11 @@ const sources = execFileSync(
   .filter((file) => file && existsSync(file));
 
 // Not content boxes: the selectable tile in the data table, and skeletons,
-// which follow whatever they mimic.
-const HAND_BUILT_ALLOWLIST = ["components/ui/data-table.tsx"];
+// which follow whatever they mimic. shadcn's Attachment is its own surface.
+const HAND_BUILT_ALLOWLIST = [
+  "components/ui/data-table.tsx",
+  "components/ui/attachment.tsx",
+];
 
 describe("ui surfaces", () => {
   it("card uses the vega ring surface", () => {

@@ -112,7 +112,14 @@ describe("issue selects compact variant", () => {
   it("the default variant keeps the bordered full-width trigger", () => {
     for (const html of [statusHtml(), priorityHtml(), assigneeHtml()]) {
       const cls = triggerClass(html).split(/\s+/);
-      expect(cls).toContain("h-8");
+      // 36px: a Select sizes itself by data-size, the picker's Button does not.
+      expect(cls).toContain(
+        html.includes('data-slot="select-trigger"')
+          ? "data-[size=default]:h-9"
+          : "h-9"
+      );
+      expect(html).not.toContain('data-size="sm"');
+      expect(cls).not.toContain("h-8");
       expect(cls).toContain("w-full");
       expect(cls).not.toContain("border-transparent");
     }

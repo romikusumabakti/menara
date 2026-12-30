@@ -109,10 +109,7 @@ export function SearchSelect({
           render={
             <Button
               variant="outline"
-              className={cn(
-                "w-full justify-between font-normal",
-                className
-              )}
+              className={cn("w-full justify-between font-normal", className)}
               id={id}
               aria-label={ariaLabel}
               aria-invalid={invalid}

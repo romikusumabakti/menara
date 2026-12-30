@@ -66,9 +66,7 @@ export function DataFilters({
         setOpen(next);
       }}
     >
-      <PopoverTrigger
-        render={<Button type="button" variant="outline" />}
-      >
+      <PopoverTrigger render={<Button type="button" variant="outline" />}>
         <ListFilter data-icon="inline-start" />
         {filters.length > 0
           ? t("filtersCount", { count: filters.length })

@@ -719,7 +719,7 @@ describe("a chat that cannot be shown", () => {
 
 describe("the Temporary choice", () => {
   const pressed = () => button(t.temporaryChat)?.getAttribute("aria-pressed");
-  it("outlives closing and docking; New chat turns it off", async () => {
+  it("outlives closing and stays set for further new chats", async () => {
     await act(async () => panel.openPanel());
     await settle();
     await act(async () => button(t.temporaryChat)?.click());
@@ -729,9 +729,10 @@ describe("the Temporary choice", () => {
     await settle();
     expect(pressed()).toBe("true");
     await press(NEW_CHAT_KEYS, document.body);
-    expect(pressed()).toBe("false");
-    await act(async () => button(t.temporaryChat)?.click());
+    expect(pressed()).toBe("true");
     await act(async () => button(t.newChat)?.click());
+    expect(pressed()).toBe("true");
+    await act(async () => button(t.temporaryChat)?.click());
     expect(pressed()).toBe("false");
   });
 });

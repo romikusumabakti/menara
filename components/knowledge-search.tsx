@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/command";
 import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 import { useRouter } from "@/i18n/navigation";
+import { isPageShortcutTarget } from "@/lib/page-shortcut";
 import { searchKnowledge } from "@/web/api/knowledge";
 
 // Must match HL_START / HL_STOP in lib/knowledge.ts. Control chars, so the
@@ -172,15 +173,11 @@ export function KnowledgeSearchTrigger() {
   const t = useTranslations("knowledge");
   const { open } = useKnowledgeSearch();
 
-  // Open with "/" while not typing in a field, like many doc tools.
+  // Open with "/" while not typing in a field, like many doc tools, and not
+  // from inside a dialog, a menu or the assistant beside the page.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        e.key === "/" &&
-        !["INPUT", "TEXTAREA"].includes(target?.tagName ?? "") &&
-        !target?.isContentEditable
-      ) {
+      if (e.key === "/" && isPageShortcutTarget(e.target)) {
         e.preventDefault();
         open();
       }

@@ -34,6 +34,9 @@ async function render(withTrigger = true) {
         <KnowledgeSearchProvider>
           {withTrigger && <KnowledgeSearchTrigger />}
           <input data-testid="field" />
+          <aside id="assistant-panel">
+            <button type="button">Send</button>
+          </aside>
         </KnowledgeSearchProvider>
       </IntlProvider>
     );
@@ -86,6 +89,15 @@ describe("knowledge search", () => {
   it("ignores / while typing in an input", async () => {
     await render();
     await press(container.querySelector("input") as Element, "/");
+    expect(dialogs()).toHaveLength(0);
+  });
+
+  it("ignores / from inside the assistant beside the page", async () => {
+    await render();
+    await press(
+      container.querySelector("#assistant-panel button") as Element,
+      "/"
+    );
     expect(dialogs()).toHaveLength(0);
   });
 

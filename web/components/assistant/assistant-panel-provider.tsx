@@ -63,7 +63,7 @@ type PanelHost = {
    * returns false when another chat (or New chat) was opened since.
    */
   watchCreated: () => (id: string) => boolean;
-  /** The next new chat is temporary; opening New chat turns it off. */
+  /** The next new chat is temporary, as long as it stays set. */
   temporary: readonly [boolean, (on: boolean) => void];
 };
 const PanelHostContext = React.createContext<PanelHost | null>(null);
@@ -90,8 +90,9 @@ const focusInPanel = () =>
  * Holds what outlives the panel's own chat component, which is unmounted
  * while the panel is closed or hidden on `/assistant`: whether it is open and
  * which chat it shows, per tab and user (sessionStorage), New chat's Temporary
- * choice, and where the focus was before it moved into the panel. Mount it with the user's id as key. A
- * sheet closes when the page behind it changes and is never restored.
+ * choice, and where the focus was before it moved into the panel. Mount it
+ * with the user's id as key. A sheet closes when the page behind it changes
+ * and is never restored.
  */
 export function AssistantPanelProvider({
   userId,
@@ -117,7 +118,6 @@ export function AssistantPanelProvider({
   const openConversation = React.useCallback((id: string | null) => {
     opened.current += 1;
     setState((s) => ({ ...s, conversationId: id }));
-    if (id === null) setTemporary(false);
   }, []);
   const watchCreated = React.useCallback(() => {
     const at = opened.current;
@@ -221,7 +221,7 @@ export function AssistantPanelProvider({
   };
   const closePanel = () => {
     boxWanted.current = false;
-    // A sheet hands the focus back itself (usePanelReturnTarget).
+    // A sheet hands the focus back itself (its finalFocus).
     if (docked && focusInPanel()) {
       const target = returnTarget();
       target?.focus({ preventScroll: true });

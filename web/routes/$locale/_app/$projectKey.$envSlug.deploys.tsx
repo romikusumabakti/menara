@@ -74,6 +74,7 @@ function DeploysPage() {
       <PipelineSheet
         ci={ci}
         targets={targets}
+        place={{ projectId: environment.projectId, environmentId }}
         // A restart's new run replaces the one shown.
         onOpenPipeline={(next) =>
           navigate({ search: (prev) => ({ ...prev, ci: next }), replace: true })

@@ -17,6 +17,7 @@ import { ASSISTANT_COMPOSER_ID } from "@/web/components/assistant/assistant-pane
 import { Composer } from "@/web/components/assistant/composer";
 import {
   composerDrafts,
+  draftContext,
   NEW_CHAT,
   useComposerDraft,
   useDraftUser,
@@ -52,8 +53,10 @@ export function AskAssistantCard() {
   const options = useContextOptions();
   const userId = useDraftUser();
   const [draft] = useComposerDraft(userId, NEW_CHAT);
+  // Only a label carried into New chat's draft, never one of another page.
+  const { subject } = draft;
   // New chat's chip, Automatic until picked (as on the Assistant page).
-  const context = visibleContext(draft.context ?? AUTO, options);
+  const context = visibleContext(draftContext(draft) ?? AUTO, options);
 
   // The chat made for a send that then failed: a retry reuses it instead of
   // leaving another empty one behind. Chats are global, so a changed
@@ -75,6 +78,7 @@ export function AskAssistantCard() {
       conversationId: id,
       text,
       context,
+      ...(subject ? { subject: subject.subject } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(fileIds.length > 0 ? { fileIds } : {}),
     });
@@ -82,9 +86,15 @@ export function AskAssistantCard() {
     // As after a first question on the Assistant page: New chat's chip
     // starts over (the composer empties what was sent), and the chat it
     // made keeps the context just sent.
-    composerDrafts.update(NEW_CHAT, (d) => ({ ...d, context: null }));
+    composerDrafts.update(NEW_CHAT, (d) => ({
+      ...d,
+      context: null,
+      contextPicked: false,
+    }));
     composerDrafts.update(id, (d) =>
-      d.context === null ? { ...d, context } : d
+      d.context === null
+        ? { ...d, context, contextPicked: draft.contextPicked }
+        : d
     );
     router.push(`/assistant?c=${id}`);
   };
@@ -110,6 +120,10 @@ export function AskAssistantCard() {
           draftKey={NEW_CHAT}
           userId={userId}
           context={context}
+          subject={subject}
+          onRemoveSubject={() =>
+            composerDrafts.update(NEW_CHAT, (d) => ({ ...d, subject: null }))
+          }
           capResetsAt={capped ? allowance.resetsAt : null}
           readsImages={allowance.readsImages}
         />

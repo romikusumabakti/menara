@@ -1,7 +1,14 @@
 import * as React from "react";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { usePathname, useRouter, useSearchParams } from "@/i18n/navigation";
+import { sameSubject } from "@/lib/assistant/subject";
 import { readPanelState, writePanelState } from "./assistant-panel-storage";
+import { composerDrafts } from "./composer-drafts";
+import {
+  PageAnnounceContext,
+  type PagePlace,
+  type PageSubject,
+} from "./page-subject";
 
 /** The Assistant page: the full view of the chats the panel shows. */
 export const ASSISTANT_PATH = "/assistant";
@@ -35,6 +42,19 @@ export type AssistantPanel = {
   toggle: () => void;
   /** Sets the panel's chat (null: New chat); does not open the panel. */
   openConversation: (id: string | null) => void;
+  /**
+   * The label of the next question asked here: the object the user asked
+   * about, else the one the page shows.
+   */
+  subject: PageSubject | null;
+  /** Takes it off; the page's stays off until it shows another object. */
+  removeSubject: () => void;
+  /**
+   * "Ask about this": labels the next question and opens the panel with its
+   * box focused. Sends nothing. Holds until that question is sent, the label
+   * is removed, or the user moves to another page.
+   */
+  ask: (subject: PageSubject) => void;
 };
 
 const UNAVAILABLE: AssistantPanel = {
@@ -46,6 +66,9 @@ const UNAVAILABLE: AssistantPanel = {
   closePanel: () => {},
   toggle: () => {},
   openConversation: () => {},
+  subject: null,
+  removeSubject: () => {},
+  ask: () => {},
 };
 
 const PanelContext = React.createContext<AssistantPanel>(UNAVAILABLE);
@@ -65,6 +88,13 @@ type PanelHost = {
   watchCreated: () => (id: string) => boolean;
   /** The next new chat is temporary, as long as it stays set. */
   temporary: readonly [boolean, (on: boolean) => void];
+  /** Where the page belongs. */
+  place: PagePlace | null;
+  /**
+   * A question went out with this label: ends it if it was an explicit one
+   * and nothing was asked about since.
+   */
+  subjectSent: (subject: PageSubject | null) => void;
 };
 const PanelHostContext = React.createContext<PanelHost | null>(null);
 
@@ -90,9 +120,10 @@ const focusInPanel = () =>
  * Holds what outlives the panel's own chat component, which is unmounted
  * while the panel is closed or hidden on `/assistant`: whether it is open and
  * which chat it shows, per tab and user (sessionStorage), New chat's Temporary
- * choice, and where the focus was before it moved into the panel. Mount it
- * with the user's id as key. A sheet closes when the page behind it changes
- * and is never restored.
+ * choice, what the page shows or the user asked about (the question's label),
+ * and where the focus was before it moved into the panel. Mount it with the
+ * user's id as key. A sheet closes when the page behind it changes and is
+ * never restored.
  */
 export function AssistantPanelProvider({
   userId,
@@ -139,6 +170,63 @@ export function AssistantPanelProvider({
     setSeenLocation(location);
     if (!docked && open) setOpen(false);
   }
+
+  // What the page shows and where it belongs, as the page announces them.
+  // Taking one back leaves what another page has announced meanwhile.
+  const [pageSubject, setPageSubject] = React.useState<PageSubject | null>(
+    null
+  );
+  const [place, setPlace] = React.useState<PagePlace | null>(null);
+  const announcer = React.useMemo(() => {
+    const slot =
+      <T,>(set: React.Dispatch<React.SetStateAction<T | null>>) =>
+      (value: T) => {
+        set(value);
+        return () => set((now) => (now === value ? null : now));
+      };
+    return {
+      announceSubject: slot(setPageSubject),
+      announcePlace: slot(setPlace),
+    };
+  }, []);
+  // The label the user took off holds for as long as the page shows it.
+  const [removed, setRemoved] = React.useState<PageSubject | null>(null);
+  if (removed && !sameSubject(removed.subject, pageSubject?.subject ?? null)) {
+    setRemoved(null);
+  }
+  // The label set by ask(), an object of its own each time: that is how a
+  // send that settles late knows whether it is still its label.
+  const [asked, setAsked] = React.useState<PageSubject | null>(null);
+  const [seenPathname, setSeenPathname] = React.useState(pathname);
+  if (pathname !== seenPathname) {
+    setSeenPathname(pathname);
+    setAsked(null);
+  }
+  const subject = asked ?? (removed ? null : pageSubject);
+  const removeSubject = () => {
+    // One about the page's own object goes with the page's label: else the
+    // same label would only take its place.
+    const own = sameSubject(
+      subject?.subject ?? null,
+      pageSubject?.subject ?? null
+    );
+    setAsked(null);
+    if (own) setRemoved(pageSubject);
+  };
+  const subjectSent = React.useCallback((sent: PageSubject | null) => {
+    setAsked((now) => (now === sent ? null : now));
+  }, []);
+
+  // A project or environment picked by hand holds until the label or the
+  // page moves to another project, whether or not the panel is open. A page
+  // or a document without a project moves nowhere.
+  const projectId = subject?.projectId ?? place?.projectId ?? null;
+  const lastProjectId = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!projectId || projectId === lastProjectId.current) return;
+    lastProjectId.current = projectId;
+    composerDrafts.releasePicks();
+  }, [projectId]);
 
   // The last element outside the panel that had the focus. Menus, dialogs
   // and the command palette do not count: they are gone by the time the
@@ -202,8 +290,18 @@ export function AssistantPanelProvider({
       boxReady,
       watchCreated,
       temporary: [temporary, setTemporary],
+      place,
+      subjectSent,
     }),
-    [returnTarget, focusBox, boxReady, watchCreated, temporary]
+    [
+      returnTarget,
+      focusBox,
+      boxReady,
+      watchCreated,
+      temporary,
+      place,
+      subjectSent,
+    ]
   );
 
   const openPanel: AssistantPanel["openPanel"] = ({ newChat = false } = {}) => {
@@ -236,6 +334,14 @@ export function AssistantPanelProvider({
     if (open && pathname !== ASSISTANT_PATH && focusInPanel()) closePanel();
     else openPanel();
   };
+  const ask = (next: PageSubject) => {
+    setAsked({ ...next });
+    // Wanted again, so the page's own label counts again too.
+    if (removed && sameSubject(next.subject, removed.subject)) {
+      setRemoved(null);
+    }
+    openPanel();
+  };
 
   const value: AssistantPanel = available
     ? {
@@ -247,11 +353,16 @@ export function AssistantPanelProvider({
         closePanel,
         toggle,
         openConversation,
+        subject,
+        removeSubject,
+        ask,
       }
     : UNAVAILABLE;
   return (
-    <PanelHostContext value={host}>
-      <PanelContext value={value}>{children}</PanelContext>
-    </PanelHostContext>
+    <PageAnnounceContext value={announcer}>
+      <PanelHostContext value={host}>
+        <PanelContext value={value}>{children}</PanelContext>
+      </PanelHostContext>
+    </PageAnnounceContext>
   );
 }

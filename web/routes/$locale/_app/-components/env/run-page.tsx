@@ -10,6 +10,10 @@ import { useRunErrorText } from "@/hooks/use-run-error-text";
 import { Link } from "@/i18n/navigation";
 import { DATE_TIME } from "@/lib/format-date";
 import { getRunQuery } from "@/web/api/runs";
+import {
+  useEnvironmentPlace,
+  usePageSubject,
+} from "@/web/components/assistant/page-subject";
 import { formatDuration, RunActorCell, StatusBadge } from "./history-client";
 
 /**
@@ -33,6 +37,13 @@ export function RunPage({
   const query = getRunQuery(runId);
   const run = useSuspenseQuery(query).data;
   const running = run.status === "started";
+  usePageSubject({
+    subject: { kind: "run", runId },
+    // As the server names it: a deploy by its tag, any other by its kind.
+    label: (run.kind === "deploy" && run.tag) || "",
+    ...(run.kind ? { runKind: run.kind } : {}),
+    ...useEnvironmentPlace(run.environmentId),
+  });
 
   // Tick while running so the elapsed time advances.
   const [now, setNow] = React.useState(() => Date.now());

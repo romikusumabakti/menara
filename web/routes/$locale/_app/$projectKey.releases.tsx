@@ -4,6 +4,7 @@ import { PageHeaderSkeleton } from "@/components/skeletons/page-header-skeleton"
 import { Skeleton } from "@/components/ui/skeleton";
 import { getProjectByKeyWithEnvironmentsQuery } from "@/web/api/project-catalog";
 import { listProjectReleasesQuery } from "@/web/api/releases";
+import { usePagePlace } from "@/web/components/assistant/page-subject";
 import { requireProjectRole } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 import { ReleasesList } from "./-components/releases/releases-list";
@@ -31,6 +32,7 @@ export const Route = createFileRoute("/$locale/_app/$projectKey/releases")({
 
 function ReleasesPage() {
   const { projectId, role } = Route.useRouteContext();
+  usePagePlace({ projectId, environmentId: null });
   return (
     <ProjectRoleProvider role={role}>
       <ReleasesList projectId={projectId} />

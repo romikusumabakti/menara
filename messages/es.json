@@ -5547,6 +5547,16 @@
     "contextProjects": "Proyectos",
     "contextEnvironmentLabel": "{name}, entorno de {project}",
     "contextDeleted": "(eliminado)",
+    "subject": {
+      "issue": "Incidencia",
+      "document": "Documento",
+      "pipeline": "Pipeline de CI",
+      "run": "{kind, select, deploy {Despliegue} backup {Copia de seguridad} restore {Restauración} mock_time {Cambio de hora simulada} test {Prueba} provision {Aprovisionamiento} teardown {Desmontaje} release {Publicación} other {Ejecución}}",
+      "deploy": "Despliegue {tag}",
+      "logs": "{role, select, db {Registros de la base de datos} backend {Registros del backend} frontend {Registros del frontend} other {Registros del servicio}}",
+      "remove": "Quitar la etiqueta {name}",
+      "gone": "No se envió: puede que {name} se haya eliminado o que ya no puedas verlo. Puedes enviar la pregunta sin su etiqueta."
+    },
     "mentionEmpty": "Ningún proyecto ni entorno coincide",
     "mentionList": "Proyectos y entornos",
     "shortcutHint": "En cualquier página, {shortcut} abre el asistente a su lado y {newChat} inicia un nuevo chat.",

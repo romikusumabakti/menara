@@ -435,6 +435,20 @@ describe.skipIf(!enabled)("a question's subject on a real Postgres", () => {
       expect(found?.stored).toMatchObject({ label: "", runKind: "backup" });
     });
 
+    it("a run's page reads the same tag and kind for its label", async () => {
+      const { getRunSnapshotFor } = await import("@/server/services/runs");
+      const scope = await scopeOf(MEMBER);
+      const { runId } = subjects.run as { runId: string };
+      expect(await getRunSnapshotFor(scope, runId)).toMatchObject({
+        kind: "deploy",
+        tag: "0.9.0-110",
+      });
+      expect(await getRunSnapshotFor(scope, opsRun)).toMatchObject({
+        kind: "backup",
+        tag: null,
+      });
+    });
+
     it("a mirrored issue shows its Jira key and is read by Menara's", async () => {
       const { resolveSubject } = await resolver();
       const issueId = await newIssue(13, "BETA-7");

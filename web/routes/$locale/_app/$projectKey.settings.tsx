@@ -37,6 +37,7 @@ import { listProjectSourcesQuery } from "@/web/api/project-sources";
 import { getServersQuery } from "@/web/api/servers";
 import { listServicesQuery } from "@/web/api/service-catalog";
 import { meQuery, useCanOrg, useMe } from "@/web/api/session";
+import { usePagePlace } from "@/web/components/assistant/page-subject";
 import { projectRoleOf, requireProjectRole } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 import { DeleteProjectCard } from "./-components/project/delete-project-card";
@@ -107,6 +108,7 @@ function ProjectSettingsPage() {
     getProjectByKeyWithEnvironmentsQuery(projectKey)
   ).data;
   if (!project) throw notFound();
+  usePagePlace({ projectId: project.id, environmentId: null });
   // Deleting a project is an org-level permission, not a project role one.
   const canDelete = canOrg(me?.orgRole, { project: ["delete"] });
   const roles = useSuspenseQuery(getMyProjectAccessQuery()).data.roles;

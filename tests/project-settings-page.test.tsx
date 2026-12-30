@@ -42,6 +42,7 @@ vi.mock("@/web/api/project-catalog", () => ({
     queryFn: async () => ({ roles: { [PROJECT]: state.role } }),
   }),
 }));
+vi.mock("@/web/api/environments", () => ({ listEnvironmentsQuery: vi.fn() }));
 vi.mock("@/web/api/jira", () => ({
   getJiraConnectionsQuery: () => ({
     queryKey: ["jira-connections"],

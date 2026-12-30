@@ -13,6 +13,7 @@ import {
   getProjectByKeyWithEnvironmentsQuery,
 } from "@/web/api/project-catalog";
 import { listAssignableUsersQuery } from "@/web/api/users";
+import { usePagePlace } from "@/web/components/assistant/page-subject";
 import { requireProjectRole } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 import { IssuesPending } from "./-components/env/skeletons";
@@ -76,6 +77,7 @@ function ProjectIssuesPage() {
     getProjectByKeyWithEnvironmentsQuery(projectKey)
   ).data;
   if (!project) throw notFound();
+  usePagePlace({ projectId: project.id, environmentId: null });
   const users = useSuspenseQuery(listAssignableUsersQuery(project.id)).data;
   // Viewers read issues; creating one takes `issue: write` (as the server).
   const roles = useSuspenseQuery(getMyProjectAccessQuery()).data.roles;

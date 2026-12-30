@@ -30,6 +30,7 @@ vi.mock("@/web/api/client", async (importOriginal) => {
 
 import { ProjectRoleProvider } from "../components/project-role";
 import { ApiError } from "../web/api/client";
+import { PageAnnounceContext } from "../web/components/assistant/page-subject";
 import { PipelineSheet } from "../web/routes/$locale/_app/-components/env/deploys/pipeline-sheet";
 
 (
@@ -89,22 +90,41 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** What the page tells the assistant it shows. */
+let announced: unknown = null;
+const announcer = {
+  announceSubject: (value: unknown) => {
+    announced = value;
+    return () => {
+      announced = null;
+    };
+  },
+  announcePlace: () => () => {},
+};
+
 async function renderSheet() {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  await show(`${TARGET_ID}:12`);
+}
+
+async function show(ci: string | undefined) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={enMessages} timeZone="UTC">
           {/* biome-ignore lint/a11y/useValidAriaRole: project role, not an ARIA role */}
           <ProjectRoleProvider role="engineer">
-            <PipelineSheet
-              ci={`${TARGET_ID}:12`}
-              targets={[target]}
-              onOpenPipeline={() => {}}
-              onClose={() => {}}
-            />
+            <PageAnnounceContext value={announcer}>
+              <PipelineSheet
+                ci={ci}
+                targets={[target]}
+                place={{ projectId: "p1", environmentId: "e1" }}
+                onOpenPipeline={() => {}}
+                onClose={() => {}}
+              />
+            </PageAnnounceContext>
           </ProjectRoleProvider>
         </IntlProvider>
       </QueryClientProvider>
@@ -151,5 +171,46 @@ describe("PipelineSheet refetch errors", () => {
     });
     expect(detailCalls()).toBe(detailBefore);
     expect(logCalls()).toBe(logBefore);
+  });
+});
+
+describe("what the assistant is told", () => {
+  it("is the pipeline once it is read, until the sheet closes", async () => {
+    let answer = (_: unknown) => {};
+    calls.handler.mockImplementation((path: string) =>
+      path.endsWith("/log")
+        ? Promise.resolve({ lines: [], truncated: false })
+        : new Promise((resolve) => {
+            answer = resolve;
+          })
+    );
+    await renderSheet();
+    expect(announced).toBeNull();
+    await act(async () => {
+      answer(pipeline);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(announced).toEqual({
+      subject: { kind: "pipeline", targetId: TARGET_ID, number: 12 },
+      label: "web-app #12",
+      projectId: "p1",
+      environmentId: "e1",
+    });
+    await show(undefined);
+    expect(announced).toBeNull();
+  });
+
+  it("is nothing for a pipeline that could not be read", async () => {
+    calls.handler.mockImplementation(() =>
+      Promise.reject(new ApiError(404, "gone"))
+    );
+    await renderSheet();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(document.body.textContent).toContain(
+      enMessages.actionErrors.pipelineNotFound
+    );
+    expect(announced).toBeNull();
   });
 });

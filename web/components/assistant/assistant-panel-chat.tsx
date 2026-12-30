@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { History, Maximize2, Plus, X } from "lucide-react";
+import { Maximize2, Plus, RotateCcwClock, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,7 @@ import {
   usePanelHost,
 } from "./assistant-panel-provider";
 import { ChatPane } from "./chat-pane";
+import { composerDrafts } from "./composer-drafts";
 import { DraftsSheet } from "./draft-panel";
 import { type AssistantChat, useAssistantChat } from "./use-assistant-chat";
 
@@ -34,8 +35,10 @@ const panelBox = () => document.getElementById(PANEL_COMPOSER_ID);
  * code, the markdown renderer above all, in front of every page.
  */
 export default function PanelChat({ side }: { side: "left" | "right" }) {
-  const { conversationId, openConversation } = useAssistantPanel();
-  const { boxReady, watchCreated, temporary } = usePanelHost();
+  const { conversationId, openConversation, subject, removeSubject } =
+    useAssistantPanel();
+  const { boxReady, watchCreated, temporary, place, subjectSent } =
+    usePanelHost();
   const chat = useAssistantChat({
     conversationId,
     onConversationChange: openConversation,
@@ -44,6 +47,7 @@ export default function PanelChat({ side }: { side: "left" | "right" }) {
     focusOnChange: false,
     watchCreated,
     temporaryChoice: temporary,
+    screen: { subject, removeSubject, subjectSent, place },
   });
   React.useEffect(() => boxReady(), [boxReady]);
   return (
@@ -69,7 +73,7 @@ function PanelHeader({ chat }: { chat: AssistantChat }) {
   const { closePanel } = useAssistantPanel();
   const list = useQuery(listConversationsQuery()).data;
   const all = [...(list?.pinned ?? []), ...(list?.recent ?? [])];
-  const { conversationId, conversation, chatOpen, select } = chat;
+  const { conversationId, conversation, chatOpen, select, subject } = chat;
   const title = !chatOpen
     ? t("newChat")
     : conversation
@@ -118,6 +122,15 @@ function PanelHeader({ chat }: { chat: AssistantChat }) {
                   ? `${ASSISTANT_PATH}?c=${conversationId}`
                   : ASSISTANT_PATH
               }
+              // The question goes on there, and so does what it is about.
+              // Not for a new tab: its drafts are its own.
+              onClick={(e) => {
+                if (!subject || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                composerDrafts.update(chat.draftKey, (d) => ({
+                  ...d,
+                  subject: { ...subject },
+                }));
+              }}
             />
           }
         >
@@ -167,7 +180,7 @@ function RecentChats({
             />
           }
         >
-          <History />
+          <RotateCcwClock />
         </DropdownMenuTrigger>
       </TooltipHint>
       <DropdownMenuContent

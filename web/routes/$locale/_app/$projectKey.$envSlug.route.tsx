@@ -12,6 +12,10 @@ import {
   recordEnvironmentAccess,
   resolveEnvironmentQuery,
 } from "@/web/api/environments";
+import {
+  useEnvironmentPlace,
+  usePagePlace,
+} from "@/web/components/assistant/page-subject";
 import { EnvError } from "./-components/env/env-error";
 import { TeardownBanner } from "./-components/env/teardown-banner";
 
@@ -66,6 +70,7 @@ export const Route = createFileRoute("/$locale/_app/$projectKey/$envSlug")({
 function EnvironmentLayout() {
   const { environmentId, role } = Route.useRouteContext();
   const { projectKey } = Route.useParams();
+  usePagePlace(useEnvironmentPlace(environmentId));
 
   // Bump the environment's recency for this user so the header switcher lists
   // it first. Runs on entering the environment (and when switching to

@@ -45,7 +45,7 @@ const ALLOWED: Allowed[] = [
     reason: "the assistant's side panel: its component, hook and file names",
   },
   {
-    path: /^(?:web\/components\/assistant\/assistant-(?:panel(?:-chat|-provider|-storage)?|shortcut)\.tsx?|tests\/assistant-(?:panel(?:-load)?|shortcut)\.test\.tsx)$/,
+    path: /^(?:web\/components\/assistant\/assistant-(?:panel(?:-chat|-provider|-storage)?|shortcut)\.tsx?|tests\/assistant-(?:panel(?:-load)?|page-subject|shortcut)\.test\.tsx)$/,
     construct: /[Pp]anels?|PANEL/g,
     reason: "the assistant's side panel itself, and what opens it",
   },

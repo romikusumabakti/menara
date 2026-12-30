@@ -91,7 +91,7 @@ export function SuggestionChips({
               composerDrafts.update(draftKey, (d) => ({
                 ...d,
                 text,
-                ...(context ? { context } : {}),
+                ...(context ? { context, contextPicked: true } : {}),
               }));
               document.getElementById(composerId)?.focus();
             }}

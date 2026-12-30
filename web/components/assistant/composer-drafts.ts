@@ -9,6 +9,7 @@ import {
 import { deleteUpload, uploadFile } from "@/web/api/assistant";
 import { useMe } from "@/web/api/session";
 import type { PickedAttachment } from "./attachment-picker";
+import { contextOfPlace, type PageSubject } from "./page-subject";
 
 /**
  * Unsent question boxes, one draft per chat (or "new"), kept in memory for
@@ -37,6 +38,17 @@ export type ComposerDraft = {
   notice: string | null;
   /** null: not chosen yet (useAssistantChat seeds it). */
   context: QuestionContextInput | null;
+  /**
+   * `context` was chosen for this question (chip, `@`, a suggestion, a link),
+   * so it stays when the label or the page beside the box says otherwise.
+   */
+  contextPicked: boolean;
+  /**
+   * What was on screen, carried from beside a page to the full view of the
+   * chat ("Open full page"), for one question. A page's own label is never
+   * kept here: Home shows New chat's draft too.
+   */
+  subject: PageSubject | null;
 };
 
 export const EMPTY_DRAFT: ComposerDraft = {
@@ -45,7 +57,17 @@ export const EMPTY_DRAFT: ComposerDraft = {
   files: [],
   notice: null,
   context: null,
+  contextPicked: false,
+  subject: null,
 };
+
+/** The chip a draft asks for by itself: a pick, its label's place, its chip. */
+export function draftContext(
+  draft: ComposerDraft
+): QuestionContextInput | null {
+  if (draft.contextPicked && draft.context) return draft.context;
+  return contextOfPlace(draft.subject) ?? draft.context;
+}
 
 /** A conversation id or NEW_CHAT. */
 export type DraftKey = string;
@@ -166,6 +188,16 @@ function createDrafts() {
     clear(key: DraftKey) {
       if (!drafts.has(key)) return;
       update(key, () => EMPTY_DRAFT);
+    },
+    /** In every draft, a chip picked by hand gives way to the page again. */
+    releasePicks() {
+      const picked = [...drafts].filter(([, d]) => d.contextPicked);
+      if (picked.length === 0) return;
+      drafts = new Map(drafts);
+      for (const [key, d] of picked) {
+        drafts.set(key, { ...d, contextPicked: false });
+      }
+      emit();
     },
     /** The chat is gone: abort its uploads, delete the stored ones. */
     drop(key: DraftKey) {

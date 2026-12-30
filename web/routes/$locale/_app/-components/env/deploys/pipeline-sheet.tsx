@@ -41,6 +41,10 @@ import {
   restartComponentPipeline,
 } from "@/web/api/service-catalog";
 import {
+  type PagePlace,
+  usePageSubject,
+} from "@/web/components/assistant/page-subject";
+import {
   ElapsedText,
   PipelineDuration,
   PipelineHint,
@@ -64,11 +68,14 @@ type Step = Workflow["steps"][number];
 export function PipelineSheet({
   ci,
   targets,
+  place,
   onOpenPipeline,
   onClose,
 }: {
   ci: string | undefined;
   targets: DeployTargetState[];
+  // The targets' environment.
+  place: PagePlace;
   // Shows another pipeline (a restart's new run), with its `ci` value.
   onOpenPipeline: (ci: string) => void;
   onClose: () => void;
@@ -102,6 +109,8 @@ export function PipelineSheet({
           (target ? (
             <PipelineDetail
               key={`${target.id}:${shown.number}`}
+              open={opened !== null}
+              place={place}
               target={target}
               number={shown.number}
               onOpenPipeline={onOpenPipeline}
@@ -130,10 +139,15 @@ function PipelineMissing({ number }: { number: number }) {
 }
 
 function PipelineDetail({
+  open,
+  place,
   target,
   number,
   onOpenPipeline,
 }: {
+  // False while the sheet closes with its last content.
+  open: boolean;
+  place: PagePlace;
   target: DeployTargetState;
   number: number;
   onOpenPipeline: (ci: string) => void;
@@ -144,6 +158,15 @@ function PipelineDetail({
   const { componentKey, sourceBranch: branch } = target;
   const query = useQuery(componentPipelineQuery(componentKey, branch, number));
   const pipeline = query.data;
+  usePageSubject(
+    open && pipeline
+      ? {
+          subject: { kind: "pipeline", targetId: target.id, number },
+          label: `${componentKey} #${number}`,
+          ...place,
+        }
+      : null
+  );
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
 
   if (!pipeline) {

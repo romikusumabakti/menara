@@ -5547,6 +5547,16 @@
     "contextProjects": "Project",
     "contextEnvironmentLabel": "{name}, environment dari {project}",
     "contextDeleted": "(dihapus)",
+    "subject": {
+      "issue": "Issue",
+      "document": "Dokumen",
+      "pipeline": "Pipeline CI",
+      "run": "{kind, select, deploy {Deploy} backup {Backup} restore {Restore} mock_time {Perubahan mock time} test {Uji} provision {Provisioning} teardown {Teardown} release {Rilis} other {Proses}}",
+      "deploy": "Deploy {tag}",
+      "logs": "{role, select, db {Log database} backend {Log backend} frontend {Log frontend} other {Log layanan}}",
+      "remove": "Hapus label {name}",
+      "gone": "Tidak terkirim: {name} mungkin sudah dihapus, atau tidak bisa Anda lihat lagi. Pertanyaan ini bisa dikirim tanpa labelnya."
+    },
     "mentionEmpty": "Tidak ada proyek atau environment yang cocok",
     "mentionList": "Proyek dan environment",
     "shortcutHint": "Di halaman mana pun, {shortcut} membuka asisten di sampingnya dan {newChat} memulai chat baru.",

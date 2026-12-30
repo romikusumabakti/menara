@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { PageHeader } from "@/components/page-header";
+import { useProjectCan } from "@/components/project-role";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import {
@@ -13,11 +14,13 @@ import {
   type ServiceRole,
 } from "@/lib/services";
 import { getEnvironmentByIdQuery } from "@/web/api/environments";
+import { usePageSubject } from "@/web/components/assistant/page-subject";
 import { loaderQuery } from "@/web/query-client";
 import {
   type InitialLogState,
   LogsClient,
 } from "./-components/env/logs-client";
+import { logsSubject } from "./-components/env/logs-subject";
 import { LogsPending } from "./-components/env/skeletons";
 
 const VALID_ROLES = ["db", "backend", "frontend"] as const;
@@ -83,6 +86,13 @@ function LogsPage() {
   const environment = useSuspenseQuery(
     getEnvironmentByIdQuery(environmentId)
   ).data;
+
+  const canReadLogs = useProjectCan({ service: ["logs"] });
+  usePageSubject(
+    environment && canReadLogs
+      ? logsSubject(environment, role as ServiceRole)
+      : null
+  );
 
   // The viewer's state is mirrored into the URL, which changes `search`; the
   // viewer only reads its initial state, so pin it to the first one.

@@ -24,12 +24,18 @@ import { pendingAnswer } from "./chat-thread";
 import {
   composerDrafts,
   type DraftKey,
+  draftContext,
   NEW_CHAT,
   useComposerDraft,
   useDraftUser,
 } from "./composer-drafts";
 import { useContextOptions, visibleContext } from "./context-picker";
 import { useAssistantErrorText } from "./error-text";
+import {
+  contextOfPlace,
+  type PagePlace,
+  type PageSubject,
+} from "./page-subject";
 
 const AUTO: QuestionContextInput = { kind: "auto" };
 
@@ -65,6 +71,17 @@ function keyOf(context: QuestionContextInput | null): string {
   return "auto";
 }
 
+/** The page a chat is shown beside. */
+export type ChatScreen = {
+  /** What the next question is labeled with, if anything. */
+  subject: PageSubject | null;
+  removeSubject: () => void;
+  /** Called once a question that carried this label is stored. */
+  subjectSent: (subject: PageSubject | null) => void;
+  /** Where the page belongs. */
+  place: PagePlace | null;
+};
+
 /**
  * One open chat (or New chat) and everything asked of it, without the page
  * around it: `ChatPane` shows it, its host decides where the chat's id is
@@ -77,6 +94,11 @@ function keyOf(context: QuestionContextInput | null): string {
  * the caller no longer sees reads as Automatic. A new conversation is created
  * by its first question.
  *
+ * Beside a page (`screen`) the question is labeled with what is on screen,
+ * and the chip follows that label, else the page, else the chat's last
+ * question; only a chip picked by hand comes first. Elsewhere the label is
+ * the draft's, if it was carried there.
+ *
  * All state is the instance's own except the drafts, which every instance
  * and Home share on purpose. Reads the allowance with suspense.
  */
@@ -87,6 +109,7 @@ export function useAssistantChat({
   focusOnChange = true,
   watchCreated,
   temporaryChoice,
+  screen,
 }: {
   /** The open conversation, e.g. `?c=`; a change from outside opens it. */
   conversationId: string | null;
@@ -107,6 +130,8 @@ export function useAssistantChat({
   watchCreated?: () => (id: string) => boolean;
   /** Holds New chat's Temporary choice, where it must outlive this hook. */
   temporaryChoice?: readonly [boolean, (on: boolean) => void];
+  /** The page beside the chat, for a host that shows it next to one. */
+  screen?: ChatScreen;
 }) {
   const allowance = useSuspenseQuery(getAllowanceQuery()).data;
   const [selectedId, setSelectedIdState] = React.useState(conversationId);
@@ -200,6 +225,7 @@ export function useAssistantChat({
     composerDrafts.update(preselect.key, (d) => ({
       ...d,
       context: preselect.context,
+      contextPicked: true,
     }));
     setPreselect(null);
   }, [userId, preselect, waitingForChat]);
@@ -209,13 +235,26 @@ export function useAssistantChat({
       d.context === null ? { ...d, context: seed } : d
     );
   }, [userId, draftKey, draft.context, seed]);
+  const subject = screen?.subject ?? draft.subject;
+  const removeSubject = () => {
+    screen?.removeSubject();
+    if (!draft.subject) return;
+    composerDrafts.update(draftKey, (d) => ({ ...d, subject: null }));
+  };
+  // Beside a page the chip follows it: what a draft kept is only its seed,
+  // which the chat's last question outdates.
+  const wanted =
+    screen && !draft.contextPicked
+      ? (contextOfPlace(subject) ??
+        contextOfPlace(screen.place) ??
+        seed ??
+        draft.context)
+      : (draftContext(draft) ?? seed);
   // A project or environment the caller does not (or no longer) see is
   // Automatic.
   const contextOptions = useContextOptions();
   const context = visibleContext(
-    (preselect?.key === draftKey ? preselect.context : draft.context) ??
-      seed ??
-      AUTO,
+    (preselect?.key === draftKey ? preselect.context : wanted) ?? AUTO,
     contextOptions
   );
 
@@ -327,15 +366,30 @@ export function useAssistantChat({
       conversationId: id,
       text,
       context,
+      ...(subject ? { subject: subject.subject } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(fileIds.length > 0 ? { fileIds } : {}),
     });
+    screen?.subjectSent(subject);
     if (!selectedId && userId) {
       // A first question: New chat's chip starts over (the composer empties
-      // what was sent), and the chat it created keeps the context just sent.
-      composerDrafts.update(NEW_CHAT, (d) => ({ ...d, context: null }));
+      // what was sent), and the chat it created keeps the context just sent,
+      // as a pick while it still is one.
+      const contextPicked =
+        draft.contextPicked && composerDrafts.get(NEW_CHAT).contextPicked;
+      composerDrafts.update(NEW_CHAT, (d) => ({
+        ...d,
+        context: null,
+        contextPicked: false,
+      }));
       composerDrafts.update(id, (d) =>
-        d.context === null ? { ...d, context } : d
+        d.context === null ? { ...d, context, contextPicked } : d
+      );
+    } else if (userId) {
+      // The chip may have followed a label or the page: the chat's own is
+      // the context just sent, unless one was picked meanwhile.
+      composerDrafts.update(id, (d) =>
+        d.contextPicked ? d : { ...d, context }
       );
     }
     if (id !== selectedRef.current) {
@@ -397,6 +451,9 @@ export function useAssistantChat({
     draftKey,
     /** What the next question is about, as the chip shows it. */
     context,
+    /** What the next question names as on screen, if anything. */
+    subject,
+    removeSubject,
     /** An answer is queued or running. */
     busy,
     send,

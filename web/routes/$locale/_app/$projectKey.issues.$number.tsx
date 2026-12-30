@@ -1,9 +1,14 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { Skeleton } from "@/components/ui/skeleton";
+import { issueKey } from "@/lib/issue-key";
 import { canProject } from "@/lib/permissions";
 import { listIssueAttachmentsQuery } from "@/web/api/issue-attachments";
-import { getIssueDetailQuery, listIssuesQuery } from "@/web/api/issues";
+import {
+  getIssueDetailQuery,
+  type IssueDetail,
+  listIssuesQuery,
+} from "@/web/api/issues";
 import { getJiraLinkQuery } from "@/web/api/jira";
 import { listLabelsQuery } from "@/web/api/labels";
 import {
@@ -13,6 +18,11 @@ import {
 import { useMe } from "@/web/api/session";
 import { listIssueTestRunsQuery } from "@/web/api/test-runs";
 import { listAssignableUsersQuery } from "@/web/api/users";
+import {
+  usePagePlace,
+  usePageSubject,
+} from "@/web/components/assistant/page-subject";
+import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
 import { loaderQuery } from "@/web/query-client";
 import { issueDetailSearch } from "@/web/search-params";
 import { IssueDetailClient } from "./-components/project/issue-detail-client";
@@ -59,12 +69,31 @@ export const Route = createFileRoute(
 
 function IssueDetailPage() {
   const { projectKey, number } = Route.useParams();
+  const issue = useSuspenseQuery(
+    getIssueDetailQuery(projectKey, issueNumber(number) ?? 0)
+  ).data;
+  // Deleted while open: a refetch finds nothing. Shown in place, since a
+  // `notFound()` thrown while rendering belongs to this route alone and ends
+  // at the router's bare error screen, taking the shell, and a question being
+  // sent beside the page, with it.
+  if (!issue) return <LocaleNotFoundContent />;
+  return <IssueDetailContent issue={issue} />;
+}
+
+function IssueDetailContent({ issue }: { issue: IssueDetail }) {
+  const { projectKey, number } = Route.useParams();
   const { comment: focusCommentId } = Route.useSearch();
   const queryClient = useQueryClient();
   const me = useMe();
   const detailQuery = getIssueDetailQuery(projectKey, issueNumber(number) ?? 0);
-  const issue = useSuspenseQuery(detailQuery).data;
-  if (!issue) throw notFound();
+  const projectId = issue.project.id;
+  usePagePlace({ projectId, environmentId: null });
+  usePageSubject({
+    subject: { kind: "issue", issueId: issue.id },
+    label: issueKey({ ...issue, projectKey: issue.project.key }),
+    projectId,
+    environmentId: issue.environmentId,
+  });
   const project = useSuspenseQuery(
     getProjectWithEnvironmentsQuery(issue.project.id)
   ).data;

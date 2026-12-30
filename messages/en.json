@@ -5547,6 +5547,16 @@
     "contextProjects": "Projects",
     "contextEnvironmentLabel": "{name}, environment of {project}",
     "contextDeleted": "(deleted)",
+    "subject": {
+      "issue": "Issue",
+      "document": "Document",
+      "pipeline": "CI pipeline",
+      "run": "{kind, select, deploy {Deploy} backup {Backup} restore {Restore} mock_time {Mock time change} test {Test run} provision {Provisioning} teardown {Teardown} release {Release} other {Run}}",
+      "deploy": "Deploy {tag}",
+      "logs": "{role, select, db {Database logs} backend {Backend logs} frontend {Frontend logs} other {Service logs}}",
+      "remove": "Remove label {name}",
+      "gone": "Not sent: {name} may have been deleted, or you can no longer see it. You can send the question without its label."
+    },
     "mentionEmpty": "No matching project or environment",
     "mentionList": "Projects and environments",
     "shortcutHint": "On any page, {shortcut} opens the assistant beside it and {newChat} starts a new chat.",

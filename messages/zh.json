@@ -5547,6 +5547,16 @@
     "contextProjects": "项目",
     "contextEnvironmentLabel": "{name}，{project} 的环境",
     "contextDeleted": "（已删除）",
+    "subject": {
+      "issue": "问题",
+      "document": "文档",
+      "pipeline": "CI 流水线",
+      "run": "{kind, select, deploy {部署} backup {备份} restore {恢复} mock_time {模拟时间变更} test {测试} provision {预配} teardown {拆除} release {发布} other {运行}}",
+      "deploy": "部署 {tag}",
+      "logs": "{role, select, db {数据库日志} backend {后端日志} frontend {前端日志} other {服务日志}}",
+      "remove": "移除标签 {name}",
+      "gone": "未发送：{name} 可能已被删除，或你已无权查看。你可以不带其标签发送这个问题。"
+    },
     "mentionEmpty": "没有匹配的项目或环境",
     "mentionList": "项目和环境",
     "shortcutHint": "在任意页面按 {shortcut} 在旁边打开助手，按 {newChat} 开始新聊天。",

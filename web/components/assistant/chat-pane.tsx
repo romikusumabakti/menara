@@ -52,6 +52,8 @@ export function ChatPane({
     userId,
     draftKey,
     context,
+    subject,
+    removeSubject,
     busy,
     send,
     stop,
@@ -171,6 +173,8 @@ export function ChatPane({
           draftKey={draftKey}
           userId={userId}
           context={context}
+          subject={subject}
+          onRemoveSubject={removeSubject}
         />
         {emptyChat && !capped && !temporary && !conversation?.temporary && (
           <SuggestionChips draftKey={draftKey} composerId={composerId} />

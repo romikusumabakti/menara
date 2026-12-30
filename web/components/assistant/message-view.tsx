@@ -38,6 +38,7 @@ import { draftResultsOf } from "./draft-results";
 import { useAssistantErrorText } from "./error-text";
 import { MadeFiles, SentFiles } from "./message-files";
 import { MessageSources, type NamedEnvironment } from "./message-sources";
+import { SubjectLabel } from "./subject-chip";
 
 const NO_PROJECTS: never[] = [];
 
@@ -183,8 +184,8 @@ export type ShownMessage = Omit<ConversationMessage, "parts"> & {
 };
 
 /**
- * One message of the thread: the user's question, with what it asked about
- * and its attachments, or the assistant's answer.
+ * One message of the thread: the user's question, with what was on screen,
+ * what it asked about and its attachments, or the assistant's answer.
  */
 export function MessageView({
   message,
@@ -240,6 +241,7 @@ export function MessageView({
         data-message-role="user"
         className="group/message flex flex-col items-end gap-1"
       >
+        {message.subject && <SubjectLabel subject={message.subject} />}
         {editing && onEdit ? (
           <QuestionEditor
             initial={message.content}

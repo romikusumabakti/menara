@@ -19,6 +19,7 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import type { AttachmentRef } from "@/lib/assistant/attachment-refs";
 import type { QuestionContextInput } from "@/lib/assistant/context";
 import { UPLOAD_ACCEPT } from "@/lib/assistant/upload-types";
+import { ApiError } from "@/web/api/client";
 import { AttachmentPicker, type PickedAttachment } from "./attachment-picker";
 import {
   composerDrafts,
@@ -36,6 +37,8 @@ import {
   useFileUploads,
 } from "./file-chips";
 import { useMentions } from "./mention-popover";
+import type { PageSubject } from "./page-subject";
+import { SubjectChip, useSubjectName } from "./subject-chip";
 
 // Mirrors the API's limits (server/services/assistant.ts).
 const MAX_MESSAGE_CHARS = 8000;
@@ -59,7 +62,8 @@ function focusNearby(box: HTMLElement | null): boolean {
  * rounded container with the disclaimer under it. An `@` mention
  * anywhere in the text sets the chip too (see `useMentions`). A refused send
  * (daily cap, busy, not configured) is shown above the box, worded from its
- * code; the text and files are kept so it can be sent again.
+ * code; the text and files are kept so it can be sent again. What the
+ * question names as on screen (`subject`) is a removable label inside the box.
  *
  * What is typed, attached and picked is the draft of `draftKey` (the open
  * chat, see `composer-drafts`), so each chat keeps its own; the chip shows
@@ -76,6 +80,8 @@ export function Composer({
   draftKey,
   userId,
   context,
+  subject = null,
+  onRemoveSubject,
   capResetsAt,
   readsImages = true,
   autoFocus = true,
@@ -106,6 +112,9 @@ export function Composer({
    * draft's context as the caller resolved it. A pick writes the draft.
    */
   context: QuestionContextInput;
+  /** What the next question names as on screen; `onSend` sends it along. */
+  subject?: PageSubject | null;
+  onRemoveSubject?: () => void;
   /** Set (ISO) when today's limit is reached: says when it resets. */
   capResetsAt?: string | null;
   /** False: the configured model cannot view images (said under them). */
@@ -114,7 +123,9 @@ export function Composer({
   autoFocus?: boolean;
 }) {
   const t = useTranslations("assistant");
+  const tSubject = useTranslations("assistant.subject");
   const { errorText } = useAssistantErrorText();
+  const subjectName = useSubjectName();
   const [draft, updateDraft] = useComposerDraft(userId, draftKey);
   const { text, attachments } = draft;
   const setText = (next: string) => updateDraft((d) => ({ ...d, text: next }));
@@ -122,7 +133,7 @@ export function Composer({
     change: (prev: PickedAttachment[]) => PickedAttachment[]
   ) => updateDraft((d) => ({ ...d, attachments: change(d.attachments) }));
   const setContext = (next: QuestionContextInput) =>
-    updateDraft((d) => ({ ...d, context: next }));
+    updateDraft((d) => ({ ...d, context: next, contextPicked: true }));
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   // A refused send, shown only on the chat it was sent from.
@@ -173,6 +184,8 @@ export function Composer({
     const key = draftKey;
     // The files this question carries; one added while it is sent stays.
     const sentFiles = new Set(uploads.files.map((f) => f.key));
+    // So does a label carried into the draft while it is sent.
+    const sentSubject = draft.subject;
     setSending(true);
     setRefused(null);
     try {
@@ -186,11 +199,23 @@ export function Composer({
       composerDrafts.update(key, (d) => ({
         ...EMPTY_DRAFT,
         context: d.context,
+        contextPicked: d.contextPicked,
+        subject: d.subject === sentSubject ? null : d.subject,
         files: d.files.filter((f) => !sentFiles.has(f.key)),
       }));
       if (focusNearby(textareaRef.current)) textareaRef.current?.focus();
     } catch (e) {
-      setRefused({ key, message: errorText(e) });
+      // The API does not say what was not found: with a label, most likely
+      // its object. Without it the question can be sent.
+      const gone = subject && e instanceof ApiError && e.status === 404;
+      setRefused({
+        key,
+        message: gone
+          ? tSubject("gone", {
+              name: subjectName(subject.subject.kind, subject),
+            })
+          : errorText(e),
+      });
     } finally {
       setSending(false);
     }
@@ -225,12 +250,21 @@ export function Composer({
       )}
       <InputGroup className="rounded-2xl" {...drop.dropProps}>
         <DropOverlay show={drop.dragging} />
-        {hasAttached && (
+        {(hasAttached || subject) && (
           <InputGroupAddon
             align="block-start"
             className="flex-col items-start"
             onClick={focusTextOnBlank}
           >
+            {subject && (
+              <SubjectChip
+                subject={subject}
+                onRemove={() => {
+                  onRemoveSubject?.();
+                  textareaRef.current?.focus();
+                }}
+              />
+            )}
             {attachments.length > 0 && (
               <div className="flex flex-col gap-1.5">
                 <ul className="flex flex-wrap gap-1.5">

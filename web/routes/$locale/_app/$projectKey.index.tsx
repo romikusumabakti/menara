@@ -27,6 +27,7 @@ import {
 } from "@/web/api/project-catalog";
 import { listGroupsQuery } from "@/web/api/project-groups";
 import { getEnvironmentsLastActivityQuery } from "@/web/api/runs";
+import { usePagePlace } from "@/web/components/assistant/page-subject";
 import { requireProjectRole } from "@/web/project-guard";
 
 // Old `?tab=` links (issues and members lived here as tabs). Milestones no
@@ -98,6 +99,7 @@ function ProjectOverviewPage() {
     enabled: Boolean(project),
   });
   if (!project) throw notFound();
+  usePagePlace({ projectId: project.id, environmentId: null });
   const group = groups.find((g) => g.id === project.groupId);
   const role = roles[project.id] ?? null;
   // Engineers set environments up on the project's servers (the page

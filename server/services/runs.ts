@@ -23,6 +23,7 @@ import { projectIdsWhere, projectScope, requireProjectPage } from "@/lib/authz";
 import { db } from "@/lib/db";
 import {
   databaseBackups,
+  deployments,
   environments,
   type Run,
   runKindEnum,
@@ -458,6 +459,7 @@ export type RunSnapshot = Pick<
   Run,
   | "id"
   | "environmentId"
+  | "kind"
   | "description"
   | "status"
   | "output"
@@ -472,6 +474,8 @@ export type RunSnapshot = Pick<
   Pick<RunWithUser, "user" | "autoUser"> & {
     /** The file a backup run made (its database_backups row), else null. */
     backupFile: string | null;
+    /** The tag a deploy run deployed (its deployments row), else null. */
+    tag: string | null;
   };
 
 export async function getRunSnapshot(
@@ -483,6 +487,7 @@ export async function getRunSnapshot(
 const snapshotColumns = {
   id: runs.id,
   environmentId: runs.environmentId,
+  kind: runs.kind,
   description: runs.description,
   status: runs.status,
   output: runs.output,
@@ -512,11 +517,13 @@ export async function getRunSnapshotFor(
       userImage: users.image,
       ...autoUserColumns,
       backupFile: databaseBackups.fileName,
+      tag: deployments.tag,
     })
     .from(runs)
     .leftJoin(users, eq(users.id, runs.userId))
     .leftJoinLateral(autoUsers, autoUserOn)
     .leftJoin(databaseBackups, eq(databaseBackups.runId, runs.id))
+    .leftJoin(deployments, eq(deployments.runId, runs.id))
     .where(eq(runs.id, runId))
     // A retried backup job can record a second file for the same run: the
     // newest is the one it ended with.
@@ -536,6 +543,7 @@ export async function getRunSnapshotFor(
         : null,
     autoUser: autoUserRef(row),
     backupFile: row.backupFile,
+    tag: row.tag,
   };
 }
 

@@ -441,6 +441,103 @@ test("Home's box is New chat's: its draft carries over, and a send opens the cha
   await expect(page.getByPlaceholder(ASK)).toHaveValue("");
 });
 
+test("beside an issue, a question is labeled with it and links back to it", async ({
+  page,
+}) => {
+  const projects = (await (
+    await page.request.get("/api/project-catalog/list-projects")
+  ).json()) as { id: string; key: string }[];
+  const created = await page.request.post("/api/issues/create-issue", {
+    data: {
+      data: {
+        projectId: projects.find((p) => p.key === KEY)?.id,
+        title: `Export stops halfway ${Date.now()}`,
+      },
+    },
+  });
+  expect(created.ok()).toBe(true);
+  await page.goto(`/en/${KEY}/issues`);
+  await page.getByRole("link", { name: /Export stops halfway/ }).click();
+  await expect(page).toHaveURL(/\/issues\/\d+$/);
+  const path = new URL(page.url()).pathname;
+  const key = `${KEY}-${path.split("/").pop()}`;
+
+  await page.keyboard.press("Control+j");
+  const side = page.getByRole("complementary", { name: "Assistant" });
+  const box = side.getByPlaceholder(ASK);
+  await expect(box).toBeFocused();
+  const chip = side.locator("[data-subject-chip]");
+  await expect(chip).toHaveText(key);
+  await expect(
+    side.getByRole("combobox", { name: `Context: ${PROJECT_NAME}` })
+  ).toBeVisible();
+  await box.fill("Why does this stop?");
+  await box.press("Enter");
+  const asked = side.locator("[data-question-subject]");
+  await expect(asked.getByRole("link", { name: key })).toHaveAttribute(
+    "href",
+    path
+  );
+  await expect(side.getByText(ANSWER)).toBeVisible({ timeout: 30_000 });
+  // Kept for the next question, until the page shows no one object.
+  await expect(chip).toHaveText(key);
+  await page
+    .getByRole("link", { name: "Projects", exact: true })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/en\/projects$/);
+  await expect(chip).toHaveCount(0);
+
+  // The link of the question goes back; the full page takes the label along.
+  await asked.getByRole("link", { name: key }).click();
+  await expect(chip).toHaveText(key);
+  await side.getByRole("button", { name: "Open full page" }).click();
+  await expect(page).toHaveURL(/\/en\/assistant\?c=/);
+  await expect(page.locator("[data-subject-chip]")).toHaveText(key);
+  await page.getByRole("button", { name: `Remove label ${key}` }).click();
+  await expect(page.locator("[data-subject-chip]")).toHaveCount(0);
+});
+
+test("a question about an issue deleted meanwhile is kept, and can be sent without its label", async ({
+  page,
+}) => {
+  const projects = (await (
+    await page.request.get("/api/project-catalog/list-projects")
+  ).json()) as { id: string; key: string }[];
+  const title = `Totals are off by one ${Date.now()}`;
+  const created = await page.request.post("/api/issues/create-issue", {
+    data: {
+      data: { projectId: projects.find((p) => p.key === KEY)?.id, title },
+    },
+  });
+  const id = ((await created.json()) as { data: { id: string } }).data.id;
+  await page.goto(`/en/${KEY}/issues`);
+  await page.getByRole("link", { name: title }).click();
+  await expect(page).toHaveURL(/\/issues\/\d+$/);
+  await page.keyboard.press("Control+j");
+  const side = page.getByRole("complementary", { name: "Assistant" });
+  const box = side.getByPlaceholder(ASK);
+  await expect(side.locator("[data-subject-chip]")).toBeVisible();
+
+  // By someone else: this page hears of it only when it refetches.
+  const deleted = await page.request.post("/api/issues/delete-issue", {
+    data: { id },
+  });
+  expect(deleted.ok()).toBe(true);
+  await box.fill("Why is it still open?");
+  await box.press("Enter");
+  await expect(side.getByText(/^Not sent: .* may have been/)).toBeVisible();
+  await expect(box).toHaveValue("Why is it still open?");
+  // Only the page is gone, not the app around it.
+  await expect(
+    page.getByRole("heading", { name: "Page not found" })
+  ).toBeVisible();
+  await expect(side.locator("[data-subject-chip]")).toHaveCount(0);
+
+  await box.press("Enter");
+  await expect(side.getByText(ANSWER)).toBeVisible({ timeout: 30_000 });
+});
+
 test("a pinned chat moves to Pinned, and search finds a chat by its text", async ({
   page,
 }) => {

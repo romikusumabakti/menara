@@ -5547,6 +5547,16 @@
     "contextProjects": "المشاريع",
     "contextEnvironmentLabel": "{name}، بيئة في {project}",
     "contextDeleted": "(محذوف)",
+    "subject": {
+      "issue": "مشكلة",
+      "document": "مستند",
+      "pipeline": "خط أنابيب CI",
+      "run": "{kind, select, deploy {نشر} backup {نسخ احتياطي} restore {استعادة} mock_time {تغيير الوقت التجريبي} test {اختبار} provision {تهيئة} teardown {إزالة} release {إصدار} other {تشغيل}}",
+      "deploy": "نشر {tag}",
+      "logs": "{role, select, db {سجلات قاعدة البيانات} backend {سجلات الخلفية} frontend {سجلات الواجهة الأمامية} other {سجلات الخدمة}}",
+      "remove": "إزالة التسمية {name}",
+      "gone": "لم يُرسل: ربما حُذف {name} أو لم يعد بإمكانك رؤيته. يمكنك إرسال السؤال من دون تسميته."
+    },
     "mentionEmpty": "لا يوجد مشروع أو بيئة مطابقة",
     "mentionList": "المشاريع والبيئات",
     "shortcutHint": "في أي صفحة، يفتح {shortcut} المساعد بجانبها ويبدأ {newChat} دردشة جديدة.",

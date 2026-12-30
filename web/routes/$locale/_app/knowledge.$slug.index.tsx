@@ -14,6 +14,7 @@ import { DATE_TIME } from "@/lib/format-date";
 import { canOrg } from "@/lib/permissions";
 import { getBacklinksQuery, getDocumentQuery } from "@/web/api/knowledge";
 import { useMe } from "@/web/api/session";
+import { usePageSubject } from "@/web/components/assistant/page-subject";
 import { orNotFound } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 import { KnowledgePending } from "./-components/knowledge/knowledge-pending";
@@ -36,6 +37,12 @@ function DocumentPage() {
   const me = useMe();
   const doc = useSuspenseQuery(getDocumentQuery(slug)).data;
   const backlinks = useSuspenseQuery(getBacklinksQuery(doc.id)).data;
+  usePageSubject({
+    subject: { kind: "document", documentId: doc.id },
+    label: doc.title,
+    projectId: null,
+    environmentId: null,
+  });
   const canWrite = canOrg(me?.orgRole, { knowledge: ["write"] });
   const canDelete = canOrg(me?.orgRole, { knowledge: ["manage"] });
 

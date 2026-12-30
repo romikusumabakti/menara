@@ -14,6 +14,7 @@ import { listProjectSourcesQuery } from "@/web/api/project-sources";
 import { listServicesQuery } from "@/web/api/service-catalog";
 import { meQuery, useMe } from "@/web/api/session";
 import { setupOptionsQuery } from "@/web/api/setup";
+import { usePagePlace } from "@/web/components/assistant/page-subject";
 import { projectRoleOf, requireProjectRole } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 import { NewEnvironmentForm } from "./-components/setup/new-environment-form";
@@ -94,6 +95,7 @@ function NewEnvironmentPage() {
       enabled: !!project && canProject(roles[project.id] ?? null, SOURCES_READ),
     }).data ?? [];
   if (!project) throw notFound();
+  usePagePlace({ projectId: project.id, environmentId: null });
   const { services, sources } = sourcesModeProps(catalog, projectSources);
 
   return (

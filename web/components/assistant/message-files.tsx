@@ -5,6 +5,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cn, formatBytes } from "@/lib/utils";
 import type { UploadedFile } from "@/web/api/assistant";
+import { fileUrl, ImageAttachment } from "./image-attachment";
 
 /**
  * A stored file of a chat: its name and size, as a link that downloads it.
@@ -20,7 +21,7 @@ function FileLink({ file, size }: { file: UploadedFile; size: "xs" | "sm" }) {
       label={<bdi className="min-w-0 wrap-anywhere">{file.filename}</bdi>}
     >
       <a
-        href={`/api/assistant/files/${file.id}`}
+        href={fileUrl(file.id)}
         download
         aria-label={t("downloadFile", { name: file.filename })}
         aria-describedby={sizeId}
@@ -41,6 +42,16 @@ function FileLink({ file, size }: { file: UploadedFile; size: "xs" | "sm" }) {
   );
 }
 
+/** A stored file: an image as a thumbnail, anything else as a link. */
+function StoredFile({ file, size }: { file: UploadedFile; size: "xs" | "sm" }) {
+  const [unreadable, setUnreadable] = React.useState(false);
+  return file.mediaType.startsWith("image/") && !unreadable ? (
+    <ImageAttachment file={file} onError={() => setUnreadable(true)} />
+  ) : (
+    <FileLink file={file} size={size} />
+  );
+}
+
 /** The files an answer made, under its text. */
 export function MadeFiles({ files }: { files: UploadedFile[] }) {
   const t = useTranslations("assistant");
@@ -49,7 +60,7 @@ export function MadeFiles({ files }: { files: UploadedFile[] }) {
     <ul className="flex flex-wrap gap-2" aria-label={t("madeFiles")}>
       {files.map((file) => (
         <li key={file.id} data-made-file className="max-w-full min-w-0">
-          <FileLink file={file} size="sm" />
+          <StoredFile file={file} size="sm" />
         </li>
       ))}
     </ul>
@@ -67,7 +78,7 @@ export function SentFiles({ files }: { files: UploadedFile[] }) {
     >
       {files.map((file) => (
         <li key={file.id} data-sent-file className="max-w-full min-w-0">
-          <FileLink file={file} size="xs" />
+          <StoredFile file={file} size="xs" />
         </li>
       ))}
     </ul>

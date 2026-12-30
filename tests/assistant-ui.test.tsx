@@ -4864,7 +4864,7 @@ describe("question bubble context", () => {
     return render(<MessageView message={{ ...question, context } as never} />);
   };
 
-  it("lists the files sent with the question", async () => {
+  it("lists the files sent with the question, images as thumbnails", async () => {
     seedCatalog();
     await render(
       <MessageView
@@ -4892,17 +4892,19 @@ describe("question bubble context", () => {
     const sent = [...container.querySelectorAll("[data-sent-file]")].map(
       (f) => f.textContent
     );
-    expect(sent).toEqual(["shot.png2 KB", "notes.md10 B"]);
+    expect(sent).toEqual(["", "notes.md10 B"]);
+    expect(
+      container
+        .querySelector("[data-sent-file] button")
+        ?.getAttribute("aria-label")
+    ).toBe("View shot.png");
     const links = [
       ...container.querySelectorAll<HTMLAnchorElement>("[data-sent-file] a"),
     ];
     expect(
       links.map((a) => [a.getAttribute("href"), a.hasAttribute("download")])
-    ).toEqual([
-      ["/api/assistant/files/f1", true],
-      ["/api/assistant/files/f2", true],
-    ]);
-    expect(links[1]?.getAttribute("aria-label")).toBe("Download notes.md");
+    ).toEqual([["/api/assistant/files/f2", true]]);
+    expect(links[0]?.getAttribute("aria-label")).toBe("Download notes.md");
   });
 
   it("does not label an automatic question (Automatic is the default)", async () => {

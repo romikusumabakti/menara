@@ -1,10 +1,19 @@
 import { FileText, ImageIcon, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
+import {
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentMedia,
+  AttachmentTitle,
+} from "@/components/ui/attachment";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { MAX_UPLOADS_PER_QUESTION } from "@/lib/assistant/upload-types";
-import { cn, formatBytes } from "@/lib/utils";
+import { formatBytes } from "@/lib/utils";
 import {
   composerDrafts,
   type DraftKey,
@@ -12,6 +21,7 @@ import {
   useComposerDraft,
 } from "./composer-drafts";
 import { useAssistantErrorText } from "./error-text";
+import { fileUrl } from "./image-attachment";
 
 /**
  * Files for the next question, shared by the chat's question box and the
@@ -77,6 +87,34 @@ export function useFileUploads(userId: string | null, key: DraftKey) {
 
 export type FileUploads = ReturnType<typeof useFileUploads>;
 
+/** The image itself once uploaded; an icon until then and for other files. */
+function FileMedia({ file }: { file: PendingFile }) {
+  const [unreadable, setUnreadable] = React.useState(false);
+  if (file.image && file.status === "ready" && file.id && !unreadable) {
+    return (
+      <AttachmentMedia variant="image">
+        <img
+          src={fileUrl(file.id)}
+          alt=""
+          decoding="async"
+          onError={() => setUnreadable(true)}
+        />
+      </AttachmentMedia>
+    );
+  }
+  return (
+    <AttachmentMedia>
+      {file.status === "uploading" ? (
+        <Spinner aria-hidden />
+      ) : file.image ? (
+        <ImageIcon aria-hidden />
+      ) : (
+        <FileText aria-hidden />
+      )}
+    </AttachmentMedia>
+  );
+}
+
 /** The chips of the files for the next question, with any notice. */
 export function FileChips({
   uploads,
@@ -99,47 +137,50 @@ export function FileChips({
           aria-label={t("attachedFiles")}
         >
           {files.map((f) => (
-            <li
-              key={f.key}
-              data-file-chip
-              className={cn(
-                "flex max-w-72 flex-col gap-1 rounded-md border bg-muted/50 px-2 py-1 text-xs",
-                f.status === "failed" && "border-destructive/50"
-              )}
-            >
-              <span className="flex min-w-0 items-center gap-1.5">
-                {f.status === "uploading" ? (
-                  <Spinner className="size-3.5 shrink-0" aria-hidden />
-                ) : f.image ? (
-                  <ImageIcon className="size-3.5 shrink-0" aria-hidden />
-                ) : (
-                  <FileText className="size-3.5 shrink-0" aria-hidden />
-                )}
-                <span className="truncate font-medium">{f.name}</span>
-                <span className="shrink-0 text-muted-foreground">
-                  {formatBytes(f.size)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => uploads.remove(f.key)}
-                  aria-label={t("removeFile", { name: f.name })}
-                  className="ms-auto shrink-0 rounded-full outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-3.5"
-                >
-                  <X />
-                </button>
-              </span>
-              {f.status === "uploading" && (
-                <Progress
-                  value={Math.round(f.progress * 100)}
-                  aria-label={t("uploading", { name: f.name })}
-                  className="w-full"
-                />
-              )}
-              {f.status === "failed" && f.error && (
-                <span role="alert" className="text-destructive">
-                  {f.error}
-                </span>
-              )}
+            <li key={f.key} data-file-chip className="max-w-72 min-w-0">
+              <Attachment
+                size="sm"
+                state={
+                  f.status === "failed"
+                    ? "error"
+                    : f.status === "uploading"
+                      ? "uploading"
+                      : "done"
+                }
+              >
+                <FileMedia file={f} />
+                <AttachmentContent>
+                  <AttachmentTitle>
+                    <bdi>{f.name}</bdi>
+                  </AttachmentTitle>
+                  <AttachmentDescription>
+                    <bdi>{formatBytes(f.size)}</bdi>
+                  </AttachmentDescription>
+                  {f.status === "uploading" && (
+                    <Progress
+                      value={Math.round(f.progress * 100)}
+                      aria-label={t("uploading", { name: f.name })}
+                      className="mt-1 w-full"
+                    />
+                  )}
+                  {f.status === "failed" && f.error && (
+                    <span
+                      role="alert"
+                      className="mt-0.5 block text-destructive"
+                    >
+                      {f.error}
+                    </span>
+                  )}
+                </AttachmentContent>
+                <AttachmentActions className="pe-1.5">
+                  <AttachmentAction
+                    onClick={() => uploads.remove(f.key)}
+                    aria-label={t("removeFile", { name: f.name })}
+                  >
+                    <X />
+                  </AttachmentAction>
+                </AttachmentActions>
+              </Attachment>
             </li>
           ))}
         </ul>

@@ -5558,6 +5558,8 @@
     "attachedFiles": "Archivos de esta pregunta",
     "madeFiles": "Archivos de esta respuesta",
     "downloadFile": "Descargar {name}",
+    "download": "Descargar",
+    "viewImage": "Ver {name}",
     "removeFile": "Quitar {name}",
     "uploading": "Subiendo {name}",
     "modelNoImages": "El modelo configurado no puede ver imágenes: solo verá sus nombres.",

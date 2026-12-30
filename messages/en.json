@@ -5558,6 +5558,8 @@
     "attachedFiles": "Files for this question",
     "madeFiles": "Files in this answer",
     "downloadFile": "Download {name}",
+    "download": "Download",
+    "viewImage": "View {name}",
     "removeFile": "Remove {name}",
     "uploading": "Uploading {name}",
     "modelNoImages": "The configured model can't view images: it will only see their names.",

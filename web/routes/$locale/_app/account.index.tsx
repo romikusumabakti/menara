@@ -100,34 +100,39 @@ function AccountPage() {
         }
         className="gap-6 max-w-3xl w-full"
       >
-        <TabsList variant="line">
-          <TabsTrigger value="profile">
-            <UserRound className="size-4" />
-            {t("tabs.profile")}
-          </TabsTrigger>
-          <TabsTrigger value="security">
-            <KeyRound className="size-4" />
-            {t("tabs.security")}
-          </TabsTrigger>
-          <TabsTrigger value="sessions">
-            <Monitor className="size-4" />
-            {t("tabs.sessions")}
-          </TabsTrigger>
-          <TabsTrigger value="notifications">
-            <Bell className="size-4" />
-            {t("tabs.notifications")}
-          </TabsTrigger>
-          <TabsTrigger value="connected-apps">
-            <Plug className="size-4" />
-            {t("tabs.connectedApps")}
-          </TabsTrigger>
-          {assistantEnabled && (
-            <TabsTrigger value="usage">
-              <ChartNoAxesColumn className="size-4" />
-              {t("tabs.usage")}
+        {/* On a narrow page the strip scrolls, not the page. The padding keeps
+            the active tab's line inside the scroll box; the margin takes it
+            back, so the gap below stays the same. */}
+        <div className="-mb-1.5 overflow-x-auto pb-1.5">
+          <TabsList variant="line">
+            <TabsTrigger value="profile">
+              <UserRound className="size-4" />
+              {t("tabs.profile")}
             </TabsTrigger>
-          )}
-        </TabsList>
+            <TabsTrigger value="security">
+              <KeyRound className="size-4" />
+              {t("tabs.security")}
+            </TabsTrigger>
+            <TabsTrigger value="sessions">
+              <Monitor className="size-4" />
+              {t("tabs.sessions")}
+            </TabsTrigger>
+            <TabsTrigger value="notifications">
+              <Bell className="size-4" />
+              {t("tabs.notifications")}
+            </TabsTrigger>
+            <TabsTrigger value="connected-apps">
+              <Plug className="size-4" />
+              {t("tabs.connectedApps")}
+            </TabsTrigger>
+            {assistantEnabled && (
+              <TabsTrigger value="usage">
+                <ChartNoAxesColumn className="size-4" />
+                {t("tabs.usage")}
+              </TabsTrigger>
+            )}
+          </TabsList>
+        </div>
 
         <TabsContent value="profile" className="flex flex-col gap-6">
           <Card>

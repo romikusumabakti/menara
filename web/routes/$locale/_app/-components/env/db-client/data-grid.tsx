@@ -183,8 +183,8 @@ export function DataGrid({
   toolbarStart?: React.ReactNode;
 }) {
   const t = useTranslations("databases.data");
-  // The `md` breakpoint: from there the tab is bounded (the grid fills the
-  // height and its rows scroll); below it the page scrolls.
+  // Except on phones the tab is bounded (the grid fills the height and its
+  // rows scroll); on a phone the page scrolls.
   const bounded = useFromMd();
   const errorText = useDbClientErrorText();
   const queryClient = useQueryClient();

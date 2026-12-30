@@ -13,6 +13,7 @@ import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { MotifProvider } from "@/components/motif-provider";
 import { NotificationBell } from "@/components/notification-bell";
 import { NotificationsLive } from "@/components/notifications-live";
+import { PageContainer } from "@/components/page-container";
 import { RunToastsProvider } from "@/components/run-toasts";
 import { ServerTime } from "@/components/server-time";
 import {
@@ -199,14 +200,7 @@ function SignedInShell({
                       />
                     </div>
                   </header>
-                  {/* The page's own width, which page layouts follow with
-                  `@…/page:` variants (the window's minus the sidebar). It has
-                  no padding and does not scroll: a container measures its
-                  content box, and `main` itself could not use its own. */}
-                  <div
-                    data-page-container
-                    className="@container/page flex min-h-0 min-w-0 flex-1 flex-col"
-                  >
+                  <PageContainer>
                     {/* `main`, not the document, is the scroller: the router resets
                     it on navigation and restores it on back/forward
                     (web/router.tsx). scroll-pt-6 matches py-6 so a
@@ -224,7 +218,7 @@ function SignedInShell({
                       )}
                       {children}
                     </main>
-                  </div>
+                  </PageContainer>
                 </SidebarInset>
                 <KeyboardShortcuts assistant={assistantOpen} />
                 {assistantOpen && <AssistantShortcut />}

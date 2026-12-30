@@ -468,7 +468,8 @@ function GlobalIssuesClient({
         // assignee) take 34.5rem; + 20rem keeps the title at least 20rem
         // (narrower screens scroll the table instead of squeezing it). At
         // 1280px with the sidebar open that leaves 50+ title characters,
-        // which is why Project, Created and Updated only join from 2xl.
+        // which is why Project, Created and Updated only join on an
+        // 80rem page.
         tableClassName="table-fixed min-w-[54.5rem]"
         toolbar={filterBar}
         label={t("globalTitle")}

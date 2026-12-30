@@ -2,20 +2,48 @@ import * as React from "react";
 import { MD_QUERY, useMediaQuery } from "@/hooks/use-media-query";
 
 // The page's own width, for the few layouts JavaScript has to pick. CSS reads
-// the same box with the `@…/page:` container variants: the unpadded wrapper
-// around the app shell's <main> (web/routes/$locale/_app/route.tsx).
+// the same box with the `@…/page:` container variants (PageContainer,
+// components/page-container.tsx).
 
 /** The open sidebar's width: a page is this much narrower than its window. */
 const SIDEBAR_REM = 16;
 
-const findPage = () =>
-  document.querySelector<HTMLElement>("[data-page-container]");
-
-/** `rem` in px as container queries count it: the root's computed font size. */
-function remToPx(rem: number): number {
-  const root = getComputedStyle(document.documentElement).fontSize;
-  return rem * (Number.parseFloat(root) || 16);
+/**
+ * The page's width in rem, measured by one observer and read by every hook
+ * below; `null` until PageContainer has measured it.
+ */
+export function createPageWidth() {
+  let rem: number | null = null;
+  const listeners = new Set<() => void>();
+  const set = (px: number) => {
+    // The root's computed font size, as container queries count a rem.
+    const root = getComputedStyle(document.documentElement).fontSize;
+    rem = px / (Number.parseFloat(root) || 16);
+    for (const listener of listeners) listener();
+  };
+  return {
+    get: () => rem,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    /** Measures `el` now and on every resize; returns the cleanup. */
+    observe(el: HTMLElement) {
+      set(el.getBoundingClientRect().width);
+      const observer = new ResizeObserver(([entry]) => {
+        if (entry) set(entry.contentRect.width);
+      });
+      observer.observe(el);
+      return () => observer.disconnect();
+    },
+  };
 }
+
+export const PageWidthContext = React.createContext<ReturnType<
+  typeof createPageWidth
+> | null>(null);
 
 /**
  * Whether the page is at least `rem` wide, as `@min-[<rem>rem]/page:` in CSS.
@@ -25,25 +53,23 @@ function remToPx(rem: number): number {
  */
 export function useContainerMin(rem: number): boolean {
   const viewport = useMediaQuery(`(min-width: ${rem + SIDEBAR_REM}rem)`);
-  const container = React.useSyncExternalStore(
-    subscribePage,
-    // Rounded to a boolean, so a resize re-renders only when it crosses `rem`.
-    () => {
-      const page = findPage();
-      if (!page) return null;
-      return page.getBoundingClientRect().width >= remToPx(rem);
-    },
-    () => null
-  );
-  return container ?? viewport;
-}
-
-function subscribePage(onChange: () => void) {
-  const page = findPage();
-  if (!page || typeof ResizeObserver === "undefined") return () => {};
-  const observer = new ResizeObserver(onChange);
-  observer.observe(page);
-  return () => observer.disconnect();
+  const page = React.useContext(PageWidthContext);
+  const read = () => {
+    const width = page?.get() ?? null;
+    return width === null ? null : width >= rem;
+  };
+  // A boolean, so a resize re-renders only when it crosses `rem`.
+  const [fits, setFits] = React.useState(read);
+  // Subscribed in a layout effect, which runs before PageContainer's own: its
+  // first measure reaches a page mounted with it before the paint
+  // (useSyncExternalStore subscribes only after it).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `read` reads exactly these
+  React.useLayoutEffect(() => {
+    const update = () => setFits(read());
+    update();
+    return page?.subscribe(update);
+  }, [page, rem]);
+  return fits ?? viewport;
 }
 
 /**

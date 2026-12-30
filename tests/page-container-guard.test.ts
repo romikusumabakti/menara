@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 // A page is laid out by its own width, not the window's: the app shell wraps
 // `<main>` in a container named `page`, and page code uses its variants
 // (`@3xl/page:` for `lg:`, `@5xl/page:` for `xl:`, `@7xl/page:` for `2xl:`,
-// `md:@lg/page:` for `md:`, so no phone gets it). This guard fails on a
+// `md:@lg/page:` for `md:`, whose `md:` keeps it off phones). This guard fails on a
 // viewport variant in page code. `sm:` stays: it only tells phones apart.
 //
 // What renders outside `<main>` keeps viewport variants, because the container
@@ -70,7 +70,7 @@ const ALLOWED: Allowed[] = [
 const VIEWPORT =
   /(?<![\w@/-])(?:(?:max-|min-)?(?:md|lg|xl|2xl)|(?:min|max)-\[[^\]\s]+\]):(?=[\w[\-*!&@])[^\s"'`]*/g;
 // `md` together with the page's width is the page variant of `md`.
-const PAGE_MD = /^md:@lg\/page:/;
+const PAGE_MD = /^md:@\w+\/page:/;
 
 function viewportClasses(source: string): string[] {
   return (source.match(VIEWPORT) ?? []).filter((c) => !PAGE_MD.test(c));
@@ -123,6 +123,8 @@ describe("page layouts follow the page's width", () => {
 
   it("the shell names the container around <main>", () => {
     const shell = readFileSync("web/routes/$locale/_app/route.tsx", "utf8");
-    expect(shell).toMatch(/data-page-container\s+className="@container\/page /);
+    expect(shell).toMatch(/<PageContainer>[\s\S]*id="main-content"/);
+    const container = readFileSync("components/page-container.tsx", "utf8");
+    expect(container).toContain('className="@container/page ');
   });
 });

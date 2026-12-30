@@ -124,8 +124,8 @@ function SqlWorkspace({
   access: DbClientAccessView;
 }) {
   const t = useTranslations("databases.sql");
-  // The `md` breakpoint: from there the editor and the results share the
-  // height in a resizable split; below it they stack at fixed heights.
+  // Except on phones the editor and the results share the height in a
+  // resizable split; on a phone they stack at fixed heights.
   const bounded = useFromMd();
   // The split is a per-user preference, like the other saved layouts.
   const userId = useQuery(meQuery()).data?.user?.id;

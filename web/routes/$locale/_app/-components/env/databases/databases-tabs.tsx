@@ -94,9 +94,9 @@ export function DatabasesTabs({
     <Tabs
       value={tab}
       onValueChange={(next) => onTabChange(next as DatabasesTab)}
-      // From md up the tabs fill the page column and each tab scrolls its own
-      // region (the page does not); below md they are as tall as their
-      // content and the page (main) scrolls.
+      // Except on phones the tabs fill the page column and each tab scrolls
+      // its own region (the page does not); on a phone they are as tall as
+      // their content and the page (main) scrolls.
       className="flex flex-col gap-4 md:@lg/page:min-h-0 md:@lg/page:flex-1"
     >
       {/* Page navigation: as wide as its tabs, at the start of the page. */}

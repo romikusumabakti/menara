@@ -435,7 +435,7 @@ function ProjectIssuesTable({
       issueTableColumns({
         t,
         // One project: Environment instead of Project, and the secondary
-        // columns (Environment, Created) from xl as this table always had.
+        // columns (Environment, Created) already on a 64rem page.
         showEnvironment: true,
         secondaryFrom: "xl",
         usersFor: () => users,

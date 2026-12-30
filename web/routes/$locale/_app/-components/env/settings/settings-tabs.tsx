@@ -175,8 +175,8 @@ export function EnvironmentSettingsTabs({
           setOwnTab(value);
           onTabChange?.(value);
         }}
-        // The Variables tab is bounded from md up (only its table scrolls);
-        // the form tabs keep normal page scroll.
+        // Except on phones the Variables tab is bounded (only its table
+        // scrolls); the form tabs keep normal page scroll.
         className={cn(
           "w-full max-w-4xl",
           tab === "variables" &&

@@ -159,8 +159,8 @@ function StatementError({
 
 function ResultTable({ target, result }: { target: Target; result: OkResult }) {
   const t = useTranslations("databases.sql");
-  // The `md` breakpoint: from there the results fill the tab's height and
-  // their rows scroll; below it the table keeps a fixed height.
+  // Except on phones the results fill the tab's height and their rows scroll;
+  // on a phone the table keeps a fixed height.
   const bounded = useFromMd();
   const errorText = useDbClientErrorText();
   const [rows, setRows] = React.useState<Row[]>(() =>

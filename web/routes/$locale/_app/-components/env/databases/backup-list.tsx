@@ -179,7 +179,7 @@ export function BackupList({
   const t = useTranslations("databases");
   const tCommon = useTranslations("common");
   const tRestore = useTranslations("restoreDb");
-  // The `md` breakpoint: from there the page column is bounded (see the section).
+  // Except on phones the page column is bounded (see the section).
   const bounded = useFromMd();
   const dialog = useDialog();
   const queryClient = useQueryClient();
@@ -486,8 +486,8 @@ export function BackupList({
       className="flex flex-col gap-3 md:@lg/page:min-h-0 md:@lg/page:flex-1"
     >
       <DataTable
-        // From md up the section is bounded: the toolbar and header stay put
-        // and the rows scroll. Below md the page scrolls and the table grows.
+        // Bounded, the toolbar and header stay put and the rows scroll; on a
+        // phone the page scrolls and the table grows.
         fillHeight={bounded}
         rowSelection={rowSelection}
         onRowSelectionChange={setRowSelection}

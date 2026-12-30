@@ -72,7 +72,7 @@ export function VariablesClient({
   const t = useTranslations("variables");
   const tCommon = useTranslations("common");
   const dialog = useDialog();
-  // The `md` breakpoint: from there the settings column is bounded.
+  // Except on phones the settings column is bounded.
   const bounded = useFromMd();
   const errorText = useVariableErrorText();
   const canWrite = useProjectCan({ variable: ["write"] });
@@ -377,8 +377,8 @@ export function VariablesClient({
             tableClassName="table-fixed min-w-[640px]"
             // Row actions never sit behind a horizontal scroll.
             columnPinning={{ end: ["actions"] }}
-            // From md up the rows scroll inside the table; the header and
-            // toolbar stay put. Below md the page scrolls.
+            // Bounded, the rows scroll inside the table and the header and
+            // toolbar stay put; on a phone the page scrolls.
             fillHeight={bounded}
           />
         )}

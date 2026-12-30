@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { createMemoryHistory, createRouter } from "@tanstack/react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAllowanceQuery } from "@/web/api/assistant";
 import { bootstrapQuery, meQuery } from "@/web/api/session";
+import { docksOnLoad } from "@/web/components/assistant/assistant-panel-provider";
 import {
   clearPanelState,
   writePanelState,
@@ -129,33 +130,70 @@ describe("web route tree", () => {
     }
   });
 
-  // Else a reload draws the page at its full width and narrows it a moment
-  // later, when the assistant beside it turns out to be available.
-  it.each([
-    ["waits for the assistant when this tab had it open", true],
-    ["does not wait for the assistant otherwise", false],
-  ])("the app shell %s", async (_name, open) => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) =>
-        Response.json(
-          String(input).includes("allowance") ? { enabled: true } : []
+  describe("the assistant a reload finds open beside the page", () => {
+    const realMatchMedia = window.matchMedia;
+    let allowance: () => Promise<Response>;
+
+    beforeEach(() => {
+      allowance = async () => Response.json({ enabled: true });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) =>
+          String(input).includes("allowance") ? allowance() : Response.json([])
         )
-      )
-    );
-    writePanelState("u1", { open, conversationId: null });
-    try {
+      );
+    });
+    afterEach(() => {
+      clearPanelState();
+      window.matchMedia = realMatchMedia;
+      vi.unstubAllGlobals();
+    });
+
+    async function allowanceAfterLoad(open: boolean, wide: boolean) {
+      window.matchMedia = ((query: string) => ({
+        matches: query === "(min-width: 80rem)" && wide,
+      })) as typeof window.matchMedia;
+      writePanelState("u1", { open, conversationId: null });
       const router = await load("/en/projects", signedIn);
       const { queryClient } = router.options.context as {
         queryClient: ReturnType<typeof createQueryClient>;
       };
-      expect(queryClient.getQueryData(getAllowanceQuery().queryKey)).toEqual(
-        open ? { enabled: true } : undefined
-      );
-    } finally {
-      clearPanelState();
-      vi.unstubAllGlobals();
+      expect(router.state.location.pathname).toBe("/en/projects");
+      return queryClient.getQueryData(getAllowanceQuery().queryKey);
     }
+
+    // Else the page is drawn at its full width and narrowed a moment later,
+    // when the assistant beside it turns out to be available.
+    it("is waited for when it will be docked", async () => {
+      expect(await allowanceAfterLoad(true, true)).toEqual({ enabled: true });
+    });
+
+    it.each([
+      ["it was closed", false, true],
+      // A sheet: never restored, and it narrows nothing.
+      ["the window is too narrow to dock it", true, false],
+    ])("is not waited for when %s", async (_name, open, wide) => {
+      expect(await allowanceAfterLoad(open, wide)).toBeUndefined();
+    });
+
+    it("holds the first draw for a second at most", async () => {
+      allowance = () => new Promise(() => {});
+      const started = performance.now();
+      expect(await allowanceAfterLoad(true, true)).toBeUndefined();
+      const waited = performance.now() - started;
+      expect(waited).toBeGreaterThan(900);
+      expect(waited).toBeLessThan(3_000);
+    });
+
+    it("is not docked on the Assistant's own page", () => {
+      window.matchMedia = (() => ({
+        matches: true,
+      })) as unknown as typeof window.matchMedia;
+      writePanelState("u1", { open: true, conversationId: null });
+      expect(docksOnLoad("u1", "/projects")).toBe(true);
+      expect(docksOnLoad("u2", "/projects")).toBe(false);
+      expect(docksOnLoad("u1", "/assistant")).toBe(false);
+    });
   });
 
   it("brands the locale's messages", async () => {

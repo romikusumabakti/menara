@@ -45,14 +45,19 @@ import {
   AssistantPanel,
   AssistantPanelToggle,
 } from "@/web/components/assistant/assistant-panel";
-import { AssistantPanelProvider } from "@/web/components/assistant/assistant-panel-provider";
-import { readPanelState } from "@/web/components/assistant/assistant-panel-storage";
+import {
+  AssistantPanelProvider,
+  docksOnLoad,
+} from "@/web/components/assistant/assistant-panel-provider";
 import { AssistantShortcut } from "@/web/components/assistant/assistant-shortcut";
 import { DevicePushSync } from "@/web/components/device-push-sync";
 import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
 import { useStoredLocaleSync } from "@/web/locale-sync";
 import { loaderQuery } from "@/web/query-client";
 import { StrongSignInBanner } from "./-components/strong-sign-in-banner";
+
+/** The longest the first draw waits to know whether the assistant is on. */
+const ASSISTANT_WAIT_MS = 1_000;
 
 // The signed-in app shell (the port of the signed-in branch of
 // app/[locale]/layout.tsx). Pathless: every authenticated page is a child,
@@ -63,8 +68,10 @@ export const Route = createFileRoute("/$locale/_app")({
   // they would stack seven round-trips in front of every first paint. Only the
   // first load waits: after that this runs on every navigation, and cached
   // data is served at once while a stale entry refetches behind it.
-  loader: async ({ context: { queryClient } }) => {
-    const me = await queryClient.query(meQuery());
+  loader: async ({ context: { queryClient }, params, location }) => {
+    // The $locale gate has just read it.
+    const me = queryClient.getQueryData(meQuery().queryKey);
+    const pathname = location.pathname.slice(`/${params.locale}`.length);
     await Promise.all([
       loaderQuery(queryClient, listEnvironmentsQuery()),
       // Favorites only decorate the shell; a failure must not block it.
@@ -74,10 +81,14 @@ export const Route = createFileRoute("/$locale/_app")({
       loaderQuery(queryClient, getUnreadNotificationCountQuery()),
       loaderQuery(queryClient, getAssignedIssueCountsQuery()),
       loaderQuery(queryClient, getMyProjectAccessQuery()),
-      // With the assistant open beside the page (a reload), the page must not
-      // be drawn at its full width first and narrowed a moment later.
-      me && readPanelState(me.user.id).open
-        ? loaderQuery(queryClient, getAllowanceQuery()).catch(() => {})
+      // With the assistant docked beside the page (a reload), the page must
+      // not be drawn at its full width first and narrowed a moment later. That
+      // is not worth a long wait: past it, the assistant docks when it can.
+      me && docksOnLoad(me.user.id, pathname)
+        ? Promise.race([
+            loaderQuery(queryClient, getAllowanceQuery()).catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, ASSISTANT_WAIT_MS)),
+          ])
         : null,
     ]);
   },
@@ -132,8 +143,8 @@ function SignedInShell({
   const unreadCount = useSuspenseQuery(getUnreadNotificationCountQuery()).data;
   const issueCounts = useSuspenseQuery(getAssignedIssueCountsQuery()).data;
   const projectRoles = useSuspenseQuery(getMyProjectAccessQuery()).data.roles;
-  // Awaited by the loader only while the assistant is open: else the Assistant entry
-  // appears once this is in.
+  // The loader waits for it only when the assistant docks beside the page:
+  // else the Assistant entry appears once this is in.
   const assistantEnabled = useQuery(getAllowanceQuery()).data?.enabled ?? false;
   // The assistant takes questions from users who see a project.
   const assistantOpen = assistantEnabled && projects.length > 0;

@@ -22,6 +22,18 @@ export const PANEL_COMPOSER_ID = "assistant-panel-composer";
 /** From here the panel docks beside the page; below it is a sheet. */
 const DOCKED_QUERY = "(min-width: 80rem)";
 
+/**
+ * Whether a load of `pathname` (without the locale) finds the panel docked
+ * beside the page, once the assistant turns out to be available to the user.
+ */
+export function docksOnLoad(userId: string, pathname: string): boolean {
+  return (
+    pathname !== ASSISTANT_PATH &&
+    window.matchMedia(DOCKED_QUERY).matches &&
+    readPanelState(userId).open
+  );
+}
+
 export type AssistantPanel = {
   /** The assistant is on and the user sees a project. */
   available: boolean;

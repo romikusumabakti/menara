@@ -3,7 +3,8 @@
  * act on a keydown from `target`: not while the user types — in an input, a
  * textarea, a select or a rich-text editor — and not from inside something
  * that owns its keys: a modal dialog on top of the page, an open menu or
- * listbox (their typeahead), or the Assistant docked beside it. Modifier chords are the caller's call.
+ * listbox (their typeahead), or the Assistant docked beside it. Modifier
+ * chords are the caller's call.
  */
 export function isPageShortcutTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return true;

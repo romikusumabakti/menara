@@ -187,6 +187,8 @@ describe("only known sites read the environment slug", () => {
       "KEY/slug references in answers (links)",
     "lib/assistant/sources.ts":
       "a project's environments, for the Assistant's version lookup",
+    "lib/assistant/subject-resolver.ts":
+      "the page link and the screen name of a question's label",
     "lib/assistant/versions.ts":
       "a version named by its slug within one project, and the slugs it lists",
     "lib/canonical-path.ts": "the URL casing and the old-slug redirect path",

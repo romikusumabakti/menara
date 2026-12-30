@@ -41,11 +41,11 @@ const ALLOWED: Allowed[] = [
   {
     path: ANY,
     construct:
-      /\b(?:use)?AssistantPanel(?:Provider|Toggle)?\b|\b(?:openPanel|clearPanelState)\b|\bassistant-panel\b/g,
+      /\b(?:use)?AssistantPanel(?:Provider|Toggle)?\b|\b(?:openPanel|(?:clear|read|write)PanelState)\b|\bassistant-panel\b/g,
     reason: "the assistant's side panel: its component, hook and file names",
   },
   {
-    path: /^(?:web\/components\/assistant\/assistant-(?:panel(?:-chat|-provider|-storage)?|shortcut)\.tsx?|tests\/assistant-(?:ask-about-this|panel(?:-load)?|page-subject|shortcut)\.test\.tsx)$/,
+    path: /^(?:web\/components\/assistant\/assistant-(?:panel(?:-chat|-provider|-storage)?|shortcut)\.tsx?|e2e\/assistant-panel\.spec\.ts|tests\/assistant-(?:ask-about-this|panel(?:-load)?|page-subject|shortcut)\.test\.tsx)$/,
     construct: /[Pp]anels?|PANEL/g,
     reason: "the assistant's side panel itself, and what opens it",
   },

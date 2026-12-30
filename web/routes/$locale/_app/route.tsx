@@ -40,12 +40,13 @@ import {
   getMyProjectAccessQuery,
   listProjectsQuery,
 } from "@/web/api/project-catalog";
-import { useBootstrap, useMe } from "@/web/api/session";
+import { meQuery, useBootstrap, useMe } from "@/web/api/session";
 import {
   AssistantPanel,
   AssistantPanelToggle,
 } from "@/web/components/assistant/assistant-panel";
 import { AssistantPanelProvider } from "@/web/components/assistant/assistant-panel-provider";
+import { readPanelState } from "@/web/components/assistant/assistant-panel-storage";
 import { AssistantShortcut } from "@/web/components/assistant/assistant-shortcut";
 import { DevicePushSync } from "@/web/components/device-push-sync";
 import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
@@ -63,6 +64,7 @@ export const Route = createFileRoute("/$locale/_app")({
   // first load waits: after that this runs on every navigation, and cached
   // data is served at once while a stale entry refetches behind it.
   loader: async ({ context: { queryClient } }) => {
+    const me = await queryClient.query(meQuery());
     await Promise.all([
       loaderQuery(queryClient, listEnvironmentsQuery()),
       // Favorites only decorate the shell; a failure must not block it.
@@ -72,6 +74,11 @@ export const Route = createFileRoute("/$locale/_app")({
       loaderQuery(queryClient, getUnreadNotificationCountQuery()),
       loaderQuery(queryClient, getAssignedIssueCountsQuery()),
       loaderQuery(queryClient, getMyProjectAccessQuery()),
+      // With the assistant open beside the page (a reload), the page must not
+      // be drawn at its full width first and narrowed a moment later.
+      me && readPanelState(me.user.id).open
+        ? loaderQuery(queryClient, getAllowanceQuery()).catch(() => {})
+        : null,
     ]);
   },
   component: AppShell,
@@ -125,7 +132,8 @@ function SignedInShell({
   const unreadCount = useSuspenseQuery(getUnreadNotificationCountQuery()).data;
   const issueCounts = useSuspenseQuery(getAssignedIssueCountsQuery()).data;
   const projectRoles = useSuspenseQuery(getMyProjectAccessQuery()).data.roles;
-  // Not awaited by the loader: the Assistant entry appears once this is in.
+  // Awaited by the loader only while the assistant is open: else the Assistant entry
+  // appears once this is in.
   const assistantEnabled = useQuery(getAllowanceQuery()).data?.enabled ?? false;
   // The assistant takes questions from users who see a project.
   const assistantOpen = assistantEnabled && projects.length > 0;

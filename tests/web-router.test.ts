@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vitest";
+import { getAllowanceQuery } from "@/web/api/assistant";
 import { bootstrapQuery, meQuery } from "@/web/api/session";
+import {
+  clearPanelState,
+  writePanelState,
+} from "@/web/components/assistant/assistant-panel-storage";
 import { createQueryClient } from "@/web/query-client";
 import { routeTree } from "@/web/routeTree.gen";
 import { parseSearch, stringifySearch } from "@/web/search-params";
@@ -120,6 +125,35 @@ describe("web route tree", () => {
       expect(statuses["/$locale"]).toBe("success");
       expect(statuses["/$locale/_app"]).toBe("notFound");
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Else a reload draws the page at its full width and narrows it a moment
+  // later, when the assistant beside it turns out to be available.
+  it.each([
+    ["waits for the assistant when this tab had it open", true],
+    ["does not wait for the assistant otherwise", false],
+  ])("the app shell %s", async (_name, open) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        Response.json(
+          String(input).includes("allowance") ? { enabled: true } : []
+        )
+      )
+    );
+    writePanelState("u1", { open, conversationId: null });
+    try {
+      const router = await load("/en/projects", signedIn);
+      const { queryClient } = router.options.context as {
+        queryClient: ReturnType<typeof createQueryClient>;
+      };
+      expect(queryClient.getQueryData(getAllowanceQuery().queryKey)).toEqual(
+        open ? { enabled: true } : undefined
+      );
+    } finally {
+      clearPanelState();
       vi.unstubAllGlobals();
     }
   });

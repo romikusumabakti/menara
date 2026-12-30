@@ -341,7 +341,7 @@ function PipelineHeader({
               href={pipeline.url}
               target="_blank"
               rel="noopener noreferrer"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
             >
               <ExternalLink data-icon="inline-start" />
               {t("openInWoodpecker")}

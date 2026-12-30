@@ -17,6 +17,7 @@ import {
   UPSTREAM_ISSUES_URL,
   UPSTREAM_REPO_URL,
 } from "@/lib/upstream";
+import { cn } from "@/lib/utils";
 import { parseVersion } from "@/lib/version";
 import { getAboutQuery } from "@/web/api/about";
 import { useBootstrap } from "@/web/api/session";
@@ -81,7 +82,7 @@ export function AboutDialog({
             href={UPSTREAM_ISSUES_URL}
             target="_blank"
             rel="noreferrer"
-            className={buttonVariants({ variant: "outline" })}
+            className={cn(buttonVariants({ variant: "outline" }))}
           >
             <Bug />
             {t("reportIssue")}

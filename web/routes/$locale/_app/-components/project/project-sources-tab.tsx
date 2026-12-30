@@ -72,7 +72,7 @@ export function ProjectSourcesTab({
   const newEnvironment = (
     <Link
       href={`/${project.key}/environments/new`}
-      className={buttonVariants({ variant: "outline" })}
+      className={cn(buttonVariants({ variant: "outline" }))}
     >
       {t("openNewEnvironment")}
     </Link>

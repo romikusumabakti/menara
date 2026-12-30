@@ -153,14 +153,13 @@ export function MailInbox({ environmentId }: { environmentId: string }) {
           />
           {live ? t("live") : t("offline")}
         </span>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+        <Button variant="outline" onClick={load} disabled={loading}>
           <RefreshCw className={cn("size-4", loading && "animate-spin")} />
           {t("refresh")}
         </Button>
         {checked.size > 0 && (
           <Button
             variant="destructive"
-            size="sm"
             disabled={deleting}
             onClick={() =>
               confirmDelete(
@@ -175,7 +174,6 @@ export function MailInbox({ environmentId }: { environmentId: string }) {
         )}
         <Button
           variant="outline"
-          size="sm"
           disabled={deleting || !page?.messages_count}
           onClick={() =>
             query

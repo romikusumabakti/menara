@@ -24,6 +24,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
+import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { Link } from "@/i18n/navigation";
 import {
   deleteJiraConnection,
@@ -98,7 +99,7 @@ export function JiraClient({
   return (
     <div className="flex flex-col gap-4 max-w-4xl w-full">
       {optimistic.map((conn) => (
-        <Card key={conn.id}>
+        <RowContextMenu key={conn.id} render={<Card />}>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Cable className="size-4 text-muted-foreground" />
@@ -140,7 +141,7 @@ export function JiraClient({
               <CopyButton value={conn.webhookUrl} />
             </div>
           </CardContent>
-        </Card>
+        </RowContextMenu>
       ))}
     </div>
   );

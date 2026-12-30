@@ -2297,6 +2297,9 @@ describe("composer files", () => {
       })
     );
     expect(chips()[0]?.querySelector("[role=progressbar]")).toBeNull();
+    expect(chips()[0]?.querySelector("img")?.getAttribute("src")).toMatch(
+      /^\/api\/assistant\/files\//
+    );
     await act(async () => button(t.send)?.click());
     expect(onSend).toHaveBeenCalledWith("What is on the screen?", [], ["u1"]);
     // Sent: the chips belong to the question now.

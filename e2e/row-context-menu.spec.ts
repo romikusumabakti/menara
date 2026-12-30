@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { AUTH_FILE } from "./support";
+import { ADMIN, AUTH_FILE } from "./support";
 
 test.use({ storageState: AUTH_FILE, viewport: { width: 1536, height: 743 } });
 
@@ -114,4 +114,32 @@ test("a board card's ⋯ menu opens at its button, its right-click menu at the p
   expect(Math.abs((opened?.x ?? 0) - ((cardBox?.x ?? 0) + 20))).toBeLessThan(
     12
   );
+});
+
+test("a row's ⋯ menu takes a press, drag and release", async ({ page }) => {
+  await page.goto("/en/admin/users");
+  const admin = page.getByRole("row").filter({ hasText: ADMIN.email });
+  await admin.getByRole("button", { name: "Open menu" }).hover();
+  await page.mouse.down();
+  const item = page.getByRole("menuitem", { name: "Jira account" });
+  await expect(item).toBeVisible();
+  await item.hover();
+  // Base UI takes a release for a plain click during the first 200 ms.
+  await page.waitForTimeout(300);
+  await page.mouse.up();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+});
+
+test("a right-click outside closes the menu without the browser's", async ({
+  page,
+}) => {
+  await page.goto(`/en/${KEY}/issues?view=list`);
+  await expect(row(page)).toBeVisible();
+  const nativeMenus = await watchNativeMenu(page);
+  await row(page).click({ button: "right" });
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.mouse.click(700, 700, { button: "right" });
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  expect(await nativeMenus()).toEqual([false, false]);
 });

@@ -1,20 +1,31 @@
+import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+import { useRender } from "@base-ui/react/use-render";
 import { Copy, ExternalLink } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+
+type OpenedAt = {
+  x: number;
+  y: number;
+  /** The link the menu is about, as an absolute URL. */
+  link: string | null;
+};
 
 type RowMenuScope = {
   /** Announces items to show; the returned function withdraws them. */
   register: () => () => void;
-  /** The link the open menu is about, as an absolute URL. */
-  link: string | null;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  /** Kept after closing, so the menu fades out where it was. */
+  at: OpenedAt | null;
+  onOpenChangeComplete?: (open: boolean) => void;
 };
 
 const RowMenuContext = React.createContext<RowMenuScope | null>(null);
@@ -52,6 +63,10 @@ function linkFor(row: Element, target: Element): string | null {
  * or a text field, and in a row with no actions. Touch keeps the ⋯ button
  * (always visible there); a long press would compete with scrolling, text
  * selection and dragging.
+ *
+ * It opens a plain `Menu` at the pointer instead of wrapping the row in Base
+ * UI's `ContextMenu`: every menu inside a `ContextMenu` counts as part of it,
+ * and the row's ⋯ menu would stop taking a press, drag and release.
  */
 export function RowContextMenu({
   render,
@@ -65,90 +80,124 @@ export function RowContextMenu({
   onOpenChangeComplete?: (open: boolean) => void;
 }) {
   const items = React.useRef(0);
-  // Text selected before the press. Chrome on macOS selects the word under the
-  // pointer before it sends `contextmenu`, which is not the user's selection.
-  const selectedAtPress = React.useRef<boolean | null>(null);
-  const [link, setLink] = React.useState<string | null>(null);
+  // The press before a right-click. What was selected counts from then: Chrome
+  // on macOS selects the word under the pointer before it sends `contextmenu`,
+  // which is not the user's selection.
+  const press = React.useRef<{ touch: boolean; selected: boolean } | null>(
+    null
+  );
+  const [open, setOpen] = React.useState(false);
+  const [at, setAt] = React.useState<OpenedAt | null>(null);
   const register = React.useCallback(() => {
     items.current += 1;
     return () => {
       items.current -= 1;
+      // Items that come back later must not come back open.
+      if (items.current === 0) setOpen(false);
     };
   }, []);
-  const scope = React.useMemo(() => ({ register, link }), [register, link]);
+  const scope = React.useMemo(
+    () => ({ register, open, setOpen, at, onOpenChangeComplete }),
+    [register, open, at, onOpenChangeComplete]
+  );
+
+  const row = useRender({
+    render,
+    props: {
+      // Like a Base UI trigger, for the row's highlight.
+      "data-popup-open": open ? "" : undefined,
+      onPointerDown: (event: React.PointerEvent) => {
+        press.current = {
+          touch: event.pointerType === "touch",
+          selected: hasSelection(event.currentTarget),
+        };
+      },
+      onClick: () => {
+        press.current = null;
+      },
+      onContextMenu: (event: React.MouseEvent) => {
+        const el = event.currentTarget;
+        const target = event.target as Element;
+        // From a dialog or menu the row opened: React bubbles it here through
+        // the portal, but it did not happen on the row.
+        if (!el.contains(target)) return;
+        // Null when the keyboard's menu key sent it.
+        const pressed = press.current;
+        press.current = null;
+        if (
+          pressed?.touch ||
+          items.current === 0 ||
+          target.closest(EDITABLE) ||
+          (pressed?.selected ?? hasSelection(el))
+        )
+          return;
+        event.preventDefault();
+        setAt({
+          x: event.clientX,
+          y: event.clientY,
+          link: linkFor(el, target),
+        });
+        setOpen(true);
+      },
+      children,
+    },
+  });
 
   return (
     <RowMenuContext value={scope}>
-      <ContextMenu onOpenChangeComplete={onOpenChangeComplete}>
-        <ContextMenuTrigger
-          render={render}
-          // Base UI turns this off for its long press, which is off here.
-          style={{ WebkitTouchCallout: "default" }}
-          onTouchStart={(event) => event.preventBaseUIHandler()}
-          onPointerDown={(event) => {
-            selectedAtPress.current = hasSelection(event.currentTarget);
-          }}
-          onClick={() => {
-            selectedAtPress.current = null;
-          }}
-          onContextMenu={(event) => {
-            const row = event.currentTarget;
-            // Null when the keyboard's menu key opened it.
-            const selected = selectedAtPress.current ?? hasSelection(row);
-            selectedAtPress.current = null;
-            const target = event.target as Element;
-            // From a dialog or menu the row opened: React bubbles it here
-            // through the portal, but it did not happen on the row.
-            if (!row.contains(target)) {
-              event.preventBaseUIHandler();
-              return;
-            }
-            const touch =
-              (event.nativeEvent as PointerEvent).pointerType === "touch";
-            if (
-              touch ||
-              items.current === 0 ||
-              target.closest(EDITABLE) ||
-              selected
-            ) {
-              event.preventBaseUIHandler();
-              // Base UI also cancels the browser's menu from a listener on
-              // `document`, which this keeps the event from reaching.
-              event.stopPropagation();
-              return;
-            }
-            setLink(linkFor(row, target));
-          }}
-        >
-          {children}
-        </ContextMenuTrigger>
-        {menu ? <RowContextMenuItems>{menu}</RowContextMenuItems> : null}
-      </ContextMenu>
+      {row}
+      {menu ? <RowContextMenuItems>{menu}</RowContextMenuItems> : null}
     </RowMenuContext>
   );
 }
 
 /**
- * The items of the enclosing row's context menu; nothing outside of one. A
- * context menu is built from the same Base UI menu parts as a dropdown, so
- * the `DropdownMenu*` items of the row's ⋯ menu work here unchanged.
+ * The items of the enclosing row's context menu; nothing outside of one. Made
+ * of `DropdownMenu*` items, so a row's ⋯ menu can share its own.
  */
 export function RowContextMenuItems({
   children,
   finalFocus,
 }: {
   children: React.ReactNode;
-  finalFocus?: React.ComponentProps<typeof ContextMenuContent>["finalFocus"];
+  finalFocus?: React.ComponentProps<typeof DropdownMenuContent>["finalFocus"];
 }) {
   const scope = React.use(RowMenuContext);
   const register = scope?.register;
   React.useEffect(() => register?.(), [register]);
-  if (!scope) return null;
+  const at = scope?.at;
+  const anchor = React.useMemo(
+    () => ({
+      getBoundingClientRect: () => DOMRect.fromRect({ x: at?.x, y: at?.y }),
+    }),
+    [at]
+  );
+  // Most rows never open theirs.
+  if (!scope || !at) return null;
   return (
-    <ContextMenuContent finalFocus={finalFocus}>
-      {scope.link ? <LinkItems href={scope.link} /> : null}
-      {children}
-    </ContextMenuContent>
+    <DropdownMenu
+      open={scope.open}
+      onOpenChange={scope.setOpen}
+      onOpenChangeComplete={scope.onOpenChangeComplete}
+    >
+      <MenuPrimitive.Portal>
+        {/* A right-click outside closes this menu, without the browser's. */}
+        <MenuPrimitive.Backdrop
+          className="fixed inset-0 z-50"
+          onContextMenu={(event) => event.preventDefault()}
+        />
+      </MenuPrimitive.Portal>
+      <DropdownMenuContent
+        anchor={anchor}
+        sideOffset={0}
+        className="min-w-40"
+        finalFocus={finalFocus}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        {at.link ? <LinkItems href={at.link} /> : null}
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -165,17 +214,17 @@ function LinkItems({ href }: { href: string }) {
   }
   return (
     <>
-      <ContextMenuItem
+      <DropdownMenuItem
         render={<a href={href} target="_blank" rel="noreferrer" />}
       >
         <ExternalLink />
         {t("openInNewTab")}
-      </ContextMenuItem>
-      <ContextMenuItem onClick={() => void copy()}>
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => void copy()}>
         <Copy />
         {t("copyLink")}
-      </ContextMenuItem>
-      <ContextMenuSeparator />
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
     </>
   );
 }

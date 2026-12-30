@@ -360,7 +360,6 @@ function SqlWorkspace({
           <Button
             type="button"
             variant="outline"
-            size="sm"
             disabled={script.trim() === ""}
             onClick={() => setSaveOpen(true)}
           >
@@ -370,7 +369,7 @@ function SqlWorkspace({
           <Button
             type="button"
             variant="outline"
-            size="icon-sm"
+            size="icon"
             aria-label={t("library")}
             title={t("library")}
             onClick={() => setLibraryOpen(true)}

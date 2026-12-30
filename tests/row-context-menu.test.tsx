@@ -5,6 +5,7 @@ import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IssueRowMenu } from "@/components/issue-row-menu";
 import { IssueBoard } from "@/components/issues-board";
+import { DataTable } from "@/components/ui/data-table";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { RowActions } from "@/components/ui/row-actions";
 import { ROW_LINK, RowContextMenu } from "@/components/ui/row-context-menu";
@@ -13,6 +14,9 @@ import type { GlobalIssue } from "@/web/api/issues";
 import { columnsOf } from "./support/board-columns";
 
 vi.mock("@/i18n/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
   Link: ({
     href,
     children,
@@ -60,8 +64,12 @@ async function rightClick(selector: string, pointerType = "mouse") {
     clientX: 10,
     clientY: 10,
   });
-  Object.defineProperty(event, "pointerType", { value: pointerType });
   await act(async () => {
+    if (pointerType === "touch") {
+      const press = new MouseEvent("pointerdown", { bubbles: true });
+      Object.defineProperty(press, "pointerType", { value: "touch" });
+      el.dispatchEvent(press);
+    }
     el.dispatchEvent(event);
   });
   await settle();
@@ -128,6 +136,53 @@ describe("RowContextMenu", () => {
     await choose("Rename");
     expect(rename).toHaveBeenCalledTimes(1);
     expect(items()).toEqual([]);
+  });
+
+  it("keeps the ⋯ menu's press, drag and release working inside a row", async () => {
+    await render(row());
+    const trigger = document.querySelector('[aria-label="Row actions"]');
+    const fire = (el: Element | null | undefined, type: string) =>
+      act(async () => {
+        el?.dispatchEvent(
+          new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 })
+        );
+      });
+    await fire(trigger, "mousedown");
+    // Base UI takes a release for a plain click during the first 200 ms.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    await fire(item("Rename"), "mouseup");
+    expect(rename).toHaveBeenCalledTimes(1);
+  });
+
+  it("works on a DataTable row through its RowActions column", async () => {
+    await render(
+      <DataTable
+        countLabel={(count) => `${count} rows`}
+        data={[{ id: "a", name: "Alpha" }]}
+        columns={[
+          { accessorKey: "name", header: "Name" },
+          {
+            id: "actions",
+            header: "",
+            cell: () => (
+              <RowActions
+                label="Row actions"
+                items={[{ label: "Rename", onSelect: rename }]}
+              />
+            ),
+          },
+        ]}
+      />
+    );
+    expect(await rightClick("tbody td")).toBe(false);
+    expect(items()).toEqual(["Rename"]);
+    expect(
+      document.querySelector("tbody tr")?.hasAttribute("data-popup-open")
+    ).toBe(true);
+    await choose("Rename");
+    expect(rename).toHaveBeenCalledTimes(1);
   });
 
   it("puts the row's link first, and prefers the link under the pointer", async () => {
@@ -293,6 +348,15 @@ describe("issue menus", () => {
     await choose(en.issues.status.resolved);
     expect(onStatusChange).toHaveBeenCalledWith("i1", "resolved");
     expect(items()).toEqual([]);
+  });
+
+  it("choosing the current status changes nothing", async () => {
+    const onStatusChange = vi.fn();
+    await render(table({ onStatusChange }));
+    await rightClick("#row");
+    await choose(en.issues.columnStatus);
+    await choose(en.issues.status.open);
+    expect(onStatusChange).not.toHaveBeenCalled();
   });
 
   it("a synced row sets a Jira status, and is read-only when its own is not mapped", async () => {

@@ -44,9 +44,11 @@ export function IssueRowMenu({
         {mapped ? (
           <DropdownMenuRadioGroup
             value={issue.jiraStatusId}
-            onValueChange={(id: string) =>
-              onJiraStatusChange(issue.id, id, issue.projectId)
-            }
+            onValueChange={(id: string) => {
+              // Also called for the choice already made.
+              if (id !== issue.jiraStatusId)
+                onJiraStatusChange(issue.id, id, issue.projectId);
+            }}
           >
             {statusMap?.map((entry) => (
               <DropdownMenuRadioItem
@@ -67,7 +69,9 @@ export function IssueRowMenu({
         ) : (
           <DropdownMenuRadioGroup
             value={issue.status}
-            onValueChange={(s: Status) => onStatusChange(issue.id, s)}
+            onValueChange={(s: Status) => {
+              if (s !== issue.status) onStatusChange(issue.id, s);
+            }}
           >
             {STATUSES.map((s) => (
               <DropdownMenuRadioItem key={s} value={s} closeOnClick>

@@ -40,7 +40,14 @@ export function ImageAttachment({
     <Dialog>
       <Attachment orientation="vertical">
         <AttachmentMedia variant="image">
-          <img src={src} alt="" decoding="async" onError={onError} />
+          {/* `loading` before `src`, or Firefox starts the download anyway. */}
+          <img
+            loading="lazy"
+            src={src}
+            alt=""
+            decoding="async"
+            onError={onError}
+          />
         </AttachmentMedia>
         <TooltipHint
           label={<bdi className="min-w-0 wrap-anywhere">{file.filename}</bdi>}

@@ -216,6 +216,11 @@ function lookup(
       return lookupPipeline(scope, input);
     case "serviceLogs":
       return lookupServiceLogs(scope, input);
+    default:
+      // Stored by a later version, before a rollback to this one: its label is
+      // all that can be told.
+      input satisfies never;
+      return Promise.resolve("hidden");
   }
 }
 

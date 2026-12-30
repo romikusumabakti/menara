@@ -515,6 +515,44 @@ describe.skipIf(!enabled)("a question's subject on a real Postgres", () => {
       });
     };
 
+    /** Runs the turn; the conversation as its model was sent it. */
+    const promptOf = async (messageId: string) => {
+      const { loadTurn } = await import("@/lib/assistant/turn-store");
+      const { runTurn } = await import("@/lib/assistant/run-turn");
+      const chunks = [
+        { type: "text-start", id: "t" },
+        { type: "text-delta", id: "t", delta: "ok" },
+        { type: "text-end", id: "t" },
+        {
+          type: "finish",
+          finishReason: { unified: "stop", raw: "stop" },
+          usage: {
+            inputTokens: {
+              total: 1,
+              noCache: 1,
+              cacheRead: 0,
+              cacheWrite: 0,
+            },
+            outputTokens: { total: 1, text: 1, reasoning: 0 },
+          },
+        },
+      ];
+      const model = new MockLanguageModelV4({
+        doStream: async () => ({
+          stream: simulateReadableStream({ chunks: chunks as never[] }),
+        }),
+      });
+      await runTurn(messageId, {
+        model,
+        generateTitle: async () => {},
+        publishStream: (_id, stream) => stream.pipeTo(new WritableStream()),
+      } satisfies RunTurnDeps);
+      expect((await loadTurn(messageId))?.status).toBe("done");
+      return JSON.stringify(
+        model.doStreamCalls[0]?.prompt.filter((m) => m.role !== "system")
+      );
+    };
+
     it("a hidden or missing subject is 404 and writes nothing", async () => {
       as(OUTSIDER);
       const chat = await newChat();
@@ -594,49 +632,12 @@ describe.skipIf(!enabled)("a question's subject on a real Postgres", () => {
     it("access lost after the question: no link, the label as it was, and nothing for the model", async () => {
       as(MEMBER);
       const { getConversation } = await service();
-      const { loadTurn } = await import("@/lib/assistant/turn-store");
-      const { runTurn } = await import("@/lib/assistant/run-turn");
       const chat = await newChat();
       const issueId = await newIssue(15);
       const subject = { kind: "issue", issueId } as const;
       const first = await ask(chat, subject);
       await answered(first.assistantMessageId);
       const second = await ask(chat, subject);
-      const promptOf = async (messageId: string) => {
-        const chunks = [
-          { type: "text-start", id: "t" },
-          { type: "text-delta", id: "t", delta: "ok" },
-          { type: "text-end", id: "t" },
-          {
-            type: "finish",
-            finishReason: { unified: "stop", raw: "stop" },
-            usage: {
-              inputTokens: {
-                total: 1,
-                noCache: 1,
-                cacheRead: 0,
-                cacheWrite: 0,
-              },
-              outputTokens: { total: 1, text: 1, reasoning: 0 },
-            },
-          },
-        ];
-        const model = new MockLanguageModelV4({
-          doStream: async () => ({
-            stream: simulateReadableStream({ chunks: chunks as never[] }),
-          }),
-        });
-        await runTurn(messageId, {
-          model,
-          generateTitle: async () => {},
-          publishStream: (_id, stream) => stream.pipeTo(new WritableStream()),
-        } satisfies RunTurnDeps);
-        expect((await loadTurn(messageId))?.status).toBe("done");
-        return JSON.stringify(
-          model.doStreamCalls[0]?.prompt.filter((m) => m.role !== "system")
-        );
-      };
-
       const before = await promptOf(second.assistantMessageId);
       expect(before).toContain("On screen: issue `ACME-15`");
       expect(before).toContain(
@@ -675,6 +676,35 @@ describe.skipIf(!enabled)("a question's subject on a real Postgres", () => {
         deleted: false,
       });
       await d.insert(schema.projectMembers).values(membership);
+    });
+
+    it("a kind a later version stored reads as its label alone, and the chat goes on", async () => {
+      as(MEMBER);
+      const { getConversation } = await service();
+      const chat = await newChat();
+      const first = await ask(chat, subjects.issue);
+      await answered(first.assistantMessageId);
+      await d
+        .update(schema.assistantMessages)
+        .set({
+          subject: {
+            kind: "release",
+            releaseId: id(7),
+            label: "1.4.0",
+          } as unknown as StoredSubject,
+        })
+        .where(eq(schema.assistantMessages.id, first.userMessageId));
+      expect((await getConversation(chat)).messages[0]?.subject).toEqual({
+        kind: "release",
+        label: "1.4.0",
+        runKind: null,
+        href: null,
+        deleted: false,
+      });
+      const next = await ask(chat);
+      const prompt = await promptOf(next.assistantMessageId);
+      expect(prompt).toContain("Why did this fail?");
+      expect(prompt).not.toMatch(/on screen/i);
     });
 
     it("reached no server and no CI", () => {

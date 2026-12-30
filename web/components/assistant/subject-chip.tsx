@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   FileText,
   type LucideIcon,
   RotateCcwClock,
@@ -23,10 +24,13 @@ const ICONS: Record<Kind, LucideIcon> = {
   pipeline: Workflow,
   serviceLogs: ScrollText,
 };
+/** A stored question's kind can be one of a later version, rolled back since. */
+const isKnown = (kind: Kind) => Object.hasOwn(ICONS, kind);
 
 /**
  * What to call an object on screen: its own name, worded where that is only
- * a tag or a service's role, else its kind.
+ * a tag or a service's role, else its kind ("" for one this version does not
+ * know).
  */
 export function useSubjectName() {
   const tSubject = useTranslations("assistant.subject");
@@ -40,7 +44,7 @@ export function useSubjectName() {
         : tSubject("run", { kind: runKind ?? "other" });
     }
     if (kind === "serviceLogs") return tSubject("logs", { role: label });
-    return label || tSubject(kind);
+    return label || (isKnown(kind) ? tSubject(kind) : "");
   };
 }
 
@@ -82,7 +86,8 @@ export function SubjectLabel({ subject }: { subject: MessageSubject }) {
   const t = useTranslations("assistant");
   const { kind, href, deleted } = subject;
   const name = useSubjectName()(kind, subject);
-  const Icon = ICONS[kind];
+  const Icon = isKnown(kind) ? ICONS[kind] : AppWindow;
+  if (!name) return null;
   return (
     <span
       data-question-subject

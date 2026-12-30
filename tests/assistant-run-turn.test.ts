@@ -3429,6 +3429,110 @@ describe("classifyError", () => {
   });
 });
 
+describe("what is on screen", () => {
+  const ISSUE = {
+    kind: "issue",
+    issueId: "issue-1",
+    label: "ACME-12",
+  } as const;
+  const RUN = {
+    kind: "run",
+    runId: "run-1",
+    label: "0.9.0-110",
+    runKind: "deploy",
+  } as const;
+  const SHOWN = {
+    issue: { kind: "issue", key: "ACME-12", menaraKey: "ACME-12" },
+    run: { kind: "run", runId: "run-1", runKind: "deploy" },
+  } as const;
+  const asked = (
+    content: string,
+    subject?: typeof ISSUE | typeof RUN | null
+  ): TurnContext["history"][number] => ({
+    role: "user",
+    content,
+    status: "done",
+    context: { kind: "auto" },
+    ...(subject === undefined ? {} : { subject }),
+    files: [],
+  });
+  const answered: TurnContext["history"][number] = {
+    role: "assistant",
+    content: "Because.",
+    status: "done",
+    context: null,
+    files: [],
+  };
+
+  it("follows the source note of the question, and the context of an earlier one", () => {
+    const turn = {
+      ...autoTurn(),
+      history: [
+        asked("Why did it fail?", RUN),
+        answered,
+        asked("And this?", ISSUE),
+      ],
+    };
+    const messages = buildHistory(turn, "source note", [
+      SHOWN.run,
+      null,
+      SHOWN.issue,
+    ]);
+    expect(messages[0]?.content).toBe(
+      "(Context: automatic; on screen: run `run-1`)\nWhy did it fail?"
+    );
+    expect(messages[2]?.content).toEqual([
+      {
+        type: "text",
+        text: 'source note\n\nOn screen: issue `ACME-12`. "This" refers to it unless the question says otherwise. Read it with get_issue (key `ACME-12`, source `menara`).',
+      },
+      { type: "text", text: "And this?" },
+    ]);
+  });
+
+  it("leaves a history without subjects as it was", () => {
+    const history = [asked("One"), answered, asked("Two")];
+    const turn = { ...autoTurn(), history };
+    const before = [
+      { role: "user", content: "(Context: automatic)\nOne" },
+      { role: "assistant", content: "Because." },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "source note" },
+          { type: "text", text: "Two" },
+        ],
+      },
+    ];
+    expect(buildHistory(turn, "source note")).toEqual(before);
+    expect(buildHistory(turn, "source note", [null, null, null])).toEqual(
+      before
+    );
+  });
+
+  it("checks every question's subject against the viewer when the turn runs", async () => {
+    state.turn = {
+      ...autoTurn(),
+      history: [
+        asked("Why did it fail?", RUN),
+        answered,
+        asked("And this?", ISSUE),
+      ],
+    };
+    // The run's project was lost since; the issue is still visible.
+    const loadSubjects = vi.fn(async () => [null, null, SHOWN.issue]);
+    const { model, calls } = mockModel([{ text: ["ok"], finish: "stop" }]);
+    await runTurn(MESSAGE_ID, deps(model, { loadSubjects }));
+    expect(state.message.status).toBe("done");
+    expect(loadSubjects).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ userId: USER_ID }),
+      [RUN, null, ISSUE]
+    );
+    expect(sourceNoteOf(calls[0])).toMatch(/\n\nOn screen: issue `ACME-12`\. /);
+    expect(JSON.stringify(conversationOf(calls[0]))).not.toContain("run-1");
+  });
+});
+
 describe("files made by earlier answers", () => {
   const file = (n: number) => ({
     id: `0197f3a0-1b2c-7def-8000-0000000b000${n}`,

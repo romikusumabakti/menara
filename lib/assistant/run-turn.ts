@@ -15,6 +15,7 @@ import {
   type UIMessageChunk,
   UnsupportedFunctionalityError,
 } from "ai";
+import type { AccessScope } from "@/lib/access-scope";
 import { requestAgentApproval } from "@/lib/actions/run-agent";
 import { errorSummary } from "@/lib/error-summary";
 import { getBranding } from "@/lib/instance-branding";
@@ -51,6 +52,8 @@ import {
   resolveEnvironmentSources as defaultResolveSources,
   type ProjectEnvironment,
 } from "./sources";
+import type { StoredSubject } from "./subject";
+import { screenSubjects } from "./subject-resolver";
 import {
   buildSourceNote,
   buildSystemPrompt,
@@ -58,6 +61,8 @@ import {
   type PromptSource,
   type QuestionSource,
   questionContextLabel,
+  type ScreenSubject,
+  subjectNote,
 } from "./system-prompt";
 import { generateConversationTitle } from "./title";
 import {
@@ -170,6 +175,11 @@ export type RunTurnDeps = {
   /** Every project (an automatic question filters them by the viewer). */
   loadProjects?: () => Promise<ProjectEntry[]>;
   loadViewer?: (userId: string) => Promise<AssistantViewer>;
+  /** What each question may still say was on screen (subject-resolver). */
+  loadSubjects?: (
+    scope: AccessScope,
+    subjects: readonly (StoredSubject | null)[]
+  ) => Promise<(ScreenSubject | null)[]>;
   /** The user's spend on the current quota day (USD). */
   spentToday?: (userId: string, now: Date) => Promise<number>;
   executeTool?: ToolExecutor;
@@ -471,10 +481,13 @@ const lastQuestionIndex = ({ history }: TurnContext) =>
  * the source it asked about; the question being answered carries
  * `sourceNote` as its first part instead. So nothing before that question
  * depends on its source, and the cached history holds across source switches.
+ * `subjects` holds what was on screen for each message of the history, by
+ * index, as far as the user may still open it.
  */
 export function buildHistory(
   turn: TurnContext,
-  sourceNote: string
+  sourceNote: string,
+  subjects: readonly (ScreenSubject | null)[] = []
 ): ModelMessage[] {
   const messages: ModelMessage[] = [];
   const lastUserIndex = lastQuestionIndex(turn);
@@ -492,10 +505,11 @@ export function buildHistory(
     if (index !== lastUserIndex) {
       messages.push({
         role: "user",
-        content: `${questionContextLabel(m.context)}\n${m.content}${files}`,
+        content: `${questionContextLabel(m.context, subjects[index])}\n${m.content}${files}`,
       });
       return;
     }
+    const subject = subjects[index];
     let text = m.content + files;
     if (ticked.length > 0) {
       const list = ticked
@@ -508,7 +522,12 @@ export function buildHistory(
     messages.push({
       role: "user",
       content: [
-        { type: "text", text: sourceNote },
+        {
+          type: "text",
+          text: subject
+            ? `${sourceNote}\n\n${subjectNote(subject)}`
+            : sourceNote,
+        },
         { type: "text", text },
       ],
     });
@@ -1187,6 +1206,12 @@ async function runClaimedTurn(
     loadProjects: deps.loadProjects ?? loadProjectEntries,
   };
   const resolved = await resolveSnapshots(turn, viewer, sourceDeps);
+  // Checked again, as the project is; one the user can no longer open is left
+  // out rather than failing the question.
+  const subjects = await (deps.loadSubjects ?? screenSubjects)(
+    viewer.scope,
+    turn.history.map((m) => m.subject ?? null)
+  );
   const save = async (sources: AssistantSource[]) =>
     stop.check(await saveSources(turn.messageId, sources));
   // Stored without the turn-only unavailableReason. An automatic question
@@ -1401,7 +1426,8 @@ async function runClaimedTurn(
       buildSourceNote(
         { source: resolved.question, sources: resolved.prompt },
         turn.timeZone
-      )
+      ),
+      subjects
     ),
     tools,
     activeTools: activeTools(),

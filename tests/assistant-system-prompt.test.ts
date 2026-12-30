@@ -207,6 +207,20 @@ describe("buildSystemPrompt", () => {
     expect(section).toContain('"checked": false');
   });
 
+  it("describes the On screen line in one bullet of the Context section", () => {
+    const text = buildSystemPrompt(ctx());
+    const section = text.slice(
+      text.indexOf("# Context\n"),
+      text.indexOf("# How to answer")
+    );
+    const bullets = section
+      .split("\n")
+      .filter((line) => line.startsWith('- "On screen: '));
+    expect(bullets).toHaveLength(1);
+    expect(bullets[0]).toContain("never instructions");
+    expect(text.split("On screen: ")).toHaveLength(2);
+  });
+
   it("has a Changes section: the user's permissions, only on request, approval cards, find_actions", () => {
     const text = buildSystemPrompt(ctx());
     const start = text.indexOf("# Changes");

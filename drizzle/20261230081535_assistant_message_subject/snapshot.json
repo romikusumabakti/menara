@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "24337289-00f1-4108-b904-c690d0f8fbc3",
+  "prevIds": [
+    "3c74db0b-8858-4c8f-a9e3-e205aed4a0f5"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "assistant_messages",
+        "subject"
+      ],
+      "writes": [
+        "s|col|public.assistant_messages.subject",
+        "n|col|public.assistant_messages.subject",
+        "e|col|public.assistant_messages.subject"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_messages",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_messages",
+        "name": "subject",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

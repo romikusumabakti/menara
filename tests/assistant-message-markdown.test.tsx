@@ -58,6 +58,7 @@ const message = (
   toolCalls: [],
   rating: null,
   context: null,
+  subject: null,
   parts: null,
 });
 

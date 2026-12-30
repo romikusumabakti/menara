@@ -15,6 +15,7 @@ import {
   uploadsOfConversation,
 } from "./file-store";
 import type { AssistantSource } from "./sources";
+import type { StoredSubject } from "./subject";
 import type { PendingTurn } from "./turn-approvals";
 import type { AssistantPart } from "./turn-parts";
 
@@ -34,6 +35,11 @@ export type TurnHistoryMessage = {
   errorCode?: string | null;
   /** User messages: the context asked about; null on assistant messages. */
   context: StoredQuestionContext | null;
+  /**
+   * User messages: what was on screen, as stored: not yet checked against the
+   * user's current access (runTurn does). Absent or null for nothing.
+   */
+  subject?: StoredSubject | null;
   /** The files uploaded with a question, or made by an answer. */
   files: UploadSummary[];
 };
@@ -126,6 +132,7 @@ export async function loadTurn(messageId: string): Promise<TurnContext | null> {
       projectName: assistantMessages.projectName,
       environmentId: assistantMessages.environmentId,
       environmentName: assistantMessages.environmentName,
+      subject: assistantMessages.subject,
     })
     .from(assistantMessages)
     .where(
@@ -161,6 +168,7 @@ export async function loadTurn(messageId: string): Promise<TurnContext | null> {
       status: m.status,
       errorCode: m.errorCode,
       context: m.role === "user" ? contextFromRow(m) : null,
+      subject: m.subject,
       files: (uploads.get(m.id) ?? []).map(
         ({ id, filename, mediaType, size }) => ({
           id,

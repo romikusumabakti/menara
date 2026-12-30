@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accessScopeFromSession } from "@/lib/access-scope";
 import {
   awaitedApprovalIds,
   lapseSupersededApprovals,
@@ -63,6 +64,15 @@ import {
   setRating,
 } from "@/lib/assistant/rating-store";
 import {
+  type QuestionSubjectInput,
+  questionSubjectInputSchema,
+  type StoredSubject,
+} from "@/lib/assistant/subject";
+import {
+  describeSubjects,
+  resolveSubject,
+} from "@/lib/assistant/subject-resolver";
+import {
   type IssueAttachment,
   listIssueAttachments,
   normalizeJiraKey,
@@ -94,7 +104,9 @@ import { getServerTranslator } from "@/server/i18n";
  * of other users' chats reveal nothing. Each question carries a context
  * (lib/assistant/context.ts); a pinned project or environment needs
  * assistant:use on its project when the question is sent, and is checked
- * again when the turn runs (lib/assistant/run-turn.ts).
+ * again when the turn runs (lib/assistant/run-turn.ts). So is the object a
+ * question names as on screen (lib/assistant/subject.ts), which must be one
+ * the caller may open.
  */
 
 export const MAX_MESSAGE_CHARS = 8000;
@@ -107,6 +119,8 @@ export const sendMessageInputSchema = z.object({
   // branches) or a pinned environment (its running commits). Required, so a
   // client cannot drop it by omission.
   context: questionContextInputSchema,
+  // What is on screen, by identifier only: its label is the server's.
+  subject: questionSubjectInputSchema.optional(),
   // Each ticked attachment with the issue it is on, so the model can read it.
   attachments: z
     .array(
@@ -360,9 +374,19 @@ export async function resolveQuestionContext(
   }
 }
 
+/** What the question names as on screen; 404 when the caller cannot open it. */
+async function requireSubject(
+  input: QuestionSubjectInput
+): Promise<StoredSubject> {
+  const resolved = await resolveSubject(await accessScopeFromSession(), input);
+  if (!resolved) notFound();
+  return resolved.stored;
+}
+
 /**
  * The caller's conversation. A draft's project shows only while the caller
- * sees it: one they lost reads as none, to be chosen again.
+ * sees it: one they lost reads as none, to be chosen again. What was on screen
+ * for a question links to its page only while the caller may open it.
  */
 export async function getConversation(
   conversationId: string
@@ -371,8 +395,18 @@ export async function getConversation(
   const detail = await loadConversationDetail(conversationId);
   if (!detail) notFound();
   const { roles } = await getProjectAccess();
+  const stored = detail.messages.flatMap((m) => m.subject ?? []);
+  const subjects =
+    stored.length > 0
+      ? await describeSubjects(await accessScopeFromSession(), stored)
+      : [];
   return {
     ...detail,
+    messages: detail.messages.map((message) => ({
+      ...message,
+      // Described in the order they were collected above.
+      subject: message.subject ? (subjects.shift() ?? null) : null,
+    })),
     drafts: detail.drafts.map((draft) => ({
       ...draft,
       projectId:
@@ -410,18 +444,19 @@ async function requireAllowance(
 }
 
 /**
- * Stores the question with its context, its uploaded files and a queued
- * answer, then queues the turn. A pinned project or environment must be one
- * the caller may use the assistant on, and each file one of the caller's
- * unsent uploads, else 404. Refuses when the assistant is off or has no
- * usable key, when the caller has spent the day's cap, or while the
- * conversation's previous answer is still running.
+ * Stores the question with its context, what was on screen, its uploaded files
+ * and a queued answer, then queues the turn. A pinned project or environment
+ * must be one the caller may use the assistant on, the object on screen one
+ * they may open, and each file one of their unsent uploads, else 404. Refuses
+ * when the assistant is off or has no usable key, when the caller has spent
+ * the day's cap, or while the conversation's previous answer is still running.
  */
 export async function sendMessage(
   input: SendMessageInput
 ): Promise<CreatedTurn> {
   const { conversation, userId } = await ownConversation(input.conversationId);
   const context = await resolveQuestionContext(input.context);
+  const subject = input.subject ? await requireSubject(input.subject) : null;
   const fileIds = [...new Set(input.fileIds ?? [])];
   if (fileIds.length > MAX_UPLOADS_PER_QUESTION) {
     throw await refusal(400, "assistant.too_many_files", {
@@ -441,6 +476,7 @@ export async function sendMessage(
     ],
     fileIds,
     context,
+    subject,
     now,
   });
   if (turn === "busy") throw await refusal(409, "assistant.busy");

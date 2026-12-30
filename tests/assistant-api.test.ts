@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  QuestionSubjectInput,
+  StoredSubject,
+} from "@/lib/assistant/subject";
 
 // The assistant chat API end to end through the Hono app, over an in-memory
 // conversation store. Authorization is simulated per project membership; the
@@ -28,6 +32,8 @@ type Message = {
   projectName: string | null;
   environmentId: string | null;
   environmentName: string | null;
+  /** User messages: what was on screen, as stored. */
+  subject?: StoredSubject | null;
   /** Answers: the ordered UIMessage parts; absent until a turn writes them. */
   parts?: unknown[] | null;
 };
@@ -211,6 +217,20 @@ vi.mock("@/lib/assistant/usage", async (importOriginal) => {
     ),
   };
 });
+
+// The access rules of a subject run against a real Postgres in
+// tests/assistant-subject-scratch.test.ts; here only issue VISIBLE_ISSUE is
+// visible.
+const VISIBLE_ISSUE = "0197f3a0-1b2c-7def-8000-00000000b001";
+const subjects = vi.hoisted(() => ({ resolve: vi.fn(), describe: vi.fn() }));
+vi.mock("@/lib/assistant/subject-resolver", () => ({
+  resolveSubject: subjects.resolve,
+  describeSubjects: subjects.describe,
+}));
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({ userId: state.userId }),
+}));
 
 const queue = vi.hoisted(() => ({ enqueue: vi.fn(async () => {}) }));
 vi.mock("@/lib/assistant/queue", () => ({
@@ -404,6 +424,7 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
             errorCode: m.errorCode,
             attachmentIds: m.attachmentIds,
             context: m.role === "user" ? messageContextOf(m) : null,
+            subject: m.subject ?? null,
             sources: null,
             parts: m.parts ?? null,
             createdAt: new Date(0),
@@ -437,6 +458,7 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
             projectId: string;
             projectName: string;
           };
+      subject: StoredSubject | null;
       now: Date;
     }) => {
       const busy = store.messages.some(
@@ -466,6 +488,7 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
         environmentId: ctx.kind === "environment" ? ctx.environmentId : null,
         environmentName:
           ctx.kind === "environment" ? ctx.environmentName : null,
+        subject: p.subject,
       };
       const answer: Message = {
         ...base,
@@ -1270,6 +1293,92 @@ describe("per-question context", () => {
         environmentId: null,
       },
     ]);
+  });
+});
+
+describe("what is on screen", () => {
+  const ISSUE = { kind: "issue", issueId: VISIBLE_ISSUE };
+
+  beforeEach(() => {
+    subjects.resolve.mockReset();
+    subjects.describe.mockReset();
+    subjects.resolve.mockImplementation(
+      async (_scope: unknown, input: QuestionSubjectInput) =>
+        input.kind === "issue" && input.issueId === VISIBLE_ISSUE
+          ? {
+              stored: { ...input, label: "ACME-12" },
+              href: "/ACME/issues/12",
+              note: "",
+            }
+          : null
+    );
+    subjects.describe.mockImplementation(
+      async (_scope: unknown, stored: StoredSubject[]) =>
+        stored.map((s) => ({
+          kind: s.kind,
+          label: s.label,
+          runKind: null,
+          href: `/shown-to/${state.userId}`,
+          deleted: false,
+        }))
+    );
+  });
+
+  it("stores what the server resolved and returns it with its question only", async () => {
+    const id = await newConversation();
+    expect((await send(id, "No subject")).status).toBe(200);
+    expect(subjects.resolve).not.toHaveBeenCalled();
+    Object.assign(store.messages[1] ?? {}, { status: "done" });
+    expect((await send(id, "Why?", { subject: ISSUE })).status).toBe(200);
+    expect(subjects.resolve).toHaveBeenCalledExactlyOnceWith(
+      { userId: QA },
+      ISSUE
+    );
+    expect(store.messages.map((m) => m.subject ?? null)).toEqual([
+      null,
+      null,
+      { ...ISSUE, label: "ACME-12" },
+      null,
+    ]);
+
+    const res = await get(`/get-conversation?conversationId=${id}`);
+    const body = (await res.json()) as { messages: { subject: unknown }[] };
+    expect(body.messages.map((m) => m.subject)).toEqual([
+      null,
+      null,
+      {
+        kind: "issue",
+        label: "ACME-12",
+        runKind: null,
+        href: `/shown-to/${QA}`,
+        deleted: false,
+      },
+      null,
+    ]);
+  });
+
+  it("a missing or hidden subject is 404, and nothing is stored or queued", async () => {
+    const id = await newConversation();
+    queue.enqueue.mockClear();
+    const res = await send(id, "Why?", {
+      subject: { kind: "issue", issueId: UNKNOWN_ID },
+    });
+    expect(res.status).toBe(404);
+    expect(store.messages).toEqual([]);
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("refuses a label or any other content from the client", async () => {
+    const id = await newConversation();
+    for (const subject of [
+      { ...ISSUE, label: "ACME-12" },
+      { kind: "issue", issueId: "ACME-12" },
+      { kind: "pipeline", targetId: VISIBLE_ISSUE, number: 0 },
+      null,
+    ]) {
+      expect((await send(id, "Why?", { subject })).status).toBe(400);
+    }
+    expect(store.messages).toEqual([]);
   });
 });
 

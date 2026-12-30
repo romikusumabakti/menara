@@ -164,6 +164,8 @@ export async function rateAnswer(input: Body<"rate-answer">) {
  * Sends a question. `context` is what it asks about: `{ kind: "auto" }`, a
  * pinned project `{ kind: "project", projectId }` (its branches) or a pinned
  * environment `{ kind: "environment", environmentId }` (its running commits).
+ * `subject` names what is on screen by its identifiers
+ * (lib/assistant/subject.ts); one the caller cannot open is a 404.
  */
 export async function sendMessage(input: Body<"send-message">) {
   return parseResponse(routes["send-message"].$post({ json: input }));
@@ -279,6 +281,8 @@ export type DraftProjectOption = Awaited<
 >[number];
 /** A user message's context; null on assistant messages. */
 export type MessageContext = NonNullable<ConversationMessage["context"]>;
+/** What was on screen for a user message; null when nothing was. */
+export type MessageSubject = NonNullable<ConversationMessage["subject"]>;
 export type ConversationList = Awaited<ReturnType<typeof listConversations>>;
 export type ConversationSummary = ConversationList["recent"][number];
 export type IssueAttachmentList = Awaited<

@@ -40,6 +40,7 @@ import {
 import { readsFilesNatively } from "./providers";
 import { type MessageRating, ratingsOfMessages } from "./rating-store";
 import type { AssistantSource } from "./sources";
+import type { MessageSubject, StoredSubject } from "./subject";
 import type { AssistantPart } from "./turn-parts";
 
 /**
@@ -496,6 +497,8 @@ export type ConversationMessage = {
   files: UploadSummary[];
   /** User messages: the context the question asked about; null on answers. */
   context: MessageContext | null;
+  /** User messages: what was on screen; null when nothing was. */
+  subject: MessageSubject | null;
   createdAt: Date;
   /** Assistant messages only; result metadata, never the tool input. */
   toolCalls: ToolCallMeta[];
@@ -532,6 +535,13 @@ export type ConversationDetail = {
   drafts: ConversationDraft[];
 };
 
+/** A conversation as stored: its subjects not yet checked for the reader. */
+export type StoredConversationDetail = Omit<ConversationDetail, "messages"> & {
+  messages: (Omit<ConversationMessage, "subject"> & {
+    subject: StoredSubject | null;
+  })[];
+};
+
 async function toolCallsByMessage(
   messageIds: string[]
 ): Promise<Map<string, ToolCallMeta[]>> {
@@ -556,7 +566,7 @@ async function toolCallsByMessage(
 
 export async function loadConversationDetail(
   conversationId: string
-): Promise<ConversationDetail | null> {
+): Promise<StoredConversationDetail | null> {
   const [conversation] = await db
     .select({
       id: assistantConversations.id,
@@ -585,6 +595,7 @@ export async function loadConversationDetail(
         projectName: assistantMessages.projectName,
         environmentId: assistantMessages.environmentId,
         environmentName: assistantMessages.environmentName,
+        subject: assistantMessages.subject,
         createdAt: assistantMessages.createdAt,
       })
       .from(assistantMessages)
@@ -669,15 +680,15 @@ export type CreatedTurn = { userMessageId: string; assistantMessageId: string };
 
 /**
  * In one transaction: the user message (done) with the context it asks about
- * and the assistant message (queued) that answers it, the title from the
- * first message, and the conversation's updated_at. "busy" (nothing written)
- * when an assistant message of the conversation is still queued or
- * streaming. The conversation row is locked first, so two sends at once
- * cannot both pass that check. "context_gone" (nothing written) when the
+ * and what was on screen, and the assistant message (queued) that answers it,
+ * the title from the first message, and the conversation's updated_at. "busy"
+ * (nothing written) when an assistant message of the conversation is still
+ * queued or streaming. The conversation row is locked first, so two sends at
+ * once cannot both pass that check. "context_gone" (nothing written) when the
  * pinned project or environment was deleted after the caller's check: the
  * message's foreign key refuses it. "files_gone" (nothing written) unless
- * every file id is an unsent upload of the conversation's owner; the files
- * are attached to the question in the same transaction.
+ * every file id is an unsent upload of the conversation's owner; the files are
+ * attached to the question in the same transaction.
  */
 export async function insertTurn(params: {
   conversationId: string;
@@ -686,6 +697,8 @@ export async function insertTurn(params: {
   /** The owner's unsent uploads the question carries (file-store). */
   fileIds?: string[];
   context: QuestionContext;
+  /** What was on screen, checked against the owner; null for nothing. */
+  subject?: StoredSubject | null;
   now?: Date;
 }): Promise<CreatedTurn | "busy" | "context_gone" | "files_gone"> {
   const now = params.now ?? new Date();
@@ -724,6 +737,7 @@ export async function insertTurn(params: {
           content: params.text,
           attachmentIds: params.attachmentIds,
           ...contextColumns(params.context),
+          subject: params.subject ?? null,
           finishedAt: now,
         })
         .returning({ id: assistantMessages.id });
@@ -846,13 +860,13 @@ async function deleteFilesOf(
 /**
  * Edit of the last question: replaces the user's last question text and its
  * answer with a new queued one, in one transaction with the conversation row
- * locked first (as replaceLastAnswer). The question keeps its id, context and
- * files. "not_found" for another user's or an unknown chat, "busy" while the
- * last answer is queued or streaming, "nothing_to_edit" before any question;
- * nothing written in each case. The old answer goes (its tool calls with it,
- * its usage rows stay with message_id null). An only question titled from
- * it, or by the auto title made from it, gets the title of its new text (and
- * the auto title runs again after the new answer); a title the user gave
+ * locked first (as replaceLastAnswer). The question keeps its id, context,
+ * subject and files. "not_found" for another user's or an unknown chat, "busy"
+ * while the last answer is queued or streaming, "nothing_to_edit" before any
+ * question; nothing written in each case. The old answer goes (its tool calls
+ * with it, its usage rows stay with message_id null). An only question titled
+ * from it, or by the auto title made from it, gets the title of its new text
+ * (and the auto title runs again after the new answer); a title the user gave
  * stays. `storageKeys` as for replaceLastAnswer.
  */
 export async function editLastQuestion(

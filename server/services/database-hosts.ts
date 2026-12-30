@@ -393,17 +393,26 @@ export async function requireAllowedBackup(
 }
 
 /**
- * 403 when `role` is the db service of a shared binding and the caller lacks
+ * Whether `role` is the db service of a shared binding and the caller lacks
  * org server:manage: starting, stopping or restarting that container, or
  * reading its logs, reaches every environment on the host.
  */
+export function sharedDbServiceConfined(
+  environment: WithDbService,
+  orgRole: string | null | undefined,
+  role: ServiceRole
+): boolean {
+  if (role !== "db" || canManageServers(orgRole)) return false;
+  return findService(environment, "db")?.dbKind === "shared";
+}
+
+/** 403 when sharedDbServiceConfined. */
 export async function requireSharedDbServiceAccess(
   environment: WithDbService,
   orgRole: string | null | undefined,
   role: ServiceRole
 ): Promise<void> {
-  if (role !== "db" || canManageServers(orgRole)) return;
-  if (findService(environment, "db")?.dbKind !== "shared") return;
+  if (!sharedDbServiceConfined(environment, orgRole, role)) return;
   const t = await getServerTranslator("actionErrors");
   throw new ForbiddenError(t("sharedDatabaseServiceConfined"));
 }

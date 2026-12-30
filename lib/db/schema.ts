@@ -26,6 +26,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { AccentColor } from "@/lib/accents";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import type { StoredSubject } from "@/lib/assistant/subject";
 import type { PendingTurn } from "@/lib/assistant/turn-approvals";
 import type { AssistantPart } from "@/lib/assistant/turn-parts";
 import type { BuildSpec } from "@/lib/ci/build-spec";
@@ -3901,6 +3902,10 @@ export const assistantMessages = pgTable(
       onDelete: "set null",
     }),
     environmentName: text("environment_name"),
+    // What was on screen when a user message was sent
+    // (lib/assistant/subject.ts): identifiers and a label snapshot, checked
+    // against the reader's access on every use. Null when nothing was.
+    subject: jsonb("subject").$type<StoredSubject>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     finishedAt: timestamp("finished_at"),
   },

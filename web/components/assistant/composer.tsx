@@ -19,7 +19,6 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import type { AttachmentRef } from "@/lib/assistant/attachment-refs";
 import type { QuestionContextInput } from "@/lib/assistant/context";
 import { UPLOAD_ACCEPT } from "@/lib/assistant/upload-types";
-import { ASSISTANT_COMPOSER_ID } from "./assistant-shortcut";
 import { AttachmentPicker, type PickedAttachment } from "./attachment-picker";
 import {
   composerDrafts,
@@ -56,6 +55,7 @@ const MAX_ATTACHMENTS = 10;
  * `context`, which the caller resolves from that draft.
  */
 export function Composer({
+  id,
   disabled,
   running,
   stopping = false,
@@ -69,6 +69,8 @@ export function Composer({
   readsImages = true,
   autoFocus = true,
 }: {
+  /** The textarea's DOM id: two boxes on screen need different ones. */
+  id: string;
   /** An answer is still running, or the assistant cannot take questions. */
   disabled: boolean;
   /** An answer is running: the send button becomes Stop. */
@@ -252,7 +254,7 @@ export function Composer({
         )}
         <InputGroupTextarea
           ref={textareaRef}
-          id={ASSISTANT_COMPOSER_ID}
+          id={id}
           value={text}
           {...mentions.inputProps}
           onChange={mentions.onChange}

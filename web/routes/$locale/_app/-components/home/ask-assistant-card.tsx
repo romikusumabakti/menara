@@ -13,6 +13,7 @@ import {
   sendMessage,
 } from "@/web/api/assistant";
 import { listProjectsQuery } from "@/web/api/project-catalog";
+import { ASSISTANT_COMPOSER_ID } from "@/web/components/assistant/assistant-shortcut";
 import { Composer } from "@/web/components/assistant/composer";
 import {
   composerDrafts,
@@ -99,6 +100,7 @@ export function AskAssistantCard() {
     <Card>
       <CardContent className="flex flex-col gap-3">
         <Composer
+          id={ASSISTANT_COMPOSER_ID}
           disabled={capped}
           running={false}
           onStop={() => {}}

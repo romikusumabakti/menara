@@ -416,6 +416,7 @@ describe("daily cap", () => {
   it("the composer explains the limit with the reset time at the cap", async () => {
     await render(
       <Composer
+        id={ASSISTANT_COMPOSER_ID}
         running={false}
         onStop={() => {}}
         context={AUTO}
@@ -441,6 +442,7 @@ describe("daily cap", () => {
     );
     await render(
       <Composer
+        id={ASSISTANT_COMPOSER_ID}
         running={false}
         onStop={() => {}}
         context={AUTO}
@@ -2099,6 +2101,7 @@ describe("composer attachments", () => {
     const onSend = vi.fn().mockResolvedValue(undefined);
     await render(
       <Composer
+        id={ASSISTANT_COMPOSER_ID}
         running={false}
         onStop={() => {}}
         context={AUTO}
@@ -2207,6 +2210,7 @@ describe("composer files", () => {
     readsImages = true
   ) => (
     <Composer
+      id={ASSISTANT_COMPOSER_ID}
       running={false}
       onStop={() => {}}
       context={AUTO}
@@ -2408,6 +2412,7 @@ describe("composer files", () => {
 describe("composer focus and keys", () => {
   const composer = (focusKey: string | null) => (
     <Composer
+      id={ASSISTANT_COMPOSER_ID}
       running={false}
       onStop={() => {}}
       context={AUTO}
@@ -2448,10 +2453,57 @@ describe("composer focus and keys", () => {
     expect(document.activeElement).toBe(box);
   });
 
+  it("two boxes on one draft share the text and keep their own focus", async () => {
+    const box = (id: string) =>
+      container.querySelector<HTMLTextAreaElement>(`#${id}`);
+    const props = {
+      running: false,
+      onStop: () => {},
+      context: AUTO,
+      draftKey: "new",
+      userId: "user-1",
+      disabled: false,
+      onSend: vi.fn().mockResolvedValue(undefined),
+    };
+    const both = (secondKey: string) => (
+      <>
+        <Composer {...props} id="first-box" focusKey="new" />
+        <Composer
+          {...props}
+          id="second-box"
+          focusKey={secondKey}
+          autoFocus={false}
+        />
+      </>
+    );
+    await render(both("new"));
+    expect(document.activeElement).toBe(box("first-box"));
+    const write = (id: string, value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value"
+        )?.set?.call(box(id), value);
+        box(id)?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await write("first-box", "Hello");
+    expect(box("second-box")?.value).toBe("Hello");
+    expect(document.activeElement).toBe(box("first-box"));
+    box("second-box")?.focus();
+    await write("second-box", "Hello there");
+    expect(box("first-box")?.value).toBe("Hello there");
+    expect(document.activeElement).toBe(box("second-box"));
+    // Only the box whose own key changes takes the focus.
+    box("first-box")?.focus();
+    await rerender(both("c1"));
+    expect(document.activeElement).toBe(box("second-box"));
+  });
+
   it("Enter sends, Shift+Enter does not, and focus returns after a send", async () => {
     const onSend = vi.fn().mockResolvedValue(undefined);
     await render(
       <Composer
+        id={ASSISTANT_COMPOSER_ID}
         running={false}
         onStop={() => {}}
         context={AUTO}
@@ -5356,6 +5408,7 @@ describe("wording", () => {
 
 describe("composer container", () => {
   const props = {
+    id: ASSISTANT_COMPOSER_ID,
     context: AUTO,
     draftKey: "new",
     userId: "user-1",

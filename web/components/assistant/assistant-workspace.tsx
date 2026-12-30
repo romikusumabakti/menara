@@ -1,19 +1,5 @@
-import {
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
-import {
-  Bot,
-  ChartNoAxesColumn,
-  FileText,
-  MessageCircleDashed,
-} from "lucide-react";
-import * as React from "react";
-import { toast } from "sonner";
+import { Bot } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Empty,
   EmptyDescription,
@@ -22,96 +8,25 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
-import { TooltipHint } from "@/components/ui/tooltip";
 import {
   WORKSPACE_SIDEBAR_PADDING,
   WorkspaceLayout,
 } from "@/components/workspace-layout";
 import { useContainerMin } from "@/hooks/use-container-width";
-import { useModKey } from "@/hooks/use-is-mac";
-import { Link } from "@/i18n/navigation";
-import type { AttachmentRef } from "@/lib/assistant/attachment-refs";
 import type { QuestionContextInput } from "@/lib/assistant/context";
-import { LANDING_TOP } from "@/lib/landing";
 import { cn } from "@/lib/utils";
-import {
-  type Conversation,
-  createConversation,
-  editLastQuestion,
-  getAllowanceQuery,
-  getConversationQuery,
-  type MessageContext,
-  retryAnswer,
-  sendMessage,
-  stopAnswer,
-} from "@/web/api/assistant";
-import { ApiError } from "@/web/api/client";
-import { AllowanceBadge, capReached, showMeter } from "./allowance-badge";
-import {
-  assistantShortcutLabel,
-  newChatShortcutLabel,
-} from "./assistant-shortcut";
-import { ChatThread, pendingAnswer } from "./chat-thread";
-import { Composer } from "./composer";
-import {
-  composerDrafts,
-  type DraftKey,
-  NEW_CHAT,
-  useComposerDraft,
-  useDraftUser,
-} from "./composer-drafts";
-import { useContextOptions, visibleContext } from "./context-picker";
+import { ASSISTANT_COMPOSER_ID } from "./assistant-shortcut";
+import { ChatPane } from "./chat-pane";
+import { useContextOptions } from "./context-picker";
 import { ConversationList } from "./conversation-list";
 import { DraftPanel } from "./draft-panel";
-import { useAssistantErrorText } from "./error-text";
-import { SuggestionChips } from "./suggestion-chips";
-
-const AUTO: QuestionContextInput = { kind: "auto" };
+import { useAssistantChat } from "./use-assistant-chat";
 
 /**
- * A stored question context as the chip's value: its environment, or, once
- * that environment is gone, its project; Automatic when neither is left.
- */
-function pickOf(context: MessageContext | null): QuestionContextInput {
-  if (context?.kind === "environment" && context.environmentId) {
-    return { kind: "environment", environmentId: context.environmentId };
-  }
-  if (context?.kind !== "auto" && context?.projectId) {
-    return { kind: "project", projectId: context.projectId };
-  }
-  return AUTO;
-}
-
-/**
- * The context of the conversation's last question, undefined without one.
- */
-function lastContextOf(
-  conversation: Conversation
-): QuestionContextInput | undefined {
-  const last = conversation.messages.findLast((m) => m.role === "user");
-  return last && pickOf(last.context);
-}
-
-/** A stable key for a context (or none), to notice a new preselection. */
-function keyOf(context: QuestionContextInput | null): string {
-  if (!context) return "";
-  if (context.kind === "project") return `p:${context.projectId}`;
-  if (context.kind === "environment") return `e:${context.environmentId}`;
-  return "auto";
-}
-
-/**
- * The Assistant: the caller's chats, the open thread with its question box,
- * and, on demand, the drafts of that chat. Each
- * question asks about the context in the composer's chip: Automatic, a
- * project, or an environment. The question box keeps an unsent draft per
- * chat (text, files, attachments and chip; New chat has its own), so
- * switching chats shows that chat's. A chat without a chip yet starts at the
- * context of its last question (New chat: Automatic); `initialContext` sets
- * the chip of the chat open when it arrives. A project or environment the
- * caller no longer sees reads as Automatic. It fills the height its route
- * gives it: the conversation list and the thread scroll on their own while
- * the question box stays at the bottom. A new conversation is created by its first question.
+ * The Assistant page: the caller's chats, the open one (`useAssistantChat`,
+ * `ChatPane`), and, on demand, the drafts of that chat. It fills the height
+ * its route gives it: the conversation list and the thread scroll on their
+ * own while the question box stays at the bottom.
  */
 export function AssistantWorkspace({
   initialContext = null,
@@ -127,236 +42,19 @@ export function AssistantWorkspace({
 }) {
   const t = useTranslations("assistant");
   const tErrors = useTranslations("assistantErrors");
-  const modKey = useModKey();
-  const allowance = useSuspenseQuery(getAllowanceQuery()).data;
-  const [selectedId, setSelectedIdState] = React.useState(conversationId);
-  // A new `conversationId` from the URL opens that conversation.
-  const [seenProp, setSeenProp] = React.useState(conversationId);
-  // A preselection (at mount, or a link followed while here) waiting to be
-  // written into the chip of the chat open when it came; dropping it from
-  // the URL changes nothing.
-  const [preselect, setPreselect] = React.useState<{
-    key: DraftKey;
-    context: QuestionContextInput;
-  } | null>(
-    initialContext
-      ? { key: conversationId ?? NEW_CHAT, context: initialContext }
-      : null
-  );
-  const [seenInitial, setSeenInitial] = React.useState(keyOf(initialContext));
-  if (keyOf(initialContext) !== seenInitial) {
-    setSeenInitial(keyOf(initialContext));
-    if (initialContext) {
-      // The chat open after this change: a link can close one and preselect
-      // in the same step (?c=A to ?project=).
-      const target = conversationId !== seenProp ? conversationId : selectedId;
-      setPreselect({ key: target ?? NEW_CHAT, context: initialContext });
-    }
-  }
-  if (conversationId !== seenProp) {
-    setSeenProp(conversationId);
-    if (conversationId !== selectedId) setSelectedIdState(conversationId);
-  }
-  const select = (id: string | null) => {
-    setSelectedIdState(id);
-    onConversationChange?.(id);
-  };
-  const conversationQuery = useQuery({
-    ...getConversationQuery(selectedId ?? ""),
-    enabled: selectedId !== null,
+  const chat = useAssistantChat({
+    conversationId,
+    onConversationChange: (id) => onConversationChange?.(id),
+    initialContext,
   });
-  // A link (`?c=`) to a conversation that is gone (or someone else's) opens
-  // nothing: the selection is cleared and the URL with it.
-  const foreign =
-    selectedId !== null &&
-    conversationQuery.error instanceof ApiError &&
-    conversationQuery.error.status === 404;
-  const conversation = foreign ? undefined : conversationQuery.data;
-  const dropForeign = React.useEffectEvent(() => {
-    // A preselection meant for that chat belongs to New chat now.
-    setPreselect((p) => (p?.key === selectedId ? { ...p, key: NEW_CHAT } : p));
-    select(null);
-  });
-  React.useEffect(() => {
-    if (foreign) dropForeign();
-  }, [foreign]);
-
-  // The open chat's draft. Its chip, until set, is seeded: a chat's from its
-  // last question once read, New chat's Automatic. A pending preselection
-  // for this chat is shown until written.
-  const userId = useDraftUser();
-  const draftKey: DraftKey = selectedId ?? NEW_CHAT;
-  const [draft] = useComposerDraft(userId, draftKey);
-  const loaded = conversation !== undefined && conversation.id === selectedId;
-  const seed =
-    selectedId === null
-      ? AUTO
-      : loaded
-        ? (lastContextOf(conversation) ?? AUTO)
-        : undefined;
-  // Store writes, so after render (and after `useDraftUser` made the user
-  // the store's owner): a preselection replaces its chat's chip, a seed
-  // fills an unset one.
-  // One for a chat not read yet waits for it (it may turn out foreign).
-  const waitingForChat =
-    preselect !== null && preselect.key === selectedId && (foreign || !loaded);
-  React.useEffect(() => {
-    if (!userId || !preselect || waitingForChat) return;
-    composerDrafts.update(preselect.key, (d) => ({
-      ...d,
-      context: preselect.context,
-    }));
-    setPreselect(null);
-  }, [userId, preselect, waitingForChat]);
-  React.useEffect(() => {
-    if (!userId || seed === undefined || draft.context !== null) return;
-    composerDrafts.update(draftKey, (d) =>
-      d.context === null ? { ...d, context: seed } : d
-    );
-  }, [userId, draftKey, draft.context, seed]);
-  // A project or environment the caller does not (or no longer) see is
-  // Automatic.
+  const { conversationId: selectedId, drafts } = chat;
   const contextOptions = useContextOptions();
-  const context = visibleContext(
-    (preselect?.key === draftKey ? preselect.context : draft.context) ??
-      seed ??
-      AUTO,
-    contextOptions
-  );
-
   // As WorkspaceLayout: from here its columns sit side by side.
   const isLarge = useContainerMin(48);
-  const [draftsOpen, setDraftsOpen] = React.useState(false);
-  const draftCount = conversation?.drafts.length ?? 0;
-  // The draft chosen from a chip, or the one the assistant just saved.
-  const [selectedDraft, setSelectedDraft] = React.useState<{
-    conversationId: string;
-    draftId: string;
-  } | null>(null);
-  const openDraft = (draftId: string) => {
-    if (!selectedId) return;
-    setSelectedDraft({ conversationId: selectedId, draftId });
-    setDraftsOpen(true);
-  };
-
-  const busy = pendingAnswer(conversation) !== null;
-  const queryClient = useQueryClient();
-  const { errorText } = useAssistantErrorText();
-  // Stop is disabled from the click until its request settles.
-  const [stopping, setStopping] = React.useState(false);
-  const stop = async () => {
-    if (!selectedId || stopping) return;
-    setStopping(true);
-    try {
-      await stopAnswer(selectedId);
-      await queryClient.invalidateQueries({
-        queryKey: getConversationQuery(selectedId).queryKey,
-      });
-    } catch (e) {
-      toast.error(errorText(e));
-    } finally {
-      setStopping(false);
-    }
-  };
-  const capped = capReached(allowance);
-  // Retry is disabled from the click until its request settles, so a double
-  // click cannot hit assistant.busy.
-  const [retrying, setRetrying] = React.useState(false);
-  const retry = async () => {
-    if (!selectedId || retrying) return;
-    setRetrying(true);
-    try {
-      await retryAnswer(selectedId);
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: getConversationQuery(selectedId).queryKey,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: getAllowanceQuery().queryKey,
-        }),
-      ]);
-    } catch (e) {
-      toast.error(errorText(e));
-    } finally {
-      setRetrying(false);
-    }
-  };
-
-  // Resends the last question with new text, replacing it and its answer;
-  // a running answer is stopped first. Rejects (after saying why) so the
-  // edit stays open.
-  const editLast = async (text: string) => {
-    if (!selectedId) return;
-    try {
-      if (busy) await stopAnswer(selectedId);
-      await editLastQuestion({ conversationId: selectedId, text });
-    } catch (e) {
-      toast.error(errorText(e));
-      throw e;
-    }
-    // Not waited for: the edit is stored, the thread follows the new answer.
-    void queryClient.invalidateQueries({
-      queryKey: getConversationQuery(selectedId).queryKey,
-    });
-    void queryClient.invalidateQueries({
-      queryKey: getAllowanceQuery().queryKey,
-    });
-  };
-
-  // The conversation made for a first question whose send then failed: the
-  // retry sends into it rather than leaving another empty one behind.
-  const created = React.useRef<string | null>(null);
-  // New chat's Temporary toggle: the next chat it creates is temporary
-  // (never listed, searched or titled; deleted 24 h after its last
-  // activity). It stays as set for further new chats, as in ChatGPT.
-  const [temporary, setTemporary] = React.useState(false);
-
-  // The current selection, for a send that resolves after the user moved on.
-  const selectedRef = React.useRef(selectedId);
-  React.useEffect(() => {
-    selectedRef.current = selectedId;
-  }, [selectedId]);
-
-  const send = async (
-    text: string,
-    attachments: AttachmentRef[],
-    fileIds: string[]
-  ) => {
-    let id = selectedId;
-    if (!id) {
-      id = created.current ?? (await createConversation({ temporary })).id;
-      created.current = id;
-    }
-    await sendMessage({
-      conversationId: id,
-      text,
-      context,
-      ...(attachments.length > 0 ? { attachments } : {}),
-      ...(fileIds.length > 0 ? { fileIds } : {}),
-    });
-    if (!selectedId && userId) {
-      // A first question: New chat's chip starts over (the composer empties
-      // what was sent), and the chat it created keeps the context just sent.
-      composerDrafts.update(NEW_CHAT, (d) => ({ ...d, context: null }));
-      composerDrafts.update(id, (d) =>
-        d.context === null ? { ...d, context } : d
-      );
-    }
-    if (id !== selectedRef.current) {
-      created.current = null;
-      // Only if the user is still on the new-conversation view: one who
-      // opened another conversation while the send ran stays there.
-      if (selectedRef.current === null) {
-        // Opened only once its first question is stored: a read racing the
-        // send could come back empty, and nothing would read it again.
-        select(id);
-      }
-    }
-  };
 
   const heading = <h1 className="sr-only">{t("title")}</h1>;
 
-  if (!allowance.enabled) {
+  if (!chat.allowance.enabled) {
     return (
       <div className="flex flex-col gap-6">
         {heading}
@@ -390,70 +88,11 @@ export function AssistantWorkspace({
     );
   }
 
-  const chatOpen = selectedId !== null && !foreign;
-  // Nothing asked yet: a new chat, or one whose first send failed.
-  const emptyChat = !chatOpen || (loaded && conversation.messages.length === 0);
-  const toolbar = (
-    <div className="mx-auto flex h-8 w-full max-w-3xl shrink-0 items-center justify-end gap-2">
-      {chatOpen && conversation?.temporary && (
-        <Badge variant="secondary" data-temporary-badge className="me-auto">
-          <MessageCircleDashed data-icon="inline-start" />
-          {t("temporaryBadge")}
-        </Badge>
-      )}
-      {showMeter(allowance) && <AllowanceBadge allowance={allowance} />}
-      {!chatOpen && (
-        <TooltipHint label={t("temporaryChat")}>
-          <Button
-            variant={temporary ? "secondary" : "ghost"}
-            size="icon-sm"
-            aria-label={t("temporaryChat")}
-            aria-pressed={temporary}
-            onClick={() => {
-              // A chat made for a failed send keeps its kind: start afresh.
-              created.current = null;
-              setTemporary((on) => !on);
-            }}
-          >
-            <MessageCircleDashed />
-          </Button>
-        </TooltipHint>
-      )}
-      {chatOpen && (draftCount > 0 || draftsOpen) && (
-        <Button
-          variant="outline"
-          size="sm"
-          aria-expanded={draftsOpen}
-          onClick={() => setDraftsOpen((open) => !open)}
-        >
-          <FileText data-icon="inline-start" />
-          {t("drafts", { count: draftCount })}
-        </Button>
-      )}
-      {/* Reachable at the cap too, when it matters most. */}
-      <TooltipHint label={t("usageMenu")}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          nativeButton={false}
-          aria-label={t("usageMenu")}
-          render={<Link href="/account?tab=usage" />}
-        >
-          <ChartNoAxesColumn />
-        </Button>
-      </TooltipHint>
-    </div>
-  );
-
-  const draftPanel = selectedId && !foreign && (
+  const draftPanel = chat.chatOpen && selectedId && (
     <DraftPanel
       conversationId={selectedId}
-      selectedId={
-        selectedDraft?.conversationId === selectedId
-          ? selectedDraft.draftId
-          : null
-      }
-      onClose={() => setDraftsOpen(false)}
+      selectedId={drafts.selectedId}
+      onClose={() => drafts.setOpen(false)}
     />
   );
 
@@ -468,91 +107,28 @@ export function AssistantWorkspace({
         >
           <ConversationList
             selectedId={selectedId}
-            onSelect={select}
+            onSelect={chat.select}
             // New chat's draft, as it was left.
-            onNew={() => select(null)}
-            onDeleted={(id) => {
-              if (created.current === id) created.current = null;
-              // Its unsent text goes, and its unsent uploads are deleted.
-              if (userId) composerDrafts.drop(id);
-              // Deleting the open chat returns to a new one (and clears ?c=).
-              if (id !== selectedRef.current) return;
-              select(null);
-              setDraftsOpen(false);
-            }}
+            onNew={() => chat.select(null)}
+            onDeleted={chat.forget}
           />
         </div>
       }
       aside={
-        draftPanel && isLarge && draftsOpen ? (
+        draftPanel && isLarge && drafts.open ? (
           <div className="min-h-0 flex-1 overflow-y-auto p-4">{draftPanel}</div>
         ) : undefined
       }
     >
       {heading}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-6 sm:px-6 @3xl/page:px-8">
-        {toolbar}
-        {emptyChat || !selectedId ? null : (
-          <ChatThread
-            key={selectedId}
-            conversationId={selectedId}
-            onRetry={() => void retry()}
-            retryDisabled={busy || capped || retrying}
-            onEditLast={editLast}
-            editDisabled={capped || stopping}
-            onOpenDraft={openDraft}
-            onDraftReady={openDraft}
-          />
-        )}
-        {/* One place in the tree for both layouts, so the box (its focus
-              and text) stays mounted when the first question docks it. */}
-        <div
-          data-composer-dock={emptyChat ? "center" : "bottom"}
-          className={cn(
-            "mx-auto flex w-full max-w-3xl flex-col",
-            emptyChat ? cn("gap-6", LANDING_TOP) : "shrink-0"
-          )}
-        >
-          {emptyChat && (
-            <div className="flex flex-col items-center gap-2 text-center">
-              <h2 className="text-2xl font-semibold tracking-tight">
-                {temporary && !chatOpen ? t("temporaryChat") : t("greeting")}
-              </h2>
-              {temporary && !chatOpen && (
-                <p className="max-w-md text-sm text-muted-foreground">
-                  {t("temporaryDescription")}
-                </p>
-              )}
-            </div>
-          )}
-          <Composer
-            disabled={busy || capped}
-            running={busy}
-            stopping={stopping}
-            onStop={() => void stop()}
-            capResetsAt={capped ? allowance.resetsAt : null}
-            readsImages={allowance.readsImages}
-            onSend={send}
-            focusKey={selectedId ?? "new"}
-            draftKey={draftKey}
-            userId={userId}
-            context={context}
-          />
-          {emptyChat && !capped && !temporary && !conversation?.temporary && (
-            <SuggestionChips draftKey={draftKey} />
-          )}
-          {emptyChat && (
-            <p className="text-center text-xs text-muted-foreground">
-              {t("shortcutHint", {
-                shortcut: assistantShortcutLabel(modKey),
-                newChat: newChatShortcutLabel(modKey),
-              })}
-            </p>
-          )}
-        </div>
-      </div>
+      <ChatPane
+        chat={chat}
+        composerId={ASSISTANT_COMPOSER_ID}
+        variant="page"
+        autoFocus
+      />
       {draftPanel && !isLarge && (
-        <Sheet open={draftsOpen} onOpenChange={setDraftsOpen}>
+        <Sheet open={drafts.open} onOpenChange={drafts.setOpen}>
           <SheetContent
             side="right"
             showCloseButton={false}

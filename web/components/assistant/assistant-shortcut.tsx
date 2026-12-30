@@ -1,7 +1,10 @@
 import { useEffect } from "react";
 import { usePathname, useRouter } from "@/i18n/navigation";
 
-/** The question box's id, so the shortcut can focus it in place. */
+/**
+ * The id of the page's own question box (the Assistant's, Home's), so the
+ * shortcut can focus it in place.
+ */
 export const ASSISTANT_COMPOSER_ID = "assistant-composer";
 
 /** The shortcut as the palette shows Ctrl K: `⌘J` on a Mac, else `Ctrl J`. */

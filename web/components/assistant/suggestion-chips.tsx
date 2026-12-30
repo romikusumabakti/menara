@@ -34,7 +34,14 @@ function contextOf(s: Suggestion) {
  * click fills the draft (never sends), sets the context the question is
  * about and focuses the box. Shown only while the draft is empty.
  */
-export function SuggestionChips({ draftKey }: { draftKey: DraftKey }) {
+export function SuggestionChips({
+  draftKey,
+  composerId = ASSISTANT_COMPOSER_ID,
+}: {
+  draftKey: DraftKey;
+  /** The DOM id of the box these chips fill. */
+  composerId?: string;
+}) {
   const tSuggestions = useTranslations("assistant.suggestions");
   const items = useQuery(assistantSuggestionsQuery()).data?.items;
   const userId = useDraftUser();
@@ -87,7 +94,7 @@ export function SuggestionChips({ draftKey }: { draftKey: DraftKey }) {
                 text,
                 ...(context ? { context } : {}),
               }));
-              document.getElementById(ASSISTANT_COMPOSER_ID)?.focus();
+              document.getElementById(composerId)?.focus();
             }}
           >
             {s.kind === "failedRun" && (

@@ -114,7 +114,7 @@ export type Swimlane = "none" | "assignee";
 export type SelectVariant = PickerVariant;
 
 const TRIGGER_CLASS: Record<SelectVariant, string> = {
-  default: "h-8 w-full",
+  default: "w-full",
   compact: COMPACT_TRIGGER,
   cell: CELL_TRIGGER,
 };
@@ -257,7 +257,7 @@ export function TypeSelect({
         <CustomSelectTrigger trigger={trigger} />
       ) : (
         <SelectTrigger
-          className={cn("h-8 w-full", className)}
+          className={cn("w-full", className)}
           aria-label={t(`type.${value}`)}
         >
           {/* SelectValue already renders the selected item's icon + label. */}

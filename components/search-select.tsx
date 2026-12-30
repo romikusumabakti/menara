@@ -110,7 +110,7 @@ export function SearchSelect({
             <Button
               variant="outline"
               className={cn(
-                "h-8 w-full justify-between font-normal",
+                "w-full justify-between font-normal",
                 className
               )}
               id={id}

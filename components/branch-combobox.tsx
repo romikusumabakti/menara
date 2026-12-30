@@ -141,7 +141,7 @@ export function BranchCombobox({
           render={
             <Button
               variant="outline"
-              className="h-8 w-full justify-between font-normal"
+              className="w-full justify-between font-normal"
               id={id}
               aria-label={ariaLabel}
               aria-invalid={invalid}
@@ -234,7 +234,7 @@ export function BranchMultiCombobox({
       >
         <ComboboxChips
           ref={anchor}
-          className="min-h-8 w-full py-1 has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50"
+          className="w-full py-1 has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50"
         >
           <ComboboxValue>
             {(picked: string[]) => (

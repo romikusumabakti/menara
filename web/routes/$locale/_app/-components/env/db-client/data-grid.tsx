@@ -465,7 +465,7 @@ export function DataGrid({
   if (pages.isPending) {
     return (
       <div className="flex flex-col gap-2">
-        <Skeleton className="h-8 w-80" />
+        <Skeleton className="h-9 w-80" />
         <Skeleton className="h-64 w-full" />
       </div>
     );
@@ -567,7 +567,6 @@ export function DataGrid({
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   disabled={pages.isFetching}
                   onClick={() => void pages.refetch()}
                 >
@@ -582,7 +581,6 @@ export function DataGrid({
                     <Button
                       type="button"
                       variant="outline"
-                      size="sm"
                       className="ms-auto"
                       onClick={addRow}
                     >
@@ -594,7 +592,6 @@ export function DataGrid({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="sm"
                           onClick={() => {
                             setEditing(null);
                             setStaged(emptyStaged());
@@ -602,7 +599,7 @@ export function DataGrid({
                         >
                           {t("discard")}
                         </Button>
-                        <Button type="button" size="sm" onClick={review}>
+                        <Button type="button" onClick={review}>
                           {t("review", { count })}
                         </Button>
                       </>

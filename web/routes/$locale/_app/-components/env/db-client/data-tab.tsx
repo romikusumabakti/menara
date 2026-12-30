@@ -77,7 +77,7 @@ export function DataTab({
   if (access.isPending) {
     return (
       <div className="flex flex-col gap-3">
-        <Skeleton className="h-8 w-72" />
+        <Skeleton className="h-9 w-72" />
         <Skeleton className="h-72 w-full" />
       </div>
     );

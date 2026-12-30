@@ -83,8 +83,8 @@ export function MailPending() {
       <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
         <div className="flex items-center gap-2">
           <Skeleton className="h-9 flex-1" />
-          <Skeleton className="h-8 w-24" />
-          <Skeleton className="h-8 w-24" />
+          <Skeleton className="h-9 w-24" />
+          <Skeleton className="h-9 w-24" />
         </div>
         <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(320px,2fr)_3fr] lg:grid-rows-[minmax(0,1fr)]">
           <div className="flex flex-col gap-3 overflow-hidden rounded-lg border p-3">

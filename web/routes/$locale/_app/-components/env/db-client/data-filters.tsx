@@ -67,7 +67,7 @@ export function DataFilters({
       }}
     >
       <PopoverTrigger
-        render={<Button type="button" variant="outline" size="sm" />}
+        render={<Button type="button" variant="outline" />}
       >
         <ListFilter data-icon="inline-start" />
         {filters.length > 0

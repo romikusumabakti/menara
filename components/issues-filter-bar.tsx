@@ -173,7 +173,7 @@ export function IssuesFilterBar({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("searchPlaceholder")}
-          className="h-8 ps-8"
+          className="ps-8"
           aria-label={t("searchPlaceholder")}
         />
       </div>
@@ -187,7 +187,6 @@ export function IssuesFilterBar({
                   ? "secondary"
                   : "outline"
               }
-              size="sm"
             />
           }
         >
@@ -267,7 +266,6 @@ export function IssuesFilterBar({
         <Button
           key={chip.key}
           variant="secondary"
-          size="sm"
           className="gap-1 font-normal"
           aria-label={t("clearFilterAria", { name: chip.facet })}
           onClick={() =>

@@ -315,7 +315,6 @@ function ResultTable({ target, result }: { target: Target; result: OkResult }) {
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
                     disabled={loading}
                     onClick={() => void loadMore()}
                   >

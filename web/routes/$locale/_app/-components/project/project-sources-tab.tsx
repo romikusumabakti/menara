@@ -353,7 +353,7 @@ function AddServiceDialog({
               render={
                 <Button
                   variant="outline"
-                  className="h-8 w-full justify-between font-normal"
+                  className="w-full justify-between font-normal"
                   aria-label={t("selectService")}
                 />
               }

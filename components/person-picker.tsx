@@ -166,7 +166,7 @@ export function PersonPicker({
                         variant === "cell" ? CELL_TRIGGER : COMPACT_TRIGGER,
                         className
                       )
-                    : cn("h-8 w-full justify-between font-normal", className)
+                    : cn("w-full justify-between font-normal", className)
               }
               id={id}
               aria-label={ariaLabel}

@@ -1063,7 +1063,7 @@ export function DataTable<TData extends RowData>({
           );
         })}
         {facets?.length && anyFilterOn ? (
-          <Button variant="ghost" size="sm" onClick={() => setColumnFilters([])}>
+          <Button variant="ghost" onClick={() => setColumnFilters([])}>
             {t("reset")}
           </Button>
         ) : null}
@@ -1090,7 +1090,6 @@ export function DataTable<TData extends RowData>({
               render={
                 <Button
                   variant="outline"
-                  size="sm"
                   className={cn(hasCardLayout && "hidden md:flex")}
                 />
               }

@@ -32,7 +32,7 @@ export function IssueViewToggle({
     <div
       role="radiogroup"
       aria-label={t("viewTable")}
-      className="flex h-8 items-center rounded-md border p-0.5"
+      className="flex h-9 items-center rounded-md border p-0.5"
     >
       {VIEWS.map(({ view: option, label, Icon }) => {
         const selected = shown === option;
@@ -45,7 +45,7 @@ export function IssueViewToggle({
             aria-checked={selected}
             variant={selected ? "secondary" : "ghost"}
             size="sm"
-            className="h-7 px-2"
+            className="px-2"
             onPointerEnter={preload}
             onFocus={preload}
             onClick={() =>

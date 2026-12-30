@@ -55,7 +55,7 @@ export function FacetedFilter({
       <ComboboxPrimitive.Trigger
         data-slot="combobox-trigger"
         render={
-          <Button variant="outline" size="sm" className="border-dashed" />
+          <Button variant="outline" className="border-dashed" />
         }
       >
         <ListFilter className="size-4" />

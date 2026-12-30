@@ -18,7 +18,8 @@ import {
 } from "@/web/api/assistant";
 import { listEnvironmentsQuery } from "@/web/api/environments";
 import type { getMe } from "@/web/api/session";
-import { ME_QUERY_KEY } from "@/web/query-client";
+import { ME_QUERY_KEY, refetchChanged } from "@/web/query-client";
+import { mayHaveChangedData } from "./answer-changes";
 import { draftResultsOf } from "./draft-results";
 import type { NamedEnvironment } from "./message-sources";
 import { MessageView, type ShownMessage } from "./message-view";
@@ -35,6 +36,24 @@ const isAssistantPart = (
   part: UIMessage["parts"][number]
 ): part is UIMessage["parts"][number] & AssistantPart =>
   ASSISTANT_PART_TYPES.has(part.type);
+
+/**
+ * Whether something may have changed the app's data between two reads of a
+ * chat: an answer that has ended since, or one replaced while it ran, whose
+ * end was never read.
+ */
+function changedSince(before: Conversation, now: Conversation): boolean {
+  const had = new Map(before.messages.map((m) => [m.id, m]));
+  const has = new Set(now.messages.map((m) => m.id));
+  return (
+    before.messages.some((m) => isPending(m) && !has.has(m.id)) ||
+    now.messages.some((m) => {
+      const old = had.get(m.id);
+      const ended = !isPending(m) && (!old || isPending(old));
+      return ended && mayHaveChangedData(m.parts);
+    })
+  );
+}
 
 /**
  * The question read project branches: a pinned project still there, or an
@@ -93,7 +112,10 @@ type ThreadProps = {
  * conversation (sources, final status) and the allowance are refetched. A
  * chat's first answer done (its finish, or its row once its stream was cut)
  * also gets an auto title, written after the stream closed: the chat list is
- * read again until it shows (`refreshTitleAfterFirstAnswer`).
+ * read again until it shows (`refreshTitleAfterFirstAnswer`). An answer that
+ * may have changed data (`mayHaveChangedData`) has the page beside the chat
+ * read its queries again, once its row says it ended: that is read after every
+ * end (a finish, a cut stream, a stop), and only then once.
  */
 export function ChatThread(props: ThreadProps) {
   const conversation = useQuery(
@@ -163,6 +185,14 @@ function LoadedThread({
       if (ready) onDraftReady?.(ready.draftId);
     }
   }, [conversation]);
+  const lastRead = React.useRef(conversation);
+  React.useEffect(() => {
+    const before = lastRead.current;
+    lastRead.current = conversation;
+    if (before === conversation || !changedSince(before, conversation)) return;
+    // Not waited for. The chat's own queries were just read.
+    void refetchChanged(queryClient, { except: "assistant" });
+  }, [conversation, queryClient]);
   const liveParts = live?.parts.filter(isAssistantPart);
 
   const messages: ShownMessage[] = conversation.messages.map((m) =>

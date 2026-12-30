@@ -291,6 +291,18 @@ describe("refetchChanged (router.refresh)", () => {
     expect(stale(client, ["session", "getBootstrap"])).toBe(false);
   });
 
+  it("can leave out a module that was just read", async () => {
+    const client = cache();
+    await refetchChanged(client, { except: "labels" });
+    expect(stale(client, ["labels", "listLabels"])).toBe(false);
+    client
+      .getQueryCache()
+      .build(client, { queryKey: ["issues"] })
+      .setData(1);
+    await refetchChanged(client, { except: "labels" });
+    expect(stale(client, ["issues"])).toBe(true);
+  });
+
   it("with includeRemote refetches the remote probes too", async () => {
     const client = cache();
     await refetchChanged(client, { includeRemote: true });

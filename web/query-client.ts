@@ -89,20 +89,24 @@ export type RefetchScope = {
    * run, a user's refresh button).
    */
   includeRemote?: boolean;
+  /** A module whose data was just read and need not be read again. */
+  except?: string;
 };
 
 /**
  * Which cached queries a refetch of "whatever may have changed" covers: all
- * of them except the fixed bootstrap and — unless `includeRemote` is set or
+ * of them except the fixed bootstrap, `except` and — unless `includeRemote` is set or
  * the probe belongs to `module` — the remote probes. The one rule behind the
  * refetch after a mutation and `router.refresh()` (i18n/navigation.ts).
  */
 export function refetchPredicate({
   module,
   includeRemote = false,
+  except,
 }: RefetchScope = {}): (query: Query) => boolean {
   return (query) =>
     query.meta?.fixed !== true &&
+    (except === undefined || query.queryKey[0] !== except) &&
     (includeRemote ||
       query.meta?.remoteProbe !== true ||
       (module !== undefined && query.queryKey[0] === module));

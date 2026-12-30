@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { readdirSync, readFileSync } from "node:fs";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import type { UIMessageChunk } from "ai";
 import type * as React from "react";
 import { act, StrictMode } from "react";
@@ -11,6 +15,7 @@ import { applyBranding } from "@/i18n/branding";
 import { locales } from "@/i18n/locales";
 import { TOOL_NAMES } from "@/lib/assistant/tool-defs";
 import { DATA_TOOL_NAMES } from "@/lib/assistant/tools/data";
+import { REFUSED_APPROVAL_PREFIX } from "@/lib/assistant/turn-approvals";
 import { LANDING_TOP } from "@/lib/landing";
 import { ME_QUERY_KEY } from "@/web/query-client";
 import enMessages from "../messages/en.json";
@@ -351,6 +356,15 @@ function contextOf(
     projectId: "p1",
     environmentId,
   };
+}
+
+const pageKey = ["issues", "getIssue", ["i1"]];
+const pageRead = vi.fn(async () => "Done");
+
+/** A page beside the chat, showing one query's data. */
+function PageBeside() {
+  const { data } = useQuery({ queryKey: pageKey, queryFn: pageRead });
+  return <p data-page>{data}</p>;
 }
 
 // --- tests -------------------------------------------------------------------
@@ -1496,6 +1510,159 @@ describe("answer stream", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("the page beside an answer that ended", () => {
+    const toolChunks = (toolName: string): UIMessageChunk[] => [
+      { type: "start", messageId: "m2" },
+      { type: "start-step" },
+      {
+        type: "tool-input-available",
+        toolCallId: "c1",
+        toolName,
+        input: {},
+        dynamic: true,
+      },
+      {
+        type: "tool-output-available",
+        toolCallId: "c1",
+        output: { ok: true, meta: {} },
+        dynamic: true,
+      },
+      { type: "finish-step" },
+    ];
+    const ranTool = (toolName: string) => [
+      step,
+      { ...listIssues, toolName },
+      step,
+      doneText("Selesai."),
+    ];
+    const reads = vi.fn();
+
+    /** The chat beside a page that shows the issue, still open. */
+    async function renderBeside(first: unknown, then: () => unknown) {
+      pageRead.mockClear();
+      reads.mockClear();
+      queryClient.setQueryData(pageKey, "Open");
+      queryClient.setQueryData(key, first);
+      conversationFetch.set("c1", async () => {
+        reads();
+        return then();
+      });
+      await render(
+        <>
+          <PageBeside />
+          <ChatThread conversationId="c1" />
+        </>
+      );
+    }
+    const page = () => container.querySelector("[data-page]")?.textContent;
+
+    it.each([
+      [
+        "is read again when the answer changed something",
+        "set_issue_status",
+        1,
+      ],
+      ["is left alone when the answer only read", "list_issues", 0],
+    ])("%s", async (_name, toolName, times) => {
+      const live = nextStream();
+      await renderBeside(conversation("streaming"), () =>
+        withAnswer("done", { content: "Selesai.", parts: ranTool(toolName) })
+      );
+      await live.push(...toolChunks(toolName), finishChunk("done"));
+      await live.close();
+      await queryTick();
+      await queryTick();
+      expect(pageRead).toHaveBeenCalledTimes(times);
+      expect(page()).toBe(times ? "Done" : "Open");
+      // The chat itself was read once: for the end, not for the page too.
+      expect(reads).toHaveBeenCalledTimes(1);
+    });
+
+    it("is read again once for an answer seen to end on its row", async () => {
+      await renderBeside(conversation("streaming"), () =>
+        withAnswer("failed", {
+          content: "",
+          parts: ranTool("set_issue_status"),
+        })
+      );
+      await queryTick();
+      await queryTick();
+      expect(pageRead).toHaveBeenCalledTimes(1);
+      expect(reads).toHaveBeenCalledTimes(1);
+    });
+
+    it("is read again when an approved action ran", async () => {
+      const call = { ...listIssues, toolName: "drop_database" };
+      // An id without a record: the card is not what is tested here.
+      const approval = { id: `${REFUSED_APPROVAL_PREFIX}a` };
+      const asked = withAnswer("awaiting_approval", {
+        parts: [
+          step,
+          {
+            ...call,
+            state: "approval-requested",
+            output: undefined,
+            approval,
+          },
+        ],
+      });
+      const continued = (status: string, state: object) => ({
+        ...asked,
+        messages: [
+          ...asked.messages.map((m) =>
+            m.id === "m2" ? { ...m, status: "done" } : m
+          ),
+          {
+            ...asked.messages[1],
+            id: "m3",
+            status,
+            parts: [
+              step,
+              { ...call, approval: { ...approval, approved: true }, ...state },
+            ],
+          },
+        ],
+      });
+      await renderBeside(asked, () =>
+        continued("done", { state: "output-available" })
+      );
+      // Approved: the continuation runs, and nothing has changed yet.
+      await act(async () =>
+        queryClient.setQueryData(
+          key,
+          continued("queued", {
+            state: "approval-responded",
+            output: undefined,
+          })
+        )
+      );
+      expect(pageRead).not.toHaveBeenCalled();
+      await queryTick();
+      await queryTick();
+      await queryTick();
+      expect(pageRead).toHaveBeenCalledTimes(1);
+      expect(page()).toBe("Done");
+    });
+
+    it("is read again when a running answer was replaced: its end was not seen", async () => {
+      await renderBeside(
+        conversation("streaming"),
+        () => new Promise(() => {})
+      );
+      expect(pageRead).not.toHaveBeenCalled();
+      await act(async () =>
+        queryClient.setQueryData(key, {
+          ...conversation("streaming"),
+          messages: conversation("streaming").messages.map((m) =>
+            m.id === "m2" ? { ...m, id: "m3", status: "queued" } : m
+          ),
+        })
+      );
+      await queryTick();
+      expect(pageRead).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("reconnects a dropped stream with backoff while the answer is pending, showing the stored row meanwhile", async () => {

@@ -84,6 +84,9 @@ export function useAssistantChat({
   conversationId,
   onConversationChange,
   initialContext = null,
+  focusOnChange = true,
+  watchCreated,
+  temporaryChoice,
 }: {
   /** The open conversation, e.g. `?c=`; a change from outside opens it. */
   conversationId: string | null;
@@ -91,6 +94,19 @@ export function useAssistantChat({
   onConversationChange: (id: string | null) => void;
   /** Sets the open chat's chip, e.g. from `?project=` or `?env=`. */
   initialContext?: QuestionContextInput | null;
+  /**
+   * A `conversationId` from outside takes the focus to the box, as a pick
+   * does. False where the host moves the focus itself.
+   */
+  focusOnChange?: boolean;
+  /**
+   * Called as a first question is sent, for a host whose open chat outlives
+   * this hook: the returned function opens the chat it made, or says no when
+   * the user has moved on since. Default: `onConversationChange`.
+   */
+  watchCreated?: () => (id: string) => boolean;
+  /** Holds New chat's Temporary choice, where it must outlive this hook. */
+  temporaryChoice?: readonly [boolean, (on: boolean) => void];
 }) {
   const allowance = useSuspenseQuery(getAllowanceQuery()).data;
   const [selectedId, setSelectedIdState] = React.useState(conversationId);
@@ -117,17 +133,28 @@ export function useAssistantChat({
       setPreselect({ key: target ?? NEW_CHAT, context: initialContext });
     }
   }
+  // Counts the chats the user opened, which take the focus to the box. The
+  // hook's own steps do not count: New chat becoming the chat its first
+  // question made, or taking the place of a chat that is gone.
+  const [focusKey, setFocusKey] = React.useState(0);
   if (conversationId !== seenProp) {
     setSeenProp(conversationId);
-    if (conversationId !== selectedId) setSelectedIdState(conversationId);
+    if (conversationId !== selectedId) {
+      setSelectedIdState(conversationId);
+      if (focusOnChange) setFocusKey((n) => n + 1);
+    }
   }
-  // A chat that turned out to be gone: New chat takes its place without
-  // taking the focus.
-  const [gone, setGone] = React.useState<string | null>(null);
-  const select = (id: string | null) => {
-    setGone(null);
+  const change = (id: string | null) => {
     setSelectedIdState(id);
     onConversationChange(id);
+  };
+  // Every choice of a chat, also of the one already open: a send that settles
+  // later must not undo it.
+  const choices = React.useRef(0);
+  const select = (id: string | null) => {
+    choices.current += 1;
+    if (id !== selectedId) setFocusKey((n) => n + 1);
+    change(id);
   };
   const conversationQuery = useQuery({
     ...getConversationQuery(selectedId ?? ""),
@@ -143,8 +170,7 @@ export function useAssistantChat({
   const dropForeign = React.useEffectEvent(() => {
     // A preselection meant for that chat belongs to New chat now.
     setPreselect((p) => (p?.key === selectedId ? { ...p, key: NEW_CHAT } : p));
-    select(null);
-    setGone(selectedId);
+    change(null);
   });
   React.useEffect(() => {
     if (foreign) dropForeign();
@@ -276,7 +302,8 @@ export function useAssistantChat({
   // New chat's Temporary toggle: the next chat it creates is temporary
   // (never listed, searched or titled; deleted 24 h after its last
   // activity). It stays as set for further new chats, as in ChatGPT.
-  const [temporary, setTemporary] = React.useState(false);
+  const ownTemporary = React.useState(false);
+  const [temporary, setTemporary] = temporaryChoice ?? ownTemporary;
 
   // The current selection, for a send that resolves after the user moved on.
   const selectedRef = React.useRef(selectedId);
@@ -289,6 +316,8 @@ export function useAssistantChat({
     attachments: AttachmentRef[],
     fileIds: string[]
   ) => {
+    const choice = choices.current;
+    const openCreated = selectedId === null ? watchCreated?.() : undefined;
     let id = selectedId;
     if (!id) {
       id = created.current ?? (await createConversation({ temporary })).id;
@@ -312,11 +341,17 @@ export function useAssistantChat({
     if (id !== selectedRef.current) {
       created.current = null;
       // Only if the user is still on the new-conversation view: one who
-      // opened another conversation while the send ran stays there.
-      if (selectedRef.current === null) {
+      // opened another conversation, or New chat again, while the send ran
+      // stays there.
+      if (
+        selectedId === null &&
+        selectedRef.current === null &&
+        choices.current === choice
+      ) {
         // Opened only once its first question is stored: a read racing the
         // send could come back empty, and nothing would read it again.
-        select(id);
+        if (!openCreated) change(id);
+        else if (openCreated(id)) setSelectedIdState(id);
       }
     }
   };
@@ -325,7 +360,7 @@ export function useAssistantChat({
   // afresh.
   const toggleTemporary = () => {
     created.current = null;
-    setTemporary((on) => !on);
+    setTemporary(!temporary);
   };
 
   // After a chat was deleted, before its cached read is dropped.
@@ -349,7 +384,7 @@ export function useAssistantChat({
     /** A chat is selected and not known to be gone. */
     chatOpen,
     /** Changes when the user opens another chat: the box takes the focus. */
-    focusKey: selectedId ?? gone ?? NEW_CHAT,
+    focusKey,
     /** Nothing asked yet: a new chat, or one whose first send failed. */
     emptyChat: !chatOpen || (loaded && conversation.messages.length === 0),
     /** Opens a chat, or New chat (its draft as it was left) with null. */

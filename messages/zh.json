@@ -5554,6 +5554,8 @@
     "allChats": "所有聊天",
     "openFullPage": "打开完整页面",
     "closeAssistant": "关闭助手",
+    "chatCrashed": "无法显示助手。页面仍可正常使用。",
+    "reloadPage": "重新加载页面",
     "noProjectsTitle": "暂时没有可询问的内容",
     "noProjectsDescription": "你还看不到任何项目。请让管理员将你加入某个项目后再使用助手。",
     "attach": "附加",

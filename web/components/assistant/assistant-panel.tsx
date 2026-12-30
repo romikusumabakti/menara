@@ -1,37 +1,38 @@
-import { useQuery } from "@tanstack/react-query";
-import { Bot, History, Maximize2, Plus, X } from "lucide-react";
+import { Bot, RotateCw } from "lucide-react";
 import * as React from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useModKey } from "@/hooks/use-is-mac";
 import { isRtlLocale, type Locale } from "@/i18n/locales";
-import { Link, usePathname } from "@/i18n/navigation";
-import { listConversationsQuery } from "@/web/api/assistant";
+import { usePathname } from "@/i18n/navigation";
 import {
   ASSISTANT_PANEL_ID,
   ASSISTANT_PATH,
   PANEL_COMPOSER_ID,
   useAssistantPanel,
-  usePanelReturnTarget,
+  usePanelHost,
 } from "./assistant-panel-provider";
 import { assistantShortcutLabel } from "./assistant-shortcut";
-import { ChatPane } from "./chat-pane";
-import { DraftsSheet } from "./draft-panel";
-import { type AssistantChat, useAssistantChat } from "./use-assistant-chat";
 
-const RECENT_CHATS = 10;
+/** The chat's code could not be loaded: offline, or an update replaced it. */
+class ChatLoadError extends Error {}
 
-const panelBox = () => document.getElementById(PANEL_COMPOSER_ID);
+// React.lazy keeps a failed import for good, so a failure leaves a fresh one
+// for the next try. Browsers may keep it too: from the second on, only
+// reloading the page helps.
+let failedLoads = 0;
+const lazyChat = () =>
+  React.lazy(() =>
+    import("./assistant-panel-chat").catch((cause: unknown) => {
+      failedLoads += 1;
+      PanelChat = lazyChat();
+      throw new ChatLoadError("The assistant could not be loaded", { cause });
+    })
+  );
+let PanelChat = lazyChat();
 
 /**
  * The shell header's button for the panel; the full view needs none. Not on
@@ -72,16 +73,11 @@ export function AssistantPanel() {
   const side = isRtlLocale(useLocale() as Locale) ? "left" : "right";
   const pathname = usePathname();
   const { available, open, docked, closePanel } = useAssistantPanel();
-  const returnTarget = usePanelReturnTarget();
+  const { returnTarget } = usePanelHost();
   if (!available) return null;
   const shown = open && pathname !== ASSISTANT_PATH;
 
-  const chat = (
-    // The chat waits for the allowance, not the shell with it.
-    <React.Suspense fallback={null}>
-      <PanelChat side={side} />
-    </React.Suspense>
-  );
+  const chat = <PanelContent side={side} />;
 
   if (docked) {
     if (!shown) return null;
@@ -102,7 +98,7 @@ export function AssistantPanel() {
         side={side}
         showCloseButton={false}
         aria-label={t("title")}
-        initialFocus={panelBox}
+        initialFocus={() => document.getElementById(PANEL_COMPOSER_ID)}
         finalFocus={() => {
           // The page a link led to may have taken the focus already.
           const active = document.activeElement;
@@ -119,164 +115,106 @@ export function AssistantPanel() {
   );
 }
 
-function PanelChat({ side }: { side: "left" | "right" }) {
-  const { conversationId, openConversation } = useAssistantPanel();
-  const chat = useAssistantChat({
-    conversationId,
-    onConversationChange: openConversation,
-  });
+/**
+ * The chat inside its own loading and error boundaries: neither its code
+ * still on the way nor an error in it may take the page along.
+ */
+function PanelContent({ side }: { side: "left" | "right" }) {
+  const { conversationId } = useAssistantPanel();
+  const { focusBox } = usePanelHost();
+  const [Chat, setChat] = React.useState(() => PanelChat);
   return (
-    <>
-      <PanelHeader chat={chat} />
-      <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4">
-        <ChatPane
-          chat={chat}
-          composerId={PANEL_COMPOSER_ID}
-          variant="panel"
-          // The provider focuses the box when the user opens the panel; one
-          // restored with its page leaves the focus alone.
-          autoFocus={false}
-        />
-      </div>
-      <DraftsSheet chat={chat} side={side} />
-    </>
+    <PanelErrorBoundary
+      conversationId={conversationId}
+      onRetry={() => {
+        setChat(() => PanelChat);
+        focusBox();
+      }}
+    >
+      <React.Suspense
+        fallback={
+          <div className="flex flex-1 items-center justify-center">
+            <Spinner className="text-muted-foreground" />
+          </div>
+        }
+      >
+        <Chat side={side} />
+      </React.Suspense>
+    </PanelErrorBoundary>
   );
 }
 
-function PanelHeader({ chat }: { chat: AssistantChat }) {
-  const t = useTranslations("assistant");
-  const { closePanel } = useAssistantPanel();
-  const list = useQuery(listConversationsQuery()).data;
-  const all = [...(list?.pinned ?? []), ...(list?.recent ?? [])];
-  const { conversationId, conversation, chatOpen, select } = chat;
-  const title = !chatOpen
-    ? t("newChat")
-    : conversation
-      ? conversation.title || t("untitled")
-      : // Not read yet: as the chat list has it.
-        all.find((c) => c.id === conversationId)?.title;
+type BoundaryProps = {
+  /** Another chat starts over. */
+  conversationId: string | null;
+  onRetry: () => void;
+  children: React.ReactNode;
+};
+type BoundaryState = { error: unknown; conversationId: string | null };
 
-  return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-b ps-4 pe-2">
-      <h2 className="me-auto truncate text-sm font-medium" title={title}>
-        {title}
-      </h2>
-      <TooltipHint label={t("newChat")}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("newChat")}
-          onClick={() => {
-            select(null);
-            panelBox()?.focus();
-          }}
-        >
-          <Plus />
-        </Button>
-      </TooltipHint>
-      <RecentChats
-        chats={
-          list &&
-          all
-            .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-            .slice(0, RECENT_CHATS)
-        }
-        openId={conversationId}
-        onOpen={select}
+class PanelErrorBoundary extends React.Component<BoundaryProps, BoundaryState> {
+  state: BoundaryState = {
+    error: null,
+    conversationId: this.props.conversationId,
+  };
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+  static getDerivedStateFromProps(
+    { conversationId }: BoundaryProps,
+    state: BoundaryState
+  ) {
+    return conversationId === state.conversationId
+      ? null
+      : { error: null, conversationId };
+  }
+  render() {
+    if (this.state.error === null) return this.props.children;
+    return (
+      <PanelError
+        reload={this.state.error instanceof ChatLoadError && failedLoads > 1}
+        onRetry={() => {
+          this.props.onRetry();
+          this.setState({ error: null });
+        }}
       />
-      <TooltipHint label={t("openFullPage")}>
+    );
+  }
+}
+
+function PanelError({
+  reload,
+  onRetry,
+}: {
+  reload: boolean;
+  onRetry: () => void;
+}) {
+  const t = useTranslations("assistant");
+  const tCommon = useTranslations("common");
+  const { closePanel } = useAssistantPanel();
+  return (
+    <div
+      role="alert"
+      className="flex flex-1 flex-col items-center justify-center gap-4 p-4 text-center"
+    >
+      <p className="text-sm text-muted-foreground">{t("chatCrashed")}</p>
+      <div className="flex gap-2">
         <Button
-          variant="ghost"
-          size="icon-sm"
-          nativeButton={false}
-          aria-label={t("openFullPage")}
-          render={
-            <Link
-              href={
-                chatOpen && conversationId
-                  ? `${ASSISTANT_PATH}?c=${conversationId}`
-                  : ASSISTANT_PATH
-              }
-            />
-          }
-        >
-          <Maximize2 />
-        </Button>
-      </TooltipHint>
-      <TooltipHint label={t("closeAssistant")}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
+          variant="outline"
+          size="sm"
           aria-label={t("closeAssistant")}
           onClick={closePanel}
         >
-          <X />
+          {tCommon("close")}
         </Button>
-      </TooltipHint>
-    </div>
-  );
-}
-
-function RecentChats({
-  chats,
-  openId,
-  onOpen,
-}: {
-  /** Newest first; undefined until read. */
-  chats: { id: string; title: string }[] | undefined;
-  openId: string | null;
-  onOpen: (id: string) => void;
-}) {
-  const t = useTranslations("assistant");
-  // A picked chat is asked next: its box takes the focus, not the button.
-  const picked = React.useRef(false);
-  return (
-    <DropdownMenu
-      onOpenChange={(open) => {
-        if (open) picked.current = false;
-      }}
-    >
-      <TooltipHint label={t("recentChatsMenu")}>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("recentChatsMenu")}
-            />
-          }
+        <Button
+          size="sm"
+          onClick={reload ? () => window.location.reload() : onRetry}
         >
-          <History />
-        </DropdownMenuTrigger>
-      </TooltipHint>
-      <DropdownMenuContent
-        align="end"
-        className="w-72"
-        finalFocus={() => (picked.current ? panelBox() : true)}
-      >
-        {chats?.length === 0 && (
-          <DropdownMenuLabel>{t("noChats")}</DropdownMenuLabel>
-        )}
-        {chats?.map((c) => (
-          <DropdownMenuItem
-            key={c.id}
-            aria-current={c.id === openId ? "true" : undefined}
-            className="aria-[current=true]:font-medium"
-            onClick={() => {
-              picked.current = true;
-              onOpen(c.id);
-            }}
-          >
-            <span className="truncate" title={c.title || undefined}>
-              {c.title || t("untitled")}
-            </span>
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link href={ASSISTANT_PATH} />}>
-          {t("allChats")}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          <RotateCw data-icon="inline-start" />
+          {reload ? t("reloadPage") : tCommon("tryAgain")}
+        </Button>
+      </div>
+    </div>
   );
 }

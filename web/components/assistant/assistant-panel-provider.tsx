@@ -49,18 +49,35 @@ const UNAVAILABLE: AssistantPanel = {
 };
 
 const PanelContext = React.createContext<AssistantPanel>(UNAVAILABLE);
-const ReturnTargetContext = React.createContext<() => HTMLElement | null>(
-  () => null
-);
+
+/** What the panel itself needs from its provider. */
+type PanelHost = {
+  /** What takes the focus when the panel closes. */
+  returnTarget: () => HTMLElement | null;
+  /** Focuses the panel's box now, or once it is there. */
+  focusBox: () => void;
+  /** The box is there: focuses it if that was asked for. */
+  boxReady: () => void;
+  /**
+   * Taken as New chat's first question is sent: opens the chat it made, or
+   * returns false when another chat (or New chat) was opened since.
+   */
+  watchCreated: () => (id: string) => boolean;
+  /** The next new chat is temporary; opening New chat turns it off. */
+  temporary: readonly [boolean, (on: boolean) => void];
+};
+const PanelHostContext = React.createContext<PanelHost | null>(null);
 
 /** The Assistant's side panel. Unavailable, and inert, outside the shell. */
 export function useAssistantPanel(): AssistantPanel {
   return React.useContext(PanelContext);
 }
 
-/** Reads what takes the focus when the panel closes. */
-export function usePanelReturnTarget(): () => HTMLElement | null {
-  return React.useContext(ReturnTargetContext);
+/** For the panel's own components, below the provider. */
+export function usePanelHost(): PanelHost {
+  const host = React.useContext(PanelHostContext);
+  if (!host) throw new Error("usePanelHost needs AssistantPanelProvider");
+  return host;
 }
 
 const page = () => document.getElementById("main-content");
@@ -72,8 +89,8 @@ const focusInPanel = () =>
 /**
  * Holds what outlives the panel's own chat component, which is unmounted
  * while the panel is closed or hidden on `/assistant`: whether it is open and
- * which chat it shows, per tab and user (sessionStorage), and where the focus
- * was before it moved into the panel. Mount it with the user's id as key. A
+ * which chat it shows, per tab and user (sessionStorage), New chat's Temporary
+ * choice, and where the focus was before it moved into the panel. Mount it with the user's id as key. A
  * sheet closes when the page behind it changes and is never restored.
  */
 export function AssistantPanelProvider({
@@ -94,10 +111,22 @@ export function AssistantPanelProvider({
     return { ...stored, open: stored.open && docked };
   });
   const setOpen = (next: boolean) => setState((s) => ({ ...s, open: next }));
-  const openConversation = React.useCallback(
-    (id: string | null) => setState((s) => ({ ...s, conversationId: id })),
-    []
-  );
+  const [temporary, setTemporary] = React.useState(false);
+  // Counts the chats opened, so a send that settles late can tell.
+  const opened = React.useRef(0);
+  const openConversation = React.useCallback((id: string | null) => {
+    opened.current += 1;
+    setState((s) => ({ ...s, conversationId: id }));
+    if (id === null) setTemporary(false);
+  }, []);
+  const watchCreated = React.useCallback(() => {
+    const at = opened.current;
+    return (id: string) => {
+      if (opened.current !== at) return false;
+      openConversation(id);
+      return true;
+    };
+  }, [openConversation]);
   React.useEffect(() => {
     writePanelState(userId, { open, conversationId });
   }, [userId, open, conversationId]);
@@ -135,12 +164,47 @@ export function AssistantPanelProvider({
     []
   );
 
-  // Bumped by every request to focus the box: it may mount with this very
-  // render. (A sheet mounts later and takes its initial focus itself.)
-  const [focusRequest, setFocusRequest] = React.useState(0);
+  // Set while the box should take the focus and is not there yet: the first
+  // time, the chat's code still loads. Whatever the user does meanwhile
+  // outside the panel calls it off.
+  const boxWanted = React.useRef(false);
+  const boxReady = React.useCallback(() => {
+    const box = document.getElementById(PANEL_COMPOSER_ID);
+    if (!boxWanted.current || !box) return;
+    boxWanted.current = false;
+    box.focus();
+  }, []);
+  const focusBox = React.useCallback(() => {
+    boxWanted.current = true;
+    boxReady();
+  }, [boxReady]);
   React.useEffect(() => {
-    if (focusRequest > 0) document.getElementById(PANEL_COMPOSER_ID)?.focus();
-  }, [focusRequest]);
+    if (!available) return;
+    // Capturing: before the handler of the key or click that asks for it.
+    const callOff = ({ target }: Event) => {
+      if (
+        !(target instanceof Element && target.closest(`#${ASSISTANT_PANEL_ID}`))
+      ) {
+        boxWanted.current = false;
+      }
+    };
+    document.addEventListener("pointerdown", callOff, true);
+    document.addEventListener("keydown", callOff, true);
+    return () => {
+      document.removeEventListener("pointerdown", callOff, true);
+      document.removeEventListener("keydown", callOff, true);
+    };
+  }, [available]);
+  const host = React.useMemo<PanelHost>(
+    () => ({
+      returnTarget,
+      focusBox,
+      boxReady,
+      watchCreated,
+      temporary: [temporary, setTemporary],
+    }),
+    [returnTarget, focusBox, boxReady, watchCreated, temporary]
+  );
 
   const openPanel: AssistantPanel["openPanel"] = ({ newChat = false } = {}) => {
     if (pathname === ASSISTANT_PATH) {
@@ -153,9 +217,10 @@ export function AssistantPanelProvider({
     if (document.activeElement === document.body) lastFocus.current = null;
     if (newChat) openConversation(null);
     setOpen(true);
-    setFocusRequest((n) => n + 1);
+    focusBox();
   };
   const closePanel = () => {
+    boxWanted.current = false;
     // A sheet hands the focus back itself (usePanelReturnTarget).
     if (docked && focusInPanel()) {
       const target = returnTarget();
@@ -185,8 +250,8 @@ export function AssistantPanelProvider({
       }
     : UNAVAILABLE;
   return (
-    <ReturnTargetContext value={returnTarget}>
+    <PanelHostContext value={host}>
       <PanelContext value={value}>{children}</PanelContext>
-    </ReturnTargetContext>
+    </PanelHostContext>
   );
 }

@@ -5554,6 +5554,8 @@
     "allChats": "All chats",
     "openFullPage": "Open full page",
     "closeAssistant": "Close the assistant",
+    "chatCrashed": "The assistant could not be shown. The page still works.",
+    "reloadPage": "Reload the page",
     "noProjectsTitle": "Nothing to ask about yet",
     "noProjectsDescription": "You do not see any project yet. Ask an admin to add you to a project to use the assistant.",
     "attach": "Attach",

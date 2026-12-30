@@ -5554,6 +5554,8 @@
     "allChats": "Semua chat",
     "openFullPage": "Buka halaman penuh",
     "closeAssistant": "Tutup asisten",
+    "chatCrashed": "Asisten tidak bisa ditampilkan. Halaman tetap berfungsi.",
+    "reloadPage": "Muat ulang halaman",
     "noProjectsTitle": "Belum ada yang bisa ditanyakan",
     "noProjectsDescription": "Anda belum melihat project apa pun. Minta admin menambahkan Anda ke sebuah project untuk memakai asisten.",
     "attach": "Lampirkan",

@@ -33,7 +33,8 @@ export function ChatPane({
   chat: AssistantChat;
   /** The question box's DOM id, unique among the boxes on screen. */
   composerId: string;
-  /** "panel": no padding of its own, a smaller greeting, no shortcut hint. */
+  /** "panel": no padding of its own, a smaller greeting, no shortcut hint,
+   * and a finished draft waits to be opened. */
   variant: "page" | "panel";
   /** The box takes focus on mount; opening another chat always focuses it. */
   autoFocus: boolean;
@@ -65,6 +66,7 @@ export function ChatPane({
 
   return (
     <div
+      data-chat-pane
       className={cn(
         "flex min-h-0 flex-1 flex-col gap-4",
         variant === "page" && "px-4 py-6 sm:px-6 @3xl/page:px-8"
@@ -124,7 +126,9 @@ export function ChatPane({
           onEditLast={editLast}
           editDisabled={capped || stopping}
           onOpenDraft={drafts.show}
-          onDraftReady={drafts.show}
+          // Beside a page the drafts' modal sheet would interrupt whatever the
+          // user does there: the answer's chip opens it.
+          onDraftReady={variant === "page" ? drafts.show : undefined}
         />
       )}
       {/* One place in the tree for both layouts, so the box (its focus

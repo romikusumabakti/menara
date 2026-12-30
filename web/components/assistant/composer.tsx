@@ -42,6 +42,17 @@ const MAX_MESSAGE_CHARS = 8000;
 const MAX_ATTACHMENTS = 10;
 
 /**
+ * The focus is still with the chat of `box` (its pane, or everything docked
+ * beside the page) or nowhere: the user has not gone on to something else.
+ */
+function focusNearby(box: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  if (!box || !active || active === document.body) return true;
+  const chat = box.closest("#assistant-panel, [data-chat-pane]");
+  return (chat ?? box.closest("[data-composer]"))?.contains(active) ?? false;
+}
+
+/**
  * The question box: text, uploaded files and ticked Jira attachments (one
  * Attach menu: "Upload files" or "From an issue"; files can also be dropped
  * on the box or pasted), the context chip and the send (Stop while an answer runs), all in one
@@ -85,7 +96,7 @@ export function Composer({
     fileIds: string[]
   ) => Promise<void>;
   /** The box takes focus on mount and whenever this changes. */
-  focusKey: string | null;
+  focusKey: string | number | null;
   /** The draft this box shows and edits: the open chat, or NEW_CHAT. */
   draftKey: DraftKey;
   /** The signed-in user (`useDraftUser`); null: nothing to show or keep. */
@@ -177,7 +188,7 @@ export function Composer({
         context: d.context,
         files: d.files.filter((f) => !sentFiles.has(f.key)),
       }));
-      textareaRef.current?.focus();
+      if (focusNearby(textareaRef.current)) textareaRef.current?.focus();
     } catch (e) {
       setRefused({ key, message: errorText(e) });
     } finally {
@@ -198,7 +209,10 @@ export function Composer({
   // Files are dropped on the input box itself (its overlay covers exactly
   // the box), not on the notices or the disclaimer around it.
   return (
-    <div className="@container/composer relative flex flex-col gap-2">
+    <div
+      data-composer
+      className="@container/composer relative flex flex-col gap-2"
+    >
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

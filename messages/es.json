@@ -5554,6 +5554,8 @@
     "allChats": "Todos los chats",
     "openFullPage": "Abrir en página completa",
     "closeAssistant": "Cerrar el asistente",
+    "chatCrashed": "No se pudo mostrar el asistente. La página sigue funcionando.",
+    "reloadPage": "Recargar la página",
     "noProjectsTitle": "Aún no hay nada que preguntar",
     "noProjectsDescription": "Todavía no ves ningún proyecto. Pide a un administrador que te añada a un proyecto para usar el asistente.",
     "attach": "Adjuntar",

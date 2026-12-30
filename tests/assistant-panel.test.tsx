@@ -17,7 +17,23 @@ const nav = vi.hoisted(() => ({ pathname: "/projects", search: "" }));
 const api = vi.hoisted(() => ({
   conversations: new Map<string, unknown>(),
   gone: null as Error | null,
+  createConversation: vi.fn(),
+  sendMessage: vi.fn(),
 }));
+/** The chat throws while it renders. */
+const crash = vi.hoisted(() => ({ on: false }));
+vi.mock("@/web/components/assistant/chat-pane", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/web/components/assistant/chat-pane")
+    >();
+  return {
+    ChatPane: (props: React.ComponentProps<typeof actual.ChatPane>) => {
+      if (crash.on) throw new Error("boom");
+      return <actual.ChatPane {...props} />;
+    },
+  };
+});
 vi.mock("@/i18n/navigation", () => ({
   useRouter: () => ({ push, replace: vi.fn(), refresh: vi.fn() }),
   usePathname: () => nav.pathname,
@@ -67,6 +83,8 @@ vi.mock("@/web/api/assistant", () => ({
     queryFn: never,
   }),
   answerStreamUrl: (id: string) => `/stream/${id}`,
+  createConversation: api.createConversation,
+  sendMessage: api.sendMessage,
 }));
 vi.mock("@/web/api/assistant-transport", () => ({
   AssistantChatTransport: class {
@@ -171,6 +189,14 @@ async function render() {
       </QueryClientProvider>
     );
   });
+  await settle();
+}
+
+/** Lets the panel's lazy chat load, and what it then does run. */
+async function settle() {
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
 }
 
 /** Unmounts and mounts again, as a reload does (sessionStorage stays). */
@@ -197,6 +223,7 @@ async function press(init: KeyboardEventInit = {}, target?: Element) {
   await act(async () => {
     (target ?? document.activeElement ?? document.body).dispatchEvent(event);
   });
+  await settle();
   return event;
 }
 const NEW_CHAT_KEYS = { key: "O", shiftKey: true };
@@ -216,6 +243,9 @@ const conversation = (id: string, title: string) => ({
 });
 
 beforeEach(async () => {
+  crash.on = false;
+  api.createConversation.mockReset().mockResolvedValue({ id: C1 });
+  api.sendMessage.mockReset().mockResolvedValue({});
   wide = true;
   userId = "user-1";
   available = true;
@@ -551,5 +581,234 @@ describe("the panel's header", () => {
     expect(button(t.openFullPage)?.getAttribute("href")).toBe("/assistant");
     await act(async () => button(t.closeAssistant)?.click());
     expect(shown()).toBeNull();
+  });
+});
+
+/** Types in the panel's box and sends; the send settles on `finish`. */
+async function sendPending(text = "Why?") {
+  let finish = () => {};
+  api.sendMessage.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    })
+  );
+  const area = box() as HTMLTextAreaElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )?.set?.call(area, text);
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press({ key: "Enter", ctrlKey: false }, area);
+  expect(api.sendMessage).toHaveBeenCalledTimes(1);
+  return () => act(async () => finish());
+}
+
+describe("a send that settles late", () => {
+  beforeEach(async () => {
+    api.conversations.set(C1, conversation(C1, "First chat"));
+    await act(async () => panel.openPanel());
+    await settle();
+  });
+
+  it("opens the chat it made and keeps the focus in the box", async () => {
+    const finish = await sendPending();
+    await finish();
+    expect(panel.conversationId).toBe(C1);
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("leaves the focus on the page field the user went to", async () => {
+    const finish = await sendPending();
+    document.getElementById("field")?.focus();
+    await finish();
+    expect(panel.conversationId).toBe(C1);
+    expect(document.activeElement?.id).toBe("field");
+  });
+
+  it("does so too when the panel was closed and opened again", async () => {
+    const finish = await sendPending();
+    await act(async () => panel.closePanel());
+    await act(async () => panel.openPanel());
+    await settle();
+    document.getElementById("field")?.focus();
+    await finish();
+    expect(panel.conversationId).toBe(C1);
+    expect(document.activeElement?.id).toBe("field");
+  });
+
+  it("does not replace a chat opened since", async () => {
+    const finish = await sendPending();
+    await act(async () => panel.closePanel());
+    await act(async () => panel.openPanel());
+    await settle();
+    await act(async () => panel.openConversation(C2));
+    await finish();
+    expect(panel.conversationId).toBe(C2);
+    expect(shown()?.querySelector("h2")?.textContent).toBe("Second chat");
+  });
+
+  it("does not replace the New chat started since", async () => {
+    const finish = await sendPending();
+    await press(NEW_CHAT_KEYS, document.body);
+    await finish();
+    expect(panel.conversationId).toBeNull();
+    expect(shown()?.querySelector("h2")?.textContent).toBe(t.newChat);
+  });
+});
+
+describe("a chat that cannot be shown", () => {
+  const retry = () =>
+    [...(shown()?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent === messages.common.tryAgain
+    );
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("leaves the page, says so, and comes back on retry with the focus", async () => {
+    crash.on = true;
+    await act(async () => panel.openPanel());
+    await settle();
+    expect(document.getElementById("field")).not.toBeNull();
+    expect(shown()?.querySelector('[role="alert"]')?.textContent).toContain(
+      t.chatCrashed
+    );
+    crash.on = false;
+    await act(async () => retry()?.click());
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("can be closed, and another chat starts over", async () => {
+    crash.on = true;
+    await act(async () => {
+      panel.openConversation(C1);
+      panel.openPanel();
+    });
+    await settle();
+    crash.on = false;
+    await press(NEW_CHAT_KEYS, document.body);
+    expect(box()).not.toBeNull();
+    crash.on = true;
+    await act(async () => panel.openConversation(C2));
+    await settle();
+    await act(async () => button(t.closeAssistant)?.click());
+    expect(shown()).toBeNull();
+    expect(stored().open).toBe(false);
+  });
+
+  it("read with an error still has a title", async () => {
+    api.conversations.clear();
+    api.gone = new ApiError(500, "Broken");
+    queryClient.setQueryData(["assistant", "listConversations"], {
+      pinned: [],
+      recent: [],
+    });
+    await act(async () => {
+      panel.openConversation(C1);
+      panel.openPanel();
+    });
+    await settle();
+    expect(shown()?.querySelector("h2")?.textContent).toBe(t.title);
+  });
+});
+
+describe("the Temporary choice", () => {
+  const pressed = () => button(t.temporaryChat)?.getAttribute("aria-pressed");
+  it("outlives closing and docking; New chat turns it off", async () => {
+    await act(async () => panel.openPanel());
+    await settle();
+    await act(async () => button(t.temporaryChat)?.click());
+    expect(pressed()).toBe("true");
+    await act(async () => panel.closePanel());
+    await act(async () => panel.openPanel());
+    await settle();
+    expect(pressed()).toBe("true");
+    await press(NEW_CHAT_KEYS, document.body);
+    expect(pressed()).toBe("false");
+    await act(async () => button(t.temporaryChat)?.click());
+    await act(async () => button(t.newChat)?.click());
+    expect(pressed()).toBe("false");
+  });
+});
+
+describe("a draft the answer saved", () => {
+  it("waits for its chip instead of opening over the page", async () => {
+    const message = (id: string, role: string) => ({
+      id,
+      role,
+      content: role === "user" ? "Draft it" : "Done",
+      status: "done",
+      errorCode: null,
+      sources: null,
+      attachmentIds: [],
+      files: [],
+      createdAt: "2026-11-16T01:00:00Z",
+      toolCalls: [],
+      context: null,
+    });
+    const question = message("u1", "user");
+    const answer = message("a1", "assistant");
+    const running = {
+      ...conversation(C1, "First chat"),
+      messages: [question, { ...answer, status: "streaming" }],
+    };
+    const done = {
+      ...conversation(C1, "First chat"),
+      drafts: [
+        {
+          id: "d1",
+          kind: "brd",
+          content: { title: "Export", sections: [] },
+          issueId: null,
+          jiraKey: null,
+          issueNumber: null,
+          projectId: null,
+          createdAt: "2026-11-16T01:00:00Z",
+          updatedAt: "2026-11-16T01:00:00Z",
+        },
+      ],
+      messages: [
+        question,
+        {
+          ...answer,
+          parts: [
+            { type: "step-start" },
+            {
+              type: "dynamic-tool",
+              toolName: "propose_brd_draft",
+              toolCallId: "call-1",
+              state: "output-available",
+              input: {},
+              output: { ok: true, meta: { draftId: "d1" } },
+            },
+            { type: "text", text: "Done", state: "done" },
+          ],
+        },
+      ],
+    };
+    api.conversations.set(C1, running);
+    await act(async () => {
+      panel.openConversation(C1);
+      panel.openPanel();
+    });
+    await settle();
+    api.conversations.set(C1, done);
+    await act(async () => {
+      queryClient.setQueryData(["assistant", "getConversation", [C1]], done);
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    const drafts = () =>
+      document.querySelector(`section[aria-label="${t.draftsTitle}"]`);
+    expect(drafts()).toBeNull();
+    const open = [
+      ...document.querySelectorAll<HTMLElement>("[data-draft-chip] button"),
+    ].find((b) => b.textContent === t.openDraft);
+    await act(async () => open?.click());
+    expect(drafts()).not.toBeNull();
   });
 });

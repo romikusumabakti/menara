@@ -414,7 +414,6 @@ test("Home's box is New chat's: its draft carries over, and a send opens the cha
   ).toContainText("Automatic");
   const draft = `Home draft ${Date.now()}`;
   await box.fill(draft);
-  // In-app navigation (drafts live in the tab's memory, not across reloads).
   // New chat beside the page is the same one; the shortcut closes it again.
   await box.press("Control+j");
   const sideBox = page
@@ -425,6 +424,7 @@ test("Home's box is New chat's: its draft carries over, and a send opens the cha
   await sideBox.press("Control+j");
   await expect(sideBox).toHaveCount(0);
   await expect(box).toBeFocused();
+  // In-app navigation (drafts live in the tab's memory, not across reloads).
   await page.getByRole("link", { name: "Assistant", exact: true }).click();
   await expect(page).toHaveURL(/\/en\/assistant$/);
   await expect(page.getByPlaceholder(ASK)).toHaveValue(draft);

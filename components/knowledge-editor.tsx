@@ -44,6 +44,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { CaretSync } from "@/lib/knowledge-caret-sync";
 import {
   buildEditorExtensions,
   editorMarkdown,
@@ -289,6 +290,8 @@ export function KnowledgeEditor({
         withMentions ? { mention: { store: mentionStore } } : {}
       ),
       UploadPlaceholder,
+      // A key pressed right after a click acts at the clicked place.
+      CaretSync,
       // The `/` command menu: like UploadPlaceholder, UI only — it adds no
       // node or mark, so the markdown contract is untouched.
       SlashCommand.configure({ store: slashStore }),

@@ -66,7 +66,10 @@ export type ChatConversationSummary = {
   muted: boolean;
   /** Somebody else wrote in the channel after the marker; false when muted. */
   unread: boolean;
-  /** Unread mentions, plus unread replies in followed threads unless muted. */
+  /**
+   * Unread mentions, plus unread replies in followed threads unless muted.
+   * Counting stops at 100, which means "more than 99".
+   */
   count: number;
   lastReadId: string | null;
   lastMessageAt: string | null;
@@ -75,7 +78,10 @@ export type ChatConversationSummary = {
 export type ChatThreadSummary = {
   root: ChatMessage;
   conversationId: string;
-  /** Unread replies; only those that mention the viewer when muted. */
+  /**
+   * Unread replies; only those that mention the viewer when muted. Counting
+   * stops at 100, which means "more than 99".
+   */
   unread: number;
   lastReplyAt: string;
 };

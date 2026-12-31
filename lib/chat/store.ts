@@ -118,20 +118,32 @@ const positionOf = (viewerId: string) =>
 const reply = alias(chatMessages, "reply");
 
 /**
+ * Unread numbers stop here, so a long absence costs no more to count than a
+ * short one. The value itself means "more than 99".
+ */
+const UNREAD_CAP = 100;
+
+/** The unread replies of a followed thread (`chat_thread_follows`). */
+const isUnreadReply = (viewerId: string, marker: string) =>
+  and(
+    eq(reply.rootId, chatThreadFollows.rootId),
+    sql`${reply.id} > coalesce(${chatThreadFollows.lastReadId}, ${marker}::uuid)`,
+    isNull(reply.deletedAt),
+    byOthers(reply.authorId, viewerId)
+  );
+
+/**
  * Per followed thread (a lateral join on `chat_thread_follows` and
- * `chat_read_positions`): the unread replies, in a muted conversation only
- * those that mention the viewer.
+ * `chat_read_positions`): the unread replies up to the cap, in a muted
+ * conversation only those that mention the viewer.
  */
 function unreadRepliesOf(viewerId: string, marker: string) {
-  return db
-    .select({ unread: count().as("unread") })
+  const found = db
+    .select({ one: sql`1`.as("one") })
     .from(reply)
     .where(
       and(
-        eq(reply.rootId, chatThreadFollows.rootId),
-        sql`${reply.id} > coalesce(${chatThreadFollows.lastReadId}, ${marker}::uuid)`,
-        isNull(reply.deletedAt),
-        byOthers(reply.authorId, viewerId),
+        isUnreadReply(viewerId, marker),
         or(
           sql`${chatReadPositions.muted} is not true`,
           exists(
@@ -148,12 +160,17 @@ function unreadRepliesOf(viewerId: string, marker: string) {
         )
       )
     )
+    .limit(UNREAD_CAP)
+    .as("found_replies");
+  return db
+    .select({ unread: count().as("unread") })
+    .from(found)
     .as("unread_replies");
 }
 
 /**
  * Every existing conversation the scope may open with its unread state,
- * General first, then by project name. Three queries, whatever the number of
+ * General first, then by project name. Two queries, whatever the number of
  * conversations.
  */
 export async function listOpenConversations(
@@ -174,9 +191,37 @@ export async function listOpenConversations(
     .orderBy(desc(chatMessages.id))
     .limit(1)
     .as("newest");
+  const foundMentions = db
+    .select({ one: sql`1`.as("one") })
+    .from(chatMentions)
+    .innerJoin(chatMessages, eq(chatMessages.id, chatMentions.messageId))
+    .where(
+      and(
+        eq(chatMentions.userId, viewerId),
+        eq(chatMentions.conversationId, chatConversations.id),
+        sql`${chatMentions.messageId} > coalesce(${chatReadPositions.lastReadId}, ${marker}::uuid)`,
+        isNull(chatMessages.rootId),
+        isNull(chatMessages.deletedAt),
+        byOthers(chatMessages.authorId, viewerId)
+      )
+    )
+    .limit(UNREAD_CAP)
+    .as("found_mentions");
+  const unreadMentions = db
+    .select({ mentions: count().as("mentions") })
+    .from(foundMentions)
+    .as("unread_mentions");
+  // Read threads, most of them, end at this one probe. A reply is in its
+  // root's conversation, so the root itself is not needed.
+  const fresh = db
+    .select({ conversationId: reply.conversationId })
+    .from(reply)
+    .where(isUnreadReply(viewerId, marker))
+    .limit(1)
+    .as("fresh");
   const unreadReplies = unreadRepliesOf(viewerId, marker);
 
-  const [rows, mentions, replies] = await Promise.all([
+  const [rows, replies] = await Promise.all([
     db
       .select({
         id: chatConversations.id,
@@ -185,6 +230,7 @@ export async function listOpenConversations(
         muted: chatReadPositions.muted,
         lastReadId: chatReadPositions.lastReadId,
         lastMessageAt: newest.createdAt,
+        mentions: unreadMentions.mentions,
         unread: sql<boolean>`${exists(
           db
             .select({ one: sql`1` })
@@ -202,6 +248,7 @@ export async function listOpenConversations(
       .leftJoin(projects, eq(projects.id, chatConversations.projectId))
       .leftJoin(chatReadPositions, positionOf(viewerId))
       .leftJoinLateral(newest, sql`true`)
+      .crossJoinLateral(unreadMentions)
       .where(openConversationsFilter(scope))
       .orderBy(
         desc(eq(chatConversations.kind, "general")),
@@ -209,34 +256,15 @@ export async function listOpenConversations(
         projects.key
       ),
     db
-      .select({ conversationId: chatConversations.id, count: count() })
-      .from(chatMentions)
-      .innerJoin(chatMessages, eq(chatMessages.id, chatMentions.messageId))
-      .innerJoin(
-        chatConversations,
-        eq(chatConversations.id, chatMessages.conversationId)
-      )
-      .leftJoin(chatReadPositions, positionOf(viewerId))
-      .where(
-        and(
-          eq(chatMentions.userId, viewerId),
-          openConversationsFilter(scope),
-          isRoot,
-          afterMarker,
-          byOthers(chatMessages.authorId, viewerId)
-        )
-      )
-      .groupBy(chatConversations.id),
-    db
       .select({
         conversationId: chatConversations.id,
         count: sql`sum(${unreadReplies.unread})`.mapWith(Number),
       })
       .from(chatThreadFollows)
-      .innerJoin(chatMessages, eq(chatMessages.id, chatThreadFollows.rootId))
+      .crossJoinLateral(fresh)
       .innerJoin(
         chatConversations,
-        eq(chatConversations.id, chatMessages.conversationId)
+        eq(chatConversations.id, fresh.conversationId)
       )
       .leftJoin(chatReadPositions, positionOf(viewerId))
       .crossJoinLateral(unreadReplies)
@@ -248,13 +276,7 @@ export async function listOpenConversations(
       )
       .groupBy(chatConversations.id),
   ]);
-  const counts = new Map<string, number>();
-  for (const row of [...mentions, ...replies]) {
-    counts.set(
-      row.conversationId,
-      (counts.get(row.conversationId) ?? 0) + row.count
-    );
-  }
+  const repliesIn = new Map(replies.map((r) => [r.conversationId, r.count]));
   return rows.flatMap((row) => {
     if (row.kind === "direct") return [];
     const muted = row.muted ?? false;
@@ -265,7 +287,10 @@ export async function listOpenConversations(
         project: row.project,
         muted,
         unread: row.unread && !muted,
-        count: counts.get(row.id) ?? 0,
+        count: Math.min(
+          UNREAD_CAP,
+          row.mentions + (repliesIn.get(row.id) ?? 0)
+        ),
         lastReadId: row.lastReadId,
         lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
       },

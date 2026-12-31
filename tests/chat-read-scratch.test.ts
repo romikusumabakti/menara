@@ -400,6 +400,52 @@ describe.skipIf(!chatScratchEnabled)("reading team chat", () => {
       expect(threads.map((t) => t.unread)).toEqual([1]);
     });
 
+    it("stops counting at 100, for mentions, replies and both together", async () => {
+      const roots = (n: number) =>
+        chat.sql`with m as (
+          insert into chat_messages (conversation_id, author_id, body, nonce)
+          select ${channel.id}, ${dana}, 'Hello', gen_random_uuid()
+          from generate_series(1, ${n}::int) returning id, conversation_id)
+          insert into chat_mentions (conversation_id, message_id, user_id)
+          select conversation_id, id, ${me} from m`;
+      const thread = async (n: number) => {
+        const root = await add(1);
+        await chat.sql`insert into chat_messages
+          (conversation_id, root_id, author_id, body, nonce)
+          select ${channel.id}, ${root}, ${dana}, 'Hello', gen_random_uuid()
+          from generate_series(1, ${n}::int)`;
+        await chat.follow(root, me);
+        return root;
+      };
+      await roots(60);
+      const small = await thread(39);
+      expect((await unread()).count).toBe(99);
+      await roots(5);
+      expect((await unread()).count).toBe(100);
+      const big = await thread(130);
+      const { threads } = await ok<ChatThreadList>("list-threads");
+      expect(
+        Object.fromEntries(threads.map((t) => [t.root.id, t.unread]))
+      ).toEqual({ [small]: 39, [big]: 100 });
+      expect((await unread()).count).toBe(100);
+      // Mentions alone reach it too.
+      await chat.sql`delete from chat_thread_follows where user_id = ${me}`;
+      await roots(50);
+      expect((await unread()).count).toBe(100);
+    });
+
+    it("counts a mention after 100 other replies in a muted thread", async () => {
+      const root = await add(2);
+      await chat.sql`insert into chat_messages
+        (conversation_id, root_id, author_id, body, nonce)
+        select ${channel.id}, ${root}, ${dana}, 'Hello', gen_random_uuid()
+        from generate_series(1, 120)`;
+      await add(0, { root, mentions: [me] });
+      await chat.follow(root, me);
+      await chat.setRead(channel.id, me, { muted: true });
+      expect((await unread()).count).toBe(1);
+    });
+
     it("leaves deleted messages out", async () => {
       const root = await add(2, { mentions: [me] });
       await add(1, { root });

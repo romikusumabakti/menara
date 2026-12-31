@@ -4622,9 +4622,17 @@ export const chatThreadFollows = pgTable(
   ]
 );
 
+// `conversation_id` repeats the message's own, so that the unread mentions of
+// each conversation are one index probe after the reader's marker.
 export const chatMentions = pgTable(
   "chat_mentions",
   {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => chatConversations.id, {
+        name: "chat_mentions_conversation_id_fk",
+        onDelete: "cascade",
+      }),
     messageId: uuid("message_id")
       .notNull()
       .references(() => chatMessages.id, {
@@ -4640,7 +4648,12 @@ export const chatMentions = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.messageId, t.userId] }),
-    index("chat_mentions_user_idx").on(t.userId),
+    // Also serves the account's delete via the leading column.
+    index("chat_mentions_user_conversation_idx").on(
+      t.userId,
+      t.conversationId,
+      t.messageId
+    ),
   ]
 );
 

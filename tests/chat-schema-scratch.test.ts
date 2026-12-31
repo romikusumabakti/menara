@@ -101,8 +101,9 @@ describe.skipIf(!enabled)("the team chat tables on a real Postgres", () => {
       values (${conversationId}, ${reader}, ${root})`;
     await sql`insert into chat_thread_follows (root_id, user_id, last_read_id)
       values (${root}, ${reader}, ${reply})`;
-    await sql`insert into chat_mentions (message_id, user_id)
-      values (${root}, ${reader})`;
+    await sql`insert into chat_mentions
+      (conversation_id, message_id, user_id)
+      values (${conversationId}, ${root}, ${reader})`;
     await sql`insert into chat_reactions (message_id, user_id, emoji)
       values (${root}, ${reader}, '👍')`;
     return { root, reply };

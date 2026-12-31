@@ -152,8 +152,9 @@ export async function createChatScratch() {
         returning id`
     );
     for (const user of message.mentions ?? []) {
-      await sql`insert into chat_mentions (message_id, user_id)
-        values (${id}, ${user})`;
+      await sql`insert into chat_mentions
+        (conversation_id, message_id, user_id)
+        values (${conversation}, ${id}, ${user})`;
     }
     return id;
   };

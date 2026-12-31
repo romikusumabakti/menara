@@ -148,18 +148,20 @@
         "index",
         "public",
         "chat_mentions",
-        "chat_mentions_user_idx"
+        "chat_mentions_user_conversation_idx"
       ],
       "writes": [
-        "s|idx|public.chat_mentions_user_idx",
-        "n|idx|public.chat_mentions_user_idx",
-        "e|idx|public.chat_mentions_user_idx",
-        "n|rel|public.chat_mentions_user_idx"
+        "s|idx|public.chat_mentions_user_conversation_idx",
+        "n|idx|public.chat_mentions_user_conversation_idx",
+        "e|idx|public.chat_mentions_user_conversation_idx",
+        "n|rel|public.chat_mentions_user_conversation_idx"
       ],
       "reads": [
         "n|tbl|public.chat_mentions",
         "n|sch|public",
-        "n|col|public.chat_mentions.user_id"
+        "n|col|public.chat_mentions.user_id",
+        "n|col|public.chat_mentions.conversation_id",
+        "n|col|public.chat_mentions.message_id"
       ]
     },
     {
@@ -306,6 +308,29 @@
         "n|col|public.chat_conversations.project_id",
         "n|col|public.projects.id",
         "e|uniqueness|public.projects.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_mentions"
+      ],
+      "writes": [
+        "s|fk|public.chat_mentions.chat_mentions_conversation_id_fk",
+        "n|fk|public.chat_mentions.chat_mentions_conversation_id_fk",
+        "e|fk|public.chat_mentions.chat_mentions_conversation_id_fk",
+        "n|con|public.chat_mentions.chat_mentions_conversation_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.chat_mentions",
+        "n|sch|public",
+        "n|tbl|public.chat_conversations",
+        "n|sch|public",
+        "n|col|public.chat_mentions.conversation_id",
+        "n|col|public.chat_conversations.id",
+        "e|uniqueness|public.chat_conversations.id"
       ]
     },
     {
@@ -676,6 +701,22 @@
         "notNull": true,
         "dimensions": 0,
         "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_mentions",
+        "name": "conversation_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
         "generated": null,
         "identity": null,
         "entityType": "columns"
@@ -1078,11 +1119,25 @@
       "row": {
         "schema": "public",
         "table": "chat_mentions",
-        "name": "chat_mentions_user_idx",
+        "name": "chat_mentions_user_conversation_idx",
         "nameExplicit": true,
         "columns": [
           {
             "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "conversation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "message_id",
             "isExpression": false,
             "asc": true,
             "nullsFirst": false,
@@ -1274,6 +1329,26 @@
         ],
         "schemaTo": "public",
         "tableTo": "projects",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_mentions",
+        "name": "chat_mentions_conversation_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "conversation_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat_conversations",
         "columnsTo": [
           "id"
         ],

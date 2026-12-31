@@ -9,6 +9,7 @@ CREATE TABLE "chat_conversations" (
 );
 --> statement-breakpoint
 CREATE TABLE "chat_mentions" (
+	"conversation_id" uuid NOT NULL,
 	"message_id" uuid,
 	"user_id" uuid,
 	CONSTRAINT "chat_mentions_pkey" PRIMARY KEY("message_id","user_id")
@@ -51,7 +52,7 @@ CREATE TABLE "chat_thread_follows" (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX "chat_conversations_one_general_idx" ON "chat_conversations" ("kind") WHERE "kind" = 'general';--> statement-breakpoint
-CREATE INDEX "chat_mentions_user_idx" ON "chat_mentions" ("user_id");--> statement-breakpoint
+CREATE INDEX "chat_mentions_user_conversation_idx" ON "chat_mentions" ("user_id","conversation_id","message_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "chat_messages_author_nonce_key" ON "chat_messages" ("author_id","nonce");--> statement-breakpoint
 CREATE INDEX "chat_messages_conversation_roots_idx" ON "chat_messages" ("conversation_id","id") WHERE "root_id" is null;--> statement-breakpoint
 CREATE INDEX "chat_messages_root_replies_idx" ON "chat_messages" ("root_id","id") WHERE "root_id" is not null;--> statement-breakpoint
@@ -59,6 +60,7 @@ CREATE INDEX "chat_reactions_user_idx" ON "chat_reactions" ("user_id");--> state
 CREATE INDEX "chat_read_positions_user_idx" ON "chat_read_positions" ("user_id");--> statement-breakpoint
 CREATE INDEX "chat_thread_follows_user_idx" ON "chat_thread_follows" ("user_id");--> statement-breakpoint
 ALTER TABLE "chat_conversations" ADD CONSTRAINT "chat_conversations_project_id_fk" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "chat_mentions" ADD CONSTRAINT "chat_mentions_conversation_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "chat_conversations"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "chat_mentions" ADD CONSTRAINT "chat_mentions_message_id_fk" FOREIGN KEY ("message_id") REFERENCES "chat_messages"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "chat_mentions" ADD CONSTRAINT "chat_mentions_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_conversation_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "chat_conversations"("id") ON DELETE CASCADE;--> statement-breakpoint

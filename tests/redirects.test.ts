@@ -99,6 +99,7 @@ describe("resolveRedirect", () => {
     "/en/admin/activity",
     "/en/assistant",
     "/en/assistant?c=0199a1b2-0000-7000-8000-000000000001",
+    "/en/chat",
     // The MCP consent page is not a project called OAUTH.
     "/en/oauth/consent",
   ])("leaves %s alone", (path) => {

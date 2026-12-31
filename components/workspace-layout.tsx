@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
+/** The parts of a workspace page. */
+type WorkspacePane = "sidebar" | "main" | "aside";
+
 /**
  * The sidebar's inset, one for every workspace page (and its skeleton), so
  * its buttons and search field sit in the same place on each.
@@ -14,13 +17,25 @@ export function WorkspaceLayout({
   sidebar,
   aside,
   children,
+  pane,
   className,
 }: {
   sidebar: ReactNode;
   aside?: ReactNode;
   children: ReactNode;
+  /**
+   * Where the columns do not fit side by side, show only this one, over the
+   * whole height, instead of stacking them. The page offers the way between
+   * them. The others stay mounted.
+   */
+  pane?: WorkspacePane;
   className?: string;
 }) {
+  const alone = (part: WorkspacePane) =>
+    pane &&
+    (pane === part
+      ? "min-h-0 flex-1 border-0 @3xl/page:flex-none"
+      : "@max-3xl/page:hidden");
   return (
     <div
       className={cn(
@@ -28,14 +43,29 @@ export function WorkspaceLayout({
         className
       )}
     >
-      <aside className="flex shrink-0 flex-col border-b @3xl/page:h-full @3xl/page:w-64 @3xl/page:border-b-0 @3xl/page:border-e">
+      <aside
+        className={cn(
+          "flex shrink-0 flex-col border-b @3xl/page:h-full @3xl/page:w-64 @3xl/page:border-b-0 @3xl/page:border-e",
+          alone("sidebar")
+        )}
+      >
         {sidebar}
       </aside>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <main
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+          pane && pane !== "main" && "@max-3xl/page:hidden"
+        )}
+      >
         {children}
       </main>
       {aside && (
-        <aside className="flex shrink-0 flex-col border-t @3xl/page:h-full @3xl/page:w-96 @3xl/page:border-s @3xl/page:border-t-0">
+        <aside
+          className={cn(
+            "flex shrink-0 flex-col border-t @3xl/page:h-full @3xl/page:w-96 @3xl/page:border-s @3xl/page:border-t-0",
+            alone("aside")
+          )}
+        >
           {aside}
         </aside>
       )}

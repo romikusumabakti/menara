@@ -102,6 +102,7 @@ vi.mock("@/components/ui/sidebar", () => {
 });
 
 import { AppSidebar } from "@/components/app-sidebar";
+import type { ChatConversationSummary } from "@/lib/chat/types";
 import { ORG_ROLES, type OrgRole } from "@/lib/permissions";
 
 import { favorite, WithFavorites } from "./support/favorites-client";
@@ -123,6 +124,7 @@ async function renderSidebar(
     assistantEnabled?: boolean;
     favorites?: ReturnType<typeof favorite>[];
     issueCounts?: { total: number; byProject: Record<string, number> };
+    conversations?: ChatConversationSummary[];
   } = {}
 ) {
   nav.pathname = pathname;
@@ -132,7 +134,10 @@ async function renderSidebar(
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages}>
-        <WithFavorites favorites={scope.favorites}>
+        <WithFavorites
+          favorites={scope.favorites}
+          conversations={scope.conversations}
+        >
           <AppSidebar
             environments={(scope.environments ?? []) as never}
             projects={(scope.projects ?? []) as never}
@@ -273,10 +278,10 @@ describe("app sidebar", () => {
 });
 
 describe("staff sidebar", () => {
-  it("shows Home and Knowledge only", async () => {
+  it("shows Home, Chat and Knowledge only", async () => {
     await renderSidebar("staff", "/", { assistantEnabled: true });
     // "/" twice: the logo and Home.
-    expect(hrefs()).toEqual(["/", "/", "/knowledge"]);
+    expect(hrefs()).toEqual(["/", "/", "/chat", "/knowledge"]);
   });
 
   it("still shows the other roles Projects, Issues and People", async () => {
@@ -467,14 +472,14 @@ describe("top-level Assistant entry", () => {
       (a) => a.getAttribute("href") === href
     );
 
-  it("follows Issues in the main navigation once enabled", async () => {
+  it("follows Issues and Chat in the main navigation once enabled", async () => {
     await renderSidebar("qa", "/", {
       projects,
       projectRoles: { p1: "qa" },
       assistantEnabled: true,
     });
     const main = hrefs();
-    expect(main.indexOf("/assistant")).toBe(main.indexOf("/issues") + 1);
+    expect(main.indexOf("/assistant")).toBe(main.indexOf("/chat") + 1);
   });
 
   it("is hidden while the assistant is off", async () => {
@@ -497,5 +502,79 @@ describe("top-level Assistant entry", () => {
       assistantEnabled: true,
     });
     expect(linkByHref("/assistant")?.getAttribute("data-active")).toBe("true");
+  });
+});
+
+describe("chat entries", () => {
+  const conversation = (
+    over: Partial<ChatConversationSummary> = {}
+  ): ChatConversationSummary => ({
+    id: "general",
+    kind: "general",
+    project: null,
+    muted: false,
+    unread: false,
+    count: 0,
+    lastReadId: null,
+    lastMessageAt: null,
+    ...over,
+  });
+  const acme = { id: "p1", key: "ACME", name: "ACME" };
+  const channel = (over: Partial<ChatConversationSummary> = {}) =>
+    conversation({ id: "c1", kind: "project", project: acme, ...over });
+  const mark = (href: string) => {
+    const row = container.querySelector(`a[href="${href}"]`)?.closest("li");
+    return {
+      text: [...(row?.children ?? [])]
+        .slice(1)
+        .map((e) => e.textContent)
+        .join("|"),
+      dot: row?.querySelector('[role="img"]')?.getAttribute("aria-label"),
+    };
+  };
+
+  it("adds up what waits in every conversation", async () => {
+    await renderSidebar("engineer", "/", {
+      conversations: [
+        conversation({ unread: true, count: 2 }),
+        channel({ unread: true, count: 3 }),
+      ],
+    });
+    expect(mark("/chat").text).toContain("5 mentions and replies waiting");
+  });
+
+  it("shows a named dot for new messages alone, and nothing without any", async () => {
+    await renderSidebar("engineer", "/", {
+      conversations: [conversation({ unread: true })],
+    });
+    expect(mark("/chat")).toEqual({ text: "", dot: "New messages" });
+    act(() => root.unmount());
+    container.remove();
+    await renderSidebar("engineer", "/", { conversations: [conversation()] });
+    expect(mark("/chat")).toEqual({ text: "", dot: undefined });
+  });
+
+  it("writes more than 99 as 99+", async () => {
+    await renderSidebar("engineer", "/", {
+      conversations: [conversation({ count: 100 })],
+    });
+    expect(mark("/chat").text).toContain("99+");
+  });
+
+  it("leads from a project to its own channel, with that channel's mark", async () => {
+    await renderSidebar("engineer", "/ACME", {
+      projects: [acme],
+      projectRoles: { p1: "engineer" },
+      conversations: [conversation({ count: 7 }), channel({ count: 1 })],
+    });
+    expect(groupRows("ACME")).toContain("Chat");
+    expect(mark("/chat?c=c1").text).toContain("1 mention or reply waiting");
+  });
+
+  it("is active on the chat page only", async () => {
+    await renderSidebar("engineer", "/chat", { conversations: [] });
+    expect(
+      container.querySelector('a[href="/chat"]')?.getAttribute("data-active")
+    ).toBe("true");
   });
 });

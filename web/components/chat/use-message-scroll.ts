@@ -1,0 +1,215 @@
+import * as React from "react";
+
+// Where a list of messages is scrolled to. The rule is one: what is being
+// read stays where it is, whatever changes above or below it; a reader at the
+// end stays at the end. The shared message scroller does not fit here: it
+// stops following the end at a wheel turn that scrolls nothing, and after
+// older messages come it holds the row, not the text in it, which moves when
+// the row loses its author line.
+
+/** Within this many pixels of the end counts as being there. */
+const END_PX = 8;
+/** How much of what is above stays visible over the place opened at. */
+const PEEK_PX = 48;
+
+/** Marks the part of a row that must not move: its text. */
+const TEXT = "[data-chat-text]";
+
+/** What is on screen, told after every scroll, resize and change. */
+export type MessageView = {
+  /** At the newest message. */
+  atEnd: boolean;
+  /** Less than a screen away from the first or the last loaded message. */
+  nearStart: boolean;
+  nearEnd: boolean;
+  /** The newest message on screen to its end; null for none. */
+  newestId: string | null;
+};
+
+type Place = { element: Element; top: number };
+
+export function useMessageScroll({
+  atNewest,
+  onView,
+}: {
+  /** The newest message is loaded: the end of the list is the end. */
+  atNewest: boolean;
+  onView: (view: MessageView) => void;
+}) {
+  const viewportRef = React.useRef<HTMLDivElement>(null);
+  const contentRef = React.useRef<HTMLOListElement>(null);
+  const latest = React.useRef({ atNewest, onView });
+  const state = React.useRef({
+    /** Opened at its first place; nothing is told before. */
+    placed: false,
+    following: false,
+    /** The end is not followed for now (see `hold`). */
+    held: false,
+    /** The texts on screen and their distance from its top. */
+    places: [] as Place[],
+    /** The last position, and the last one set here. */
+    top: 0,
+    own: -1,
+  });
+
+  const [actions] = React.useState(() => {
+    const parts = () => {
+      const viewport = viewportRef.current;
+      const content = contentRef.current;
+      // Without a height it is not on screen, on a narrow page behind another
+      // pane: the place is kept for when it is back.
+      if (!(viewport?.clientHeight && content)) return null;
+      return { viewport, content };
+    };
+    const topIn = (viewport: Element, element: Element) =>
+      element.getBoundingClientRect().top -
+      viewport.getBoundingClientRect().top;
+
+    const setTop = (viewport: Element, top: number) => {
+      viewport.scrollTop = top;
+      state.current.top = viewport.scrollTop;
+      state.current.own = viewport.scrollTop;
+    };
+
+    const record = (viewport: Element, content: Element) => {
+      const { top, bottom } = viewport.getBoundingClientRect();
+      const places: Place[] = [];
+      for (const element of content.querySelectorAll(TEXT)) {
+        const box = element.getBoundingClientRect();
+        if (box.top >= bottom) break;
+        if (box.bottom > top) places.push({ element, top: box.top - top });
+      }
+      state.current.places = places;
+    };
+
+    const isAtEnd = (viewport: Element) =>
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <=
+      END_PX;
+
+    const tell = () => {
+      const found = parts();
+      if (!(found && state.current.placed)) return;
+      const { viewport, content } = found;
+      const { top, bottom } = viewport.getBoundingClientRect();
+      const newest = [
+        ...content.querySelectorAll<HTMLElement>("[data-message-id]"),
+      ].findLast((row) => {
+        const box = row.getBoundingClientRect();
+        // One taller than the screen counts from where it fills it.
+        return box.bottom <= bottom + END_PX || box.top <= top;
+      });
+      const { scrollTop, clientHeight, scrollHeight } = viewport;
+      latest.current.onView({
+        atEnd: latest.current.atNewest && isAtEnd(viewport),
+        nearStart: scrollTop < clientHeight,
+        nearEnd: scrollHeight - scrollTop - clientHeight < clientHeight,
+        newestId: newest?.dataset.messageId ?? null,
+      });
+    };
+
+    /** After a change of the content or its size. */
+    const keep = () => {
+      const found = parts();
+      const { placed, following, held, places } = state.current;
+      if (!(found && placed)) return;
+      const { viewport, content } = found;
+      if (following && !held) {
+        setTop(viewport, viewport.scrollHeight);
+        record(viewport, content);
+      } else {
+        const place = places.find(({ element }) => element.isConnected);
+        const by = place ? topIn(viewport, place.element) - place.top : 0;
+        // Less is rounding, and would add up.
+        if (Math.abs(by) >= 1) setTop(viewport, viewport.scrollTop + by);
+        if (!place) record(viewport, content);
+      }
+      tell();
+    };
+
+    const onScroll = () => {
+      const found = parts();
+      if (!found) return;
+      const { viewport, content } = found;
+      const now = state.current;
+      const top = viewport.scrollTop;
+      if (Math.abs(top - now.own) >= 1) {
+        now.own = -1;
+        // Still following when the content just grew: only going up leaves.
+        now.following =
+          latest.current.atNewest &&
+          (isAtEnd(viewport) || (now.following && top >= now.top));
+        record(viewport, content);
+      }
+      now.top = top;
+      tell();
+    };
+
+    const settle = (following: boolean, places: Place[] | null) => {
+      const found = parts();
+      if (!found) return;
+      Object.assign(state.current, { placed: true, following, held: false });
+      if (places) state.current.places = places;
+      else record(found.viewport, found.content);
+      tell();
+    };
+
+    return {
+      keep,
+      tell,
+      onScroll,
+      /** To the newest message, and stays there. */
+      toEnd() {
+        const found = parts();
+        if (!found) return;
+        setTop(found.viewport, found.viewport.scrollHeight);
+        settle(latest.current.atNewest, null);
+      },
+      /**
+       * Brings a message to the top with a little of what is above it, or to
+       * the middle. It is held there until the reader scrolls.
+       */
+      toMessage(element: Element, align: "start" | "center") {
+        const found = parts();
+        if (!found) return;
+        const { viewport } = found;
+        const height = element.getBoundingClientRect().height;
+        const space = (viewport.clientHeight - height) / 2;
+        const above = align === "center" ? Math.max(space, PEEK_PX) : PEEK_PX;
+        const top = topIn(viewport, element) + viewport.scrollTop - above;
+        const last = viewport.scrollHeight - viewport.clientHeight;
+        setTop(viewport, top);
+        // All that follows fits: that is the end.
+        settle(latest.current.atNewest && top >= last - END_PX, [
+          { element, top: topIn(viewport, element) },
+        ]);
+      },
+      /** Whether new messages leave the end where it is, instead of following. */
+      hold(held: boolean) {
+        state.current.held = held;
+      },
+    };
+  });
+
+  React.useLayoutEffect(() => {
+    latest.current = { atNewest, onView };
+    actions.keep();
+  });
+
+  React.useEffect(() => {
+    const viewport = viewportRef.current;
+    const content = contentRef.current;
+    if (!(viewport && content)) return;
+    viewport.addEventListener("scroll", actions.onScroll, { passive: true });
+    // Code is highlighted and pictures load after the first layout.
+    const observer = new ResizeObserver(() => actions.keep());
+    observer.observe(viewport);
+    observer.observe(content);
+    return () => {
+      viewport.removeEventListener("scroll", actions.onScroll);
+      observer.disconnect();
+    };
+  }, [actions]);
+
+  const { toEnd, toMessage, hold, tell } = actions;
+  return { viewportRef, contentRef, toEnd, toMessage, hold, tell };
+}

@@ -117,7 +117,8 @@
     "askAssistant": "询问助手",
     "openIssueKey": "打开 {key}",
     "chats": "聊天",
-    "favorites": "收藏"
+    "favorites": "收藏",
+    "channels": "频道"
   },
   "nav": {
     "dashboard": "仪表板",
@@ -158,7 +159,10 @@
     "assistant": "助手",
     "serviceCatalog": "服务",
     "proxmox": "Proxmox",
-    "favorites": "收藏"
+    "favorites": "收藏",
+    "chat": "聊天",
+    "badgeChatWaiting": "{count, plural, other {# 条提及和回复待查看}}",
+    "badgeChatUnread": "新消息"
   },
   "header": {
     "searchEnvironment": "搜索环境…",
@@ -6591,5 +6595,41 @@
     "search": "搜索表情",
     "empty": "未找到表情。",
     "hint": "选择一个表情…"
+  },
+  "chat": {
+    "title": "聊天",
+    "general": "综合",
+    "conversations": "会话",
+    "channels": "频道",
+    "chooseConversation": "选择一个频道开始阅读和发言。",
+    "back": "返回会话列表",
+    "unread": "未读",
+    "muted": "已静音",
+    "waiting": "{count, plural, other {# 条提及和回复待查看}}",
+    "messagesIn": "{name} 中的消息",
+    "writeTo": "发消息到 {name}",
+    "send": "发送",
+    "lineBreakHint": "Shift+Enter 换行",
+    "sending": "正在发送…",
+    "sendFailed": "未发送。",
+    "retry": "重试",
+    "discard": "丢弃",
+    "editUnsent": "编辑文本",
+    "deleted": "消息已删除",
+    "edited": "已编辑",
+    "replies": "{count, plural, other {# 条回复}}",
+    "repliesLast": "{count, plural, other {# 条回复}} · 最近 {time}",
+    "new": "新消息",
+    "today": "今天",
+    "yesterday": "昨天",
+    "toEnd": "跳到最新消息",
+    "newBelow": "{count, plural, other {# 条新消息}}",
+    "arrived": "{name}：{text}",
+    "arrivedMany": "{count, plural, other {# 条新消息}}",
+    "loadFailed": "无法加载消息。",
+    "empty": "还没有消息",
+    "emptyProject": "所有能查看 {project} 的人都可以在这里阅读和发言。",
+    "emptyGeneral": "Menara 中的所有人都可以在这里阅读和发言。",
+    "impersonated": "模拟其他用户时可以阅读聊天，但不能发言。"
   }
 }

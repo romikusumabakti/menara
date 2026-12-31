@@ -1,0 +1,475 @@
+import { ArrowDown } from "lucide-react";
+import * as React from "react";
+import { useFormatter, useNow, useTranslations } from "use-intl";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import type { ChatMessage, ChatPerson } from "@/lib/chat/types";
+import { markdownToPlainText } from "@/lib/knowledge-text";
+import { cn } from "@/lib/utils";
+import { useMe } from "@/web/api/session";
+import { MessageItem, PendingItem } from "./message-item";
+import type { ChatWindow } from "./use-chat-window";
+import { useMessageScroll } from "./use-message-scroll";
+import type { PendingMessage } from "./use-send-message";
+
+/** Messages of one author this close together share one name and avatar. */
+const GROUP_MS = 5 * 60_000;
+/** How long the message a link pointed at stays marked. */
+const HIGHLIGHT_MS = 2500;
+/** What a return to the tab brings within this time was missed. */
+const RETURN_MS = 10_000;
+const ANNOUNCED_CHARS = 200;
+
+/** Where a list opens: at the first unread one, the end, or a message. */
+export type OpenAt = "unread" | "end" | { messageId: string };
+
+export type MessageListHandle = {
+  /** To the newest message, and stays there while more arrive. */
+  toEnd: () => void;
+};
+
+type Unsent = {
+  pending: readonly PendingMessage[];
+  retry: (nonce: string) => void;
+  discard: (nonce: string) => void;
+  /** Takes the text back into the box. */
+  edit: (message: PendingMessage) => void;
+};
+
+type ListProps = {
+  /** The scroll area's accessible name. */
+  label: string;
+  window: ChatWindow;
+  /** How far it was read before; compared by order, it may be no message. */
+  lastReadId: string | null;
+  openAt: OpenAt;
+  unsent: Unsent;
+  /** Shown instead of the messages when there are none. */
+  empty: React.ReactNode;
+  /** The newest message on screen while the tab is visible. */
+  onRead: (messageId: string) => void;
+  /** Opens the end; asked for only while newer messages are not loaded. */
+  onToEnd: () => void;
+  ref?: React.Ref<MessageListHandle>;
+};
+
+type Row = {
+  message: ChatMessage;
+  startsDay: boolean;
+  startsGroup: boolean;
+  isFirstUnread: boolean;
+};
+
+/**
+ * The messages of a channel or thread in their own scroll area. It is mounted
+ * once per opening (its `key`): where it opens and the "New" line are taken
+ * then. Pages load toward the edges, and what is being read stays in place
+ * (use-message-scroll).
+ */
+export function MessageList(props: ListProps) {
+  const { messages, isPending, error, retry } = props.window;
+  // Nothing loaded is not the same as nothing written.
+  if (error && messages.length === 0) return <LoadError onRetry={retry} />;
+  if (isPending) return <MessagesSkeleton label={props.label} />;
+  return <LoadedList {...props} />;
+}
+
+function LoadedList({
+  label,
+  window: loaded,
+  lastReadId,
+  openAt,
+  unsent,
+  empty,
+  onRead,
+  onToEnd,
+  ref,
+}: ListProps) {
+  const t = useTranslations("chat");
+  const format = useFormatter();
+  const me = useMe()?.user;
+  const { messages, hasOlder, hasNewer, error } = loaded;
+  const lastId = messages.at(-1)?.id ?? null;
+
+  // The router puts scrolled elements back by this name: a new one for every
+  // opening keeps another conversation's position off this one.
+  const [scrollId] = React.useState(() => `chat-${crypto.randomUUID()}`);
+  const [readId, setReadId] = React.useState(lastReadId);
+  // At the end as far as the person knows, and what they had seen there.
+  const [view, setView] = React.useState({ atEnd: true, seenId: lastId });
+
+  const { viewportRef, contentRef, toEnd, toMessage, hold, tell } =
+    useMessageScroll({
+      atNewest: !hasNewer,
+      onView: ({ atEnd, nearStart, nearEnd, newestId }) => {
+        setView((before) => {
+          const seenId = atEnd ? lastId : before.seenId;
+          return before.atEnd === atEnd && before.seenId === seenId
+            ? before
+            : { atEnd, seenId };
+        });
+        // After a failure it is the person who tries again.
+        if (nearStart && hasOlder && !error) void loaded.loadOlder();
+        if (nearEnd && hasNewer && !error) void loaded.loadNewer();
+        if (newestId && document.visibilityState === "visible") {
+          onRead(newestId);
+        }
+      },
+    });
+
+  const rows = React.useMemo(() => {
+    const isUnread = ({ id, author }: ChatMessage) =>
+      readId !== null && id > readId && author?.id !== me?.id;
+    const day = (message: ChatMessage) => dayOf(format, message.createdAt);
+    const firstUnread = messages.findIndex(isUnread);
+    return messages.map((message, index): Row => {
+      const before = messages[index - 1];
+      // With more above it is not known to be the first of its day.
+      const startsDay = before ? day(before) !== day(message) : !hasOlder;
+      const isFirstUnread = index === firstUnread && (index > 0 || !hasOlder);
+      return {
+        message,
+        startsDay,
+        isFirstUnread,
+        startsGroup: startsDay || isFirstUnread || !continues(before, message),
+      };
+    });
+  }, [messages, hasOlder, readId, me?.id, format]);
+
+  React.useImperativeHandle(ref, () => ({ toEnd }), [toEnd]);
+
+  const rowOf = (id: string) =>
+    contentRef.current?.querySelector(`[data-message-id="${id}"]`);
+  const unreadRow = () =>
+    contentRef.current?.querySelector("[data-first-unread]");
+
+  // Before the first paint of the messages. An empty conversation is at its
+  // end from the start.
+  const opened = React.useRef(false);
+  React.useLayoutEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    if (typeof openAt === "object") {
+      // Deleted since: where it was.
+      const near = messages.find(({ id }) => id >= openAt.messageId);
+      const row = near && rowOf(near.id);
+      return row ? toMessage(row, "center") : toEnd();
+    }
+    const row = openAt === "unread" && unreadRow();
+    return row ? toMessage(row, "start") : toEnd();
+  });
+
+  // What came while the tab was hidden is new to the reader, also at the end:
+  // it gets the line, and the list stops there instead of running past it.
+  const awayId = React.useRef<string | null>(null);
+  const toUnread = React.useRef(false);
+  const showMissed = React.useEffectEvent(() => {
+    const away = awayId.current;
+    if (!away || document.visibilityState === "hidden") return;
+    if (messages.some((m) => m.id > away && m.author?.id !== me?.id)) {
+      awayId.current = null;
+      toUnread.current = true;
+      setReadId(away);
+    }
+  });
+  const leave = React.useEffectEvent(() => {
+    if (!view.atEnd) return;
+    awayId.current ??= lastId;
+    hold(true);
+  });
+  React.useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onVisibility = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === "hidden") return leave();
+      timer = setTimeout(() => {
+        awayId.current = null;
+        hold(false);
+      }, RETURN_MS);
+      showMissed();
+      // Seen now, if it was not before.
+      tell();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [hold, tell]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new messages are the trigger
+  React.useLayoutEffect(() => showMissed(), [messages]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the line moved
+  React.useLayoutEffect(() => {
+    if (!toUnread.current) return;
+    toUnread.current = false;
+    const row = unreadRow();
+    if (row) toMessage(row, "start");
+    else hold(false);
+  }, [readId]);
+
+  const isNew = (message: ChatMessage) =>
+    view.seenId !== null &&
+    message.id > view.seenId &&
+    message.author?.id !== me?.id;
+  const below = view.atEnd || hasNewer ? 0 : messages.filter(isNew).length;
+
+  const highlightedId = useHighlight(
+    typeof openAt === "object" ? openAt.messageId : null
+  );
+  const last = messages.at(-1);
+  const author: ChatPerson | null = me
+    ? { id: me.id, name: me.name, image: me.image ?? null, status: null }
+    : null;
+
+  const continuesLast = continues(last, {
+    author,
+    createdAt: new Date().toISOString(),
+  });
+  const pending = hasNewer ? [] : unsent.pending;
+  const isEmpty = messages.length === 0 && pending.length === 0;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={viewportRef}
+          role="region"
+          aria-label={label}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: scrolls by keyboard
+          tabIndex={0}
+          data-scroll-restoration-id={scrollId}
+          className="scrollbar-thin scrollbar-gutter-stable min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        >
+          <ol
+            ref={contentRef}
+            className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end px-2 pb-4 sm:px-4"
+          >
+            {isEmpty && <li className="flex flex-1">{empty}</li>}
+            {rows.map(({ message, startsDay, startsGroup, isFirstUnread }) => (
+              <li
+                key={message.id}
+                data-message-id={message.id}
+                data-first-unread={isFirstUnread ? "" : undefined}
+              >
+                {startsDay && <DayLine at={message.createdAt} />}
+                {isFirstUnread && (
+                  <Line className="text-primary before:bg-primary/50 after:bg-primary/50">
+                    {t("new")}
+                  </Line>
+                )}
+                <MessageItem
+                  message={message}
+                  startsGroup={startsGroup}
+                  highlighted={message.id === highlightedId}
+                />
+              </li>
+            ))}
+            {pending.map((message, index) => (
+              <li key={message.nonce}>
+                <PendingItem
+                  body={message.body}
+                  author={author}
+                  startsGroup={index === 0 && !continuesLast}
+                  failure={message.failure}
+                  onRetry={() => unsent.retry(message.nonce)}
+                  onDiscard={() => unsent.discard(message.nonce)}
+                  onEdit={() => unsent.edit(message)}
+                />
+              </li>
+            ))}
+          </ol>
+        </div>
+        {/* Over the messages, so that it moves nothing. */}
+        {loaded.isLoadingOlder && <EdgeSpinner className="top-2" />}
+        {(!view.atEnd || hasNewer) && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="absolute inset-s-1/2 bottom-4 -translate-x-1/2 rounded-full border-border bg-background shadow-sm hover:bg-muted rtl:translate-x-1/2"
+            onClick={hasNewer ? onToEnd : toEnd}
+          >
+            {loaded.isLoadingNewer ? <Spinner aria-hidden /> : <ArrowDown />}
+            {below > 0 ? t("newBelow", { count: below }) : t("toEnd")}
+          </Button>
+        )}
+      </div>
+      {error ? (
+        <div className="mx-auto w-full max-w-3xl px-4 pb-3 sm:px-6">
+          <Alert variant="destructive">
+            <AlertDescription className="flex items-center justify-between gap-2">
+              {t("loadFailed")}
+              <Button variant="outline" size="xs" onClick={loaded.retry}>
+                {t("retry")}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
+      <Arrivals messages={messages} hasNewer={hasNewer} />
+    </div>
+  );
+}
+
+type Formatter = ReturnType<typeof useFormatter>;
+
+/** The day in the reader's zone; only compared, never shown. */
+const dayOf = (format: Formatter, at: string | Date) =>
+  format.dateTime(new Date(at), {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  });
+
+function continues(
+  before: ChatMessage | undefined,
+  message: Pick<ChatMessage, "author" | "createdAt">
+) {
+  return (
+    before !== undefined &&
+    before.author !== null &&
+    before.author.id === message.author?.id &&
+    Date.parse(message.createdAt) - Date.parse(before.createdAt) < GROUP_MS
+  );
+}
+
+function useHighlight(messageId: string | null): string | null {
+  const [id, setId] = React.useState(messageId);
+  React.useEffect(() => {
+    const timer = setTimeout(() => setId(null), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return id;
+}
+
+/**
+ * Tells screen readers what came in, one message with its text, several as a
+ * number. Not a live list: loading older pages would be read out too.
+ */
+function Arrivals({
+  messages,
+  hasNewer,
+}: Pick<ChatWindow, "messages" | "hasNewer">) {
+  const t = useTranslations("chat");
+  const tPeople = useTranslations("people");
+  const myId = useMe()?.user.id;
+  const [text, setText] = React.useState("");
+  const known = React.useRef({ id: messages.at(-1)?.id ?? "", hasNewer });
+  React.useEffect(() => {
+    const before = known.current;
+    known.current = { id: messages.at(-1)?.id ?? before.id, hasNewer };
+    // Those of a page that was loaded were there all along.
+    if (before.hasNewer || hasNewer) return;
+    const came = messages.filter(
+      ({ id, author }) => id > before.id && author?.id !== myId
+    );
+    const [first] = came;
+    if (!first) return;
+    setText(
+      came.length > 1
+        ? t("arrivedMany", { count: came.length })
+        : t("arrived", {
+            name: first.author?.name ?? tPeople("deletedUser"),
+            text: markdownToPlainText(first.body ?? "").slice(
+              0,
+              ANNOUNCED_CHARS
+            ),
+          })
+    );
+  }, [messages, hasNewer, myId, t, tPeople]);
+  return (
+    <div aria-live="polite" className="sr-only">
+      {text}
+    </div>
+  );
+}
+
+function Line({
+  className,
+  children,
+}: {
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-3 pt-4 text-xs font-medium before:h-px before:flex-1 after:h-px after:flex-1",
+        className
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+function DayLine({ at }: { at: string }) {
+  const t = useTranslations("chat");
+  const format = useFormatter();
+  const now = useNow({ updateInterval: 60_000 });
+  const day = dayOf(format, at);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  return (
+    <Line className="text-muted-foreground before:bg-border after:bg-border">
+      <time dateTime={at}>
+        {day === dayOf(format, now)
+          ? t("today")
+          : day === dayOf(format, yesterday)
+            ? t("yesterday")
+            : format.dateTime(new Date(at), { dateStyle: "full" })}
+      </time>
+    </Line>
+  );
+}
+
+function EdgeSpinner({ className }: { className: string }) {
+  return (
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-x-0 flex justify-center",
+        className
+      )}
+    >
+      <span className="rounded-full border bg-background p-1.5 shadow-sm">
+        <Spinner />
+      </span>
+    </div>
+  );
+}
+
+function LoadError({ onRetry }: { onRetry: () => void }) {
+  const t = useTranslations("chat");
+  return (
+    <div
+      role="alert"
+      className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-sm text-muted-foreground"
+    >
+      {t("loadFailed")}
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        {t("retry")}
+      </Button>
+    </div>
+  );
+}
+
+export function MessagesSkeleton({ label }: { label?: string }) {
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      data-slot="messages-skeleton"
+      className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col justify-end gap-5 overflow-hidden px-4 pb-4 sm:px-6"
+    >
+      {["w-2/3", "w-1/2", "w-3/4", "w-2/5", "w-3/5"].map((width) => (
+        <div key={width} className="flex gap-3">
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <div className="flex flex-1 flex-col gap-2">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className={cn("h-4", width)} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -184,28 +184,39 @@ export const SECTION_PERMS = {
   variables: { variable: ["read"] },
 } satisfies Record<string, ProjectPermissions>;
 
-export type ProjectNavKey = "environments" | "issues" | "releases" | "settings";
+/** A conversation on the chat page. */
+export function chatHref(conversationId: string | null): string {
+  return conversationId ? `/chat?c=${conversationId}` : "/chat";
+}
+
+export type ProjectNavKey =
+  "environments" | "issues" | "chat" | "releases" | "settings";
 
 /**
  * The project-level pages a role may open, in sidebar order. `releasable` is
- * whether the project has any environment that deploys releases.
+ * whether the project has any environment that deploys releases. `chatId` is
+ * the project's channel: Chat is not a page of the project but a conversation
+ * on the chat page.
  */
 export function projectNavItems(
   projectKey: string,
   role: ProjectRole | null,
-  releasable: boolean
+  releasable: boolean,
+  chatId: string | null = null
 ): { key: ProjectNavKey; href: string }[] {
   if (!role) return [];
   const base = `/${projectKey}`;
   const allowed: Record<ProjectNavKey, boolean> = {
     environments: true,
     issues: true,
+    chat: chatId !== null,
     releases: releasable && canProject(role, { deploy: ["view"] }),
     settings: canProject(role, SECTION_PERMS.settings),
   };
   const keys: ProjectNavKey[] = [
     "environments",
     "issues",
+    "chat",
     "releases",
     "settings",
   ];
@@ -213,7 +224,12 @@ export function projectNavItems(
     .filter((key) => allowed[key])
     .map((key) => ({
       key,
-      href: key === "environments" ? base : `${base}/${key}`,
+      href:
+        key === "environments"
+          ? base
+          : key === "chat"
+            ? chatHref(chatId)
+            : `${base}/${key}`,
     }));
 }
 

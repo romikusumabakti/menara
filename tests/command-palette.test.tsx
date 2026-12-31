@@ -46,6 +46,16 @@ vi.mock("@/web/api/environments", async (importOriginal) => ({
   }),
 }));
 
+// The conversations of the team chat (none unless a test sets some).
+const channels = vi.hoisted(() => ({ list: [] as unknown[] }));
+vi.mock("@/web/api/chat", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  chatConversationsQuery: () => ({
+    queryKey: ["chat", "listConversations"],
+    queryFn: async () => channels.list,
+  }),
+}));
+
 import { CommandPalette } from "@/components/command-palette";
 import type { OrgRole, ProjectRole } from "@/lib/permissions";
 
@@ -104,6 +114,7 @@ afterEach(() => {
   push.mockClear();
   chats.fetch.mockReset();
   favorites.list = [];
+  channels.list = [];
   nav.pathname = "/";
 });
 
@@ -235,6 +246,36 @@ describe("command palette chats", () => {
     expect([...(chatItems() ?? [])].map((el) => el.textContent)).toEqual([
       "Login flow",
     ]);
+  });
+
+  it("finds every channel by name or key, unread ones first, and opens it", async () => {
+    const channel = (n: number, unread = false) => ({
+      id: `c${n}`,
+      kind: "project",
+      project: { id: `p${n}`, key: `KEY${n}`, name: `Portal ${n}` },
+      muted: false,
+      unread,
+      count: 0,
+    });
+    channels.list = Array.from({ length: 8 }, (_, n) => channel(n, n === 7));
+    const items = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          `[cmdk-item][data-value^="channel:"]`
+        ),
+      ].map((el) => el.textContent);
+    await openPalette("engineer", "engineer");
+    await settle();
+    expect(items()).toHaveLength(5);
+    expect(items()[0]).toBe("Portal 7KEY7");
+    await type("key6");
+    expect(items()).toEqual(["Portal 6KEY6"]);
+    await act(async () =>
+      document
+        .querySelector<HTMLElement>('[cmdk-item][data-value^="channel:"]')
+        ?.click()
+    );
+    expect(push).toHaveBeenCalledWith("/chat?c=c6");
   });
 
   it("Ctrl+K closes it and forgets the search, like every other close", async () => {

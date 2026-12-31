@@ -117,7 +117,8 @@
     "askAssistant": "Ask the assistant",
     "openIssueKey": "Open {key}",
     "chats": "Chats",
-    "favorites": "Favorites"
+    "favorites": "Favorites",
+    "channels": "Channels"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -158,7 +159,10 @@
     "assistant": "Assistant",
     "serviceCatalog": "Services",
     "proxmox": "Proxmox",
-    "favorites": "Favorites"
+    "favorites": "Favorites",
+    "chat": "Chat",
+    "badgeChatWaiting": "{count, plural, one {# mention or reply waiting} other {# mentions and replies waiting}}",
+    "badgeChatUnread": "New messages"
   },
   "header": {
     "searchEnvironment": "Search environment…",
@@ -6591,5 +6595,41 @@
     "search": "Search emoji",
     "empty": "No emoji found.",
     "hint": "Select an emoji…"
+  },
+  "chat": {
+    "title": "Chat",
+    "general": "General",
+    "conversations": "Conversations",
+    "channels": "Channels",
+    "chooseConversation": "Choose a channel to read and write in.",
+    "back": "Back to conversations",
+    "unread": "Unread",
+    "muted": "Muted",
+    "waiting": "{count, plural, one {# mention or reply waiting} other {# mentions and replies waiting}}",
+    "messagesIn": "Messages in {name}",
+    "writeTo": "Message {name}",
+    "send": "Send",
+    "lineBreakHint": "Shift+Enter for a new line",
+    "sending": "Sending…",
+    "sendFailed": "Not sent.",
+    "retry": "Retry",
+    "discard": "Discard",
+    "editUnsent": "Edit text",
+    "deleted": "Message deleted",
+    "edited": "Edited",
+    "replies": "{count, plural, one {# reply} other {# replies}}",
+    "repliesLast": "{count, plural, one {# reply} other {# replies}} · last {time}",
+    "new": "New",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "toEnd": "Go to newest",
+    "newBelow": "{count, plural, one {# new message} other {# new messages}}",
+    "arrived": "{name}: {text}",
+    "arrivedMany": "{count, plural, one {# new message} other {# new messages}}",
+    "loadFailed": "Couldn't load messages.",
+    "empty": "No messages yet",
+    "emptyProject": "Everyone who can see {project} can read and write here.",
+    "emptyGeneral": "Everyone in Menara can read and write here.",
+    "impersonated": "You can read chat while impersonating a user, but not write."
   }
 }

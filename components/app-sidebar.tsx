@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
   Activity,
@@ -18,6 +19,7 @@ import {
   LayoutDashboard,
   type LucideIcon,
   Mail,
+  MessagesSquare,
   PackageCheck,
   Rocket,
   RotateCcwClock,
@@ -39,7 +41,10 @@ import {
 import { BrandLogo } from "@/components/brand-mark";
 import { useMotif } from "@/components/motif-provider";
 import { MotifWatermark } from "@/components/motif-watermark";
-import { SidebarCountBadge } from "@/components/sidebar-count-badge";
+import {
+  SidebarCountBadge,
+  SidebarUnreadDot,
+} from "@/components/sidebar-count-badge";
 import {
   Sidebar,
   SidebarContent,
@@ -59,6 +64,7 @@ import {
   useSetEnvironmentFavorite,
 } from "@/hooks/use-environment-favorites";
 import { Link, usePathname } from "@/i18n/navigation";
+import type { ChatConversationSummary } from "@/lib/chat/types";
 import { type EnvSection, visibleEnvSections } from "@/lib/env-sections";
 import {
   isProjectReleasable,
@@ -78,8 +84,10 @@ import {
   type ProjectPermissions,
   type ProjectRole,
 } from "@/lib/permissions";
+import { chatConversationsQuery } from "@/web/api/chat";
 import type { EnvironmentListItem } from "@/web/api/environments";
 import type { AssignedIssueCounts } from "@/web/api/issues";
+import { unreadOf } from "@/web/components/chat/conversation-names";
 
 // Sidebar items that exist only when the environment has a matching service.
 const SERVICE_SECTION: Partial<Record<string, EnvSection>> = {
@@ -97,6 +105,7 @@ type EnvironmentItem = {
 export const PROJECT_ICONS: Record<ProjectNavKey, LucideIcon> = {
   environments: Layers,
   issues: CircleDot,
+  chat: MessagesSquare,
   releases: PackageCheck,
   settings: Settings,
 };
@@ -201,6 +210,31 @@ const integrationItems: AdminItem[] = [
 function rowTooltip(name: string, count: number, label: string) {
   if (count <= 0) return name;
   return { children: `${name} · ${label}`, hidden: false };
+}
+
+/**
+ * What waits in these conversations, for the badge of a Chat row: a number of
+ * mentions and replies, else a dot for new messages, else nothing.
+ */
+function useChatMark(conversations: readonly ChatConversationSummary[]) {
+  const t = useTranslations("nav");
+  const { count, unread } = unreadOf(conversations);
+  const label =
+    count > 0
+      ? t("badgeChatWaiting", { count })
+      : unread
+        ? t("badgeChatUnread")
+        : "";
+  return {
+    tooltip: (name: string) =>
+      label ? { children: `${name} · ${label}`, hidden: false } : name,
+    badge:
+      count > 0 ? (
+        <SidebarCountBadge count={count} label={label} />
+      ) : unread ? (
+        <SidebarUnreadDot label={label} />
+      ) : null,
+  };
 }
 
 /**
@@ -334,11 +368,19 @@ export function AppSidebar({
       : nav.scope === "project"
         ? projects.find((p) => p.key === nav.projectKey)
         : undefined) ?? null;
+  // Not waited for: the marks appear once it is in, and stay live from then.
+  const conversations = useQuery(chatConversationsQuery()).data ?? [];
+  const projectChat = conversations.find(
+    (c) => activeProject !== null && c.project?.id === activeProject.id
+  );
+  const chatMark = useChatMark(conversations);
+  const projectChatMark = useChatMark(projectChat ? [projectChat] : []);
   const projectItems = activeProject
     ? projectNavItems(
         activeProject.key,
         projectRoles[activeProject.id] ?? null,
-        isProjectReleasable(environments, activeProject.id)
+        isProjectReleasable(environments, activeProject.id),
+        projectChat?.id
       )
     : [];
 
@@ -436,6 +478,17 @@ export function AppSidebar({
                     />
                   </SidebarMenuItem>
                 )}
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    render={<Link href="/chat" />}
+                    isActive={pathname === "/chat"}
+                    tooltip={chatMark.tooltip(tNav("chat"))}
+                  >
+                    <MessagesSquare />
+                    <span>{tNav("chat")}</span>
+                  </SidebarMenuButton>
+                  {chatMark.badge}
+                </SidebarMenuItem>
                 {seesProjects && assistantEnabled && projects.length > 0 && (
                   <SidebarMenuItem>
                     <SidebarMenuButton
@@ -612,15 +665,18 @@ export function AppSidebar({
                           tooltip={
                             badge
                               ? rowTooltip(name, badge.count, badge.label)
-                              : item.key === "settings"
-                                ? tNav("projectSettings")
-                                : name
+                              : item.key === "chat"
+                                ? projectChatMark.tooltip(name)
+                                : item.key === "settings"
+                                  ? tNav("projectSettings")
+                                  : name
                           }
                         >
                           <Icon />
                           <span>{name}</span>
                         </SidebarMenuButton>
                         {badge && <SidebarCountBadge {...badge} />}
+                        {item.key === "chat" && projectChatMark.badge}
                       </SidebarMenuItem>
                     );
                   })}

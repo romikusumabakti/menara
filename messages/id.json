@@ -117,7 +117,8 @@
     "askAssistant": "Tanya asisten",
     "openIssueKey": "Buka {key}",
     "chats": "Chat",
-    "favorites": "Favorit"
+    "favorites": "Favorit",
+    "channels": "Channel"
   },
   "nav": {
     "dashboard": "Dasbor",
@@ -158,7 +159,10 @@
     "assistant": "Asisten",
     "serviceCatalog": "Service",
     "proxmox": "Proxmox",
-    "favorites": "Favorit"
+    "favorites": "Favorit",
+    "chat": "Chat",
+    "badgeChatWaiting": "{count, plural, other {# sebutan dan balasan menunggu}}",
+    "badgeChatUnread": "Pesan baru"
   },
   "header": {
     "searchEnvironment": "Cari environment…",
@@ -6591,5 +6595,41 @@
     "search": "Cari emoji",
     "empty": "Emoji tidak ditemukan.",
     "hint": "Pilih emoji…"
+  },
+  "chat": {
+    "title": "Chat",
+    "general": "Umum",
+    "conversations": "Percakapan",
+    "channels": "Channel",
+    "chooseConversation": "Pilih channel untuk membaca dan menulis.",
+    "back": "Kembali ke percakapan",
+    "unread": "Belum dibaca",
+    "muted": "Dibisukan",
+    "waiting": "{count, plural, other {# sebutan dan balasan menunggu}}",
+    "messagesIn": "Pesan di {name}",
+    "writeTo": "Tulis pesan ke {name}",
+    "send": "Kirim",
+    "lineBreakHint": "Shift+Enter untuk baris baru",
+    "sending": "Mengirim…",
+    "sendFailed": "Tidak terkirim.",
+    "retry": "Coba lagi",
+    "discard": "Buang",
+    "editUnsent": "Ubah teks",
+    "deleted": "Pesan dihapus",
+    "edited": "Diedit",
+    "replies": "{count, plural, other {# balasan}}",
+    "repliesLast": "{count, plural, other {# balasan}} · terakhir {time}",
+    "new": "Baru",
+    "today": "Hari ini",
+    "yesterday": "Kemarin",
+    "toEnd": "Ke pesan terbaru",
+    "newBelow": "{count, plural, other {# pesan baru}}",
+    "arrived": "{name}: {text}",
+    "arrivedMany": "{count, plural, other {# pesan baru}}",
+    "loadFailed": "Gagal memuat pesan.",
+    "empty": "Belum ada pesan",
+    "emptyProject": "Semua yang dapat melihat {project} bisa membaca dan menulis di sini.",
+    "emptyGeneral": "Semua orang di Menara bisa membaca dan menulis di sini.",
+    "impersonated": "Anda bisa membaca chat saat menyamar sebagai pengguna lain, tetapi tidak bisa menulis."
   }
 }

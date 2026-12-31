@@ -117,7 +117,8 @@
     "askAssistant": "Preguntar al asistente",
     "openIssueKey": "Abrir {key}",
     "chats": "Chats",
-    "favorites": "Favoritos"
+    "favorites": "Favoritos",
+    "channels": "Canales"
   },
   "nav": {
     "dashboard": "Panel",
@@ -158,7 +159,10 @@
     "assistant": "Asistente",
     "serviceCatalog": "Servicios",
     "proxmox": "Proxmox",
-    "favorites": "Favoritos"
+    "favorites": "Favoritos",
+    "chat": "Chat",
+    "badgeChatWaiting": "{count, plural, one {# mención o respuesta pendiente} other {# menciones y respuestas pendientes}}",
+    "badgeChatUnread": "Mensajes nuevos"
   },
   "header": {
     "searchEnvironment": "Buscar entorno…",
@@ -6591,5 +6595,41 @@
     "search": "Buscar emoji",
     "empty": "No se encontraron emojis.",
     "hint": "Elige un emoji…"
+  },
+  "chat": {
+    "title": "Chat",
+    "general": "General",
+    "conversations": "Conversaciones",
+    "channels": "Canales",
+    "chooseConversation": "Elige un canal para leer y escribir.",
+    "back": "Volver a las conversaciones",
+    "unread": "Sin leer",
+    "muted": "Silenciado",
+    "waiting": "{count, plural, one {# mención o respuesta pendiente} other {# menciones y respuestas pendientes}}",
+    "messagesIn": "Mensajes en {name}",
+    "writeTo": "Mensaje a {name}",
+    "send": "Enviar",
+    "lineBreakHint": "Mayús+Intro para una línea nueva",
+    "sending": "Enviando…",
+    "sendFailed": "No enviado.",
+    "retry": "Reintentar",
+    "discard": "Descartar",
+    "editUnsent": "Editar texto",
+    "deleted": "Mensaje eliminado",
+    "edited": "Editado",
+    "replies": "{count, plural, one {# respuesta} other {# respuestas}}",
+    "repliesLast": "{count, plural, one {# respuesta} other {# respuestas}} · última {time}",
+    "new": "Nuevos",
+    "today": "Hoy",
+    "yesterday": "Ayer",
+    "toEnd": "Ir al más reciente",
+    "newBelow": "{count, plural, one {# mensaje nuevo} other {# mensajes nuevos}}",
+    "arrived": "{name}: {text}",
+    "arrivedMany": "{count, plural, one {# mensaje nuevo} other {# mensajes nuevos}}",
+    "loadFailed": "No se pudieron cargar los mensajes.",
+    "empty": "Aún no hay mensajes",
+    "emptyProject": "Todos los que pueden ver {project} pueden leer y escribir aquí.",
+    "emptyGeneral": "Todos en Menara pueden leer y escribir aquí.",
+    "impersonated": "Puedes leer el chat mientras suplantas a un usuario, pero no escribir."
   }
 }

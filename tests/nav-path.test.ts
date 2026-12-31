@@ -146,6 +146,12 @@ describe("projectNavItems", () => {
       { key: "settings", href: "/HMEM/settings" },
     ]);
   });
+  it("leads to the project's channel once it is known", () => {
+    expect(projectNavItems("HMEM", "qa", false, "c1")[2]).toEqual({
+      key: "chat",
+      href: "/chat?c=c1",
+    });
+  });
   it("drops Releases for a container-only project", () => {
     expect(
       projectNavItems("KMEM", "engineer", false).map((i) => i.key)

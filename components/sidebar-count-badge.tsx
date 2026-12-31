@@ -53,3 +53,17 @@ export function SidebarCountBadge({
     </>
   );
 }
+
+/**
+ * A dot for a row with something new but nothing to count. In the same place
+ * as the number, and as its dot when the sidebar is collapsed to icons.
+ */
+export function SidebarUnreadDot({ label }: { label: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      className="pointer-events-none absolute top-3 right-2.5 rtl:right-auto rtl:left-2.5 size-2 rounded-full bg-sidebar-ring group-data-[collapsible=icon]:top-1 group-data-[collapsible=icon]:right-1 rtl:group-data-[collapsible=icon]:right-auto rtl:group-data-[collapsible=icon]:left-1"
+    />
+  );
+}

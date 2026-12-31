@@ -19,6 +19,7 @@ import {
   Layers,
   LogOut,
   MessageSquare,
+  MessagesSquare,
   Monitor,
   Moon,
   Plus,
@@ -60,6 +61,7 @@ import { ACCENTS } from "@/lib/accents";
 import { parseIssueKey } from "@/lib/issue-key";
 import { MOTIFS } from "@/lib/motifs";
 import {
+  chatHref,
   groupEnvironmentsByProject,
   type NavProject,
   parseNavPath,
@@ -75,10 +77,15 @@ import {
   SETUP_PERMISSIONS,
 } from "@/lib/permissions";
 import { listConversationsQuery } from "@/web/api/assistant";
+import { chatConversationsQuery } from "@/web/api/chat";
 import type { EnvironmentListItem } from "@/web/api/environments";
 import { resetSession } from "@/web/api/session";
 import { useAssistantPanel } from "@/web/components/assistant/assistant-panel-provider";
 import { assistantShortcutLabel } from "@/web/components/assistant/assistant-shortcut";
+import {
+  sortConversations,
+  useConversationName,
+} from "@/web/components/chat/conversation-names";
 import { signOut } from "@/web/sign-out";
 
 // Chats shown before anything is typed; a search matches every chat.
@@ -88,13 +95,16 @@ const IDLE_CHATS = 5;
 const CHAT_PREFIX = "chat:";
 const chatValue = (id: string) => `${CHAT_PREFIX}${id}`;
 
+/** The same for a conversation of the team chat. */
+const CHANNEL_PREFIX = "channel:";
+
 /** The "Open <KEY>" entry's cmdk value: it answers the typed key, so it always shows. */
 const ISSUE_KEY_PREFIX = "issue-key:";
 
 /**
- * cmdk's own score, except that the "Open <KEY>" entry always matches and a chat matches by its title (its keywords)
- * alone: its value only keeps entries apart, so typing "chat" or part of an
- * id finds nothing.
+ * cmdk's own score, except that the "Open <KEY>" entry always matches and a
+ * chat or a channel matches by its title (its keywords) alone: its value only
+ * keeps entries apart, so typing "chat" or part of an id finds nothing.
  */
 export function paletteFilter(
   value: string,
@@ -102,7 +112,7 @@ export function paletteFilter(
   keywords?: string[]
 ): number {
   if (value.startsWith(ISSUE_KEY_PREFIX)) return 1;
-  if (value.startsWith(CHAT_PREFIX)) {
+  if (value.startsWith(CHAT_PREFIX) || value.startsWith(CHANNEL_PREFIX)) {
     return defaultFilter((keywords ?? []).join(" "), search);
   }
   return defaultFilter(value, search, keywords);
@@ -144,6 +154,47 @@ function ChatEntries({
             <span className="truncate">
               {c.title || tAssistant("untitled")}
             </span>
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    </>
+  );
+}
+
+/**
+ * The conversations of the team chat, unread ones first. Until something is
+ * typed only the first few show, as with the Assistant's chats.
+ */
+function ChannelEntries({
+  searching,
+  onOpen,
+}: {
+  searching: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const t = useTranslations("commandPalette");
+  const nameOf = useConversationName();
+  const all = sortConversations(useQuery(chatConversationsQuery()).data ?? []);
+  const shown = searching ? all : all.slice(0, IDLE_CHATS);
+  if (shown.length === 0) return null;
+  return (
+    <>
+      <CommandSeparator />
+      <CommandGroup heading={t("channels")}>
+        {shown.map((conversation) => (
+          <CommandItem
+            key={conversation.id}
+            value={`${CHANNEL_PREFIX}${conversation.id}`}
+            keywords={[nameOf(conversation), conversation.project?.key ?? ""]}
+            onSelect={() => onOpen(conversation.id)}
+          >
+            <MessagesSquare />
+            <span className="truncate">{nameOf(conversation)}</span>
+            {conversation.project && (
+              <CommandShortcut className="font-mono text-sm">
+                {conversation.project.key}
+              </CommandShortcut>
+            )}
           </CommandItem>
         ))}
       </CommandGroup>
@@ -357,6 +408,13 @@ export function CommandPalette({
                 {tNav("allIssues")}
               </CommandItem>
             )}
+            <CommandItem
+              value="team chat messages channels"
+              onSelect={() => run(() => router.push(chatHref(null)))}
+            >
+              <MessagesSquare />
+              {tNav("chat")}
+            </CommandItem>
             {seesProjects && assistantEnabled && projects.length > 0 && (
               <CommandItem
                 value="ask assistant ai chat code question"
@@ -486,6 +544,13 @@ export function CommandPalette({
               </CommandItem>
             )}
           </CommandGroup>
+
+          {open && (
+            <ChannelEntries
+              searching={search.trim() !== ""}
+              onOpen={(id) => run(() => router.push(chatHref(id)))}
+            />
+          )}
 
           {showChats && (
             <ChatEntries

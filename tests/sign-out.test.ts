@@ -46,6 +46,23 @@ describe("signOut", () => {
     expect(order.steps).toEqual(["forget", "signOut"]);
   });
 
+  it("forgets the chat texts not sent, and nothing else that is stored", async () => {
+    const stored: Record<string, string> = {
+      "menara:chat-draft:u1:c1:": "not sent",
+      theme: "dark",
+    };
+    Object.defineProperty(stored, "removeItem", {
+      value: (key: string) => delete stored[key],
+    });
+    vi.stubGlobal("localStorage", stored);
+    try {
+      await signOut();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(stored).toEqual({ theme: "dark" });
+  });
+
   it("forgets the tab's open Assistant chat, in an impersonation session too", async () => {
     const removeItem = vi.fn();
     vi.stubGlobal("sessionStorage", { removeItem });

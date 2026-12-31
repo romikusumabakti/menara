@@ -20,6 +20,7 @@ import { Route as LocaleAppIndexRouteImport } from './routes/$locale/_app/index'
 import { Route as LocaleAppSplatRouteImport } from './routes/$locale/_app/$'
 import { Route as LocaleAppAdminRouteRouteImport } from './routes/$locale/_app/admin.route'
 import { Route as LocaleAppAssistantRouteImport } from './routes/$locale/_app/assistant'
+import { Route as LocaleAppChatRouteImport } from './routes/$locale/_app/chat'
 import { Route as LocaleAppIssuesRouteImport } from './routes/$locale/_app/issues'
 import { Route as LocaleAppKnowledgeRouteRouteImport } from './routes/$locale/_app/knowledge.route'
 import { Route as LocaleAcceptInviteTokenRouteImport } from './routes/$locale/accept-invite.$token'
@@ -167,6 +168,11 @@ const LocaleAppAdminRouteRoute = LocaleAppAdminRouteRouteImport.update({
 const LocaleAppAssistantRoute = LocaleAppAssistantRouteImport.update({
   id: '/assistant',
   path: '/assistant',
+  getParentRoute: () => LocaleAppRouteRoute,
+} as any)
+const LocaleAppChatRoute = LocaleAppChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => LocaleAppRouteRoute,
 } as any)
 const LocaleAppIssuesRoute = LocaleAppIssuesRouteImport.update({
@@ -712,6 +718,7 @@ export interface FileRoutesByFullPath {
   '/$locale/knowledge': typeof LocaleAppKnowledgeRouteRouteWithChildren
   '/$locale/$': typeof LocaleAppSplatRoute
   '/$locale/assistant': typeof LocaleAppAssistantRoute
+  '/$locale/chat': typeof LocaleAppChatRoute
   '/$locale/issues': typeof LocaleAppIssuesRoute
   '/$locale/accept-invite/$token': typeof LocaleAcceptInviteTokenRoute
   '/$locale/oauth/consent': typeof LocaleOauthConsentRoute
@@ -816,6 +823,7 @@ export interface FileRoutesByTo {
   '/$locale/sign-in': typeof LocaleSignInRoute
   '/$locale/$': typeof LocaleAppSplatRoute
   '/$locale/assistant': typeof LocaleAppAssistantRoute
+  '/$locale/chat': typeof LocaleAppChatRoute
   '/$locale/issues': typeof LocaleAppIssuesRoute
   '/$locale/accept-invite/$token': typeof LocaleAcceptInviteTokenRoute
   '/$locale/oauth/consent': typeof LocaleOauthConsentRoute
@@ -922,6 +930,7 @@ export interface FileRoutesById {
   '/$locale/_app/knowledge': typeof LocaleAppKnowledgeRouteRouteWithChildren
   '/$locale/_app/$': typeof LocaleAppSplatRoute
   '/$locale/_app/assistant': typeof LocaleAppAssistantRoute
+  '/$locale/_app/chat': typeof LocaleAppChatRoute
   '/$locale/_app/issues': typeof LocaleAppIssuesRoute
   '/$locale/accept-invite/$token': typeof LocaleAcceptInviteTokenRoute
   '/$locale/oauth/consent': typeof LocaleOauthConsentRoute
@@ -1030,6 +1039,7 @@ export interface FileRouteTypes {
     | '/$locale/knowledge'
     | '/$locale/$'
     | '/$locale/assistant'
+    | '/$locale/chat'
     | '/$locale/issues'
     | '/$locale/accept-invite/$token'
     | '/$locale/oauth/consent'
@@ -1134,6 +1144,7 @@ export interface FileRouteTypes {
     | '/$locale/sign-in'
     | '/$locale/$'
     | '/$locale/assistant'
+    | '/$locale/chat'
     | '/$locale/issues'
     | '/$locale/accept-invite/$token'
     | '/$locale/oauth/consent'
@@ -1239,6 +1250,7 @@ export interface FileRouteTypes {
     | '/$locale/_app/knowledge'
     | '/$locale/_app/$'
     | '/$locale/_app/assistant'
+    | '/$locale/_app/chat'
     | '/$locale/_app/issues'
     | '/$locale/accept-invite/$token'
     | '/$locale/oauth/consent'
@@ -1417,6 +1429,13 @@ declare module '@tanstack/react-router' {
       path: '/assistant'
       fullPath: '/$locale/assistant'
       preLoaderRoute: typeof LocaleAppAssistantRouteImport
+      parentRoute: typeof LocaleAppRouteRoute
+    }
+    '/$locale/_app/chat': {
+      id: '/$locale/_app/chat'
+      path: '/chat'
+      fullPath: '/$locale/chat'
+      preLoaderRoute: typeof LocaleAppChatRouteImport
       parentRoute: typeof LocaleAppRouteRoute
     }
     '/$locale/_app/issues': {
@@ -2248,6 +2267,7 @@ interface LocaleAppRouteRouteChildren {
   LocaleAppKnowledgeRouteRoute: typeof LocaleAppKnowledgeRouteRouteWithChildren
   LocaleAppSplatRoute: typeof LocaleAppSplatRoute
   LocaleAppAssistantRoute: typeof LocaleAppAssistantRoute
+  LocaleAppChatRoute: typeof LocaleAppChatRoute
   LocaleAppIssuesRoute: typeof LocaleAppIssuesRoute
   LocaleAppIndexRoute: typeof LocaleAppIndexRoute
   LocaleAppProjectKeyEnvSlugRouteRoute: typeof LocaleAppProjectKeyEnvSlugRouteRouteWithChildren
@@ -2293,6 +2313,7 @@ const LocaleAppRouteRouteChildren: LocaleAppRouteRouteChildren = {
   LocaleAppKnowledgeRouteRoute: LocaleAppKnowledgeRouteRouteWithChildren,
   LocaleAppSplatRoute: LocaleAppSplatRoute,
   LocaleAppAssistantRoute: LocaleAppAssistantRoute,
+  LocaleAppChatRoute: LocaleAppChatRoute,
   LocaleAppIssuesRoute: LocaleAppIssuesRoute,
   LocaleAppIndexRoute: LocaleAppIndexRoute,
   LocaleAppProjectKeyEnvSlugRouteRoute:

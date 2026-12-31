@@ -139,7 +139,11 @@ test("a long answer is read from its start: the question stays in view", async (
         .fill(`Give me long answer 3 (${Date.now()})`);
       await page.getByRole("textbox", { name: how }).press("Enter");
     }
-    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+    // Exactly: a chat in the list may have "stop" in its title, and would
+    // pass for the button before the old answer is gone.
+    await expect(
+      page.getByRole("button", { name: "Stop", exact: true })
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy answer" })).toHaveCount(
       2,
       { timeout: 30_000 }
@@ -209,7 +213,7 @@ test("Stop ends a slow answer with a Stopped note, and Retry answers again", asy
 
   // Streaming has begun: some of the slow text is on screen.
   await expect(page.getByText("word0")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
 
   await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();

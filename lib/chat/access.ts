@@ -89,7 +89,14 @@ export async function openMessage(
 export async function conversationAudience(
   conversation: ChatConversation
 ): Promise<string[]> {
-  const scopes = await accessScopesOfActiveUsers();
+  return audienceIn(await accessScopesOfActiveUsers(), conversation);
+}
+
+/** conversationAudience, among scopes that were read already. */
+export function audienceIn(
+  scopes: ReadonlyMap<string, AccessScope>,
+  conversation: Pick<ChatConversation, "kind" | "projectId">
+): string[] {
   return [...scopes.values()]
     .filter((scope) => mayOpen(scope, conversation))
     .map((scope) => scope.userId);

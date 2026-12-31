@@ -31,16 +31,14 @@ vi.mock("@/lib/chat/bus", async (original) => ({
   publishChatEvent: publish,
 }));
 const access = vi.hoisted(() => ({ fail: false }));
-vi.mock("@/lib/chat/access", async (original) => {
-  const real = await original<typeof import("@/lib/chat/access")>();
+vi.mock("@/lib/access-scope", async (original) => {
+  const real = await original<typeof import("@/lib/access-scope")>();
   return {
     ...real,
-    conversationAudience: (
-      ...args: Parameters<typeof real.conversationAudience>
-    ) =>
+    accessScopesOfActiveUsers: () =>
       access.fail
         ? Promise.reject(new Error("no database"))
-        : real.conversationAudience(...args),
+        : real.accessScopesOfActiveUsers(),
   };
 });
 // One connection stands in for Valkey, for the hub of the stream route.
@@ -283,6 +281,77 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
         change: "message",
       })
     ).toEqual({ unread: ids(dana, finn), only: ids(admin, eka) });
+  });
+
+  it("marks an own reply for its author when it read replies of others", async () => {
+    const root = await send(dana);
+    const first = { rootId: root.id };
+    const heardBy = async (user: string, rest: object) => {
+      const { id } = await ok(user, "send-message", input("Reply", rest));
+      return heard(await announced(), {
+        messageId: id,
+        rootId: root.id,
+        change: "message",
+      }).unread;
+    };
+    // New to the thread: nothing of it was unread for them.
+    expect(await heardBy(eka, first)).toEqual([dana]);
+    // Eka's reply was unread for Dana until she answered.
+    expect(await heardBy(dana, first)).toEqual(ids(dana, eka));
+    // Only their own in between.
+    expect(await heardBy(dana, first)).toEqual([eka]);
+    // Read before answering.
+    const last = (await chat.get(eka, `get-thread?rootId=${root.id}`)).body
+      .messages;
+    await ok(eka, "mark-thread-read", {
+      rootId: root.id,
+      messageId: last.at(-1).id,
+    });
+    await announced();
+    expect(await heardBy(eka, first)).toEqual([dana]);
+    // A message in the channel moves no marker, whatever is unread there.
+    const { id } = await ok(dana, "send-message", input("Channel"));
+    expect(
+      heard(await announced(), { messageId: id, change: "message" }).only
+    ).toEqual([dana]);
+  });
+
+  it("says nothing about a write that changes nothing", async () => {
+    const root = await send(dana);
+    const last = await send(eka, "Reply", { rootId: root.id });
+    const place = { conversationId: channel.id };
+    const reaction = { id: root.id, emoji: "👍" };
+    const writes: [string, string, object, boolean][] = [
+      [dana, "edit-message", { id: root.id, body: " Hello " }, false],
+      [eka, "remove-reaction", reaction, false],
+      [eka, "add-reaction", reaction, true],
+      [eka, "add-reaction", reaction, false],
+      [eka, "remove-reaction", reaction, true],
+      [eka, "mark-read", { ...place, messageId: root.id }, true],
+      [eka, "mark-read", { ...place, messageId: root.id }, false],
+      [dana, "mark-thread-read", { rootId: root.id, messageId: last.id }, true],
+      [
+        dana,
+        "mark-thread-read",
+        { rootId: root.id, messageId: last.id },
+        false,
+      ],
+      // Does not follow the thread.
+      [
+        finn,
+        "mark-thread-read",
+        { rootId: root.id, messageId: last.id },
+        false,
+      ],
+      [finn, "set-muted", { ...place, muted: false }, false],
+      [finn, "set-muted", { ...place, muted: true }, true],
+      [finn, "set-muted", { ...place, muted: true }, false],
+      [finn, "set-muted", { ...place, muted: false }, true],
+    ];
+    for (const [i, [user, path, body, tells]] of writes.entries()) {
+      await ok(user, path, body);
+      expect((await announced()).length > 0, `${i} ${path}`).toBe(tells);
+    }
   });
 
   it("tells about edits and reactions, which leave the count alone", async () => {

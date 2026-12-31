@@ -71,8 +71,10 @@ const COMMAND_TIMEOUT_MS = 3_000;
 export const publishChatEvent = createChatPublisher(() => {
   const url = process.env.REDIS_URL;
   if (!url) throw new Error("REDIS_URL is not set");
-  // Not lib/queue's connection, which keeps commands until Valkey is back: an
-  // event that old would reach people who may have lost access since.
+  // Not lib/queue's connection, which keeps every command until Valkey is
+  // back. This one drops them when the connection fails. A Valkey that hangs
+  // may still deliver late what was already sent to it: ids only, and what
+  // they stand for is read through the API.
   const client = new IORedis(url, {
     commandTimeout: COMMAND_TIMEOUT_MS,
     maxRetriesPerRequest: 1,

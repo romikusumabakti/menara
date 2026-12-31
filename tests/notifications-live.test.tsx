@@ -62,21 +62,27 @@ afterEach(() => {
 
 const flush = () => act(async () => void vi.advanceTimersByTime(500));
 
+/** Chat catches up by itself (chat-client.test.tsx). */
+const bellRefetches = () =>
+  invalidate.mock.calls.filter(
+    ([filters]: [{ queryKey?: string[] }]) =>
+      filters.queryKey?.[0] === "notifications"
+  );
+
 describe("NotificationsLive", () => {
   it("opens one stream and does not refetch on the first connection", async () => {
     expect(FakeEventSource.instances).toHaveLength(1);
     expect(FakeEventSource.instances[0]?.url).toBe("/api/notifications/stream");
     FakeEventSource.instances[0]?.emit("open");
     await flush();
-    expect(invalidate).not.toHaveBeenCalled();
+    expect(bellRefetches()).toEqual([]);
   });
 
   it("invalidates the notification queries on a message", async () => {
     FakeEventSource.instances[0]?.emit("open");
     FakeEventSource.instances[0]?.emit("notification");
     await flush();
-    expect(invalidate).toHaveBeenCalledTimes(1);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["notifications"] });
+    expect(bellRefetches()).toEqual([[{ queryKey: ["notifications"] }]]);
   });
 
   it("collapses a burst of messages into one refetch", async () => {
@@ -84,7 +90,7 @@ describe("NotificationsLive", () => {
     for (let i = 0; i < 200; i++)
       FakeEventSource.instances[0]?.emit("notification");
     await flush();
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(bellRefetches()).toHaveLength(1);
   });
 
   it("catches up when the stream reconnects", async () => {
@@ -93,12 +99,7 @@ describe("NotificationsLive", () => {
     await flush();
     es?.emit("open"); // browser reconnected after sleep or the 10-minute cap
     await flush();
-    // Chat catches up by itself (chat-client.test.tsx).
-    const bell = invalidate.mock.calls.filter(
-      ([filters]: [{ queryKey?: string[] }]) =>
-        filters.queryKey?.[0] === "notifications"
-    );
-    expect(bell).toHaveLength(1);
+    expect(bellRefetches()).toHaveLength(1);
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 
@@ -109,7 +110,7 @@ describe("NotificationsLive", () => {
     act(() => root.unmount());
     await flush();
     expect(es?.closed).toBe(true);
-    expect(invalidate).not.toHaveBeenCalled();
+    expect(bellRefetches()).toEqual([]);
     root = createRoot(container);
   });
 });

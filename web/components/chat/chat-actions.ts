@@ -12,8 +12,10 @@ import {
 } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
 import {
-  refreshChatLists,
+  currentUser,
   removeMessage,
+  showRead,
+  showThreadRead,
   syncMessage,
   syncRoot,
 } from "./chat-live";
@@ -72,14 +74,31 @@ export async function reactToChatMessage(
   await syncMessage(client, message);
 }
 
-/** The channel is read up to this message; its threads are not. */
+/** The answer is for whoever asked: somebody else may be signed in by now. */
+async function asCurrentUser(
+  client: QueryClient,
+  write: () => Promise<unknown>,
+  show: () => void
+): Promise<void> {
+  const user = currentUser(client)?.id;
+  await write();
+  if (currentUser(client)?.id === user) show();
+}
+
+/**
+ * The channel is read up to this message; its threads are not. The lists show
+ * it as soon as this resolves.
+ */
 export async function markChatRead(
   client: QueryClient,
   conversationId: string,
   messageId: string
 ): Promise<void> {
-  await markRead({ conversationId, messageId });
-  refreshChatLists(client);
+  await asCurrentUser(
+    client,
+    () => markRead({ conversationId, messageId }),
+    () => showRead(client, conversationId, messageId)
+  );
 }
 
 export async function markChatThreadRead(
@@ -87,8 +106,11 @@ export async function markChatThreadRead(
   rootId: string,
   messageId: string
 ): Promise<void> {
-  await markThreadRead({ rootId, messageId });
-  refreshChatLists(client);
+  await asCurrentUser(
+    client,
+    () => markThreadRead({ rootId, messageId }),
+    () => showThreadRead(client, rootId, messageId)
+  );
 }
 
 /** Resolves once the conversation list shows it. */

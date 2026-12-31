@@ -1,6 +1,7 @@
 import {
   hashKey,
   type InfiniteData,
+  type Query,
   type UseInfiniteQueryResult,
   useInfiniteQuery,
   useQueryClient,
@@ -24,14 +25,17 @@ export type ChatWindow = {
   /** Nothing is loaded yet. */
   isPending: boolean;
   /**
-   * It does not exist, or not for this person any more. Check it before the
-   * messages: those loaded earlier are still there.
+   * It does not exist, or not for this person any more. There are no
+   * messages then, also if some were loaded before.
    */
   notFound: boolean;
   /** The last request failed, also with messages loaded; `retry` it. */
   error: Error | null;
   retry: () => void;
-  /** Safe to call at any time, also repeatedly; the function is stable. */
+  /**
+   * Safe to call at any time, also repeatedly; the function is stable.
+   * Resolves when the page is in or the request failed.
+   */
   loadOlder: () => Promise<void>;
   loadNewer: () => Promise<void>;
   isLoadingOlder: boolean;
@@ -59,9 +63,21 @@ export function useChatThread(rootId: string): ChatThreadWindow {
   const page = query.data?.pages.at(-1);
   return {
     ...useWindow<ChatThreadPage>(query, options.queryKey),
-    root: page?.root ?? null,
+    root: isNotFound(query.error) ? null : (page?.root ?? null),
     lastReadId: page?.lastReadId ?? null,
   };
+}
+
+const NONE: ChatMessage[] = [];
+
+const hasFailed = (query: Query) => query.state.status === "error";
+
+/** The outermost loaded message, if there are more beyond it. */
+function edgeOf(data: unknown, edge: "older" | "newer"): string | undefined {
+  const { pages } = (data ?? { pages: [] }) as InfiniteData<ChatMessagePage>;
+  const messages = pages.flatMap((page) => page.messages);
+  if (edge === "older") return pages[0]?.hasOlder ? messages[0]?.id : undefined;
+  return pages.at(-1)?.hasNewer ? messages.at(-1)?.id : undefined;
 }
 
 function useWindow<P extends ChatMessagePage>(
@@ -70,41 +86,73 @@ function useWindow<P extends ChatMessagePage>(
 ): ChatWindow {
   const client = useQueryClient();
   const { data, error, fetchPreviousPage, fetchNextPage, refetch } = query;
+  const notFound = isNotFound(error);
   const messages = React.useMemo(
     () => data?.pages.flatMap((page) => page.messages) ?? [],
     [data]
   );
 
-  // Loading a page while the window is being refetched would cancel the
-  // refetch, and what it was about to bring in would stay missing.
   const queryHash = hashKey(queryKey);
+  const shown = React.useRef(queryHash);
+  React.useEffect(() => {
+    shown.current = queryHash;
+  }, [queryHash]);
+  /** The loads under way, by window and edge. */
+  const loads = React.useRef(new Map<string, Promise<void>>());
+
+  // One request at a time: loading a page while the window is being refetched
+  // would cancel the refetch, and what it was about to bring in would stay
+  // missing. Asked again for the same edge, it is the same load.
   const load = React.useCallback(
-    async (fetchPage: typeof fetchPreviousPage) => {
-      const current = client.getQueryCache().get(queryHash);
-      if (!current) return;
-      const { fetchStatus, fetchMeta } = current.state;
-      if (fetchStatus !== "idle" && fetchMeta?.fetchMore) return;
-      await untilIdle(client, current);
-      await fetchPage({ cancelRefetch: false });
+    (edge: "older" | "newer") => {
+      const key = `${queryHash} ${edge}`;
+      const running = loads.current.get(key);
+      if (running) return running;
+      const run = async () => {
+        const cache = client.getQueryCache();
+        const query = cache.get(queryHash);
+        const isShown = () =>
+          shown.current === queryHash && cache.get(queryHash) === query;
+        while (query && isShown()) {
+          await untilIdle(client, query);
+          if (query.state.fetchStatus !== "idle") continue;
+          if (hasFailed(query)) {
+            // A page more would pass off as current what could not be read.
+            await client.refetchQueries({
+              queryKey: query.queryKey,
+              exact: true,
+            });
+            if (hasFailed(query)) return;
+            continue;
+          }
+          const from = edgeOf(query.state.data, edge);
+          if (!(from && isShown())) return;
+          await (edge === "older" ? fetchPreviousPage : fetchNextPage)({
+            cancelRefetch: false,
+          });
+          // Unchanged when a refetch came in between: once more.
+          if (edgeOf(query.state.data, edge) !== from) return;
+          if (hasFailed(query)) return;
+        }
+      };
+      const promise = run()
+        .catch(() => undefined)
+        .finally(() => loads.current.delete(key));
+      loads.current.set(key, promise);
+      return promise;
     },
-    [client, queryHash]
+    [client, queryHash, fetchPreviousPage, fetchNextPage]
   );
-  const loadOlder = React.useCallback(
-    () => load(fetchPreviousPage),
-    [load, fetchPreviousPage]
-  );
-  const loadNewer = React.useCallback(
-    () => load(fetchNextPage),
-    [load, fetchNextPage]
-  );
+  const loadOlder = React.useCallback(() => load("older"), [load]);
+  const loadNewer = React.useCallback(() => load("newer"), [load]);
   const retry = React.useCallback(() => void refetch(), [refetch]);
 
   return {
-    messages,
+    messages: notFound ? NONE : messages,
     hasOlder: query.hasPreviousPage,
     hasNewer: query.hasNextPage,
     isPending: query.isPending,
-    notFound: isNotFound(error),
+    notFound,
     error,
     retry,
     loadOlder,

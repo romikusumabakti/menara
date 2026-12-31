@@ -7,14 +7,21 @@ import * as React from "react";
 import type { ChatMessage, ChatMessagePage } from "@/lib/chat/types";
 import { chatThreadsQuery, sendMessage } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
-import { ME_QUERY_KEY } from "@/web/query-client";
-import { isNotFound, refetchWindows, syncMessage, syncRoot } from "./chat-live";
+import {
+  currentUser,
+  forgetConversation,
+  isNotFound,
+  refetchWindows,
+  showSent,
+  syncRoot,
+} from "./chat-live";
 
 /** Why a message was not sent. */
 export type SendFailure = {
   /**
    * Whether sending the same text again can work: the network, the rate
-   * limit or the server. False for a refusal, which is final.
+   * limit, the server, or a session that ended. False for a refusal, which is
+   * final.
    */
   canRetry: boolean;
   /** The refusal's code (`chatRootDeleted`, `chatMessageTooLong`, …). */
@@ -107,18 +114,15 @@ function patch(
   );
 }
 
-/** Whose session this tab holds: nothing is ever sent for the one before. */
-function currentUserId(client: QueryClient): string | null {
-  const me = client.getQueryData<{ user: { id: string } } | null>(ME_QUERY_KEY);
-  return me?.user.id ?? null;
-}
+const currentUserId = (client: QueryClient) => currentUser(client)?.id ?? null;
 
 function failureOf(error: unknown): SendFailure {
   if (!(error instanceof ApiError)) {
     return { canRetry: true, code: null, message: null };
   }
   return {
-    canRetry: error.status === 429 || error.status >= 500,
+    canRetry:
+      error.status === 401 || error.status === 429 || error.status >= 500,
     code: error.code ?? null,
     message: error.message,
   };
@@ -143,9 +147,15 @@ async function post(
   outbox: Outbox,
   { conversationId, rootId, userId, message: { nonce, body } }: Entry
 ): Promise<void> {
-  // Shown as stored already, or somebody else signed in meanwhile.
+  // Shown as stored already.
   if (!outbox.entries.some((e) => e.message.nonce === nonce)) return;
-  if (currentUserId(client) !== userId) return drop(outbox, nonce);
+  // Signed out meanwhile: nothing is sent for them in another session. It
+  // stays theirs to send again.
+  if (currentUserId(client) !== userId) {
+    const failure = { canRetry: true, code: null, message: null };
+    patch(outbox, nonce, { state: "failed", failure });
+    return;
+  }
   try {
     const stored = await sendMessage({
       conversationId,
@@ -153,11 +163,15 @@ async function post(
       body,
       nonce,
     });
-    void showSent(client, stored).then(() => drop(outbox, nonce));
+    const isTheirs = currentUserId(client) === userId;
+    void (isTheirs ? showStored(client, stored) : Promise.resolve()).then(() =>
+      drop(outbox, nonce)
+    );
   } catch (error) {
     patch(outbox, nonce, { state: "failed", failure: failureOf(error) });
     if (isNotFound(error)) {
       // Not theirs to open any more: the open pages find out the same way.
+      forgetConversation(client, conversationId);
       void refetchWindows(client, { id: nonce, conversationId, rootId });
     }
   }
@@ -167,11 +181,11 @@ function drop(outbox: Outbox, nonce: string): void {
   write(outbox, (entries) => entries.filter((e) => e.message.nonce !== nonce));
 }
 
-async function showSent(
+async function showStored(
   client: QueryClient,
   message: ChatMessage
 ): Promise<void> {
-  await syncMessage(client, message, message);
+  await showSent(client, message);
   if (!message.rootId) return;
   void syncRoot(client, message);
   // A first reply makes them follow the thread.
@@ -214,7 +228,7 @@ export function useSendMessage(conversationId: string, rootId?: string) {
       const nonce = crypto.randomUUID();
       const user = currentUserId(client);
       write(outbox, (all) => [
-        ...all.filter((entry) => entry.userId === user),
+        ...all,
         {
           conversationId,
           rootId: rootId ?? null,

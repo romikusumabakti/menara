@@ -10,7 +10,9 @@ const SETTLE_MS = 250;
 // A server that is restarting answers with an error page, after which the
 // browser does not reconnect by itself.
 const REOPEN_MS = 10_000;
-const MAX_REOPEN_MS = 5 * 60_000;
+const MAX_REOPEN_MS = 60_000;
+
+const isVisible = () => document.visibilityState === "visible";
 
 /**
  * Keeps the bell and team chat live: one EventSource per tab on the
@@ -44,14 +46,15 @@ export function NotificationsLive() {
         reopenDelay = REOPEN_MS;
         // The shell loaded the data just before connecting; only a reconnect
         // or a late first connection can have missed something.
-        if (opened) {
-          refresh();
-          void catchUpChat(queryClient, { spread: true });
-        }
+        if (opened) refresh();
         opened = true;
+        // An open channel may well have, even before the first one.
+        if (isVisible()) void catchUpChat(queryClient, { spread: true });
       });
       source.addEventListener("notification", refresh);
       source.addEventListener("chat", (message) => {
+        // Coming back to the tab catches up in one go.
+        if (!isVisible()) return;
         let event: ChatEvent;
         try {
           event = JSON.parse(message.data);
@@ -64,22 +67,33 @@ export function NotificationsLive() {
         opened = true;
         if (source.readyState !== EventSource.CLOSED) return;
         clearTimeout(reopenTimer);
-        reopenTimer = setTimeout(connect, reopenDelay * (1 + Math.random()));
+        reopenTimer = setTimeout(
+          connect,
+          reopenDelay * (0.5 + Math.random() / 2)
+        );
         reopenDelay = Math.min(reopenDelay * 2, MAX_REOPEN_MS);
       });
     };
     connect();
 
-    // A hidden tab may have been frozen, its stream with it.
+    // Somebody is there, or the network is back: no more waiting.
+    const reopen = () => {
+      if (es.readyState !== EventSource.CLOSED) return;
+      clearTimeout(reopenTimer);
+      reopenDelay = REOPEN_MS;
+      connect();
+    };
     const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        void catchUpChat(queryClient);
-      }
+      if (!isVisible()) return;
+      void catchUpChat(queryClient);
+      reopen();
     };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", reopen);
 
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", reopen);
       clearTimeout(timer);
       clearTimeout(reopenTimer);
       es.close();

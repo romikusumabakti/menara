@@ -4,12 +4,19 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationsLive } from "@/components/notifications-live";
-import type { ChatEvent, ChatMessage } from "@/lib/chat/types";
-import { chatConversationsQuery } from "@/web/api/chat";
+import type {
+  ChatConversationSummary,
+  ChatEvent,
+  ChatMessage,
+  ChatThreadSummary,
+} from "@/lib/chat/types";
+import { chatConversationsQuery, chatThreadsQuery } from "@/web/api/chat";
+import { setApiNavigator } from "@/web/api/client";
 import {
   deleteChatMessage,
   editChatMessage,
   markChatRead,
+  markChatThreadRead,
 } from "@/web/components/chat/chat-actions";
 import { applyChatEvent, catchUpChat } from "@/web/components/chat/chat-live";
 import {
@@ -52,6 +59,8 @@ let onRequest: (request: Request) => Promise<unknown> | undefined;
 /** Runs after it was handled, before the answer goes out. */
 let onAnswer: (request: Request) => Promise<unknown> | undefined;
 let closed: Set<string>;
+let conversations: ChatConversationSummary[];
+let threads: ChatThreadSummary[];
 
 function store(over: Partial<ChatMessage> = {}): ChatMessage {
   const id = uuid(nextId++);
@@ -123,9 +132,9 @@ function handle({ path, query, json }: Request): Answer {
   const ok = (body: unknown): Answer => ({ status: 200, body });
   switch (path) {
     case "list-conversations":
-      return ok([]);
+      return ok(conversations.filter((c) => !closed.has(c.id)));
     case "list-threads":
-      return ok({ threads: [], next: null });
+      return ok({ threads, next: null });
     case "get-messages": {
       const id = query.get("conversationId") ?? "";
       if (closed.has(id)) return notFound;
@@ -138,7 +147,7 @@ function handle({ path, query, json }: Request): Answer {
     }
     case "get-thread": {
       const root = stored.find((m) => m.id === query.get("rootId"));
-      if (!root) return notFound;
+      if (!root || closed.has(root.conversationId)) return notFound;
       return ok({
         ...pageOf(
           stored.filter((m) => m.rootId === root.id),
@@ -252,6 +261,8 @@ beforeEach(() => {
   requests = [];
   renders = [];
   closed = new Set();
+  conversations = [];
+  threads = [];
   onRequest = () => undefined;
   onAnswer = () => undefined;
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
@@ -284,6 +295,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+/** Older pages answer after single messages do. */
+const slowOlderPages = ({ query }: Request) =>
+  query.has("before")
+    ? new Promise((resolve) => setTimeout(resolve, 5))
+    : undefined;
 
 describe("live events", () => {
   it("replaces a message that is there", async () => {
@@ -441,6 +458,137 @@ describe("live events", () => {
     expect(texts()).toEqual(stored.map((m) => m.body));
   });
 
+  describe.each(["the event", "the older page"])(
+    "during a catch-up, %s first",
+    (first) => {
+      it.each(["an edit", "a new message", "an own send"])(
+        "keeps %s",
+        async (what) => {
+          for (let i = 0; i < 80; i++) store();
+          await show(<Channel id={ACME} />);
+          const slow = gate();
+          onAnswer = (request) =>
+            request.query.has("after") ? slow.held : slowOlderPages(request);
+          await act(async () => void catchUpChat(client));
+          const older = () => act(async () => void channel.loadOlder());
+          const happen = async () => {
+            if (what === "an own send") {
+              await act(async () => outbox.send("mine"));
+              return;
+            }
+            if (what === "an edit") {
+              change(stored[60]?.id ?? "", { body: "edited" });
+              await apply(event({ messageId: stored[60]?.id ?? "" }));
+            } else {
+              await apply(event({ messageId: store().id }));
+            }
+          };
+          if (first === "the event") {
+            await happen();
+            await older();
+          } else {
+            await older();
+            await happen();
+          }
+          slow.open();
+          await tick(100);
+          expect(texts()).toEqual(stored.map((m) => m.body));
+          expect(outbox.pending).toEqual([]);
+          if (what === "an own send") {
+            const from = renders.findIndex((r) => r.includes("mine"));
+            for (const render of renders.slice(from)) {
+              expect(render.filter((body) => body === "mine")).toHaveLength(1);
+            }
+          }
+        }
+      );
+    }
+  );
+
+  it("does not lose a removal while a failed read is made up for", async () => {
+    const message = store();
+    const other = store();
+    await show(<Channel id={ACME} />);
+    const slow = gate();
+    onRequest = ({ path }) =>
+      path === "get-message"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : undefined;
+    onAnswer = ({ path }) => (path === "get-messages" ? slow.held : undefined);
+    change(message.id, { body: "edited" });
+    await apply(event({ messageId: message.id }));
+    remove(message.id);
+    await apply(event({ messageId: message.id, change: "removed" }));
+    slow.open();
+    await tick(20);
+    expect(ids()).toEqual([other.id]);
+  });
+
+  it("does not bring back a window that was cleared with the session", async () => {
+    const message = store();
+    await show(<Channel id={ACME} />);
+    const slow = gate();
+    onAnswer = ({ path }) => (path === "get-message" ? slow.held : undefined);
+    await apply(event({ messageId: message.id }));
+    await show(null);
+    client.removeQueries({ queryKey: ["chat"] });
+    slow.open();
+    await tick(20);
+    expect(client.getQueryCache().findAll({ queryKey: ["chat"] })).toEqual([]);
+  });
+
+  it("forgets the texts of a conversation that is closed", async () => {
+    const first = store();
+    store({ rootId: first.id });
+    const cached = () =>
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .findAll({ queryKey: ["chat"] })
+          .filter((query) => !query.isActive())
+          .map((query) => query.state.data)
+      );
+    // Seen from the channel: its other stretch and its thread are not open.
+    await show(<Channel id={ACME} around={first.id} />);
+    await show(<Thread id={first.id} />);
+    await show(<Channel id={ACME} />);
+    expect(cached()).toContain(first.body);
+    closed.add(ACME);
+    await apply(event({ messageId: first.id }));
+    expect(channel.notFound).toBe(true);
+    expect(channel.messages).toEqual([]);
+    expect(cached()).not.toContain(first.body);
+    // Seen from the thread.
+    closed.clear();
+    await show(<Channel id={BETA} />);
+    client.removeQueries({ queryKey: ["chat"], type: "inactive" });
+    await show(<Channel id={ACME} />);
+    await show(<Thread id={first.id} />);
+    expect(cached()).toContain(first.body);
+    closed.add(ACME);
+    await apply(event({ messageId: first.id }));
+    expect(thread.notFound).toBe(true);
+    expect(thread.root).toBeNull();
+    expect(cached()).not.toContain(first.body);
+  });
+
+  it("loads both edges when asked for them together, also in a catch-up", async () => {
+    for (let i = 0; i < 90; i++) store();
+    await show(<Channel id={ACME} around={stored[45]?.id} />);
+    expect(channel.hasOlder && channel.hasNewer).toBe(true);
+    onAnswer = slowOlderPages;
+    await act(async () => {
+      void channel.loadOlder();
+      void channel.loadNewer();
+      void channel.loadNewer();
+      await vi.advanceTimersByTimeAsync(2);
+      // Cancels the older page under way.
+      void catchUpChat(client);
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(ids()).toEqual(storedIds());
+  });
+
   it("updates the open thread and its root in the channel", async () => {
     const first = store();
     await show(
@@ -500,18 +648,127 @@ describe("the conversation list", () => {
     expect(times.at(-1)).toBeGreaterThan(lastEvent);
   });
 
-  it("follows the user's own reading sooner", async () => {
-    await show(<List />);
-    requests = [];
-    await act(() => markChatRead(client, ACME, uuid(1)));
-    await apply({
-      ...event({ messageId: "" }),
-      messageId: null,
-      change: "read",
-      affectsUnread: true,
+  const summary = (
+    over: Partial<ChatConversationSummary> = {}
+  ): ChatConversationSummary => ({
+    id: ACME,
+    kind: "general",
+    project: null,
+    muted: false,
+    unread: true,
+    count: 2,
+    lastReadId: null,
+    lastMessageAt: null,
+    ...over,
+  });
+  const listed = () =>
+    client.getQueryData(chatConversationsQuery().queryKey)?.[0];
+  const me = () =>
+    client.getQueryData<{ user: { id: string } }>(ME_QUERY_KEY)?.user.id;
+
+  it("shows what was read at once, and follows no faster than for others", async () => {
+    // One mention of two unread; the other is in a thread.
+    client.setQueryData(ME_QUERY_KEY, {
+      user: { id: uuid(nextUser++), name: "Dana" },
     });
-    await tick(300);
-    expect(reads("list-conversations")).toHaveLength(1);
+    store({ body: `[@Dana](/people/${me()})` });
+    const last = store();
+    conversations = [summary()];
+    await show(
+      <>
+        <List />
+        <Channel id={ACME} />
+      </>
+    );
+    requests = [];
+    const start = Date.now();
+    const times: number[] = [];
+    onRequest = ({ path }) => {
+      if (path === "list-conversations") times.push(Date.now() - start);
+      return undefined;
+    };
+    await act(async () => {
+      void markChatRead(client, ACME, last.id);
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(listed()).toMatchObject({
+      unread: false,
+      count: 1,
+      lastReadId: last.id,
+    });
+    for (let i = 0; i < 40; i++) {
+      await act(() => markChatRead(client, ACME, last.id));
+      await apply({
+        ...event({ messageId: "" }),
+        messageId: null,
+        change: "read",
+        affectsUnread: true,
+      });
+      await tick(90);
+    }
+    await tick(5000);
+    expect(times[0]).toBeGreaterThanOrEqual(1700);
+    for (let i = 1; i < times.length; i++) {
+      expect((times[i] ?? 0) - (times[i - 1] ?? 0)).toBeGreaterThanOrEqual(
+        2000
+      );
+    }
+  });
+
+  it("stays unread while somebody else's newer message is", async () => {
+    const first = store();
+    store();
+    conversations = [summary()];
+    await show(
+      <>
+        <List />
+        <Channel id={ACME} />
+      </>
+    );
+    await act(() => markChatRead(client, ACME, first.id));
+    expect(listed()).toMatchObject({ unread: true, lastReadId: first.id });
+  });
+
+  it("takes a thread's replies off once it is read", async () => {
+    const first = store();
+    const reply = store({ rootId: first.id });
+    conversations = [summary()];
+    threads = [
+      {
+        root: first,
+        conversationId: ACME,
+        unread: 1,
+        lastReplyAt: reply.createdAt,
+      },
+    ];
+    await show(<List />);
+    await act(() => client.fetchInfiniteQuery(chatThreadsQuery()));
+    await show(
+      <>
+        <List />
+        <Thread id={first.id} />
+      </>
+    );
+    await act(() => markChatThreadRead(client, first.id, reply.id));
+    expect(listed()?.count).toBe(1);
+    expect(
+      client.getQueryData(chatThreadsQuery().queryKey)?.pages[0]?.threads[0]
+        ?.unread
+    ).toBe(0);
+  });
+
+  it("loses a conversation that is closed", async () => {
+    const message = store();
+    conversations = [summary()];
+    await show(
+      <>
+        <List />
+        <Channel id={ACME} />
+      </>
+    );
+    closed.add(ACME);
+    await apply(event({ messageId: message.id }));
+    expect(listed()).toBeUndefined();
   });
 });
 
@@ -653,6 +910,68 @@ describe("sending", () => {
     slow.open();
     await tick(20);
     expect(reads("send-message")).toHaveLength(1);
+    // Theirs, and theirs only, to send again once they are back.
+    const user = `user-${nextUser - 1}`;
+    await show(null);
+    await show(<Channel id={ACME} />);
+    expect(outbox.pending).toEqual([]);
+    await send("from somebody else");
+    await tick(20);
+    client.setQueryData(ME_QUERY_KEY, { user: { id: user } });
+    await show(null);
+    await show(<Channel id={ACME} />);
+    expect(outbox.pending).toMatchObject([
+      { body: "two", state: "failed", failure: { canRetry: true } },
+    ]);
+  });
+
+  it("keeps a text whose session ended, to send again after signing in", async () => {
+    await show(<Channel id={ACME} />);
+    const user = client.getQueryData(ME_QUERY_KEY);
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) =>
+      input.includes("send-message")
+        ? Response.json({ error: "Unauthorized" }, { status: 401 })
+        : real(input, init)
+    );
+    setApiNavigator(() => {});
+    await send("hello");
+    await tick(10);
+    vi.stubGlobal("fetch", real);
+    client.setQueryData(ME_QUERY_KEY, user);
+    await show(null);
+    await show(<Channel id={ACME} />);
+    expect(outbox.pending).toMatchObject([
+      { state: "failed", failure: { canRetry: true } },
+    ]);
+    await act(async () => outbox.retry(outbox.pending[0]?.nonce ?? ""));
+    await tick(10);
+    expect(texts()).toEqual(["hello"]);
+  });
+
+  it("keeps the pending copy while the messages cannot be read", async () => {
+    store();
+    await show(<Channel id={ACME} />);
+    onRequest = ({ path }) =>
+      path.startsWith("get-")
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : undefined;
+    await act(async () => void catchUpChat(client));
+    await tick(5000);
+    expect(channel.error).not.toBeNull();
+    await send("hello");
+    await tick(5000);
+    expect(reads("send-message")).toHaveLength(1);
+    expect(outbox.pending).toMatchObject([{ body: "hello" }]);
+    onRequest = () => undefined;
+    await act(async () => void catchUpChat(client));
+    await tick(20);
+    expect(texts()).toEqual(stored.map((m) => m.body));
+    expect(outbox.pending).toEqual([]);
+    const from = renders.findIndex((r) => r.includes("hello"));
+    for (const render of renders.slice(from)) {
+      expect(render.filter((body) => body === "hello")).toHaveLength(1);
+    }
   });
 
   it("shows a reply in its thread and counts it on the root", async () => {
@@ -822,36 +1141,85 @@ describe("the stream", () => {
     expect(FakeEventSource.all).toHaveLength(1);
   });
 
-  it("catches up on a reconnect and when the tab becomes visible", async () => {
+  const setVisible = (state: "visible" | "hidden") =>
+    act(async () => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(20);
+    });
+
+  it("catches up on every connection, spread out, and at once when the tab becomes visible", async () => {
     const message = store();
     const deleted = store();
     await mount();
     const [es] = FakeEventSource.all;
     await es?.emit("open");
     expect(reads("get-messages")).toHaveLength(1);
+    await tick(1100);
+    expect(reads("get-messages")).toHaveLength(2);
     change(message.id, { body: "edited" });
     remove(deleted.id);
     await es?.emit("open");
+    expect(reads("get-messages")).toHaveLength(2);
+    await tick(1100);
     expect(texts()).toEqual(["edited"]);
     change(message.id, { body: "again" });
-    await act(async () => {
-      document.dispatchEvent(new Event("visibilitychange"));
-      await vi.advanceTimersByTimeAsync(20);
-    });
+    await setVisible("visible");
     expect(texts()).toEqual(["again"]);
+  });
+
+  it("asks for nothing while the tab is hidden, and catches up after", async () => {
+    store();
+    await mount();
+    const [es] = FakeEventSource.all;
+    await setVisible("hidden");
+    requests = [];
+    await es?.emit("open");
+    const frame = event({ messageId: store().id, affectsUnread: true });
+    await es?.emit("chat", JSON.stringify(frame));
+    await tick(5000);
+    expect(requests).toEqual([]);
+    await setVisible("visible");
+    expect(ids()).toEqual(storedIds());
   });
 
   it("opens a new stream after the browser gave up on it", async () => {
     await mount();
-    const [es] = FakeEventSource.all;
-    await es?.emit("error");
+    const es = () => FakeEventSource.all.at(-1);
+    await es()?.emit("error");
     await tick(60_000);
     expect(FakeEventSource.all).toHaveLength(1);
-    if (es) es.readyState = FakeEventSource.CLOSED;
-    await es?.emit("error");
-    await tick(20_000);
-    expect(FakeEventSource.all).toHaveLength(2);
-    await FakeEventSource.all[1]?.emit("open");
-    expect(reads("get-messages")).toHaveLength(2);
+    const giveUp = async () => {
+      const stream = es();
+      if (stream) stream.readyState = FakeEventSource.CLOSED;
+      await stream?.emit("error");
+    };
+    // However often, never more than a minute.
+    for (let i = 2; i < 10; i++) {
+      await giveUp();
+      await tick(60_000);
+      expect(FakeEventSource.all).toHaveLength(i);
+    }
   });
+
+  it.each(["visible", "online"])(
+    "opens a closed stream at once when the browser is %s, and only then",
+    async (what) => {
+      await mount();
+      const wake = () =>
+        what === "visible"
+          ? setVisible("visible")
+          : act(async () => void window.dispatchEvent(new Event("online")));
+      await wake();
+      expect(FakeEventSource.all).toHaveLength(1);
+      const [es] = FakeEventSource.all;
+      if (es) es.readyState = FakeEventSource.CLOSED;
+      await es?.emit("error");
+      await wake();
+      expect(FakeEventSource.all).toHaveLength(2);
+      // The one that was planned does not come on top.
+      await tick(60_000);
+      expect(FakeEventSource.all).toHaveLength(2);
+    }
+  );
 });

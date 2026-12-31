@@ -1,19 +1,23 @@
 import type { InfiniteData, Query, QueryClient } from "@tanstack/react-query";
 import type {
+  ChatConversationSummary,
   ChatEvent,
   ChatMessage,
   ChatMessagePage,
   ChatThreadList,
   ChatThreadPage,
 } from "@/lib/chat/types";
+import { mentionedUsers } from "@/lib/mentions";
 import {
   chatConversationsQuery,
   chatMessagesKey,
+  chatPeopleQuery,
   chatThreadQuery,
   chatThreadsQuery,
   getMessage,
 } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
+import { ME_QUERY_KEY } from "@/web/query-client";
 
 // Keeps the loaded chat data current. A live event only names what changed;
 // the message is read through the API and put into the loaded pages.
@@ -39,8 +43,9 @@ type LiveState = {
   gone: Set<string>;
   /** How many fetches of pages have started. */
   fetches: number;
-  conversations: Refresh;
-  threads: Refresh;
+  /** Refetch a list soon. */
+  conversations: () => void;
+  threads: () => void;
 };
 
 const states = new WeakMap<QueryClient, LiveState>();
@@ -59,9 +64,11 @@ function stateOf(client: QueryClient): LiveState {
   client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || !isWindow(event.query)) return;
     if (event.action.type === "fetch") state.fetches++;
-    // No longer theirs to open, or deleted: the list knows better.
     if (event.action.type === "error" && isNotFound(event.action.error)) {
-      state.conversations("own");
+      const id = conversationOf(event.query);
+      if (id) forgetConversation(client, id);
+      if (event.query.queryKey[1] === "messages") unlist(client, id);
+      state.conversations();
     }
   });
   return state;
@@ -71,46 +78,203 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
+/** Whose session this tab holds. */
+export function currentUser(
+  client: QueryClient
+): { id: string; name: string } | null {
+  const me = client.getQueryData<{
+    user: { id: string; name: string };
+  } | null>(ME_QUERY_KEY);
+  return me?.user ?? null;
+}
+
 // The lists. One message in General reaches every open browser at the same
-// moment, so the refetches are spread out and kept apart; what a person did
-// themselves concerns only their own tabs and shows sooner.
+// moment, and those that show it all mark it read, so the refetches are
+// spread out and kept apart.
 const SETTLE_MS = 250;
 const SPREAD_MS = 1500;
 const MIN_GAP_MS = 2000;
 
-type Refresh = (cause: "own" | "others") => void;
-
 /** Refetches a list soon; every call is covered by a refetch after it. */
 function createRefresh(client: QueryClient, queryKey: readonly string[]) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let due = Number.POSITIVE_INFINITY;
   let last = Number.NEGATIVE_INFINITY;
-  const refresh: Refresh = (cause) => {
+  return () => {
+    if (timer) return;
     const now = Date.now();
-    const at =
-      cause === "own"
-        ? now + SETTLE_MS
-        : Math.max(
-            now + SETTLE_MS + Math.random() * SPREAD_MS,
-            last + MIN_GAP_MS
-          );
-    if (at >= due) return;
-    clearTimeout(timer);
-    due = at;
+    const at = Math.max(
+      now + SETTLE_MS + Math.random() * SPREAD_MS,
+      // A clock set back must not hold it up.
+      Math.min(last, now) + MIN_GAP_MS
+    );
     timer = setTimeout(() => {
-      due = Number.POSITIVE_INFINITY;
+      timer = undefined;
       last = Date.now();
       void client.invalidateQueries({ queryKey });
     }, at - now);
   };
-  return refresh;
 }
 
-/** The unread state changed through the user themselves, here or elsewhere. */
-export function refreshChatLists(client: QueryClient): void {
+/** What the user has unread changed through themselves, here or elsewhere. */
+function refreshLists(client: QueryClient): void {
   const { conversations, threads } = stateOf(client);
-  conversations("own");
-  threads("own");
+  conversations();
+  threads();
+}
+
+function patchConversation(
+  client: QueryClient,
+  id: string,
+  edit: (summary: ChatConversationSummary) => Partial<ChatConversationSummary>
+): void {
+  client.setQueryData(chatConversationsQuery().queryKey, (list) =>
+    list?.map((entry) =>
+      entry.id === id ? { ...entry, ...edit(entry) } : entry
+    )
+  );
+}
+
+/** 100 means "more than 99": what remains then is for the server to say. */
+const less = (count: number, read: number) =>
+  count >= 100 ? count : Math.max(0, count - read);
+
+/** The messages of a channel or thread that are loaded, in any stretch. */
+function loaded(queries: WindowQuery[]) {
+  const windows = queries.flatMap((query) => query.state.data ?? []);
+  const messages = new Map(
+    windows
+      .flatMap(({ pages }) => pages.flatMap((page) => page.messages))
+      .map((message) => [message.id, message])
+  );
+  return {
+    messages: [...messages.values()],
+    atEnd: windows.some(({ pages }) => pages.at(-1)?.hasNewer === false),
+  };
+}
+
+/**
+ * Shows in the lists that the channel is read up to this message, as far as
+ * the loaded messages tell; the lists' own refetch settles the rest.
+ */
+export function showRead(
+  client: QueryClient,
+  conversationId: string,
+  messageId: string
+): void {
+  const me = currentUser(client);
+  const { messages, atEnd } = loaded(
+    client.getQueryCache().findAll({
+      queryKey: chatMessagesKey(conversationId),
+    }) as Query[] as WindowQuery[]
+  );
+  const others = messages.filter((message) => message.author?.id !== me?.id);
+  const people =
+    client.getQueryData(chatPeopleQuery(conversationId).queryKey) ??
+    (me ? [me] : []);
+  patchConversation(client, conversationId, (summary) => {
+    const from = summary.lastReadId ?? "";
+    if (messageId <= from) return {};
+    const mentions = others.filter(
+      ({ id, body }) =>
+        id > from &&
+        id <= messageId &&
+        body?.includes("@") &&
+        mentionedUsers(body, people).some((person) => person.id === me?.id)
+    );
+    return {
+      lastReadId: messageId,
+      unread:
+        summary.unread && (!atEnd || others.some(({ id }) => id > messageId)),
+      count: less(summary.count, mentions.length),
+    };
+  });
+  refreshLists(client);
+}
+
+/** The same for a thread, whose replies count for its conversation. */
+export function showThreadRead(
+  client: QueryClient,
+  rootId: string,
+  messageId: string
+): void {
+  const me = currentUser(client);
+  const { messages, atEnd } = loaded(
+    client.getQueryCache().findAll({
+      queryKey: chatThreadQuery(rootId).queryKey,
+    }) as Query[] as WindowQuery[]
+  );
+  const left = messages.filter(
+    ({ id, author }) => id > messageId && author?.id !== me?.id
+  ).length;
+  const { queryKey } = chatThreadsQuery();
+  const entry = client
+    .getQueryData(queryKey)
+    ?.pages.flatMap((page) => page.threads)
+    .find((thread) => thread.root.id === rootId);
+  if (atEnd && entry && entry.unread > left) {
+    client.setQueryData(
+      queryKey,
+      (list) =>
+        list && {
+          ...list,
+          pages: list.pages.map((page) => ({
+            ...page,
+            threads: page.threads.map((thread) =>
+              thread.root.id === rootId ? { ...thread, unread: left } : thread
+            ),
+          })),
+        }
+    );
+    patchConversation(client, entry.conversationId, ({ count }) => ({
+      count: less(count, entry.unread - left),
+    }));
+  }
+  refreshLists(client);
+}
+
+/** Takes a conversation that is not theirs to open any more off the lists. */
+function unlist(client: QueryClient, conversationId: string | null): void {
+  client.setQueryData(chatConversationsQuery().queryKey, (list) =>
+    list?.filter((entry) => entry.id !== conversationId)
+  );
+  client.setQueryData(
+    chatThreadsQuery().queryKey,
+    (list) =>
+      list && {
+        ...list,
+        pages: list.pages.map((page) => ({
+          ...page,
+          threads: page.threads.filter(
+            (thread) => thread.conversationId !== conversationId
+          ),
+        })),
+      }
+  );
+}
+
+/** The conversation of a window; null for a thread that never loaded. */
+function conversationOf(query: Query): string | null {
+  const [, kind, id] = query.queryKey;
+  if (kind === "messages") return String(id);
+  const data = query.state.data as InfiniteData<ChatThreadPage> | undefined;
+  return data?.pages[0]?.root.conversationId ?? null;
+}
+
+/**
+ * After a 404: the whole conversation may be closed, and none of its text may
+ * show again. What is not on screen is dropped, and loads anew if it is only
+ * a thread that went; what is on screen is read again.
+ */
+export function forgetConversation(client: QueryClient, id: string): void {
+  const windows = client.getQueryCache().findAll({
+    predicate: (query) => isWindow(query) && conversationOf(query) === id,
+  });
+  for (const query of windows) {
+    if (!query.isActive()) client.getQueryCache().remove(query);
+    else if (!isNotFound(query.state.error)) {
+      void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    }
+  }
 }
 
 /** Resolves once no request for the query is under way. */
@@ -118,9 +282,12 @@ export function untilIdle(
   client: QueryClient,
   query: Pick<Query, "queryHash" | "state">
 ): Promise<void> {
-  if (query.state.fetchStatus === "idle") return Promise.resolve();
+  const cache = client.getQueryCache();
+  if (query.state.fetchStatus === "idle" || !cache.get(query.queryHash)) {
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
-    const off = client.getQueryCache().subscribe((event) => {
+    const off = cache.subscribe((event) => {
       if (event.query.queryHash !== query.queryHash) return;
       if (event.type === "removed" || query.state.fetchStatus === "idle") {
         off();
@@ -234,6 +401,8 @@ function change(
 ): void {
   for (const query of windows) {
     const { data, status } = query.state;
+    // Gone with its session: writing would make it again for the next one.
+    if (client.getQueryCache().get(query.queryHash) !== query) continue;
     // One whose last refetch failed stays marked as such until it is read
     // again: writing to it would pass it off as current.
     if (!data || status === "error") continue;
@@ -242,18 +411,23 @@ function change(
   }
 }
 
-/** Waits for fetches under way, and reads again what could not be read. */
+const isIdle = (query: Query | WindowQuery) =>
+  query.state.fetchStatus === "idle";
+
+/**
+ * Waits for fetches under way, and reads again what could not be read. All
+ * are idle when it resolves, unless another one started in that very moment:
+ * whoever writes checks again.
+ */
 async function settle(
   client: QueryClient,
   windows: WindowQuery[]
 ): Promise<void> {
+  await Promise.all(windows.map((query) => untilIdle(client, query)));
   await Promise.all(
-    windows.map(async (query) => {
-      await untilIdle(client, query);
-      if (query.state.status === "error" && query.isActive()) {
-        await client.refetchQueries({ queryKey: query.queryKey, exact: true });
-      }
-    })
+    windows
+      .filter((query) => query.state.status === "error" && query.isActive())
+      .map(({ queryKey }) => client.refetchQueries({ queryKey, exact: true }))
   );
 }
 
@@ -293,24 +467,31 @@ async function runJob(
   const state = stateOf(client);
   const { id } = target;
   const live = () => windowsOf(client, target).filter(isLive);
-  const missing = (query: WindowQuery) =>
-    query.state.data !== undefined && !has(query.state.data, id);
-  const insert = (message: ChatMessage) => {
+  const insert = (message: ChatMessage, windows: WindowQuery[]) => {
     if (state.gone.has(id)) return;
-    change(client, live().filter(missing), (window) => put(window, message));
+    // Only where it is missing: one already there was read later than this.
+    const missing = windows.filter(
+      ({ state: { data } }) => data && !has(data, id)
+    );
+    change(client, missing, (window) => put(window, message));
   };
   try {
-    const isQuiet = ({ state: { fetchStatus, status } }: WindowQuery) =>
-      fetchStatus === "idle" && status !== "error";
-    if (sent && live().every(isQuiet)) {
-      // Only where it is missing: one already there was read later than this.
-      insert(sent);
+    if (
+      sent &&
+      live().every((query) => isIdle(query) && query.state.status !== "error")
+    ) {
+      insert(sent, live());
       return;
     }
     do {
       job.again = false;
       const windows = live();
       await settle(client, windows);
+      // Somebody else who waited, for an older page, came first.
+      if (!windows.every(isIdle)) {
+        job.again = true;
+        continue;
+      }
       if (state.gone.has(id)) {
         change(client, windows, (window) => takeOut(window, id));
         break;
@@ -321,27 +502,64 @@ async function runJob(
       );
       if (!wanted) continue;
       const { fetches } = state;
-      let message: ChatMessage;
+      let message: ChatMessage | null = null;
+      let failure: unknown;
       try {
         message = await getMessage(id);
       } catch (error) {
+        failure = error;
+      }
+      // A fetch of pages since then may have read it later than this, or
+      // will overwrite what is written now.
+      if (state.fetches !== fetches || !windows.every(isIdle)) {
+        job.again = true;
+      } else if (message) {
+        if (!state.gone.has(id)) {
+          change(client, windows, (window) => put(window, message));
+        }
+      } else {
         // Gone, not theirs to open any more, or not readable now: the pages
         // themselves tell, and keep the error if they cannot.
-        if (isNotFound(error)) {
+        if (isNotFound(failure)) {
           change(client, windows, (window) => takeOut(window, id));
         } else if (sent) {
-          insert(sent);
+          insert(sent, windows);
         }
         if (!state.gone.has(id)) await refetchWindows(client, target);
-        return;
-      }
-      if (state.fetches !== fetches) job.again = true;
-      else if (!state.gone.has(id)) {
-        change(client, windows, (window) => put(window, message));
       }
     } while (job.again || state.gone.has(id));
   } finally {
     state.jobs.delete(id);
+  }
+}
+
+/**
+ * Shows the message the user sent, and resolves once it does: a window that
+ * could not be read is waited for as long as it is on screen, so the pending
+ * copy does not go before.
+ */
+export async function showSent(
+  client: QueryClient,
+  message: ChatMessage
+): Promise<void> {
+  const unreadable = () =>
+    windowsOf(client, message).some(
+      (query) =>
+        query.isActive() &&
+        query.state.status === "error" &&
+        !isNotFound(query.state.error) &&
+        !(query.state.data && has(query.state.data, message.id))
+    );
+  await syncMessage(client, message, message);
+  while (unreadable()) {
+    await new Promise<void>((resolve) => {
+      const off = client.getQueryCache().subscribe(() => {
+        if (unreadable()) return;
+        off();
+        resolve();
+      });
+    });
+    await syncMessage(client, message, message);
   }
 }
 
@@ -408,13 +626,13 @@ export async function applyChatEvent(
   { conversationId, rootId, messageId, change, affectsUnread }: ChatEvent
 ): Promise<void> {
   if (change === "read" || !messageId) {
-    refreshChatLists(client);
+    refreshLists(client);
     return;
   }
   const { conversations, threads } = stateOf(client);
-  if (affectsUnread) conversations("others");
+  if (affectsUnread) conversations();
   if (affectsUnread || isListed(client, rootId ?? messageId)) {
-    threads("others");
+    threads();
   }
   const target = { id: messageId, conversationId, rootId };
   await Promise.all([
@@ -425,20 +643,22 @@ export async function applyChatEvent(
   ]);
 }
 
+const CATCH_UP_SPREAD_MS = 1000;
+
 /**
  * Reads again what events may have been missed for: the open conversation,
  * the open thread and the lists; everything else when it is next opened.
- * `spread` after a reconnect, which a restarted server causes in all browsers
- * at once: the conversation list then waits its turn.
+ * `spread` when the stream connects, which a restarted server causes in all
+ * browsers at once: each then waits a moment of its own.
  */
 export async function catchUpChat(
   client: QueryClient,
   { spread = false }: { spread?: boolean } = {}
 ): Promise<void> {
-  const list = chatConversationsQuery().queryKey[1];
-  if (spread) stateOf(client).conversations("others");
-  await client.invalidateQueries({
-    queryKey: ["chat"],
-    predicate: (query) => !spread || query.queryKey[1] !== list,
+  if (!spread) return client.invalidateQueries({ queryKey: ["chat"] });
+  refreshLists(client);
+  await new Promise((resolve) => {
+    setTimeout(resolve, Math.random() * CATCH_UP_SPREAD_MS);
   });
+  await client.invalidateQueries({ predicate: isWindow });
 }

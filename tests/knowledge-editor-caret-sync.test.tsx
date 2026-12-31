@@ -58,6 +58,9 @@ async function moveBrowserCaret(
   await act(async () => {
     dom.editor.view.focus();
   });
+  // Mounting and focusing leave 20 ms ProseMirror timers that read the caret
+  // too. This later timer outlasts them, so only the key can do the read.
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
   // On `document` in the capture phase: ahead of ProseMirror's own listener.
   document.addEventListener("selectionchange", holdBack, true);
   const text = dom.children[block]?.firstChild;

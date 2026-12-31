@@ -447,7 +447,8 @@ export function ConversationList({
 /**
  * The chats others shared with the caller, nothing while there are none. A
  * row opens the copy; its tooltip and description is the owner's name. Its
- * menu gives the access up, after a confirmation.
+ * menu gives the access up, after a confirmation; there is none while
+ * impersonating, as the API refuses it.
  */
 function SharedWithMe({
   selectedId,
@@ -459,6 +460,7 @@ function SharedWithMe({
 }) {
   const t = useTranslations("assistant");
   const tCommon = useTranslations("common");
+  const mayShare = useMayShare();
   const { shareErrorText } = useAssistantErrorText();
   const queryClient = useQueryClient();
   const { data, refetch } = useQuery({
@@ -522,24 +524,28 @@ function SharedWithMe({
               {t("leaveShare")}
             </DropdownMenuItem>
           );
+          const link = (
+            <Link
+              href={`/assistant/shared/${chat.id}`}
+              aria-current={chat.id === selectedId ? "page" : undefined}
+              title={chat.owner}
+              className={cn(
+                ROW_CLASS,
+                chat.id === selectedId && ROW_OPEN_CLASS
+              )}
+            >
+              <bdi className="min-w-0 truncate">
+                {chat.title || t("untitled")}
+              </bdi>
+            </Link>
+          );
+          if (!mayShare) return <li key={chat.id}>{link}</li>;
           return (
             <RowContextMenu
               key={chat.id}
               render={<li className="group relative" />}
             >
-              <Link
-                href={`/assistant/shared/${chat.id}`}
-                aria-current={chat.id === selectedId ? "page" : undefined}
-                title={chat.owner}
-                className={cn(
-                  ROW_CLASS,
-                  chat.id === selectedId && ROW_OPEN_CLASS
-                )}
-              >
-                <bdi className="min-w-0 truncate">
-                  {chat.title || t("untitled")}
-                </bdi>
-              </Link>
+              {link}
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={

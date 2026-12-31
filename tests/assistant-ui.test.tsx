@@ -5073,6 +5073,47 @@ describe("context picker", () => {
         expect(row?.getAttribute("title")).toBe("Alex Doe");
       });
 
+      const rightClick = async () => {
+        const event = new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+        });
+        await act(async () => {
+          nav()
+            ?.querySelector('a[href="/assistant/shared/s1"]')
+            ?.dispatchEvent(event);
+        });
+        await settle();
+        return event;
+      };
+      const actionsOf = () =>
+        nav()
+          ?.querySelector('a[href="/assistant/shared/s1"]')
+          ?.closest("li")
+          ?.querySelector(`button[aria-label="${t.chatActions}"]`);
+
+      it("offers to remove one, also by right-click", async () => {
+        await renderList();
+        await share([notes]);
+        expect(actionsOf()).not.toBeNull();
+        await rightClick();
+        expect(menuItem(t.leaveShare)).toBeDefined();
+      });
+
+      it("offers no removal while impersonating, and keeps the browser's menu", async () => {
+        await renderList();
+        queryClient.setQueryData(ME_QUERY_KEY, (me: object | undefined) => ({
+          ...me,
+          session: { impersonated: true },
+        }));
+        await share([notes]);
+        expect(sections().at(-1)?.rows).toEqual(["Release notes"]);
+        expect(actionsOf()).toBeNull();
+        expect((await rightClick()).defaultPrevented).toBe(false);
+        expect(menuItem(t.leaveShare)).toBeUndefined();
+      });
+
       it("is not there when nothing is shared", async () => {
         await renderList();
         await share([]);

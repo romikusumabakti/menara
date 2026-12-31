@@ -1,3 +1,5 @@
+import type { ReactionSummary } from "@/server/services/issues";
+
 // Team chat types shared by the server and the browser.
 
 /**
@@ -5,3 +7,81 @@
  * project's channel; `direct` is between a few people.
  */
 export type ChatConversationKind = "general" | "project" | "direct";
+
+export type { ReactionSummary };
+
+/** A person as chat shows them: never their email or role. */
+export type ChatPerson = {
+  id: string;
+  name: string;
+  image: string | null;
+  status: {
+    emoji: string | null;
+    text: string | null;
+    expiresAt: string | null;
+  } | null;
+};
+
+export type ChatMessage = {
+  id: string;
+  conversationId: string;
+  /** The message this one replies to; null for a message in the channel. */
+  rootId: string | null;
+  /** Null once the account is deleted. */
+  author: ChatPerson | null;
+  /** Null when deleted. */
+  body: string | null;
+  createdAt: string;
+  editedAt: string | null;
+  deleted: boolean;
+  reactions: ReactionSummary[];
+  /** Null without replies, and always for a reply. */
+  replies: {
+    count: number;
+    lastAt: string | null;
+    /** The latest repliers, at most three, the latest first. */
+    authors: ChatPerson[];
+  } | null;
+  /** The viewer follows the thread the message is in. */
+  following: boolean;
+};
+
+/** Messages oldest first, and whether there are more on either side. */
+export type ChatMessagePage = {
+  messages: ChatMessage[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+};
+
+export type ChatThreadPage = ChatMessagePage & {
+  root: ChatMessage;
+  /** How far the viewer read the thread; null when they never did. */
+  lastReadId: string | null;
+};
+
+export type ChatConversationSummary = {
+  id: string;
+  kind: "general" | "project";
+  project: { id: string; key: string; name: string } | null;
+  muted: boolean;
+  /** Somebody else wrote in the channel after the marker; false when muted. */
+  unread: boolean;
+  /** Unread mentions, plus unread replies in followed threads unless muted. */
+  count: number;
+  lastReadId: string | null;
+  lastMessageAt: string | null;
+};
+
+export type ChatThreadSummary = {
+  root: ChatMessage;
+  conversationId: string;
+  /** Unread replies; only those that mention the viewer when muted. */
+  unread: number;
+  lastReplyAt: string;
+};
+
+export type ChatThreadList = {
+  threads: ChatThreadSummary[];
+  /** The next page's `before`; null on the last page. */
+  next: string | null;
+};

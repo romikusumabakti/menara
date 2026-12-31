@@ -15,6 +15,7 @@ import { assistantRouter } from "@/server/routes/assistant";
 import { assistantSettingsRouter } from "@/server/routes/assistant-settings";
 import { backupsRouter } from "@/server/routes/backups";
 import { brandRouter } from "@/server/routes/brand";
+import { chatRouter } from "@/server/routes/chat";
 import { ciConnectionsRouter } from "@/server/routes/ci-connections";
 import { cloudflareAccountRouter } from "@/server/routes/cloudflare-account";
 import { databaseHostsRouter } from "@/server/routes/database-hosts";
@@ -165,6 +166,7 @@ export const app = createBaseApp()
   .route("/api/mailpit-settings", mailpitSettingsRouter)
   .route("/api/assistant-settings", assistantSettingsRouter)
   .route("/api/assistant", assistantRouter)
+  .route("/api/chat", chatRouter)
   .route("/api/mock-time", mockTimeRouter)
   .route("/api/test-runs", testRunsRouter)
   .route("/api/servers", serversRouter)

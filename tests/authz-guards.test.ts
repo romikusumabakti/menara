@@ -176,6 +176,37 @@ const SCOPE_CORES: Record<
       wrapper: "listPeople",
     },
   },
+  // Team chat: every read opens its conversation through lib/chat/access.
+  "server/services/chat.ts": {
+    listConversationsFor: {
+      check: /listOpenConversations\(scope\)/,
+      wrapper: "listConversations",
+    },
+    getMessagesFor: {
+      check: /await openConversation\(scope, conversationId\)/,
+      wrapper: "getMessages",
+    },
+    getMessageFor: {
+      check: /await openMessage\(scope, id\)/,
+      wrapper: "getMessage",
+    },
+    getThreadFor: {
+      check: /await openMessage\(scope, rootId\)/,
+      wrapper: "getThread",
+    },
+    listThreadsFor: {
+      check: /listFollowedThreads\(scope,/,
+      wrapper: "listThreads",
+    },
+    listPeopleFor: {
+      check: /await openConversation\(scope, conversationId\)/,
+      wrapper: "listPeople",
+    },
+  },
+  "lib/chat/store.ts": {
+    listOpenConversations: { check: /openConversationsFilter\(scope\)/ },
+    listFollowedThreads: { check: /openConversationsFilter\(scope\)/ },
+  },
   // Every group is listed, but its count covers visible projects only.
   "server/services/project-groups.ts": {
     listGroupsFor: {

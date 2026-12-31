@@ -190,6 +190,18 @@ const ANSWER_RATINGS = excluded(
   ["POST /api/assistant/rate-answer"]
 );
 
+const TEAM_CHAT = excluded(
+  "Team chat as the chat page reads it: read markers, followed threads and the mention picker are the person's own view. Agents get their own channel actions with search (team chat stage 3), limited to channels and never direct messages.",
+  [
+    "GET /api/chat/list-conversations",
+    "GET /api/chat/get-messages",
+    "GET /api/chat/get-message",
+    "GET /api/chat/get-thread",
+    "GET /api/chat/list-threads",
+    "GET /api/chat/list-people",
+  ]
+);
+
 const UI_PLUMBING = excluded(
   "UI plumbing: health, version, static brand assets, the manifest, slug and key helpers, form pickers, the person's recently-opened list and dashboard aggregates. None changes anything beyond that recently-opened list; the data they show comes from read actions (list_issues, list_people, list_labels, list_environment_runs, list_deploys).",
   [
@@ -262,6 +274,7 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...ASSISTANT_CHAT,
   ...SHARED_CHATS,
   ...ANSWER_RATINGS,
+  ...TEAM_CHAT,
   ...UI_PLUMBING,
   ...MILESTONES_COMPAT,
   ...LIVE_STREAMS_AND_IMPORTS,

@@ -24,6 +24,8 @@ export type ChatWindow = {
   hasNewer: boolean;
   /** Nothing is loaded yet. */
   isPending: boolean;
+  /** A request is under way, also one that reads again what is loaded. */
+  isFetching: boolean;
   /**
    * It does not exist, or not for this person any more. There are no
    * messages then, also if some were loaded before.
@@ -152,6 +154,7 @@ function useWindow<P extends ChatMessagePage>(
     hasOlder: query.hasPreviousPage,
     hasNewer: query.hasNextPage,
     isPending: query.isPending,
+    isFetching: query.isFetching,
     notFound,
     error,
     retry,

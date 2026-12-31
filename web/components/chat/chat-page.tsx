@@ -1,5 +1,5 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { ArrowLeft, MessagesSquare } from "lucide-react";
+import { Bell, BellOff, MessagesSquare } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -10,47 +10,118 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { TooltipHint } from "@/components/ui/tooltip";
 import {
   WORKSPACE_SIDEBAR_PADDING,
   WorkspaceLayout,
 } from "@/components/workspace-layout";
-import { Link } from "@/i18n/navigation";
+import { useRouter } from "@/i18n/navigation";
 import type { ChatConversationSummary } from "@/lib/chat/types";
-import { chatHref } from "@/lib/nav-path";
+import { CHAT_THREADS, chatHref } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
 import { chatConversationsQuery, chatMessagesQuery } from "@/web/api/chat";
 import { useMe } from "@/web/api/session";
 import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
-import { ChatComposer } from "./chat-composer";
-import { useChatDraft } from "./chat-drafts";
+import { markChatRead } from "./chat-actions";
 import { ConversationList } from "./conversation-list";
 import { useConversationName } from "./conversation-names";
-import {
-  MessageList,
-  type MessageListHandle,
-  type OpenAt,
-} from "./message-list";
+import { useStable } from "./message-actions";
+import type { OpenAt } from "./message-list";
+import { MessagePane, type MessagePaneHandle } from "./message-pane";
+import { PaneHeader } from "./pane-header";
+import { weekAgoMarker } from "./read-marker";
+import { ThreadPane } from "./thread-pane";
+import { ThreadsView } from "./threads-view";
 import { useChatMessages } from "./use-chat-window";
 import { useMarkRead } from "./use-mark-read";
-import { useSendMessage } from "./use-send-message";
+import { useMute } from "./use-mute";
+
+/** The page's address: a channel, a thread in it, a message in either. */
+type Address = {
+  /** `CHAT_THREADS` for the list of followed threads. */
+  conversationId: string | null;
+  /** The first message of the open thread. */
+  threadId: string | null;
+  /** Opens at this message and marks it for a moment: in the thread, if any. */
+  messageId: string | null;
+};
 
 /**
- * Team chat: the channels and the open one. Where they do not fit side by
- * side there is one of them at a time, with a way back to the list.
+ * Counts the openings of the channel: another channel, or a message in the
+ * same one. A thread that opens or closes beside it leaves it as it is.
+ */
+function useChannelOpening({ conversationId, threadId, messageId }: Address) {
+  const [last, setLast] = React.useState({
+    conversationId,
+    threadId,
+    messageId,
+    /** Where the channel itself was opened. */
+    at: threadId ? null : messageId,
+    count: 0,
+  });
+  if (
+    last.conversationId === conversationId &&
+    last.threadId === threadId &&
+    last.messageId === messageId
+  ) {
+    return last;
+  }
+  const isOther = last.conversationId !== conversationId;
+  const at = threadId ? (isOther ? null : last.at) : messageId;
+  // Without a message it is the end that is asked for, unless a thread closed.
+  const isAnew = isOther || (at !== last.at && !(at === null && last.threadId));
+  const next = {
+    conversationId,
+    threadId,
+    messageId,
+    at,
+    count: last.count + (isAnew ? 1 : 0),
+  };
+  setLast(next);
+  return next;
+}
+
+/**
+ * Team chat: the channels, the open one or the followed threads, and beside a
+ * channel one of its threads. Where they do not fit side by side there is one
+ * of them at a time, with a way back.
  */
 export function ChatPage({
   conversationId,
+  threadId: thread = null,
   messageId,
-}: {
-  conversationId: string | null;
-  /** Opens at this message and marks it for a moment. */
-  messageId: string | null;
-}) {
+}: Pick<Address, "conversationId" | "messageId"> & Partial<Address>) {
   const t = useTranslations("chat");
+  const router = useRouter();
+  const nameOf = useConversationName();
   const conversations = useSuspenseQuery(chatConversationsQuery()).data;
+  const conversation = conversations.find((c) => c.id === conversationId);
+  const name = conversation ? nameOf(conversation) : t("title");
+  const isChannel = conversationId !== null && conversationId !== CHAT_THREADS;
+  const threadId = isChannel ? thread : null;
+  const channel = useChannelOpening({ conversationId, threadId, messageId });
+
+  const channelPane = React.useRef<MessagePaneHandle>(null);
+  const threadPane = React.useRef<MessagePaneHandle>(null);
+  const openThread = useStable((id: string) => {
+    if (id === threadId) threadPane.current?.focus();
+    else router.push(chatHref(conversationId, { threadId: id }));
+  });
+  // The thread closed with what had the focus: back to its message.
+  const closed = React.useRef(threadId);
+  React.useEffect(() => {
+    const before = closed.current;
+    closed.current = threadId;
+    if (!before || threadId) return;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body) {
+      channelPane.current?.focusMessage(before);
+    }
+  }, [threadId]);
+
   return (
     <WorkspaceLayout
-      pane={conversationId ? "main" : "sidebar"}
+      pane={threadId ? "aside" : conversationId ? "main" : "sidebar"}
       sidebar={
         <div
           className={cn(
@@ -61,15 +132,34 @@ export function ChatPage({
           <ConversationList selectedId={conversationId} />
         </div>
       }
+      aside={
+        isChannel &&
+        threadId && (
+          <ThreadPane
+            key={`${threadId}/${messageId ?? ""}`}
+            ref={threadPane}
+            conversationId={conversationId}
+            name={name}
+            rootId={threadId}
+            messageId={messageId}
+          />
+        )
+      }
     >
-      {conversationId ? (
+      {isChannel ? (
         <ConversationPane
-          // Every opening is a new one, also of a message in the same channel.
-          key={`${conversationId}/${messageId ?? ""}`}
+          key={channel.count}
+          ref={channelPane}
           conversationId={conversationId}
-          conversation={conversations.find((c) => c.id === conversationId)}
-          messageId={messageId}
+          conversation={conversation}
+          name={name}
+          messageId={channel.at}
+          // The thread's own box takes it then.
+          autoFocus={!threadId}
+          openThread={openThread}
         />
+      ) : conversationId ? (
+        <ThreadsView />
       ) : (
         <Empty>
           <EmptyHeader>
@@ -87,38 +177,42 @@ export function ChatPage({
   );
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
 /**
- * Read up to here as far as this person is concerned. Without a marker the
- * last 7 days are unread, as the server counts: the smallest id of that time.
+ * Read up to here as far as this person is concerned; null when nothing was
+ * missed. A muted channel never counts as unread, so whether something was
+ * missed there shows only in its messages.
  */
 function readMarkerOf(
   conversation: ChatConversationSummary | undefined
 ): string | null {
-  if (conversation?.lastReadId) return conversation.lastReadId;
-  if (!conversation?.unread) return null;
-  const time = (Date.now() - WEEK_MS).toString(16).padStart(12, "0");
-  return `${time.slice(0, 8)}-${time.slice(8)}-7000-8000-000000000000`;
+  if (!(conversation?.unread || conversation?.muted)) return null;
+  return conversation.lastReadId ?? weekAgoMarker();
 }
 
 function ConversationPane({
   conversationId,
   conversation,
+  name,
   messageId,
+  autoFocus,
+  openThread,
+  ref,
 }: {
   conversationId: string;
   /** Undefined when it is not in the list: no longer, or not yet. */
   conversation: ChatConversationSummary | undefined;
+  name: string;
   messageId: string | null;
+  autoFocus: boolean;
+  openThread: (rootId: string) => void;
+  ref?: React.Ref<MessagePaneHandle>;
 }) {
   const t = useTranslations("chat");
   const client = useQueryClient();
-  const nameOf = useConversationName();
   const impersonated = useMe()?.session.impersonated ?? false;
   // As it was when the conversation opened: reading moves the marker.
-  const [lastReadId] = React.useState(() => readMarkerOf(conversation));
-  const [hasUnread] = React.useState(conversation?.unread ?? false);
+  const [missedAfter] = React.useState(() => readMarkerOf(conversation));
+  const [lastReadId] = React.useState(conversation?.lastReadId ?? missedAfter);
   const [opening, setOpening] = React.useState<{
     /** Every opening is a new list. */
     count: number;
@@ -128,16 +222,18 @@ function ConversationPane({
     if (messageId) {
       return { count: 0, around: messageId, openAt: { messageId } };
     }
-    if (conversation?.unread && lastReadId) {
-      return { count: 0, around: lastReadId, openAt: "unread" };
+    if (missedAfter) {
+      return { count: 0, around: missedAfter, openAt: "unread" };
     }
     return { count: 0, openAt: "end" };
   });
   const loaded = useChatMessages(conversationId, opening.around);
-  const { pending, retry, discard } = useSendMessage(conversationId);
-  const draft = useChatDraft(conversationId);
-  const onRead = useMarkRead(conversationId, lastReadId, !impersonated);
-  const list = React.useRef<MessageListHandle>(null);
+  const onRead = useMarkRead(
+    markChatRead,
+    conversationId,
+    lastReadId,
+    !impersonated
+  );
 
   if (loaded.notFound) return <LocaleNotFoundContent />;
 
@@ -147,20 +243,9 @@ function ConversationPane({
     void client.resetQueries({ queryKey, exact: true });
     setOpening(({ count }) => ({ count: count + 1, openAt: "end" }));
   };
-  const name = conversation ? nameOf(conversation) : t("title");
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4 sm:px-6">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          nativeButton={false}
-          aria-label={t("back")}
-          className="-ms-2 @3xl/page:hidden"
-          render={<Link href={chatHref(null)} />}
-        >
-          <ArrowLeft className="rtl:rotate-180" />
-        </Button>
+      <PaneHeader>
         <h1 className="min-w-0 truncate text-sm font-semibold" title={name}>
           <bdi>{name}</bdi>
         </h1>
@@ -169,45 +254,48 @@ function ConversationPane({
             {conversation.project.key}
           </span>
         )}
-      </header>
-      <MessageList
-        key={opening.count}
-        ref={list}
-        label={t("messagesIn", { name })}
+        {conversation && !impersonated && (
+          <MuteButton conversation={conversation} />
+        )}
+      </PaneHeader>
+      <MessagePane
+        ref={ref}
+        conversationId={conversationId}
         window={loaded}
-        lastReadId={hasUnread ? lastReadId : null}
-        openAt={opening.openAt}
-        unsent={{
-          pending,
-          retry,
-          discard,
-          edit: (message) => {
-            draft.restore(message.body);
-            discard(message.nonce);
-          },
-        }}
+        opening={opening}
+        lastReadId={missedAfter}
+        label={t("messagesIn", { name })}
         empty={<NothingYet conversation={conversation} />}
         onRead={onRead}
         onToEnd={openEnd}
+        composer={{ label: t("writeTo", { name }), autoFocus }}
+        closed={impersonated ? t("impersonated") : null}
+        openThread={openThread}
       />
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 sm:px-6">
-        {impersonated ? (
-          <p
-            role="note"
-            className="rounded-2xl border bg-muted/50 px-4 py-3 text-center text-sm text-muted-foreground"
-          >
-            {t("impersonated")}
-          </p>
-        ) : (
-          <ChatComposer
-            conversationId={conversationId}
-            autoFocus
-            label={t("writeTo", { name })}
-            onSent={() => (loaded.hasNewer ? openEnd() : list.current?.toEnd())}
-          />
-        )}
-      </div>
     </>
+  );
+}
+
+function MuteButton({
+  conversation,
+}: {
+  conversation: ChatConversationSummary;
+}) {
+  const t = useTranslations("chat");
+  const toggle = useMute(conversation);
+  const label = conversation.muted ? t("unmute") : t("mute");
+  return (
+    <TooltipHint label={label}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        className="ms-auto -me-2 text-muted-foreground"
+        onClick={toggle}
+      >
+        {conversation.muted ? <BellOff /> : <Bell />}
+      </Button>
+    </TooltipHint>
   );
 }
 

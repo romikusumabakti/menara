@@ -1,22 +1,34 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { BellOff } from "lucide-react";
+import { useInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { Bell, BellOff, Ellipsis, MessageSquareReply } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { Link } from "@/i18n/navigation";
 import type { ChatConversationSummary } from "@/lib/chat/types";
-import { chatHref } from "@/lib/nav-path";
+import { CHAT_THREADS, chatHref } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
-import { chatConversationsQuery } from "@/web/api/chat";
+import { chatConversationsQuery, chatThreadsQuery } from "@/web/api/chat";
+import { useMe } from "@/web/api/session";
 import {
   sortConversations,
   unreadOf,
   useConversationName,
 } from "./conversation-names";
+import { UnreadReplies } from "./threads-view";
+import { useMute } from "./use-mute";
 
 /**
- * The channels the user may open. A bold name has new messages, a number
- * counts the mentions of the user and the replies in threads they follow.
+ * The followed threads and the channels the user may open. A bold name has new
+ * messages, a number counts the mentions of the user and the replies in
+ * threads they follow. A channel's menu, on ⋯ and on right-click, mutes it.
  */
 export function ConversationList({
   selectedId,
@@ -39,20 +51,53 @@ export function ConversationList({
   }
   return (
     <nav aria-label={t("conversations")} className="flex flex-col gap-0.5">
+      <ThreadsRow isOpen={selectedId === CHAT_THREADS} />
       <h2 className="px-2 py-1 text-xs font-medium text-muted-foreground">
         {t("channels")}
       </h2>
       <ul className="flex flex-col gap-0.5">
         {sortConversations(conversations, open).map((conversation) => (
-          <li key={conversation.id}>
-            <ConversationRow
-              conversation={conversation}
-              isOpen={conversation.id === selectedId}
-            />
-          </li>
+          <ConversationRow
+            key={conversation.id}
+            conversation={conversation}
+            isOpen={conversation.id === selectedId}
+          />
         ))}
       </ul>
     </nav>
+  );
+}
+
+// As in the Assistant's list: the ⋯ button lies over the end of the row, which
+// makes room for it.
+const ROW_CLASS =
+  "flex h-8 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
+const ROW_WITH_MENU_CLASS =
+  "group-hover/row:pe-9 group-focus-within/row:pe-9 group-has-data-popup-open/row:pe-9 pointer-coarse:pe-9";
+
+/** The followed threads, with the number of unread replies in them. */
+function ThreadsRow({ isOpen }: { isOpen: boolean }) {
+  const t = useTranslations("chat");
+  const { data } = useInfiniteQuery(chatThreadsQuery());
+  // Unread ones are listed first, so what is loaded has them.
+  const unread = (data?.pages ?? [])
+    .flatMap((page) => page.threads)
+    .reduce((sum, thread) => sum + thread.unread, 0);
+  return (
+    <Link
+      href={chatHref(CHAT_THREADS)}
+      aria-current={isOpen ? "page" : undefined}
+      className={cn(
+        ROW_CLASS,
+        "mb-2",
+        unread > 0 ? "font-semibold" : "text-muted-foreground",
+        isOpen && "bg-muted text-foreground"
+      )}
+    >
+      <MessageSquareReply aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{t("threads")}</span>
+      {unread > 0 && <UnreadReplies count={unread} />}
+    </Link>
   );
 }
 
@@ -65,14 +110,18 @@ function ConversationRow({
 }) {
   const t = useTranslations("chat");
   const name = useConversationName()(conversation);
+  // Muting is a write, and those are refused while impersonating.
+  const hasMenu = !(useMe()?.session.impersonated ?? false);
+  const toggleMute = useMute(conversation);
   const { project, count, unread, muted } = conversation;
-  return (
+  const row = (
     <Link
       href={chatHref(conversation.id)}
       aria-current={isOpen ? "page" : undefined}
       title={project ? `${name} · ${project.key}` : name}
       className={cn(
-        "flex h-8 items-center gap-2 rounded-lg px-2 text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+        ROW_CLASS,
+        hasMenu && ROW_WITH_MENU_CLASS,
         isOpen && "bg-muted",
         unread ? "font-semibold" : "text-muted-foreground",
         isOpen && "text-foreground"
@@ -101,5 +150,32 @@ function ConversationRow({
         </Badge>
       )}
     </Link>
+  );
+  if (!hasMenu) return <li>{row}</li>;
+  const items = (
+    <DropdownMenuItem onClick={toggleMute}>
+      {muted ? <Bell /> : <BellOff />}
+      {muted ? t("unmute") : t("mute")}
+    </DropdownMenuItem>
+  );
+  return (
+    <RowContextMenu render={<li className="group/row relative" />} menu={items}>
+      {row}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t("conversationActions")}
+              className="absolute end-1 top-1 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
+            />
+          }
+        >
+          <Ellipsis />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">{items}</DropdownMenuContent>
+      </DropdownMenu>
+    </RowContextMenu>
   );
 }

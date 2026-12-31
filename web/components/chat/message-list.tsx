@@ -28,20 +28,28 @@ export type OpenAt = "unread" | "end" | { messageId: string };
 export type MessageListHandle = {
   /** To the newest message, and stays there while more arrive. */
   toEnd: () => void;
+  /** Brings a message to the middle, unless all of it is on screen. */
+  reveal: (messageId: string) => void;
+  /** Focuses a message; false when none of it is on screen. */
+  focusMessage: (messageId: string) => boolean;
 };
 
 type Unsent = {
   pending: readonly PendingMessage[];
   retry: (nonce: string) => void;
   discard: (nonce: string) => void;
-  /** Takes the text back into the box. */
-  edit: (message: PendingMessage) => void;
+  /** Takes the text back into the box, if there is one. */
+  edit?: (message: PendingMessage) => void;
 };
 
 type ListProps = {
   /** The scroll area's accessible name. */
   label: string;
   window: ChatWindow;
+  /** Of a thread: the message above its replies. */
+  root?: ChatMessage;
+  /** The message with the editor in it. */
+  editingId?: string | null;
   /**
    * How far it was read before, for the "New" line; null when nothing is
    * unread. Compared by order, it may be no message.
@@ -50,7 +58,7 @@ type ListProps = {
   openAt: OpenAt;
   unsent: Unsent;
   /** Shown instead of the messages when there are none. */
-  empty: React.ReactNode;
+  empty?: React.ReactNode;
   /** The newest message on screen while the tab is visible. */
   onRead: (messageId: string) => void;
   /** Opens the end; asked for only while newer messages are not loaded. */
@@ -92,6 +100,8 @@ export function MessageList(props: ListProps) {
 function LoadedList({
   label,
   window: loaded,
+  root,
+  editingId,
   lastReadId,
   openAt,
   unsent,
@@ -109,7 +119,18 @@ function LoadedList({
   // The router puts scrolled elements back by this name: a new one for every
   // opening keeps another conversation's position off this one.
   const [scrollId] = React.useState(() => `chat-${crypto.randomUUID()}`);
+  const isAfter = (id: string) => (message: ChatMessage) =>
+    message.id > id && message.author?.id !== me?.id;
   const [readId, setReadId] = React.useState(lastReadId);
+  // With all of it loaded and nothing unread there is no line: what comes
+  // from here on is not what was missed.
+  const isAllRead =
+    readId !== null && !hasNewer && !messages.some(isAfter(readId));
+  const [isSettled, setIsSettled] = React.useState(false);
+  if (!isSettled && !hasNewer) {
+    setIsSettled(true);
+    if (isAllRead) setReadId(null);
+  }
   // At the end as far as the person knows, and what they had seen there.
   const [atEnd, setAtEnd] = React.useState(true);
   const [seenId, setSeenId] = React.useState(lastId);
@@ -154,10 +175,12 @@ function LoadedList({
   const rows = React.useMemo(() => {
     const isUnread = ({ id, author }: ChatMessage) =>
       readId !== null && id > readId && author?.id !== me?.id;
+    // Right above the first reply once no others are missing in between.
+    const above = hasOlder ? undefined : root;
     const day = (message: ChatMessage) => dayOf(format, message.createdAt);
     const firstUnread = messages.findIndex(isUnread);
     return messages.map((message, index): Row => {
-      const before = messages[index - 1];
+      const before = messages[index - 1] ?? above;
       // With more above it is not known to be the first of its day.
       const startsDay = before ? day(before) !== day(message) : !hasOlder;
       const isFirstUnread = index === firstUnread && (index > 0 || !hasOlder);
@@ -165,12 +188,44 @@ function LoadedList({
         message,
         startsDay,
         isFirstUnread,
-        startsGroup: startsDay || isFirstUnread || !continues(before, message),
+        startsGroup:
+          startsDay ||
+          isFirstUnread ||
+          before === above ||
+          !continues(before, message),
       };
     });
-  }, [messages, hasOlder, readId, me?.id, format]);
+  }, [messages, root, hasOlder, readId, me?.id, format]);
 
-  React.useImperativeHandle(ref, () => ({ toEnd }), [toEnd]);
+  React.useImperativeHandle(ref, () => {
+    const find = (id: string) => {
+      const message = contentRef.current?.querySelector<HTMLElement>(
+        `[data-message="${id}"]`
+      );
+      const viewport = viewportRef.current;
+      if (!(message && viewport)) return null;
+      const { top, bottom } = message.getBoundingClientRect();
+      const screen = viewport.getBoundingClientRect();
+      return {
+        message,
+        isShown: bottom > screen.top && top < screen.bottom,
+        isWhole: top >= screen.top && bottom <= screen.bottom,
+      };
+    };
+    return {
+      toEnd,
+      reveal(id) {
+        const found = find(id);
+        if (found && !found.isWhole) toMessage(found.message, "center");
+      },
+      focusMessage(id) {
+        const found = find(id);
+        if (!found?.isShown) return false;
+        found.message.focus({ preventScroll: true });
+        return document.activeElement === found.message;
+      },
+    };
+  }, [toEnd, toMessage, contentRef, viewportRef]);
 
   const rowOf = (id: string) =>
     contentRef.current?.querySelector(`[data-message-id="${id}"]`);
@@ -183,7 +238,7 @@ function LoadedList({
   const showMissed = React.useEffectEvent(() => {
     const away = awayId.current;
     if (!away || document.visibilityState === "hidden") return;
-    if (messages.some((m) => m.id > away && m.author?.id !== me?.id)) {
+    if (messages.some(isAfter(away))) {
       awayId.current = null;
       // The same line as before moves nothing.
       toUnread.current = away !== readId;
@@ -232,16 +287,17 @@ function LoadedList({
     else hold(false);
   }, [readId]);
 
-  const isNew = (message: ChatMessage) =>
-    seenId !== null && message.id > seenId && message.author?.id !== me?.id;
-  const below = atEnd || hasNewer ? 0 : messages.filter(isNew).length;
+  const below =
+    atEnd || hasNewer || seenId === null
+      ? 0
+      : messages.filter(isAfter(seenId)).length;
 
   const highlightedId = useHighlight(
     typeof openAt === "object" ? openAt.messageId : null
   );
   // Below what is not loaded they are no part of the list.
   const pending = hasNewer ? [] : unsent.pending;
-  const isEmpty = messages.length === 0 && pending.length === 0;
+  const isEmpty = !root && messages.length === 0 && pending.length === 0;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -257,9 +313,29 @@ function LoadedList({
           <ol
             ref={contentRef}
             data-messages
-            className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end px-2 pb-4 sm:px-4"
+            className={cn(
+              "mx-auto flex min-h-full w-full max-w-3xl flex-col px-2 pb-4 sm:px-4",
+              // A short thread reads on from its first message.
+              !root && "justify-end"
+            )}
           >
             {isEmpty && <li className="flex flex-1">{empty}</li>}
+            {root && !hasOlder && (
+              <li>
+                <DayLine at={root.createdAt} />
+                <MessageItem
+                  message={root}
+                  startsGroup
+                  highlighted={root.id === highlightedId}
+                  isEditing={root.id === editingId}
+                />
+                {root.replies && (
+                  <Line className="text-muted-foreground before:hidden after:bg-border">
+                    {t("replies", { count: root.replies.count })}
+                  </Line>
+                )}
+              </li>
+            )}
             {rows.map(({ message, startsDay, startsGroup, isFirstUnread }) => (
               <li
                 key={message.id}
@@ -276,6 +352,7 @@ function LoadedList({
                   message={message}
                   startsGroup={startsGroup}
                   highlighted={message.id === highlightedId}
+                  isEditing={message.id === editingId}
                 />
               </li>
             ))}
@@ -356,7 +433,7 @@ function PendingRows({
         failure={message.failure}
         onRetry={() => retry(message.nonce)}
         onDiscard={() => discard(message.nonce)}
-        onEdit={() => edit(message)}
+        onEdit={edit && (() => edit(message))}
       />
     </li>
   ));
@@ -370,9 +447,11 @@ function PendingRows({
 function PendingBelow(props: Unsent) {
   if (props.pending.length === 0) return null;
   return (
-    <ol className="mx-auto max-h-1/2 w-full max-w-3xl shrink-0 overflow-y-auto px-2 pb-4 sm:px-4">
-      <PendingRows {...props} after={undefined} />
-    </ol>
+    <div className="max-h-1/2 shrink-0 overflow-y-auto border-t">
+      <ol className="mx-auto w-full max-w-3xl px-2 pb-2 sm:px-4">
+        <PendingRows {...props} after={undefined} />
+      </ol>
+    </div>
   );
 }
 

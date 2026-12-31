@@ -12,14 +12,13 @@ import {
 import { TooltipHint } from "@/components/ui/tooltip";
 import { chatPeopleQuery } from "@/web/api/chat";
 import { useChatDraft } from "./chat-drafts";
+import { isBlank, MAX_CHARS } from "./chat-text";
 import { useSendMessage } from "./use-send-message";
 
-/** The server's limit (server/services/chat.ts). */
-const MAX_CHARS = 20_000;
-
-/** Nothing but blank lines, which the editor writes as `&nbsp;`. */
-const isBlank = (text: string) =>
-  text.replace(/&nbsp;|\\$/gm, "").trim() === "";
+export type ChatComposerHandle = {
+  /** Puts the caret at the end; false while the box is not there yet. */
+  focus: () => boolean;
+};
 
 /**
  * The box a message is written in: the comment editor, where Enter sends and
@@ -32,6 +31,8 @@ export function ChatComposer({
   autoFocus,
   label,
   onSent,
+  onEditLast,
+  ref,
 }: {
   conversationId: string;
   /** Replies to this message instead of writing in the channel. */
@@ -41,6 +42,9 @@ export function ChatComposer({
   label: string;
   /** The message is on its way and shown as pending. */
   onSent?: () => void;
+  /** ArrowUp in the empty box; false when there is nothing to edit. */
+  onEditLast?: () => boolean;
+  ref?: React.Ref<ChatComposerHandle>;
 }) {
   const t = useTranslations("chat");
   const tErrors = useTranslations("actionErrors");
@@ -52,6 +56,12 @@ export function ChatComposer({
   // The keyboard of a touch screen would cover half of what was opened.
   const [focusNow] = React.useState(
     () => autoFocus && !window.matchMedia("(pointer: coarse)").matches
+  );
+
+  React.useImperativeHandle(
+    ref,
+    () => ({ focus: () => editor.current?.focus() ?? false }),
+    []
   );
 
   // The editor reports what is typed a moment later: leaving takes the rest.
@@ -87,7 +97,19 @@ export function ChatComposer({
         </p>
       )}
       <InputGroup className="rounded-2xl has-[.ProseMirror:focus-visible]:border-ring has-[.ProseMirror:focus-visible]:ring-3 has-[.ProseMirror:focus-visible]:ring-ring/50">
-        <div className="w-full min-w-0">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: a keyboard shortcut for the editor inside, not a control */}
+        <div
+          className="w-full min-w-0"
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowUp" || event.nativeEvent.isComposing)
+              return;
+            if (event.shiftKey || event.altKey) return;
+            if (event.ctrlKey || event.metaKey) return;
+            // Blank lines are not empty: the caret moves in them.
+            if (editor.current?.flush() !== "" || !onEditLast?.()) return;
+            event.preventDefault();
+          }}
+        >
           <MarkdownEditor
             ref={editor}
             compact

@@ -25,7 +25,8 @@ export function WorkspaceLayout({
   children: ReactNode;
   /**
    * Where the columns do not fit side by side, show only this one, over the
-   * whole height, instead of stacking them. The page offers the way between
+   * whole height, instead of stacking them; the aside replaces the main
+   * column until all three fit (`@5xl/page`). The page offers the way between
    * them. The others stay mounted.
    */
   pane?: WorkspacePane;
@@ -54,7 +55,8 @@ export function WorkspaceLayout({
       <main
         className={cn(
           "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-          pane && pane !== "main" && "@max-3xl/page:hidden"
+          pane === "sidebar" && "@max-3xl/page:hidden",
+          pane === "aside" && "@max-5xl/page:hidden"
         )}
       >
         {children}
@@ -63,7 +65,11 @@ export function WorkspaceLayout({
         <aside
           className={cn(
             "flex shrink-0 flex-col border-t @3xl/page:h-full @3xl/page:w-96 @3xl/page:border-s @3xl/page:border-t-0",
-            alone("aside")
+            alone("aside"),
+            // Three columns need more room: until then it is in the main
+            // column's place.
+            pane === "aside" &&
+              "@3xl/page:w-auto @3xl/page:flex-1 @3xl/page:border-s-0 @5xl/page:w-96 @5xl/page:flex-none @5xl/page:border-s"
           )}
         >
           {aside}

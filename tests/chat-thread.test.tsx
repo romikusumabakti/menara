@@ -1,0 +1,985 @@
+// @vitest-environment happy-dom
+import { QueryClientProvider } from "@tanstack/react-query";
+import type { Editor } from "@tiptap/react";
+import * as React from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { IntlProvider } from "use-intl";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  ChatConversationSummary,
+  ChatMessage,
+  ChatPerson,
+} from "@/lib/chat/types";
+import { chatHref } from "@/lib/nav-path";
+import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
+import { applyChatEvent } from "@/web/components/chat/chat-live";
+import { ChatPage } from "@/web/components/chat/chat-page";
+import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
+import messages from "../messages/en.json";
+
+// Threads, reactions, the message menu, editing, deleting and mute, over a
+// small server behind fetch. Every row is on screen: where lists scroll to is
+// tested in chat-page.test.tsx.
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** The address, and who shows it. */
+const router = vi.hoisted(() => ({
+  href: "/chat",
+  show: () => {},
+  push(href: string) {
+    this.href = href;
+    this.show();
+  },
+}));
+vi.mock("@/i18n/navigation", () => ({
+  usePathname: () => "/chat",
+  useRouter: () => ({ push: (href: string) => router.push(href) }),
+  Link: ({ href, onClick, ...rest }: React.ComponentProps<"a">) => (
+    <a
+      href={href}
+      onClick={(event) => {
+        onClick?.(event);
+        event.preventDefault();
+        router.push(href ?? "");
+      }}
+      {...rest}
+    />
+  ),
+}));
+vi.mock("sonner", () => ({
+  toast: { error: vi.fn(), success: vi.fn() },
+}));
+// The real one draws only what fits, which is nothing here.
+vi.mock("@/components/reaction-picker", () => ({
+  default: ({ onSelect }: { onSelect: (emoji: string) => void }) => (
+    <button type="button" onClick={() => onSelect("🎉")}>
+      Pick party
+    </button>
+  ),
+}));
+
+const t = messages.chat;
+const uuid = (n: number) =>
+  `01900000-0000-7000-8000-${n.toString(16).padStart(12, "0")}`;
+const GENERAL = uuid(0xa1);
+const ACME = uuid(0xb1);
+const NOON = Date.parse("2027-01-04T12:00:00.000Z");
+
+const person = (id: string, name: string): ChatPerson => ({
+  id,
+  name,
+  image: null,
+  status: null,
+});
+const ALICE = person("alice", "Alice Example");
+const BOB = person("bob", "Bob Example");
+
+// Never starts over: the client remembers what it has seen.
+let nextId = 0x9000;
+let nextUser = 1;
+let me: ChatPerson;
+let stored: ChatMessage[];
+let conversations: ChatConversationSummary[];
+/** The followed threads: how far each is read. */
+let follows: Map<string, string | null>;
+let requests: { path: string; json: Record<string, unknown> }[];
+/** Paths that are refused, and how. */
+let refusals: Map<string, () => Response>;
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+
+function store(over: Partial<ChatMessage> = {}): ChatMessage {
+  const id = uuid(nextId++);
+  const message: ChatMessage = {
+    id,
+    conversationId: GENERAL,
+    rootId: null,
+    nonce: null,
+    author: ALICE,
+    body: `text ${id.slice(-4)}`,
+    createdAt: new Date(NOON + stored.length * 60_000).toISOString(),
+    editedAt: null,
+    deleted: false,
+    reactions: [],
+    replies: null,
+    following: false,
+    ...over,
+  };
+  stored.push(message);
+  return message;
+}
+const reply = (to: ChatMessage, over: Partial<ChatMessage> = {}) =>
+  store({ rootId: to.id, author: BOB, ...over });
+
+const repliesTo = (id: string) => stored.filter((m) => m.rootId === id);
+/** As the server answers: the replies counted, and whether it is followed. */
+const seen = (message: ChatMessage): ChatMessage => {
+  const replies = repliesTo(message.id);
+  return {
+    ...message,
+    following: follows.has(message.rootId ?? message.id),
+    replies: replies.length
+      ? {
+          count: replies.length,
+          lastAt: replies.at(-1)?.createdAt ?? null,
+          authors: [BOB],
+        }
+      : null,
+  };
+};
+const unreadIn = (rootId: string) =>
+  repliesTo(rootId).filter(
+    (m) => m.id > (follows.get(rootId) ?? "") && m.author?.id !== me.id
+  ).length;
+
+function pageOf(all: ChatMessage[], query: URLSearchParams) {
+  const limit = Number(query.get("limit"));
+  const before = query.get("before");
+  const after = query.get("after");
+  const around = query.get("around");
+  let start = Math.max(0, all.length - limit);
+  let end = all.length;
+  if (before) {
+    end = all.filter((m) => m.id < before).length;
+    start = Math.max(0, end - limit);
+  } else if (after) {
+    start = all.filter((m) => m.id <= after).length;
+    end = Math.min(all.length, start + limit);
+  } else if (around) {
+    const at = all.filter((m) => m.id <= around).length;
+    start = Math.max(0, at - limit / 2);
+    end = Math.min(all.length, start + limit);
+  }
+  return {
+    messages: all.slice(start, end).map(seen),
+    hasOlder: start > 0,
+    hasNewer: end < all.length,
+  };
+}
+
+/** Null answers 404. */
+function answer(
+  path: string,
+  query: URLSearchParams,
+  json: Record<string, unknown>
+): unknown {
+  const target = stored.find((m) => m.id === (json.id ?? query.get("id")));
+  switch (path) {
+    case "/api/me":
+      return client.getQueryData(ME_QUERY_KEY);
+    case "list-conversations":
+      return conversations;
+    case "list-people":
+      return [ALICE, BOB];
+    case "get-messages":
+      return pageOf(
+        stored.filter(
+          (m) => m.conversationId === query.get("conversationId") && !m.rootId
+        ),
+        query
+      );
+    case "get-message":
+      return target ? seen(target) : null;
+    case "get-thread": {
+      const rootId = query.get("rootId") ?? "";
+      const first = stored.find((m) => m.id === rootId && !m.rootId);
+      return (
+        first && {
+          root: seen(first),
+          ...pageOf(repliesTo(rootId), query),
+          lastReadId: follows.get(rootId) ?? null,
+        }
+      );
+    }
+    case "list-threads": {
+      const threads = [...follows.keys()].flatMap((id) => {
+        const first = stored.find((m) => m.id === id);
+        const last = repliesTo(id).at(-1);
+        return first && last
+          ? {
+              root: seen(first),
+              conversationId: first.conversationId,
+              unread: unreadIn(id),
+              lastReplyAt: last.createdAt,
+            }
+          : [];
+      });
+      threads.sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0));
+      return { threads, next: null };
+    }
+    case "send-message": {
+      const rootId = (json.rootId as string | undefined) ?? null;
+      const sent = store({
+        conversationId: json.conversationId as string,
+        body: json.body as string,
+        nonce: json.nonce as string,
+        rootId,
+        author: me,
+      });
+      if (rootId) follows.set(rootId, sent.id);
+      return seen(sent);
+    }
+    case "edit-message":
+      if (!target) return null;
+      Object.assign(target, {
+        body: json.body,
+        editedAt: new Date(NOON).toISOString(),
+      });
+      return seen(target);
+    case "delete-message": {
+      if (!target) return null;
+      if (repliesTo(target.id).length > 0) {
+        Object.assign(target, { body: null, deleted: true, reactions: [] });
+        return { removed: false };
+      }
+      stored = stored.filter((m) => m !== target);
+      return { removed: true };
+    }
+    case "add-reaction":
+    case "remove-reaction":
+      if (!target) return null;
+      target.reactions = target.reactions.filter((r) => r.emoji !== json.emoji);
+      if (path === "add-reaction") {
+        target.reactions.push({
+          emoji: json.emoji as string,
+          count: 1,
+          mine: true,
+          names: [me.name],
+        });
+      }
+      return target.reactions;
+    case "mark-thread-read":
+      if (follows.has(json.rootId as string)) {
+        follows.set(json.rootId as string, json.messageId as string);
+      }
+      return { success: true };
+    case "set-muted":
+      conversations = conversations.map((c) =>
+        c.id === json.conversationId
+          ? { ...c, muted: json.muted as boolean, unread: false }
+          : c
+      );
+      return { success: true };
+    default:
+      return { success: true };
+  }
+}
+
+const sent = (path: string) =>
+  requests.filter((r) => r.path === path).map((r) => r.json);
+
+const tick = (ms = 10) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+function Page() {
+  const [href, setHref] = React.useState(router.href);
+  router.show = () => setHref(router.href);
+  const query = new URL(href, "http://localhost").searchParams;
+  return (
+    <ChatPage
+      conversationId={query.get("c")}
+      threadId={query.get("t")}
+      messageId={query.get("m")}
+    />
+  );
+}
+
+async function open(href: string) {
+  router.href = href;
+  await act(async () => {
+    root.render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <QueryClientProvider client={client}>
+          <React.Suspense>
+            <Page />
+          </React.Suspense>
+        </QueryClientProvider>
+      </IntlProvider>
+    );
+    // Shown already: it goes there.
+    router.show();
+  });
+  await tick();
+  await tick();
+  await tick(100);
+}
+const openChannel = () => open(chatHref(GENERAL));
+const openThread = (id: string, messageId?: string) =>
+  open(chatHref(GENERAL, { threadId: id, messageId }));
+
+function signIn({ orgRole = "engineer", impersonated = false } = {}) {
+  client.setQueryData(ME_QUERY_KEY, {
+    user: { ...me, email: "me@example.com" },
+    session: { impersonated },
+    orgRole,
+  });
+}
+
+const main = () => container.querySelector("main") as HTMLElement;
+const pane = () =>
+  container.querySelector<HTMLElement>('section[data-slot="chat-thread"]');
+const named = (
+  name: string,
+  within: ParentNode = document,
+  selector = "button, a, [role^=menuitem]"
+) =>
+  [...within.querySelectorAll<HTMLElement>(selector)].find(
+    (e) => (e.getAttribute("aria-label") ?? e.textContent) === name
+  );
+const messageOf = (id: string, within: ParentNode = container) =>
+  within.querySelector<HTMLElement>(`article[data-message="${id}"]`);
+const box = (within: ParentNode = main()) =>
+  within.querySelector(
+    '[data-slot="chat-composer"] .ProseMirror'
+  ) as HTMLElement & { editor: Editor };
+const editorBox = () =>
+  container.querySelector(
+    '[data-slot="message-editor"] .ProseMirror'
+  ) as HTMLElement & { editor: Editor };
+
+async function click(element: Element | undefined | null) {
+  expect(element).toBeTruthy();
+  await act(async () => {
+    (element as HTMLElement).focus();
+    element?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true })
+    );
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  await tick(300);
+}
+async function press(element: Element, key: string) {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    element.dispatchEvent(event);
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  await tick(300);
+}
+async function write(into: { editor: Editor }, text: string) {
+  await act(async () => {
+    into.editor.commands.setContent(text);
+    await vi.advanceTimersByTimeAsync(400);
+  });
+}
+async function rightClick(element: Element) {
+  await act(async () => {
+    element.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      })
+    );
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  await tick(300);
+}
+const items = () =>
+  [...document.querySelectorAll('[role^="menuitem"]')].map(
+    (e) => e.textContent
+  );
+/** Picks from a message's ⋯ menu. */
+async function choose(id: string, item: string, within?: ParentNode) {
+  await click(named(t.messageActions, messageOf(id, within) as HTMLElement));
+  await click(named(item));
+}
+/** What happened elsewhere comes in over the live stream. */
+async function event(
+  message: Pick<ChatMessage, "id" | "rootId" | "conversationId">,
+  change: "message" | "removed" = "message"
+) {
+  await act(async () => {
+    void applyChatEvent(client, {
+      conversationId: message.conversationId,
+      messageId: message.id,
+      rootId: message.rootId,
+      change,
+      affectsUnread: true,
+    });
+    await vi.advanceTimersByTimeAsync(20);
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOON + 60 * 60_000 });
+  localStorage.clear();
+  forgetChatDrafts();
+  stored = [];
+  follows = new Map();
+  requests = [];
+  refusals = new Map();
+  me = person(`viewer-${nextUser++}`, "Mia Example");
+  conversations = [
+    {
+      id: GENERAL,
+      kind: "general",
+      project: null,
+      muted: false,
+      unread: false,
+      count: 0,
+      lastReadId: null,
+      lastMessageAt: null,
+    },
+  ];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get: () => 500,
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      return this.getAttribute("role") === "region"
+        ? new DOMRect(0, 0, 800, 500)
+        : new DOMRect(0, 10, 800, 20);
+    }
+  );
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input, "http://localhost");
+    const path = url.pathname.replace("/api/chat/", "");
+    const json = init?.body ? JSON.parse(String(init.body)) : {};
+    requests.push({ path, json });
+    const refused = refusals.get(path);
+    if (refused) return refused();
+    const body = answer(path, url.searchParams, json) ?? null;
+    return new Response(JSON.stringify(body ?? { error: "Not found" }), {
+      status: body === null ? 404 : 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+  client.clear();
+  signIn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  await vi.runAllTimersAsync();
+  container.remove();
+  client.clear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("a thread", () => {
+  it("opens from the reply count, beside the channel, and closes again", async () => {
+    const first = store();
+    const answered = reply(first);
+    await openChannel();
+    const count = [...main().querySelectorAll("a")].find((a) =>
+      a.textContent?.includes("1 reply")
+    );
+    await click(count);
+    expect(router.href).toBe(chatHref(GENERAL, { threadId: first.id }));
+    expect(messageOf(first.id, pane() as HTMLElement)).not.toBeNull();
+    expect(messageOf(answered.id, pane() as HTMLElement)).not.toBeNull();
+    expect(messageOf(answered.id, main())).toBeNull();
+    expect(pane()?.contains(document.activeElement)).toBe(true);
+    await click(named(t.closeThread));
+    expect(router.href).toBe(chatHref(GENERAL));
+    expect(pane()).toBeNull();
+    expect(document.activeElement).toBe(messageOf(first.id));
+  });
+
+  it("opens from the menu, and is asked for again at its reply box", async () => {
+    const first = store();
+    await openChannel();
+    await choose(first.id, t.writeReply);
+    expect(router.href).toBe(chatHref(GENERAL, { threadId: first.id }));
+    const reply = box(pane() as HTMLElement);
+    expect(document.activeElement).toBe(reply);
+    act(() => reply.blur());
+    await choose(first.id, t.writeReply, main());
+    expect(document.activeElement).toBe(reply);
+  });
+
+  it("does not open the channel anew", async () => {
+    const [first, second] = [store(), store()];
+    reply(first);
+    await open(chatHref(GENERAL, { messageId: second.id }));
+    const row = messageOf(second.id);
+    await click(main().querySelector('a[href*="t="]'));
+    await click(named(t.closeThread));
+    expect(messageOf(second.id)).toBe(row);
+  });
+
+  it("is restored by its address, at the reply a link points at", async () => {
+    const first = store();
+    const replies = Array.from({ length: 120 }, () => reply(first));
+    const target = replies[10] as ChatMessage;
+    await openThread(first.id, target.id);
+    await tick(100);
+    const shown = messageOf(target.id, pane() as HTMLElement);
+    expect(shown?.hasAttribute("data-highlighted")).toBe(true);
+    // The first message only shows once nothing is missing below it.
+    expect(messageOf(first.id, pane() as HTMLElement)).not.toBeNull();
+  });
+
+  it("sends replies under its message", async () => {
+    const first = store();
+    await openThread(first.id);
+    const reply = box(pane() as HTMLElement);
+    await write(reply, "On it");
+    await press(reply, "Enter");
+    expect(sent("send-message")).toMatchObject([
+      { conversationId: GENERAL, rootId: first.id, body: "On it" },
+    ]);
+    expect(pane()?.textContent).toContain("On it");
+    expect(messageOf(first.id, main())?.textContent).toContain("1 reply");
+  });
+
+  it("is read by opening it, not by opening its channel", async () => {
+    const first = store();
+    const read = reply(first);
+    const missed = [reply(first), reply(first)];
+    follows.set(first.id, read.id);
+    await openChannel();
+    await tick(1000);
+    expect(sent("mark-read")).toHaveLength(1);
+    expect(sent("mark-thread-read")).toEqual([]);
+    await openThread(first.id);
+    const line = pane()?.querySelector<HTMLElement>("[data-first-unread]");
+    expect(line?.dataset.messageId).toBe(missed[0]?.id);
+    await tick(1000);
+    expect(sent("mark-thread-read")).toEqual([
+      { rootId: first.id, messageId: missed[1]?.id },
+    ]);
+  });
+
+  it("has the New line at what is missed now, not at an earlier visit", async () => {
+    const first = store();
+    follows.set(first.id, reply(first).id);
+    await openThread(first.id);
+    await tick(1000);
+    await openChannel();
+    const missed = reply(first);
+    await event(missed);
+    await openThread(first.id);
+    expect(
+      pane()?.querySelector<HTMLElement>("[data-first-unread]")?.dataset
+        .messageId
+    ).toBe(missed.id);
+  });
+
+  it("marks nothing for somebody who does not follow it", async () => {
+    const first = store();
+    reply(first);
+    await openThread(first.id);
+    await tick(1000);
+    expect(sent("mark-thread-read")).toEqual([]);
+    expect(pane()?.querySelector("[data-first-unread]")).toBeNull();
+  });
+
+  it("shows not found in its place, and the channel stays usable", async () => {
+    const first = store();
+    await openThread(uuid(0x7777));
+    expect(pane()?.textContent).toContain(t.threadGone);
+    expect(box(pane() as HTMLElement)).toBeNull();
+    expect(messageOf(first.id, main())).not.toBeNull();
+    expect(box()).not.toBeNull();
+  });
+
+  it("is not found beside a channel it is not in", async () => {
+    const other = store({ conversationId: ACME });
+    await openThread(other.id);
+    expect(pane()?.textContent).toContain(t.threadGone);
+    expect(pane()?.textContent).not.toContain(other.body);
+  });
+
+  it("closes the reply box when its message is deleted", async () => {
+    const first = store();
+    reply(first, { body: "Still here" });
+    await openThread(first.id);
+    const writing = box(pane() as HTMLElement);
+    expect(writing?.contains(document.activeElement)).toBe(true);
+    Object.assign(first, { body: null, deleted: true });
+    await event(first);
+    await tick(100);
+    expect(messageOf(first.id, pane() as HTMLElement)?.textContent).toContain(
+      t.deleted
+    );
+    expect(pane()?.textContent).toContain("Still here");
+    expect(pane()?.textContent).toContain(t.threadClosed);
+    expect(box(pane() as HTMLElement)).toBeNull();
+    // Not lost with the box.
+    expect(pane()?.contains(document.activeElement)).toBe(true);
+  });
+
+  it("is not found once its message is gone, with the focus kept", async () => {
+    const first = store({ author: me });
+    await openThread(first.id);
+    await choose(first.id, t.delete, pane() as HTMLElement);
+    await click(named(t.delete, document, '[role="alertdialog"] button'));
+    await tick(500);
+    expect(pane()?.textContent).toContain(t.threadGone);
+    expect(messageOf(first.id)).toBeNull();
+    expect(pane()?.contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe("Threads", () => {
+  const openThreads = () => open(chatHref("threads"));
+
+  it("lists the followed ones, unread first, and opens them", async () => {
+    const [read, unread] = [
+      store({ body: "Release **2.4**" }),
+      store({ body: "Import failed" }),
+    ];
+    follows.set(read.id, reply(read).id);
+    reply(unread);
+    follows.set(unread.id, null);
+    await openThreads();
+    const rows = [...main().querySelectorAll<HTMLElement>("li a")];
+    expect(rows[0]?.textContent).toContain("Import failed");
+    expect(rows[0]?.textContent).toContain("1 unread reply");
+    expect(rows[1]?.textContent).toContain("Release 2.4");
+    expect(rows[1]?.textContent).not.toContain("unread");
+    expect(container.querySelector("nav a")?.textContent).toContain(
+      "1 unread reply"
+    );
+    await click(rows[0]);
+    expect(router.href).toBe(chatHref(GENERAL, { threadId: unread.id }));
+    expect(pane()?.textContent).toContain("Import failed");
+  });
+
+  it("says so when there are none", async () => {
+    await openThreads();
+    expect(main().textContent).toContain(t.threadsEmpty);
+    expect(container.querySelector("nav a")?.textContent).toBe(t.threads);
+  });
+
+  it("offers to load again after a failure", async () => {
+    refusals.set("list-threads", () => new Response("{}", { status: 500 }));
+    await openThreads();
+    await tick(20_000);
+    expect(main().textContent).toContain(t.threadsLoadFailed);
+    refusals.clear();
+    await click(named(t.retry, main()));
+    await tick();
+    expect(main().textContent).toContain(t.threadsEmpty);
+  });
+
+  it("keeps one whose message was deleted, and drops one that is gone", async () => {
+    const [kept, gone] = [
+      store({ body: null, deleted: true }),
+      store({ body: "Short lived" }),
+    ];
+    for (const m of [kept, gone]) {
+      reply(m);
+      follows.set(m.id, null);
+    }
+    await openThreads();
+    expect(main().querySelectorAll("li a")).toHaveLength(2);
+    expect(main().textContent).toContain(t.deleted);
+    stored = stored.filter((m) => m !== gone && m.rootId !== gone.id);
+    await openThread(gone.id);
+    await tick(5000);
+    await openThreads();
+    expect(main().querySelectorAll("li a")).toHaveLength(1);
+  });
+});
+
+describe("the message menu", () => {
+  it("is the same on right-click and on ⋯", async () => {
+    const own = store({ author: me });
+    await openChannel();
+    await click(named(t.messageActions, messageOf(own.id) as HTMLElement));
+    const all = [
+      t.writeReply,
+      messages.issues.addReaction,
+      t.copyMessageLink,
+      t.copyText,
+      t.edit,
+      t.delete,
+    ];
+    expect(items()).toEqual(all);
+    await press(document.activeElement as Element, "Escape");
+    expect(items()).toEqual([]);
+    await rightClick(messageOf(own.id)?.querySelector("p") as Element);
+    expect(items()).toEqual(all);
+  });
+
+  it("offers Edit to the author and Delete also to an administrator", async () => {
+    const other = store();
+    await openChannel();
+    await rightClick(messageOf(other.id) as HTMLElement);
+    expect(items()).not.toContain(t.edit);
+    expect(items()).not.toContain(t.delete);
+    await press(document.activeElement as Element, "Escape");
+    await act(async () => signIn({ orgRole: "admin" }));
+    await rightClick(messageOf(other.id) as HTMLElement);
+    expect(items()).not.toContain(t.edit);
+    expect(items()).toContain(t.delete);
+  });
+
+  it("offers nothing the server refuses while impersonating", async () => {
+    const own = store({
+      author: me,
+      reactions: [{ emoji: "👍", count: 1, mine: true, names: ["Mia"] }],
+    });
+    reply(own);
+    signIn({ impersonated: true, orgRole: "admin" });
+    await openThread(own.id);
+    await rightClick(messageOf(own.id, main()) as HTMLElement);
+    expect(items()).toEqual([t.copyMessageLink, t.copyText]);
+    expect(container.textContent).toContain("👍");
+    expect(container.querySelector('[data-slot="reaction-pill"]')).toBeNull();
+    expect(named(messages.issues.addReaction, container)).toBeUndefined();
+    expect(named(t.mute, container)).toBeUndefined();
+    expect(named(t.conversationActions, container)).toBeUndefined();
+    expect(container.querySelector(".ProseMirror")).toBeNull();
+    await tick(1000);
+    expect(
+      requests.filter((r) => /^(mark|set|add|edit|delete)/.test(r.path))
+    ).toEqual([]);
+  });
+
+  it("copies links to a message and to a reply, and the text", async () => {
+    const copied: string[] = [];
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(
+      async (text) => void copied.push(text)
+    );
+    const first = store({ body: "**Bold**" });
+    const answered = reply(first);
+    await openThread(first.id);
+    await choose(first.id, t.copyMessageLink, main());
+    await choose(first.id, t.copyText, main());
+    await choose(answered.id, t.copyMessageLink, pane() as HTMLElement);
+    const base = `${window.location.origin}/en`;
+    expect(copied).toEqual([
+      `${base}${chatHref(GENERAL, { messageId: first.id })}`,
+      "**Bold**",
+      `${base}${chatHref(GENERAL, {
+        threadId: first.id,
+        messageId: answered.id,
+      })}`,
+    ]);
+  });
+});
+
+describe("reactions", () => {
+  it("are added from the menu, and taken back at once", async () => {
+    const message = store();
+    await openChannel();
+    await choose(message.id, messages.issues.addReaction);
+    await click(named("Pick party"));
+    const pill = () =>
+      messageOf(message.id)?.querySelector<HTMLElement>(
+        '[data-slot="reaction-pill"]'
+      );
+    expect(sent("add-reaction")).toEqual([{ id: message.id, emoji: "🎉" }]);
+    expect(pill()?.getAttribute("aria-pressed")).toBe("true");
+    let answerIt = () => {};
+    const working = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      await new Promise<void>((resolve) => {
+        answerIt = resolve;
+      });
+      return working(input, init);
+    });
+    pill()?.focus();
+    await click(pill());
+    // The pill is gone, and the focus did not go with it.
+    expect(messageOf(message.id)?.contains(document.activeElement)).toBe(true);
+    expect(pill()).toBeNull();
+    vi.stubGlobal("fetch", working);
+    answerIt();
+    await tick(100);
+    expect(sent("remove-reaction")).toHaveLength(1);
+    expect(pill()).toBeNull();
+  });
+
+  it("go back when they cannot be saved", async () => {
+    const message = store({
+      reactions: [{ emoji: "👍", count: 1, mine: false, names: ["Bob"] }],
+    });
+    refusals.set("add-reaction", () => new Response("{}", { status: 500 }));
+    await openChannel();
+    const pill = messageOf(message.id)?.querySelector(
+      '[data-slot="reaction-pill"]'
+    );
+    await click(pill);
+    await tick(100);
+    expect(pill?.getAttribute("aria-pressed")).toBe("false");
+    expect(pill?.textContent).toBe("👍1");
+  });
+});
+
+describe("editing", () => {
+  it("starts with ArrowUp in an empty box, at one's last message", async () => {
+    const own = store({ author: me, body: "Frist" });
+    store();
+    await openChannel();
+    await write(box(), "typing");
+    await press(box(), "ArrowUp");
+    expect(editorBox()).toBeNull();
+    await write(box(), "");
+    await press(box(), "ArrowUp");
+    expect(messageOf(own.id)?.contains(editorBox())).toBe(true);
+    expect(document.activeElement).toBe(editorBox());
+    await write(editorBox(), "First");
+    await press(editorBox(), "Enter");
+    expect(sent("edit-message")).toEqual([{ id: own.id, body: "First" }]);
+    expect(editorBox()).toBeNull();
+    expect(messageOf(own.id)?.textContent).toContain("First");
+    expect(messageOf(own.id)?.textContent).toContain(t.edited);
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("keeps the text when saving fails", async () => {
+    const own = store({ author: me, body: "Before" });
+    refusals.set("edit-message", () => new Response("{}", { status: 500 }));
+    await openChannel();
+    await choose(own.id, t.edit);
+    await write(editorBox(), "After");
+    await click(named(messages.common.save));
+    expect(editorBox().textContent).toBe("After");
+    expect(messageOf(own.id)?.querySelector('[role="alert"]')).not.toBeNull();
+    refusals.clear();
+    await click(named(messages.common.save));
+    expect(editorBox()).toBeNull();
+    expect(messageOf(own.id)?.textContent).toContain("After");
+  });
+
+  it("is left with Escape, to the message it came from", async () => {
+    const own = store({ author: me, body: "Before" });
+    await openChannel();
+    await choose(own.id, t.edit);
+    await write(editorBox(), "After");
+    await press(editorBox(), "Escape");
+    expect(editorBox()).toBeNull();
+    expect(sent("edit-message")).toEqual([]);
+    expect(messageOf(own.id)?.textContent).toContain("Before");
+    expect(document.activeElement).toBe(messageOf(own.id));
+  });
+
+  it("does not save an empty text", async () => {
+    const own = store({ author: me });
+    await openChannel();
+    await choose(own.id, t.edit);
+    await write(editorBox(), "");
+    await press(editorBox(), "Enter");
+    expect(sent("edit-message")).toEqual([]);
+    expect(editorBox()).not.toBeNull();
+  });
+
+  it("ends when the message is deleted meanwhile", async () => {
+    const own = store({ author: me });
+    await openChannel();
+    await choose(own.id, t.edit);
+    stored = [];
+    await event(own, "removed");
+    await tick(100);
+    expect(editorBox()).toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+});
+
+describe("deleting", () => {
+  const confirm = () =>
+    click(named(t.delete, document, '[role="alertdialog"] button'));
+  const dialog = () => document.querySelector('[role="alertdialog"]');
+
+  it("asks first, and goes back to the message or the box", async () => {
+    const own = store({ author: me });
+    await openChannel();
+    await choose(own.id, t.delete);
+    expect(dialog()?.textContent).toContain(t.deleteDescription);
+    await click(named(messages.common.cancel));
+    expect(dialog()).toBeNull();
+    expect(sent("delete-message")).toEqual([]);
+    expect(document.activeElement).toBe(messageOf(own.id));
+    await choose(own.id, t.delete);
+    await confirm();
+    expect(messageOf(own.id)).toBeNull();
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("says that replies stay, and that Activity records an administrator's", async () => {
+    signIn({ orgRole: "admin" });
+    const other = store();
+    reply(other);
+    await openChannel();
+    await choose(other.id, t.delete);
+    expect(dialog()?.textContent).toContain(t.deleteWithReplies);
+    expect(dialog()?.textContent).toContain(t.deleteRecorded);
+    await confirm();
+    expect(messageOf(other.id)?.textContent).toContain(t.deleted);
+    expect(messageOf(other.id)?.textContent).toContain("1 reply");
+    await rightClick(messageOf(other.id) as HTMLElement);
+    expect(items()).toEqual([t.copyMessageLink]);
+  });
+});
+
+describe("mute", () => {
+  it("is in the header and in the channel's menu", async () => {
+    await openChannel();
+    await click(named(t.mute, main()));
+    expect(sent("set-muted")).toEqual([
+      { conversationId: GENERAL, muted: true },
+    ]);
+    expect(named(t.unmute, main())).toBeDefined();
+    await rightClick(
+      container.querySelector(`nav a[href="${chatHref(GENERAL)}"]`) as Element
+    );
+    await click(named(t.unmute, document, "[role=menuitem]"));
+    expect(sent("set-muted").at(-1)).toEqual({
+      conversationId: GENERAL,
+      muted: false,
+    });
+    expect(named(t.mute, main())).toBeDefined();
+  });
+});
+
+describe("a message that was not sent", () => {
+  it("leaves the focus in the box after Retry and Discard", async () => {
+    refusals.set("send-message", () => new Response("{}", { status: 500 }));
+    await openChannel();
+    await write(box(), "Hello");
+    await press(box(), "Enter");
+    await tick(100);
+    await click(named(t.retry));
+    expect(document.activeElement).toBe(box());
+    await tick(100);
+    await click(named(t.discard));
+    expect(document.activeElement).toBe(box());
+    expect(main().textContent).not.toContain("Hello");
+  });
+
+  it("puts the text back and the caret after it", async () => {
+    refusals.set(
+      "send-message",
+      () =>
+        new Response(JSON.stringify({ error: "Refused." }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        })
+    );
+    await openChannel();
+    await write(box(), "Hello");
+    await press(box(), "Enter");
+    await tick(100);
+    await click(named(t.editUnsent));
+    expect(box().textContent).toBe("Hello");
+    expect(document.activeElement).toBe(box());
+    expect(box().editor.state.selection.from).toBe(6);
+  });
+});

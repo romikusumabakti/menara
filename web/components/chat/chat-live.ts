@@ -68,7 +68,7 @@ function stateOf(client: QueryClient): LiveState {
       const id = conversationOf(event.query);
       if (id) forgetConversation(client, id);
       if (event.query.queryKey[1] === "messages") unlist(client, id);
-      state.conversations();
+      refreshLists(client);
     }
   });
   return state;
@@ -211,11 +211,10 @@ export function showThreadRead(
   messageId: string
 ): void {
   const me = currentUser(client);
-  const { messages, atEnd } = loaded(
-    client.getQueryCache().findAll({
-      queryKey: chatThreadQuery(rootId).queryKey,
-    }) as Query[] as WindowQuery[]
-  );
+  const windows = client.getQueryCache().findAll({
+    queryKey: chatThreadQuery(rootId).queryKey,
+  }) as Query[] as WindowQuery[];
+  const { messages, atEnd } = loaded(windows);
   const left = messages.filter(
     ({ id, author }) => id > messageId && author?.id !== me?.id
   ).length;
@@ -242,6 +241,16 @@ export function showThreadRead(
       count: less(count, entry.unread - left),
     }));
   }
+  // Opened again from the cache, it must not start where it did this time.
+  for (const query of windows) if (!isLive(query)) query.invalidate();
+  change(client, windows.filter(isLive), (window) => ({
+    ...window,
+    pages: window.pages.map((page) =>
+      "root" in page && (page.lastReadId ?? "") < messageId
+        ? { ...page, lastReadId: messageId }
+        : page
+    ),
+  }));
   refreshListsAfterReading(client);
 }
 

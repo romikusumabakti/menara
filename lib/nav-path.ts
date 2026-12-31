@@ -184,9 +184,27 @@ export const SECTION_PERMS = {
   variables: { variable: ["read"] },
 } satisfies Record<string, ProjectPermissions>;
 
-/** A conversation on the chat page. */
-export function chatHref(conversationId: string | null): string {
-  return conversationId ? `/chat?c=${conversationId}` : "/chat";
+/** Stands for the list of followed threads where a conversation id would. */
+export const CHAT_THREADS = "threads";
+
+/** A conversation on the chat page, or the followed threads. */
+export function chatHref(
+  conversationId: string | null,
+  {
+    threadId,
+    messageId,
+  }: {
+    /** The first message of a thread to open beside it. */
+    threadId?: string | null;
+    /** Opens at this message: in the thread when there is one. */
+    messageId?: string | null;
+  } = {}
+): string {
+  if (!conversationId) return "/chat";
+  const query = new URLSearchParams({ c: conversationId });
+  if (threadId) query.set("t", threadId);
+  if (messageId) query.set("m", messageId);
+  return `/chat?${query}`;
 }
 
 export type ProjectNavKey =

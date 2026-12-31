@@ -4,13 +4,20 @@ import { useFormatter, useTranslations } from "use-intl";
 import { Markdown } from "@/components/markdown";
 import { useRelativeTimeText } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
+import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
+import { Link } from "@/i18n/navigation";
 import type { ChatMessage, ChatPerson } from "@/lib/chat/types";
 import { DATE_TIME } from "@/lib/format-date";
+import { chatHref } from "@/lib/nav-path";
 import { hasProjects } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
+import { MessageActionsContext } from "./message-actions";
+import { MessageEditor } from "./message-editor";
+import { MessageMenu, useAfterMenu } from "./message-menu";
+import { MessageReactions } from "./message-reactions";
 import type { SendFailure } from "./use-send-message";
 
 const TIME = {
@@ -21,29 +28,62 @@ const TIME = {
 
 /**
  * One message: its author and time when it starts a group, else the text
- * alone under the one before. Memoized: a new message must not render the
- * markdown of all the others again.
+ * alone under the one before; then its reactions and the way into its thread.
+ * Right-click and the ⋯ button open its menu. Memoized: a new message must not
+ * render the markdown of all the others again.
  */
 export const MessageItem = React.memo(function MessageItem({
   message,
   startsGroup,
   highlighted = false,
+  isEditing = false,
 }: {
   message: ChatMessage;
   /** Shows the author; false right after another message of the same one. */
   startsGroup: boolean;
   /** Marked as the one a link pointed at. */
   highlighted?: boolean;
+  /** The editor is in place of the text. */
+  isEditing?: boolean;
 }) {
+  const { openThread, closeEditor } = React.use(MessageActionsContext);
+  const [isPicking, setIsPicking] = React.useState(false);
+  const after = useAfterMenu();
+  const menuButton = React.useRef<HTMLButtonElement>(null);
   return (
     <MessageFrame
+      id={message.id}
       author={message.author}
       startsGroup={startsGroup}
       highlighted={highlighted}
       time={<MessageTime at={message.createdAt} />}
+      onMenuOpenChangeComplete={after.onOpenChangeComplete}
+      menu={
+        <MessageMenu
+          ref={menuButton}
+          message={message}
+          after={after}
+          isEditing={isEditing}
+          onReact={() => setIsPicking(true)}
+        />
+      }
     >
-      <MessageBody message={message} />
-      {message.replies && <ReplyCount replies={message.replies} />}
+      {isEditing ? (
+        <MessageEditor message={message} onClose={closeEditor} />
+      ) : (
+        <MessageBody message={message} />
+      )}
+      {!message.deleted && (
+        <MessageReactions
+          message={message}
+          isPicking={isPicking}
+          onPicking={setIsPicking}
+          menuButton={menuButton}
+        />
+      )}
+      {message.replies && openThread && (
+        <ReplyCount message={message} replies={message.replies} />
+      )}
     </MessageFrame>
   );
 });
@@ -68,7 +108,8 @@ export function PendingItem({
   failure: SendFailure | null;
   onRetry: () => void;
   onDiscard: () => void;
-  onEdit: () => void;
+  /** Missing where there is no box to take it back into. */
+  onEdit?: () => void;
 }) {
   const t = useTranslations("chat");
   return (
@@ -83,6 +124,32 @@ export function PendingItem({
           </span>
         )
       }
+      footer={
+        failure && (
+          // Stays in view under a text taller than the screen.
+          <div className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 bg-background py-1">
+            <p role="alert" className="text-xs text-destructive">
+              {failure.message ?? t("sendFailed")}
+            </p>
+            <div className="flex gap-1">
+              {failure.canRetry ? (
+                <Button variant="outline" size="xs" onClick={onRetry}>
+                  {t("retry")}
+                </Button>
+              ) : (
+                onEdit && (
+                  <Button variant="outline" size="xs" onClick={onEdit}>
+                    {t("editUnsent")}
+                  </Button>
+                )
+              )}
+              <Button variant="ghost" size="xs" onClick={onDiscard}>
+                {t("discard")}
+              </Button>
+            </div>
+          </div>
+        )
+      }
     >
       <Markdown
         content={body}
@@ -90,52 +157,48 @@ export function PendingItem({
         lineBreaks
         className="text-sm text-muted-foreground"
       />
-      {failure && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p role="alert" className="text-xs text-destructive">
-            {failure.message ?? t("sendFailed")}
-          </p>
-          <div className="flex gap-1">
-            {failure.canRetry ? (
-              <Button variant="outline" size="xs" onClick={onRetry}>
-                {t("retry")}
-              </Button>
-            ) : (
-              <Button variant="outline" size="xs" onClick={onEdit}>
-                {t("editUnsent")}
-              </Button>
-            )}
-            <Button variant="ghost" size="xs" onClick={onDiscard}>
-              {t("discard")}
-            </Button>
-          </div>
-        </div>
-      )}
     </MessageFrame>
   );
 }
 
 function MessageFrame({
+  id,
   author,
   startsGroup,
   time,
   highlighted = false,
+  menu,
+  onMenuOpenChangeComplete,
+  footer,
   children,
 }: {
+  /** Of a stored message: what takes the focus back (message-list). */
+  id?: string;
   author: ChatPerson | null;
   startsGroup: boolean;
   time: React.ReactNode;
   highlighted?: boolean;
+  menu?: React.ReactNode;
+  onMenuOpenChangeComplete?: (open: boolean) => void;
+  /** Under the text, and no part of it for holding the reading place. */
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const t = useTranslations("people");
   return (
-    <article
-      data-highlighted={highlighted ? "" : undefined}
-      className={cn(
-        "group/message flex gap-3 rounded-lg px-2 py-0.5 transition-colors duration-500 hover:bg-muted/50 data-highlighted:bg-primary/10",
-        startsGroup && "mt-3"
-      )}
+    <RowContextMenu
+      onOpenChangeComplete={onMenuOpenChangeComplete}
+      render={
+        <article
+          tabIndex={id ? -1 : undefined}
+          data-message={id}
+          data-highlighted={highlighted ? "" : undefined}
+          className={cn(
+            "group/message flex gap-3 rounded-lg px-2 py-0.5 outline-none transition-colors duration-500 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset data-highlighted:bg-primary/10 data-popup-open:bg-muted/50",
+            startsGroup && "mt-3"
+          )}
+        />
+      }
     >
       <div className="flex w-10 shrink-0 justify-center">
         {startsGroup ? (
@@ -167,8 +230,10 @@ function MessageFrame({
         <div data-chat-text className="flex min-w-0 flex-col gap-1">
           {children}
         </div>
+        {footer}
       </div>
-    </article>
+      {menu}
+    </RowContextMenu>
   );
 }
 
@@ -224,18 +289,41 @@ function MessageBody({ message }: { message: ChatMessage }) {
   );
 }
 
+/** Opens the thread: who replied last, how many replies and when. */
 function ReplyCount({
-  replies: { count, lastAt },
+  message: { id, conversationId },
+  replies: { count, lastAt, authors },
 }: {
+  message: ChatMessage;
   replies: NonNullable<ChatMessage["replies"]>;
 }) {
   const t = useTranslations("chat");
   const ago = useRelativeTimeText();
   return (
-    <p className="text-xs text-muted-foreground">
-      {lastAt
-        ? t("repliesLast", { count, time: ago(lastAt) })
-        : t("replies", { count })}
-    </p>
+    <Button
+      variant="link"
+      size="xs"
+      nativeButton={false}
+      className="-ms-1 mb-0.5 max-w-full justify-start self-start px-1"
+      render={<Link href={chatHref(conversationId, { threadId: id })} />}
+    >
+      {authors.length > 0 && (
+        <span aria-hidden className="flex -space-x-1">
+          {authors.map((author) => (
+            <UserAvatar
+              key={author.id}
+              user={author}
+              size="xs"
+              className="ring-2 ring-background"
+            />
+          ))}
+        </span>
+      )}
+      <span className="truncate">
+        {lastAt
+          ? t("repliesLast", { count, time: ago(lastAt) })
+          : t("replies", { count })}
+      </span>
+    </Button>
   );
 }

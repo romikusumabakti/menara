@@ -139,6 +139,8 @@ function answer(path: string, query: URLSearchParams, json: unknown): unknown {
       return conversations;
     case "list-people":
       return [ALICE, BOB];
+    case "list-threads":
+      return { threads: [], next: null };
     case "get-messages":
       return closed
         ? null
@@ -493,6 +495,40 @@ describe("messages", () => {
     await open();
     expect(container.querySelector("[data-first-unread]")).toBeNull();
     expect(region().scrollTop).toBe(30 * ROW - VIEWPORT);
+  });
+
+  it("opens a muted one at the first missed one too, without a mark", async () => {
+    for (let i = 0; i < 80; i++) store();
+    conversations = [conversation({ muted: true, lastReadId: stored[9]?.id })];
+    await open();
+    const line = container.querySelector<HTMLElement>("[data-first-unread]");
+    expect(line?.dataset.messageId).toBe(stored[10]?.id);
+    expect(line?.getBoundingClientRect().top).toBe(48);
+    expect(container.querySelector("nav")?.textContent).not.toContain("Unread");
+  });
+
+  it("opens a muted one without a marker at what the last 7 days brought", async () => {
+    // Its ids carry the time, as the server's do.
+    const id = `${(NOON - 60_000).toString(16).padStart(12, "0")}`;
+    store();
+    const recent = store({
+      id: `${id.slice(0, 8)}-${id.slice(8)}-7000-8000-000000000001`,
+    });
+    conversations = [conversation({ muted: true })];
+    await open();
+    expect(
+      container.querySelector<HTMLElement>("[data-first-unread]")?.dataset
+        .messageId
+    ).toBe(recent.id);
+  });
+
+  it("draws no line in a muted one for what comes while it is watched", async () => {
+    for (let i = 0; i < 30; i++) store();
+    conversations = [conversation({ muted: true, lastReadId: stored[29]?.id })];
+    await open();
+    await arrive();
+    expect(region().scrollTop).toBe(region().scrollHeight - VIEWPORT);
+    expect(container.querySelector("[data-first-unread]")).toBeNull();
   });
 
   it("draws no New line for what comes while it is watched", async () => {

@@ -119,7 +119,9 @@ async function createdIn({
  * the same answer created before the call that names it. Known limits: an
  * older project or document renamed onto a freed name cannot be told from
  * the first holder; a page retitled after it was read has another slug and
- * counts as missing (the closed side).
+ * counts as missing (the closed side); within one answer the order is
+ * checked per kind, not per call: once it created one project, a name it used
+ * before it created a second one passes too.
  */
 async function createLookup(detail: StoredConversationDetail) {
   const [rows, created] = await Promise.all([
@@ -618,17 +620,18 @@ export async function requirementsOf(
         named = true;
       }
     }
-    // The code an Automatic answer opened, which the copy lists.
-    for (const { projectKey } of message.sources ?? []) {
-      if (projectKey === undefined) continue;
-      needs.projects(lookup.project(projectKey, when));
-      named = true;
-    }
     for (const call of successfulCalls(message)) {
       const creates = CREATES[call.tool];
       if (creates) made.add(creates);
       if (await addCall(needs, call, question, owner, lookup, when))
         named = true;
+    }
+    // The code an Automatic answer opened, which the copy lists. After the
+    // calls: it may be of a project one of them created.
+    for (const { projectKey } of message.sources ?? []) {
+      if (projectKey === undefined) continue;
+      needs.projects(lookup.project(projectKey, when));
+      named = true;
     }
     if (named) untold = false;
   }

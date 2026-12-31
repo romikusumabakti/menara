@@ -29,6 +29,7 @@ CREATE TABLE "assistant_shares" (
 --> statement-breakpoint
 CREATE INDEX "assistant_share_files_share_idx" ON "assistant_share_files" ("share_id");--> statement-breakpoint
 CREATE INDEX "assistant_share_recipients_user_idx" ON "assistant_share_recipients" ("user_id");--> statement-breakpoint
+CREATE INDEX "assistant_shares_owner_idx" ON "assistant_shares" ("owner_id");--> statement-breakpoint
 ALTER TABLE "assistant_share_files" ADD CONSTRAINT "assistant_share_files_share_id_fk" FOREIGN KEY ("share_id") REFERENCES "assistant_shares"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "assistant_share_recipients" ADD CONSTRAINT "assistant_share_recipients_share_id_fk" FOREIGN KEY ("share_id") REFERENCES "assistant_shares"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "assistant_share_recipients" ADD CONSTRAINT "assistant_share_recipients_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE;--> statement-breakpoint

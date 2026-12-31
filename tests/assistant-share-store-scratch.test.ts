@@ -386,6 +386,44 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
     expect(await shares.sharesWithRecipient(OWNER)).toEqual([]);
   });
 
+  it("lists chats shared at the same moment the newest first", async () => {
+    const { shares } = await stores();
+    const ids: string[] = [];
+    for (const title of ["1", "2", "3", "4"]) {
+      ids.push((await shared([EKO], { title })).shareId);
+    }
+    // Stored in another order than they were made.
+    for (const index of [2, 0, 3, 1]) {
+      await drizzle({ client })
+        .update(schema.assistantShareRecipients)
+        .set({ createdAt: new Date("2026-12-01T03:00:42.000Z") })
+        .where(eq(schema.assistantShareRecipients.shareId, ids[index] ?? ""));
+    }
+    expect((await shares.sharesWithRecipient(EKO)).map((s) => s.id)).toEqual(
+      ids.toReversed()
+    );
+  });
+
+  it("dates an updated copy by the database's clock", async () => {
+    const { shares } = await stores();
+    const { shareId } = await shared([DANA]);
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2001-01-01") });
+    try {
+      await shares.replaceShareCopy(shareId, {
+        title: "Fees of BETA",
+        content: content("The fee is 3%."),
+        requirements,
+        files: [],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const share = await shares.findShare(shareId);
+    expect(share?.copiedAt.getTime()).toBeGreaterThan(
+      share?.createdAt.getTime() ?? Number.POSITIVE_INFINITY
+    );
+  });
+
   it("keeps the share when a person who received it is deleted", async () => {
     const { shares } = await stores();
     const { shareId } = await shared([DANA]);

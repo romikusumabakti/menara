@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "3baea847-3e45-4863-9e2a-f3813120bc22",
+  "id": "47cb8713-91dd-4d5e-bd1c-f5b6fed71103",
   "prevIds": [
     "6080e599-7b3b-420c-835c-109c1446bf6a"
   ],
@@ -103,6 +103,26 @@
         "n|tbl|public.assistant_share_recipients",
         "n|sch|public",
         "n|col|public.assistant_share_recipients.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "assistant_shares",
+        "assistant_shares_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.assistant_shares_owner_idx",
+        "n|idx|public.assistant_shares_owner_idx",
+        "e|idx|public.assistant_shares_owner_idx",
+        "n|rel|public.assistant_shares_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_shares",
+        "n|sch|public",
+        "n|col|public.assistant_shares.owner_id"
       ]
     },
     {
@@ -571,6 +591,30 @@
         "columns": [
           {
             "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "assistant_shares_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "owner_id",
             "isExpression": false,
             "asc": true,
             "nullsFirst": false,

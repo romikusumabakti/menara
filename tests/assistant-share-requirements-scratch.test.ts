@@ -955,6 +955,41 @@ describe.skipIf(!enabled)(
         ).toEqual(open);
       });
 
+      it("knows the project whose code the answer that created it opened", async () => {
+        const conversationId = crypto.randomUUID();
+        const project = await newProject("SRC");
+        await logCreated(conversationId, ["project.created", project]);
+        expect(
+          await readsAs(
+            [
+              ask(null, { createdAt: minute(-2) }),
+              message({
+                createdAt: minute(-1),
+                parts: [call("create_project", { key: "SRC", name: "Src" })],
+                sources: [
+                  {
+                    projectKey: "SRC",
+                    projectName: "Project SRC",
+                    componentKey: "web",
+                    repoFullName: "acme/web",
+                    ciConnectionId: null,
+                    commitSha: null,
+                    ref: "main",
+                    deployed: false,
+                    deployedAt: null,
+                    opened: true,
+                  },
+                ],
+              }),
+            ],
+            conversationId
+          )
+        ).toEqual({
+          ok: true,
+          requirements: { ...NOTHING, projects: [project] },
+        });
+      });
+
       it("does not take what a later question created anew for what was read", async () => {
         const closing = [
           {

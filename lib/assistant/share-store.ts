@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getColumns, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getColumns, type SQL, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   assistantConversations,
@@ -97,7 +97,10 @@ export async function sharesWithRecipient(
       eq(assistantShares.id, assistantShareRecipients.shareId)
     )
     .where(eq(assistantShareRecipients.userId, userId))
-    .orderBy(desc(assistantShareRecipients.createdAt));
+    .orderBy(
+      desc(assistantShareRecipients.createdAt),
+      desc(assistantShares.id)
+    );
 }
 
 /**
@@ -196,7 +199,7 @@ export async function replaceShareCopy(
   return db.transaction(async (tx) => {
     const [share] = await tx
       .update(assistantShares)
-      .set({ ...copy, copiedAt: new Date() })
+      .set({ ...copy, copiedAt: sql`now()` })
       .where(eq(assistantShares.id, shareId))
       .returning({ id: assistantShares.id });
     if (!share) return null;

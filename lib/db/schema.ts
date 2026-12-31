@@ -4083,28 +4083,32 @@ export const assistantFiles = pgTable(
 // A frozen copy of a chat for chosen readers (lib/assistant/share-store.ts),
 // one per chat. `requirements` is what a reader must hold, checked on every
 // read.
-export const assistantShares = pgTable("assistant_shares", {
-  id: uuid("id").primaryKey().default(sql`uuidv7()`),
-  conversationId: uuid("conversation_id")
-    .notNull()
-    .unique("assistant_shares_conversation_id_key")
-    .references(() => assistantConversations.id, {
-      name: "assistant_shares_conversation_id_fk",
-      onDelete: "cascade",
-    }),
-  ownerId: uuid("owner_id")
-    .notNull()
-    .references(() => users.id, {
-      name: "assistant_shares_owner_id_fk",
-      onDelete: "cascade",
-    }),
-  title: text("title").notNull(),
-  content: jsonb("content").$type<ShareContent>().notNull(),
-  requirements: jsonb("requirements").$type<ShareRequirements>().notNull(),
-  // When the copy was last taken from the chat.
-  copiedAt: timestamp("copied_at").notNull().defaultNow(),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+export const assistantShares = pgTable(
+  "assistant_shares",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .unique("assistant_shares_conversation_id_key")
+      .references(() => assistantConversations.id, {
+        name: "assistant_shares_conversation_id_fk",
+        onDelete: "cascade",
+      }),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "assistant_shares_owner_id_fk",
+        onDelete: "cascade",
+      }),
+    title: text("title").notNull(),
+    content: jsonb("content").$type<ShareContent>().notNull(),
+    requirements: jsonb("requirements").$type<ShareRequirements>().notNull(),
+    // When the copy was last taken from the chat.
+    copiedAt: timestamp("copied_at").notNull().defaultNow(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("assistant_shares_owner_idx").on(t.ownerId)]
+);
 
 export const assistantShareRecipients = pgTable(
   "assistant_share_recipients",

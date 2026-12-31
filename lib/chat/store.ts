@@ -31,6 +31,7 @@ import type {
 import { type DbExecutor, type DbTransaction, db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
+  activityLog,
   type ChatConversation,
   type ChatMessageRow,
   chatConversations,
@@ -448,6 +449,7 @@ export async function toChatMessages(
     id: row.id,
     conversationId: row.conversationId,
     rootId: row.rootId,
+    nonce: row.authorId === viewerId ? row.nonce : null,
     author: (row.authorId && personById.get(row.authorId)) || null,
     body: row.deletedAt ? null : row.body,
     createdAt: row.createdAt.toISOString(),
@@ -680,97 +682,124 @@ export async function listFollowedThreads(
 //  - A reply and the deletion of its root cannot miss each other, which would
 //    lose the reply to the cascade.
 // Sends wait for each other here: nothing slow belongs inside.
+//
+// Deleting an account locks its row, then every message of the account (the
+// author goes null). So a write locks the accounts it involves before it
+// touches a message or a row that points to one; the other order deadlocks.
+// The whole order is: conversation, accounts, messages.
 
-/** Locks the conversation until the transaction ends; false when it is gone. */
+/**
+ * Locks the conversation until the transaction ends; false when it is gone.
+ * "key share" only keeps it from being deleted and does not hold up sends.
+ */
 async function lockConversation(
   tx: DbTransaction,
-  conversationId: string
+  conversationId: string,
+  strength: "no key update" | "key share" = "no key update"
 ): Promise<boolean> {
   const rows = await tx
     .select({ id: chatConversations.id })
     .from(chatConversations)
     .where(eq(chatConversations.id, conversationId))
-    .for("no key update");
+    .for(strength);
   return rows.length > 0;
 }
 
 /**
- * The users of these ids that still exist, as the end of an `insert …
- * select`: the row lock waits for an account being deleted instead of failing
- * on the foreign key.
+ * Keeps these accounts from being deleted until the transaction ends, and
+ * answers those that still exist. Waits for one that is being deleted.
  */
-const existingUsers = (userIds: readonly string[]) => sql`
-  from ${users} where ${inArray(users.id, [...userIds])}
-  order by ${users.id}
-  for key share
-  on conflict do nothing`;
+async function lockUsers(
+  tx: DbTransaction,
+  userIds: readonly (string | null)[]
+): Promise<Set<string>> {
+  const ids = userIds.filter((id) => id !== null);
+  if (ids.length === 0) return new Set();
+  const rows = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(inArray(users.id, ids))
+    .orderBy(users.id)
+    .for("key share");
+  return new Set(rows.map((row) => row.id));
+}
 
 /** Stores the message's mentions, in the message's own conversation. */
 async function insertMentions(
   tx: DbTransaction,
-  message: ChatMessageRow,
+  { id, conversationId }: ChatMessageRow,
   userIds: readonly string[]
 ): Promise<void> {
   if (userIds.length === 0) return;
-  await tx.execute(sql`
-    insert into ${chatMentions} (conversation_id, message_id, user_id)
-    select ${message.conversationId}::uuid, ${message.id}::uuid, ${users.id}
-    ${existingUsers(userIds)}`);
+  await tx
+    .insert(chatMentions)
+    .values(
+      userIds.map((userId) => ({ conversationId, messageId: id, userId }))
+    )
+    .onConflictDoNothing();
+}
+
+/** The thread's newest reply, or its newest before the given one. */
+async function newestReplyId(
+  tx: DbTransaction,
+  rootId: string,
+  before?: string
+): Promise<string | undefined> {
+  const [row] = await tx
+    .select({ id: reply.id })
+    .from(reply)
+    .where(
+      and(eq(reply.rootId, rootId), before ? lt(reply.id, before) : undefined)
+    )
+    .orderBy(desc(reply.id))
+    .limit(1);
+  return row?.id;
 }
 
 /**
- * Makes these people follow the reply's thread. Somebody new to it has read
- * up to what stands before the reply, so the reply is unread for them and the
- * older thread is not. Who follows already keeps their marker.
+ * Makes these people follow the thread, having read up to `lastReadId`. Who
+ * follows already keeps their marker.
+ */
+async function followThread(
+  tx: DbTransaction,
+  rootId: string,
+  userIds: readonly string[],
+  lastReadId: string
+): Promise<void> {
+  if (userIds.length === 0) return;
+  await tx
+    .insert(chatThreadFollows)
+    .values(userIds.map((userId) => ({ rootId, userId, lastReadId })))
+    .onConflictDoNothing();
+}
+
+/**
+ * followThread because of a reply: it is unread for them, and the older
+ * thread is not.
  */
 async function followFrom(
   tx: DbTransaction,
-  replyRow: { id: string; rootId: string },
+  { id, rootId }: { id: string; rootId: string },
   userIds: readonly string[]
 ): Promise<void> {
   if (userIds.length === 0) return;
-  const { id, rootId } = replyRow;
-  const before = tx
-    .select({ id: reply.id })
-    .from(reply)
-    .where(and(eq(reply.rootId, rootId), lt(reply.id, id)))
-    .orderBy(desc(reply.id))
-    .limit(1);
-  await tx.execute(sql`
-    insert into ${chatThreadFollows} (root_id, user_id, last_read_id)
-    select ${rootId}::uuid, ${users.id}, coalesce((${before}), ${rootId}::uuid)
-    ${existingUsers(userIds)}`);
+  const before = await newestReplyId(tx, rootId, id);
+  await followThread(tx, rootId, userIds, before ?? rootId);
 }
 
-/** The follows a new reply brings: its author's, the root's and mentions'. */
-async function followReply(
-  tx: DbTransaction,
-  replyRow: { id: string; rootId: string },
+const byNonce = (authorId: string, nonce: string) =>
+  and(eq(chatMessages.authorId, authorId), eq(chatMessages.nonce, nonce));
+
+/** The author's message with this nonce, in whichever conversation. */
+export async function findSentMessage(
   authorId: string,
-  root: ChatMessageRow,
-  mentioned: readonly string[]
-): Promise<void> {
-  // The first message is part of the thread, so its mentions follow as well.
-  const inRoot = await tx
-    .select({ userId: chatMentions.userId })
-    .from(chatMentions)
-    .where(eq(chatMentions.messageId, root.id));
-  const others = [root.authorId, ...inRoot.map((m) => m.userId), ...mentioned]
-    .filter((id) => id !== null)
-    .filter((id) => id !== authorId);
-  await followFrom(tx, replyRow, others);
-  // Whoever replies has read up to their own reply.
-  await tx
-    .insert(chatThreadFollows)
-    .values({
-      rootId: replyRow.rootId,
-      userId: authorId,
-      lastReadId: replyRow.id,
-    })
-    .onConflictDoUpdate({
-      target: [chatThreadFollows.rootId, chatThreadFollows.userId],
-      set: { lastReadId: replyRow.id },
-    });
+  nonce: string
+): Promise<ChatMessageRow | undefined> {
+  const [row] = await db
+    .select()
+    .from(chatMessages)
+    .where(byNonce(authorId, nonce));
+  return row;
 }
 
 /**
@@ -793,19 +822,14 @@ export async function insertMessage(
   return db.transaction(async (tx) => {
     if (!(await lockConversation(tx, conversationId))) return "gone";
     const stored = () =>
-      tx
-        .select()
-        .from(chatMessages)
-        .where(
-          and(
-            eq(chatMessages.authorId, authorId),
-            eq(chatMessages.nonce, nonce)
-          )
-        );
+      tx.select().from(chatMessages).where(byNonce(authorId, nonce));
     const [earlier] = await stored();
     if (earlier) return earlier;
 
     let root: ChatMessageRow | undefined;
+    // Who follows the thread by its first message: its author and those it
+    // mentions, being part of the thread like any reply.
+    let ofRoot: (string | null)[] = [];
     if (replyTo) {
       const target = tx
         .select({ id: sql`coalesce(${reply.rootId}, ${reply.id})` })
@@ -822,7 +846,14 @@ export async function insertMessage(
         );
       if (!root) return "gone";
       if (root.deletedAt) return "rootDeleted";
+      const inRoot = await tx
+        .select({ userId: chatMentions.userId })
+        .from(chatMentions)
+        .where(eq(chatMentions.messageId, root.id));
+      ofRoot = [root.authorId, ...inRoot.map((m) => m.userId)];
     }
+    const people = await lockUsers(tx, [authorId, ...ofRoot, ...mentioned]);
+    if (!people.delete(authorId)) return "gone";
 
     const [row] = await tx
       .insert(chatMessages)
@@ -842,15 +873,21 @@ export async function insertMessage(
     // Stored at the same moment in another conversation.
     if (!row) return one(await stored(), "message");
 
-    await insertMentions(tx, row, mentioned);
+    await insertMentions(
+      tx,
+      row,
+      mentioned.filter((id) => people.has(id))
+    );
     if (root) {
-      await followReply(
-        tx,
-        { id: row.id, rootId: root.id },
-        authorId,
-        root,
-        mentioned
-      );
+      await followFrom(tx, { id: row.id, rootId: root.id }, [...people]);
+      // Whoever replies has read up to their own reply.
+      await tx
+        .insert(chatThreadFollows)
+        .values({ rootId: root.id, userId: authorId, lastReadId: row.id })
+        .onConflictDoUpdate({
+          target: [chatThreadFollows.rootId, chatThreadFollows.userId],
+          set: { lastReadId: row.id },
+        });
     }
     return row;
   });
@@ -879,7 +916,9 @@ export async function updateMessage(
   return db.transaction(async (tx) => {
     const current = await lockedMessage(tx, message);
     if (typeof current === "string" || current.body === body) return current;
-    const { id, rootId } = current;
+    const { id, rootId, authorId } = current;
+    const people = await lockUsers(tx, [authorId, ...mentioned]);
+    if (!(authorId && people.delete(authorId))) return "gone";
     const row = one(
       await tx
         .update(chatMessages)
@@ -889,23 +928,34 @@ export async function updateMessage(
       "message"
     );
     await tx.delete(chatMentions).where(eq(chatMentions.messageId, id));
-    await insertMentions(tx, row, mentioned);
-    if (rootId) await followFrom(tx, { id, rootId }, mentioned);
+    await insertMentions(tx, row, [...people]);
+    if (rootId) {
+      await followFrom(tx, { id, rootId }, [...people]);
+    } else {
+      // Without replies there is no thread yet: the first one adds them. With
+      // some, the mention itself is what is new to them.
+      const newest = await newestReplyId(tx, id);
+      if (newest) await followThread(tx, id, [...people], newest);
+    }
     return row;
   });
 }
 
 /**
  * Deletes the message. One with replies keeps its row, without text, mentions
- * and reactions (`removed` false); it goes with its last reply.
+ * and reactions (`removed` false); it goes with its last reply. `activity` is
+ * recorded with it or, when that fails, neither happens.
  */
 export async function removeMessage(
-  message: ChatMessageRow
+  message: ChatMessageRow,
+  activity: typeof activityLog.$inferInsert | null
 ): Promise<{ removed: boolean } | "gone" | "deleted"> {
   return db.transaction(async (tx) => {
     const current = await lockedMessage(tx, message);
     if (typeof current === "string") return current;
-    const { id, rootId } = current;
+    const { id, rootId, authorId } = current;
+    await lockUsers(tx, [authorId]);
+    if (activity) await tx.insert(activityLog).values(activity);
     const hasReplies = async (root: string) => {
       const found = await tx
         .select({ id: reply.id })
@@ -972,6 +1022,7 @@ export async function insertReaction(
   emoji: string
 ): Promise<ReactionSummary[] | "gone" | "deleted"> {
   const refused = await db.transaction(async (tx) => {
+    if (!(await lockUsers(tx, [userId])).has(userId)) return "gone";
     // The share lock waits for a delete, which clears the reactions.
     const [message] = await tx
       .select({ deletedAt: chatMessages.deletedAt })
@@ -1007,80 +1058,124 @@ export async function deleteReaction(
 }
 
 /**
- * The newest message `where` selects that is not after this id. A marker is
- * always one of these: an id from elsewhere, or one ahead of its time, never
- * marks messages read that are still to come, and one deleted since marks
- * those before it.
+ * The newest message `where` selects that is not after this id. A marker moves
+ * to one of these: an id from elsewhere, or one ahead of its time, never marks
+ * messages read that are still to come, and one deleted since marks those
+ * before it.
  */
-const newestUpTo = (where: SQL | undefined, messageId: string) =>
-  db
+const newestUpTo = (
+  tx: DbTransaction,
+  where: SQL | undefined,
+  messageId: string
+) =>
+  tx
     .select({ id: chatMessages.id })
     .from(chatMessages)
     .where(and(where, lte(chatMessages.id, messageId)))
     .orderBy(desc(chatMessages.id))
-    .limit(1);
+    .limit(1)
+    .as("newest");
 
-/** Marks the conversation read up to the message; never moves back. */
+/** Where a marker stands now: without one, the last 7 days are unread. */
+const markerOr7Days = (marker: AnyColumn) =>
+  sql`coalesce(${marker}, ${defaultMarker()}::uuid)`;
+
+/**
+ * Marks the conversation read up to the message; never moves back. False when
+ * the conversation is gone.
+ */
 export async function moveReadMarker(
   conversationId: string,
   userId: string,
   messageId: string
-): Promise<void> {
-  const newest = newestUpTo(
-    and(
-      eq(chatMessages.conversationId, conversationId),
-      isNull(chatMessages.rootId)
-    ),
-    messageId
-  );
-  await db.execute(sql`
-    insert into ${chatReadPositions} (conversation_id, user_id, last_read_id)
-    select ${conversationId}::uuid, ${userId}::uuid, newest.id
-    from (${newest}) as newest
-    on conflict (conversation_id, user_id) do update
-    set last_read_id = excluded.last_read_id, updated_at = now()
-    where ${chatReadPositions.lastReadId} is null
-      or ${chatReadPositions.lastReadId} < excluded.last_read_id`);
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    if (!(await lockConversation(tx, conversationId, "key share"))) {
+      return false;
+    }
+    const newest = newestUpTo(
+      tx,
+      and(
+        eq(chatMessages.conversationId, conversationId),
+        isNull(chatMessages.rootId)
+      ),
+      messageId
+    );
+    const position = alias(chatReadPositions, "position");
+    const [marker] = await tx
+      .select({
+        id: sql<string>`greatest(${newest.id}, ${markerOr7Days(position.lastReadId)})`,
+      })
+      .from(newest)
+      .leftJoin(
+        position,
+        and(
+          eq(position.conversationId, conversationId),
+          eq(position.userId, userId)
+        )
+      );
+    if (!marker) return true;
+    await tx
+      .insert(chatReadPositions)
+      .values({ conversationId, userId, lastReadId: marker.id })
+      .onConflictDoUpdate({
+        target: [chatReadPositions.conversationId, chatReadPositions.userId],
+        set: { lastReadId: marker.id, updatedAt: new Date() },
+        setWhere: or(
+          isNull(chatReadPositions.lastReadId),
+          lt(chatReadPositions.lastReadId, marker.id)
+        ),
+      });
+    return true;
+  });
 }
 
 /**
  * Marks the thread read up to the reply; never moves back. Nothing to mark
- * for somebody who does not follow it.
+ * for somebody who does not follow it. False when the conversation is gone.
  */
 export async function moveThreadMarker(
-  rootId: string,
+  root: ChatMessageRow,
   userId: string,
   messageId: string
-): Promise<void> {
-  const newest = newestUpTo(eq(chatMessages.rootId, rootId), messageId).as(
-    "newest"
-  );
-  await db
-    .update(chatThreadFollows)
-    .set({ lastReadId: sql`${newest.id}` })
-    .from(newest)
-    .where(
-      and(
-        eq(chatThreadFollows.rootId, rootId),
-        eq(chatThreadFollows.userId, userId),
-        or(
-          isNull(chatThreadFollows.lastReadId),
-          lt(chatThreadFollows.lastReadId, newest.id)
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    if (!(await lockConversation(tx, root.conversationId, "key share"))) {
+      return false;
+    }
+    const newest = newestUpTo(tx, eq(chatMessages.rootId, root.id), messageId);
+    const current = markerOr7Days(chatThreadFollows.lastReadId);
+    await tx
+      .update(chatThreadFollows)
+      .set({ lastReadId: sql`greatest(${newest.id}, ${current})` })
+      .from(newest)
+      .where(
+        and(
+          eq(chatThreadFollows.rootId, root.id),
+          eq(chatThreadFollows.userId, userId)
         )
-      )
-    );
+      );
+    return true;
+  });
 }
 
+/** False when the conversation is gone. */
 export async function storeMuted(
   conversationId: string,
   userId: string,
   muted: boolean
-): Promise<void> {
-  await db
-    .insert(chatReadPositions)
-    .values({ conversationId, userId, muted })
-    .onConflictDoUpdate({
-      target: [chatReadPositions.conversationId, chatReadPositions.userId],
-      set: { muted, updatedAt: new Date() },
-    });
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    if (!(await lockConversation(tx, conversationId, "key share"))) {
+      return false;
+    }
+    await tx
+      .insert(chatReadPositions)
+      .values({ conversationId, userId, muted })
+      .onConflictDoUpdate({
+        target: [chatReadPositions.conversationId, chatReadPositions.userId],
+        set: { muted, updatedAt: new Date() },
+      });
+    return true;
+  });
 }

@@ -1,14 +1,19 @@
-import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  accessScopesOfActiveUsers,
+} from "@/lib/access-scope";
 import { requireSession } from "@/lib/auth-session";
 import {
   conversationAudience,
+  mayOpen,
   openConversation,
   openMessage,
 } from "@/lib/chat/access";
 import {
   deleteReaction,
   ensureConversations,
+  findSentMessage,
   insertMessage,
   insertReaction,
   listChatPeople,
@@ -248,16 +253,25 @@ async function messageBody(raw: string): Promise<string> {
   return body;
 }
 
-/** The others the text mentions who may open the conversation, by id. */
+/**
+ * The others the text mentions who may open the conversation, by id. Names
+ * are matched against everybody active first: "@Ana Maria" is never Ana,
+ * whoever of the two is in the conversation.
+ */
 async function mentionsIn(
   body: string,
   conversation: ChatConversation,
   authorId: string
 ): Promise<string[]> {
   if (!body.includes("@")) return [];
-  const audience = await conversationAudience(conversation);
-  const people = await listChatPeople(audience.filter((id) => id !== authorId));
-  return mentionedUsers(body, people).map((person) => person.id);
+  const scopes = await accessScopesOfActiveUsers();
+  const people = await listChatPeople([...scopes.keys()]);
+  return mentionedUsers(body, people)
+    .map((person) => person.id)
+    .filter((id) => {
+      const scope = scopes.get(id);
+      return id !== authorId && scope && mayOpen(scope, conversation);
+    });
 }
 
 const SENDS_PER_MINUTE = 60;
@@ -287,6 +301,9 @@ export async function sendMessageFor(
 ): Promise<ChatMessage> {
   const conversation = await openConversation(scope, conversationId);
   const authorId = scope.userId;
+  // A retry of what is stored already is no new message: no quota, no checks.
+  const earlier = await findSentMessage(authorId, nonce);
+  if (earlier) return asSent(scope, conversation, earlier);
   const body = await messageBody(raw);
   const quota = await consumeMinuteQuota(
     `chat:send:${authorId}`,
@@ -303,7 +320,16 @@ export async function sendMessageFor(
   );
   if (stored === "gone") notFound();
   if (stored === "rootDeleted") throw await refusal("chatRootDeleted");
-  // The nonce of a message sent elsewhere: only if that place is still open.
+  return asSent(scope, conversation, stored);
+}
+
+/** The answer to a send into `conversation` whose nonce is on this row. */
+async function asSent(
+  scope: AccessScope,
+  conversation: ChatConversation,
+  stored: ChatMessageRow
+): Promise<ChatMessage> {
+  // Sent elsewhere before: only if that place is still open.
   if (stored.conversationId !== conversation.id) {
     await openMessage(scope, stored.id);
   }
@@ -367,18 +393,18 @@ export async function deleteMessageFor(
   const own = message.authorId === scope.userId;
   const moderates = scope.orgRole === "admin" && conversation.kind !== "direct";
   if (!(own || moderates)) throw await refusal("chatNotAuthor");
-  const result = await removeMessage(message);
+  const activity = own
+    ? null
+    : {
+        actorId: scope.userId,
+        action: "chat.messageDeleted",
+        entityType: "chatConversation",
+        entityId: conversation.id,
+        data: await messageNames(message, conversation),
+      };
+  const result = await removeMessage(message, activity);
   if (result === "gone") notFound();
   if (result === "deleted") throw await refusal("chatMessageDeleted");
-  if (!own) {
-    await recordActivity({
-      actorId: scope.userId,
-      action: "chat.messageDeleted",
-      entityType: "chatConversation",
-      entityId: conversation.id,
-      data: await messageNames(message, conversation),
-    });
-  }
   return result;
 }
 
@@ -442,7 +468,9 @@ export async function markReadFor(
   messageId: string
 ): Promise<{ success: true }> {
   const conversation = await openConversation(scope, conversationId);
-  await moveReadMarker(conversation.id, scope.userId, messageId);
+  if (!(await moveReadMarker(conversation.id, scope.userId, messageId))) {
+    notFound();
+  }
   return { success: true };
 }
 
@@ -462,7 +490,7 @@ export async function markThreadReadFor(
 ): Promise<{ success: true }> {
   const { message: root } = await openMessage(scope, rootId);
   if (root.rootId) notFound();
-  await moveThreadMarker(root.id, scope.userId, messageId);
+  if (!(await moveThreadMarker(root, scope.userId, messageId))) notFound();
   return { success: true };
 }
 
@@ -481,6 +509,6 @@ export async function setMutedFor(
   muted: boolean
 ): Promise<{ success: true }> {
   const conversation = await openConversation(scope, conversationId);
-  await storeMuted(conversation.id, scope.userId, muted);
+  if (!(await storeMuted(conversation.id, scope.userId, muted))) notFound();
   return { success: true };
 }

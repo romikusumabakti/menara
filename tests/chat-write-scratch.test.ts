@@ -349,6 +349,15 @@ describe.skipIf(!chatScratchEnabled)("writing in team chat", () => {
       expect(await countOf(eka)).toBe(1);
     });
 
+    it("never takes a longer name for a shorter one", async () => {
+      const ana = await chat.addUser("admin", "Ana");
+      // Not in the project, but it is who the text names.
+      await chat.addUser("engineer", "Ana Maria");
+      const sent = await send(dana, "@Ana Maria");
+      expect(await mentionsOf(sent.id)).toEqual([]);
+      expect(await mentionsOf((await send(dana, "@Ana")).id)).toEqual([ana]);
+    });
+
     it("leaves out a deactivated account", async () => {
       const left = await chat.addUser("admin", "Lena");
       await chat.sql`update users set banned = true where id = ${left}`;
@@ -388,6 +397,20 @@ describe.skipIf(!chatScratchEnabled)("writing in team chat", () => {
       await ok(eka, "edit-message", { id: sent.id, body: at(finn, "Finn") });
       expect((await followers(root.id))[finn]).toBe(before.id);
       expect(await countOf(finn)).toBe(2);
+    });
+
+    it("makes someone an edited first message now mentions follow its thread", async () => {
+      const root = await send(dana);
+      await ok(dana, "edit-message", { id: root.id, body: at(finn, "Finn") });
+      expect(await followers(root.id)).toEqual({});
+      await reply(eka, root.id);
+      const newest = await reply(eka, root.id);
+      await ok(dana, "edit-message", { id: root.id, body: at(admin, "Ada") });
+      expect((await followers(root.id))[admin]).toBe(newest.id);
+      // The mention itself; the replies before it are not new to them.
+      expect(await countOf(admin)).toBe(1);
+      await reply(eka, root.id);
+      expect(await countOf(admin)).toBe(2);
     });
 
     it("refuses a deleted message, and one deleted meanwhile", async () => {
@@ -545,6 +568,139 @@ describe.skipIf(!chatScratchEnabled)("writing in team chat", () => {
     });
   });
 
+  describe("while an account is being deleted", () => {
+    /** Runs the write while the account's row is locked, then deletes it. */
+    const during = async (
+      user: string,
+      write: () => ReturnType<typeof chat.post>
+    ) => {
+      let writing: ReturnType<typeof chat.post> | undefined;
+      await chat.sql.begin(async (tx) => {
+        await tx`select 1 from users where id = ${user} for update`;
+        writing = write();
+        await waiting(1);
+        await tx`delete from users where id = ${user}`;
+      });
+      const answer = await writing;
+      if (!answer) throw new Error("not written");
+      return answer;
+    };
+    let gone: string;
+    beforeEach(async () => {
+      gone = await chat.addUser("admin");
+    });
+
+    it("stores a reply to them", async () => {
+      const root = await send(gone);
+      const answer = await during(gone, () =>
+        chat.post(eka, "send-message", input("Reply", { rootId: root.id }))
+      );
+      expect(answer.status).toBe(200);
+      expect(await followers(root.id)).toEqual({ [eka]: answer.body.id });
+    });
+
+    it("stores a reply that mentions them, or whose root does", async () => {
+      const root = await send(dana, at(gone, "Gone"));
+      const answer = await during(gone, () =>
+        chat.post(
+          eka,
+          "send-message",
+          input(at(gone, "Gone"), { rootId: root.id })
+        )
+      );
+      expect(answer.status).toBe(200);
+      expect(await mentionsOf(answer.body.id)).toEqual([]);
+      expect(Object.keys(await followers(root.id)).sort()).toEqual(
+        [dana, eka].sort()
+      );
+    });
+
+    it("answers their own message and reaction as gone", async () => {
+      const root = await send(gone);
+      const sending = await during(gone, () =>
+        chat.post(gone, "send-message", input("Mine", { rootId: root.id }))
+      );
+      expect(sending.status).toBe(404);
+      const other = await chat.addUser("admin");
+      const own = await send(other);
+      const reacting = await during(other, () =>
+        chat.post(other, "add-reaction", { id: own.id, emoji: "👍" })
+      );
+      expect(reacting.status).toBe(404);
+    });
+
+    it("edits a message that mentions them", async () => {
+      const sent = await send(dana, at(gone, "Gone"));
+      const answer = await during(gone, () =>
+        chat.post(dana, "edit-message", {
+          id: sent.id,
+          body: `Changed ${at(gone, "Gone")}`,
+        })
+      );
+      expect(answer.status).toBe(200);
+      expect(await mentionsOf(sent.id)).toEqual([]);
+    });
+
+    it("deletes their last reply under their own deleted message", async () => {
+      const root = await send(gone);
+      const last = await reply(gone, root.id);
+      await remove(gone, root.id);
+      const answer = await during(gone, () =>
+        chat.post(admin, "delete-message", { id: last.id })
+      );
+      expect(answer.body).toEqual({ removed: true });
+      expect(await messageIds()).toEqual([]);
+    });
+  });
+
+  it("deletes nothing when it cannot be recorded", async () => {
+    const sent = await send(dana);
+    await chat.sql`alter table activity_log add constraint refuse_chat
+      check (action not like 'chat.%') not valid`;
+    const answer = await chat.post(admin, "delete-message", { id: sent.id });
+    await chat.sql`alter table activity_log drop constraint refuse_chat`;
+    expect(answer.status).toBe(500);
+    expect(await messageIds()).toEqual([sent.id]);
+  });
+
+  it("shows the browser's id of a message to its author only", async () => {
+    const first = input("Hello");
+    const root = await ok(dana, "send-message", first);
+    expect(root.nonce).toBe(first.nonce);
+    const answer = input("Reply", { rootId: root.id });
+    const sent = await ok(eka, "send-message", answer);
+    expect(sent.nonce).toBe(answer.nonce);
+    const noncesFor = async (user: string) => {
+      const get = async (path: string) => (await chat.get(user, path)).body;
+      const page = await get(`get-messages?conversationId=${channel.id}`);
+      const thread = await get(`get-thread?rootId=${root.id}`);
+      const one = await get(`get-message?id=${root.id}`);
+      const threads = await get("list-threads");
+      const listed = threads.threads.find(
+        (t: { root: ChatMessage }) => t.root.id === root.id
+      );
+      return [
+        page.messages[0].nonce,
+        thread.root.nonce,
+        thread.messages[0].nonce,
+        one.nonce,
+        listed?.root.nonce,
+      ];
+    };
+    const { nonce } = first;
+    expect(await noncesFor(dana)).toEqual([nonce, nonce, null, nonce, nonce]);
+    expect(await noncesFor(eka)).toEqual([
+      null,
+      null,
+      answer.nonce,
+      null,
+      null,
+    ]);
+    expect(await noncesFor(admin)).toEqual([null, null, null, null, undefined]);
+    const edited = await ok(dana, "edit-message", { id: root.id, body: "New" });
+    expect(edited.nonce).toBe(nonce);
+  });
+
   describe("reacting", () => {
     it("adds an emoji once and takes back only one's own", async () => {
       const { id } = await send(dana);
@@ -623,6 +779,56 @@ describe.skipIf(!chatScratchEnabled)("writing in team chat", () => {
       await remove(dana, fourth.id);
       await read(eka, fourth.id);
       expect(await markerOf(eka)).toBe(third.id);
+    });
+
+    it("never starts before the last 7 days", async () => {
+      const DAY = 24;
+      const add = (days: number, root?: string) =>
+        chat.addMessage(channel.id, {
+          author: dana,
+          hoursAgo: days * DAY,
+          mentions: root ? [] : [eka],
+          root,
+        });
+      const [oldest, older] = [await add(20), await add(10)];
+      await add(3);
+      expect(await countOf(eka)).toBe(1);
+      await read(eka, oldest);
+      expect(await countOf(eka)).toBe(1);
+      // A marker that is there moves to where it is told.
+      await chat.setRead(channel.id, eka, { lastReadId: oldest });
+      await read(eka, older);
+      expect(await markerOf(eka)).toBe(older);
+
+      const first = await add(20, oldest);
+      await add(10, oldest);
+      await add(3, oldest);
+      await chat.follow(oldest, finn);
+      expect(await countOf(finn)).toBe(1);
+      await ok(finn, "mark-thread-read", { rootId: oldest, messageId: first });
+      expect(await countOf(finn)).toBe(1);
+    });
+
+    it("answers 404 when the project is deleted meanwhile", async () => {
+      const root = await send(dana);
+      const last = await reply(eka, root.id);
+      const conversationId = channel.id;
+      const writes: [string, object][] = [
+        ["mark-read", { conversationId, messageId: root.id }],
+        ["mark-thread-read", { rootId: root.id, messageId: last.id }],
+        ["set-muted", { conversationId, muted: true }],
+      ];
+      const started: ReturnType<typeof chat.post>[] = [];
+      await chat.sql.begin(async (tx) => {
+        await tx`delete from projects where id = ${channel.project}`;
+        for (const [path, body] of writes) {
+          started.push(chat.post(admin, path, body));
+          await waiting(started.length);
+        }
+      });
+      for (const { status } of await Promise.all(started)) {
+        expect(status).toBe(404);
+      }
     });
 
     it("reads a thread apart from its channel", async () => {

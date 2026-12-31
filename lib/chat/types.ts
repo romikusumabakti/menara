@@ -27,6 +27,11 @@ export type ChatMessage = {
   conversationId: string;
   /** The message this one replies to; null for a message in the channel. */
   rootId: string | null;
+  /**
+   * The id the viewer's browser gave the message when sending it; null on
+   * messages of others.
+   */
+  nonce: string | null;
   /** Null once the account is deleted. */
   author: ChatPerson | null;
   /** Null when deleted. */

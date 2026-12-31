@@ -192,6 +192,27 @@ describe.skipIf(!chatScratchEnabled)("who may write in team chat", () => {
     }
   });
 
+  it("answers a retry of a stored message with the quota used up", async () => {
+    const first = send(open.id);
+    const { body: sent } = await chat.post(author, "send-message", first);
+    const chain = {
+      incrby: () => chain,
+      expire: () => chain,
+      exec: async (): Promise<[null, number][]> => [[null, 1000]],
+    };
+    setRateLimitConnectionForTests({ multi: () => chain });
+    try {
+      const fresh = await chat.post(author, "send-message", send(open.id));
+      expect(fresh.status).toBe(429);
+      expect(await chat.post(author, "send-message", first)).toEqual({
+        status: 200,
+        body: sent,
+      });
+    } finally {
+      setRateLimitConnectionForTests(undefined);
+    }
+  });
+
   it("stops a person after 60 messages in a minute, and only them", async () => {
     const counts = new Map<string, number>();
     setRateLimitConnectionForTests({

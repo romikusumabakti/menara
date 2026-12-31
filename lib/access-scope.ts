@@ -197,6 +197,41 @@ export async function accessScopeForUser(userId: string): Promise<AccessScope> {
 }
 
 /**
+ * accessScopeForUser of every user who could be signed in, by user id: one
+ * query each for users, projects and memberships, not one per user.
+ */
+export async function accessScopesOfActiveUsers(): Promise<
+  Map<string, AccessScope>
+> {
+  const [allUsers, allProjects, memberships] = await Promise.all([
+    db.query.users.findMany({
+      columns: { id: true, role: true, banned: true, banExpires: true },
+    }),
+    db.query.projects.findMany({ columns: { id: true } }),
+    db.query.projectMembers.findMany({
+      columns: { userId: true, projectId: true },
+    }),
+  ]);
+  const projectIds = allProjects.map((p) => p.id);
+  const memberOf = Map.groupBy(memberships, (m) => m.userId);
+  return new Map(
+    allUsers
+      .filter((user) => !isBanned(user))
+      .map((user) => [
+        user.id,
+        scopeFromAccess(
+          user,
+          resolveProjectAccess(
+            user.role,
+            projectIds,
+            (memberOf.get(user.id) ?? []).map((m) => m.projectId)
+          )
+        ),
+      ])
+  );
+}
+
+/**
  * Whether a user can see a project right now, by the rules of the lists
  * (project membership, or a job role that sees every project). An unknown or
  * banned user sees none. For background code that acts on someone's behalf,

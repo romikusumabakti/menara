@@ -387,6 +387,10 @@ test("beside a page the Assistant shares the chat it shows, also after a change 
   await as(browser, baseURL, rita, async (reader) => {
     await reader.goto(`/en${path}`);
     await expect(thread(reader).getByText(second)).toBeVisible();
+    // Once the list has loaded.
+    await expect(
+      chats(reader).getByRole("link", { name: second })
+    ).toBeVisible();
     await expect(chats(reader).getByRole("link", { name: first })).toHaveCount(
       0
     );
@@ -541,12 +545,16 @@ test.describe("files", () => {
     const question = named("merge into excel");
     await chatWithFiles(page, question);
     const sql = postgres(process.env.DATABASE_URL ?? "", { max: 1 });
-    const [upload] = await sql<{ key: string }[]>`
-      select f.storage_key as key
-      from assistant_files f
-      join assistant_messages m on m.id = f.message_id
-      where m.content = ${question} and f.filename = 'cases.xlsx'`;
-    await sql.end();
+    let upload: { key: string } | undefined;
+    try {
+      [upload] = await sql<{ key: string }[]>`
+        select f.storage_key as key
+        from assistant_files f
+        join assistant_messages m on m.id = f.message_id
+        where m.content = ${question} and f.filename = 'cases.xlsx'`;
+    } finally {
+      await sql.end();
+    }
     expect(upload).toBeDefined();
     const storage = new S3Client({
       endpoint,

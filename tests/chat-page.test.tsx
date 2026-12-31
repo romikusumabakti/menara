@@ -712,6 +712,19 @@ describe("what is being read stays where it is", () => {
     expect(topOf("Paragraph 4")).toBe(before);
   });
 
+  it("when a picture above it loads while the reader scrolls", async () => {
+    await openLong([
+      "![Chart](/api/issues/attachments/01900000-0000-7000-8000-000000000001)",
+      ...LONG,
+    ]);
+    const before = topOf("Paragraph 4") ?? 0;
+    // The browser tells of the scroll before it tells of the new sizes.
+    picture = 300;
+    await scrollTo(region().scrollTop + 10);
+    await resize();
+    expect(topOf("Paragraph 4")).toBe(before - 10);
+  });
+
   it("when a picture below it in the same message loads", async () => {
     await openLong([
       ...LONG.slice(0, 4),

@@ -99,6 +99,8 @@ export function useMessageScroll({
     /** The last position, and the last one set here. */
     top: 0,
     own: -1,
+    /** The content's height the places are from. */
+    height: 0,
   });
 
   const [actions] = React.useState(() => {
@@ -142,6 +144,7 @@ export function useMessageScroll({
       }
       if (places.length === 0 && across) places.push(across);
       state.current.places = places;
+      state.current.height = viewport.scrollHeight;
     };
 
     const isAtEnd = (viewport: Element) =>
@@ -194,6 +197,7 @@ export function useMessageScroll({
         const moved = follow(places, (element) => topIn(viewport, element));
         if (moved) {
           state.current.places = moved.places;
+          state.current.height = viewport.scrollHeight;
           // Less is rounding, and would add up.
           if (Math.abs(moved.by) >= 1) {
             setTop(viewport, viewport.scrollTop + moved.by);
@@ -212,13 +216,28 @@ export function useMessageScroll({
       const top = viewport.scrollTop;
       if (Math.abs(top - now.own) >= 1) {
         now.own = -1;
+        // Something above came in since: only what the reader scrolled moves
+        // the text. The new sizes are told after this.
+        if (viewport.scrollHeight !== now.height) {
+          const scrolled = top - now.top;
+          const moved = follow(
+            now.places.map((place) => ({
+              ...place,
+              top: place.top - scrolled,
+            })),
+            (element) => topIn(viewport, element)
+          );
+          if (moved && Math.abs(moved.by) >= 1) {
+            setTop(viewport, top + moved.by);
+          }
+        }
         // Still following when the content just grew: only going up leaves.
         now.following =
           latest.current.atNewest &&
           (isAtEnd(viewport) || (now.following && top >= now.top));
         record(viewport, content);
       }
-      now.top = top;
+      now.top = viewport.scrollTop;
       tell();
     };
 
@@ -226,8 +245,10 @@ export function useMessageScroll({
       const found = parts();
       if (!found) return;
       Object.assign(state.current, { placed: true, following, held: false });
-      if (places) state.current.places = places;
-      else record(found.viewport, found.content);
+      if (places) {
+        state.current.places = places;
+        state.current.height = found.viewport.scrollHeight;
+      } else record(found.viewport, found.content);
       tell();
     };
 

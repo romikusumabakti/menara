@@ -308,7 +308,9 @@ function LoadedList({
           // biome-ignore lint/a11y/noNoninteractiveTabindex: scrolls by keyboard
           tabIndex={0}
           data-scroll-restoration-id={scrollId}
-          className="scrollbar-thin scrollbar-gutter-stable min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          // useMessageScroll holds the place. What the browser would correct
+          // looks like the reader scrolling to it.
+          className="[overflow-anchor:none] scrollbar-thin scrollbar-gutter-stable min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
         >
           <ol
             ref={contentRef}

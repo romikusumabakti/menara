@@ -13,7 +13,7 @@ import type {
 } from "@/lib/chat/types";
 import { ChatComposer } from "@/web/components/chat/chat-composer";
 import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
-import { applyChatEvent } from "@/web/components/chat/chat-live";
+import { applyChatEvent, catchUpChat } from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
 import messages from "../messages/en.json";
@@ -169,6 +169,11 @@ const marks = () =>
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let visibility: DocumentVisibilityState;
+/** The list's height, and a picture's. */
+let viewport: number;
+let picture: number;
+/** Tells the list that sizes changed. */
+let resize: () => Promise<void>;
 
 const tick = (ms = 10) => act(() => vi.advanceTimersByTimeAsync(ms));
 
@@ -266,24 +271,48 @@ async function setVisibility(state: DocumentVisibilityState) {
   });
 }
 
-/** Rows below each other in the scrolled list. */
+const PARAGRAPH = "[data-chat-text] p:not([class*=text-])";
+
+/** 100px a paragraph, more for a picture that is in. */
+const heightOf = (paragraph?: Element) =>
+  ROW + (paragraph?.querySelector("img") ? picture : 0);
+const heightOfRow = (row: Element) => {
+  const paragraphs = [...row.querySelectorAll(PARAGRAPH)];
+  return paragraphs.reduce((sum, p) => sum + heightOf(p), 0) || ROW;
+};
+
+/** Rows below each other in the scrolled list, paragraphs in a row. */
 function layOut() {
   const isRegion = (e: Element) => e.getAttribute("role") === "region";
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
-    VIEWPORT
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+    () => viewport
   );
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
     function (this: HTMLElement) {
-      return this.querySelectorAll("ol > li").length * ROW;
+      return [...this.querySelectorAll("ol[data-messages] > li")].reduce(
+        (sum, row) => sum + heightOfRow(row),
+        0
+      );
     }
   );
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
       const list = this.closest<HTMLElement>('[role="region"]');
-      if (!list || isRegion(this)) return new DOMRect(0, 0, 800, VIEWPORT);
-      const all = [...list.querySelectorAll("ol > li")];
-      const index = all.indexOf(this.closest("ol > li") as Element);
-      return new DOMRect(0, index * ROW - list.scrollTop, 800, ROW);
+      if (!list || isRegion(this)) return new DOMRect(0, 0, 800, viewport);
+      const row = this.closest("ol[data-messages] > li");
+      let top = -list.scrollTop;
+      for (const other of list.querySelectorAll("ol[data-messages] > li")) {
+        if (other === row) break;
+        top += heightOfRow(other);
+      }
+      if (!(row && this.matches(PARAGRAPH))) {
+        return new DOMRect(0, top, 800, row ? heightOfRow(row) : ROW);
+      }
+      for (const other of row.querySelectorAll(PARAGRAPH)) {
+        if (other === this) break;
+        top += heightOf(other);
+      }
+      return new DOMRect(0, top, 800, heightOf(this));
     }
   );
   // The browser keeps the position within the content.
@@ -313,6 +342,26 @@ beforeEach(() => {
   closed = false;
   refuse = null;
   visibility = "visible";
+  viewport = VIEWPORT;
+  picture = 0;
+  const observers = new Set<() => void>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly told: () => void) {}
+      observe() {
+        observers.add(this.told);
+      }
+      unobserve() {}
+      disconnect() {
+        observers.delete(this.told);
+      }
+    }
+  );
+  resize = () =>
+    act(async () => {
+      for (const told of observers) told();
+    });
   me = person(`user-${nextUser++}`, "Mia Example");
   conversations = [conversation(), acme()];
   // Class getters: a spy on an instance would miss the list.
@@ -446,6 +495,60 @@ describe("messages", () => {
     expect(region().scrollTop).toBe(30 * ROW - VIEWPORT);
   });
 
+  it("draws no New line for what comes while it is watched", async () => {
+    for (let i = 0; i < 30; i++) store();
+    conversations = [conversation({ lastReadId: stored[29]?.id })];
+    await open();
+    await arrive();
+    await arrive();
+    expect(region().scrollTop).toBe(32 * ROW - VIEWPORT);
+    expect(container.querySelector("[data-first-unread]")).toBeNull();
+  });
+
+  it("draws the New line in a channel opened at a link before it", async () => {
+    for (let i = 0; i < 60; i++) store();
+    conversations = [
+      conversation({ unread: true, lastReadId: stored[50]?.id }),
+    ];
+    await open(GENERAL, stored[5]?.id);
+    await scrollTo(100_000);
+    await tick();
+    expect(
+      container.querySelector<HTMLElement>("[data-first-unread]")?.dataset
+        .messageId
+    ).toBe(stored[51]?.id);
+  });
+
+  it("does not call a loaded page new", async () => {
+    for (let i = 0; i < 80; i++) store();
+    conversations = [conversation({ lastReadId: stored[79]?.id })];
+    await open(GENERAL, stored[5]?.id);
+    // Down until the last page is in, not to its end.
+    await scrollTo(rows().length * ROW - VIEWPORT - 200);
+    await tick();
+    expect(rowOf(stored[79]?.id ?? "")).toBeDefined();
+    expect(button("Go to newest")).toBeDefined();
+    await arrive();
+    expect(button("1 new message")).toBeDefined();
+  });
+
+  it("is placed once it has a height", async () => {
+    for (let i = 0; i < 30; i++) store();
+    conversations = [conversation({ unread: true, lastReadId: stored[9]?.id })];
+    viewport = 0;
+    await open();
+    expect(rows()).toHaveLength(30);
+    viewport = VIEWPORT;
+    await resize();
+    expect(
+      container.querySelector("[data-first-unread]")?.getBoundingClientRect()
+        .top
+    ).toBe(48);
+    await scrollTo(200);
+    await resize();
+    expect(region().scrollTop).toBe(200);
+  });
+
   it("opens at a message a link points at and marks it for a moment", async () => {
     for (let i = 0; i < 200; i++) store();
     const target = stored[40] as ChatMessage;
@@ -530,6 +633,141 @@ describe("messages", () => {
     await click(button("Retry"));
     await tick();
     expect(rows()).toHaveLength(1);
+  });
+});
+
+describe("what is being read stays where it is", () => {
+  const LONG = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `Paragraph ${n}`);
+  const paragraph = (text: string) =>
+    [...container.querySelectorAll("p")].find((p) => p.textContent === text);
+  const topOf = (text: string) => paragraph(text)?.getBoundingClientRect().top;
+
+  /** Reading the middle of a message that is taller than the screen. */
+  async function openLong(paragraphs: string[]) {
+    store();
+    const long = store({ body: paragraphs.join("\n\n") });
+    for (let i = 0; i < 9; i++) store();
+    await open();
+    await scrollTo(3 * ROW + 50);
+    return long;
+  }
+  async function edit(message: ChatMessage, body: string) {
+    stored = stored.map((m) => (m.id === message.id ? { ...m, body } : m));
+    await act(async () => {
+      void applyChatEvent(client, {
+        conversationId: GENERAL,
+        messageId: message.id,
+        rootId: null,
+        change: "message",
+        affectsUnread: false,
+      });
+      await vi.advanceTimersByTimeAsync(10);
+    });
+  }
+
+  it("when a picture above it in the same message loads", async () => {
+    await openLong([
+      "![Chart](/api/issues/attachments/01900000-0000-7000-8000-000000000001)",
+      ...LONG,
+    ]);
+    const before = topOf("Paragraph 4");
+    picture = 300;
+    await resize();
+    expect(topOf("Paragraph 4")).toBe(before);
+  });
+
+  it("when a picture below it in the same message loads", async () => {
+    await openLong([
+      ...LONG.slice(0, 4),
+      "![Chart](/api/issues/attachments/01900000-0000-7000-8000-000000000001)",
+    ]);
+    const before = topOf("Paragraph 4");
+    picture = 300;
+    await resize();
+    expect(topOf("Paragraph 4")).toBe(before);
+  });
+
+  it("when an edit adds to the start of the message", async () => {
+    const long = await openLong(LONG);
+    const before = topOf("Paragraph 4");
+    expect(before).toBeDefined();
+    await edit(long, ["Added", "Added too", ...LONG].join("\n\n"));
+    expect(paragraph("Added too")).toBeDefined();
+    expect(topOf("Paragraph 4")).toBe(before);
+  });
+});
+
+describe("more than one request's worth missed", () => {
+  const miss = async (count: number) => {
+    for (let i = 0; i < count; i++) store({ author: BOB });
+    await act(async () => {
+      void catchUpChat(client, { spread: false });
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    await tick();
+  };
+  const openRead = async () => {
+    for (let i = 0; i < 30; i++) store();
+    conversations = [conversation({ lastReadId: stored[29]?.id })];
+    await open();
+  };
+
+  it("goes to the end by the button and by sending, from a list opened there", async () => {
+    await openRead();
+    await setVisibility("hidden");
+    await miss(400);
+    await setVisibility("visible");
+    expect(rowOf(stored.at(-1)?.id ?? "")).toBeUndefined();
+    await click(button("Go to newest"));
+    await tick();
+    expect(rowOf(stored.at(-1)?.id ?? "")).toBeDefined();
+    expect(region().scrollTop).toBe(region().scrollHeight - VIEWPORT);
+
+    await setVisibility("hidden");
+    await miss(400);
+    await setVisibility("visible");
+    await type("Hello");
+    await enter();
+    await tick();
+    expect(rows().at(-1)?.textContent).toContain("Hello");
+    expect(region().scrollTop).toBe(region().scrollHeight - VIEWPORT);
+  });
+
+  it("goes to the real end when an old one is kept from before", async () => {
+    await openRead();
+    // Kept as the end while a link to an older message is open.
+    const early = stored[2]?.id;
+    for (let i = 0; i < 400; i++) store({ author: BOB });
+    await open(GENERAL, early);
+    await click(button("Go to newest"));
+    await tick();
+    expect(rowOf(stored.at(-1)?.id ?? "")).toBeDefined();
+    expect(region().scrollTop).toBe(region().scrollHeight - VIEWPORT);
+  });
+
+  it("shows a message that was not sent while newer ones are not loaded", async () => {
+    refuse = () => new Response("{}", { status: 500 });
+    await open();
+    await type("Hello");
+    await enter();
+    await tick(60_000);
+    for (let i = 0; i < 200; i++) store();
+    await open(GENERAL, stored[40]?.id);
+    expect(region().textContent).toContain("Hello");
+    expect(button("Retry")).toBeDefined();
+  });
+
+  it("stops at the first of them in a visible tab, under the New line", async () => {
+    await openRead();
+    const read = stored[29]?.id;
+    const first = stored.length;
+    await miss(400);
+    await tick(1000);
+    const line = container.querySelector<HTMLElement>("[data-first-unread]");
+    expect(line?.dataset.messageId).toBe(stored[first]?.id);
+    expect(line?.getBoundingClientRect().top).toBe(48);
+    expect(rowOf(stored.at(-1)?.id ?? "")).toBeUndefined();
+    expect(marks().at(-1) ?? read).not.toBe(stored.at(-1)?.id);
   });
 });
 
@@ -652,6 +890,25 @@ describe("writing", () => {
     await tick();
     expect(byRole("alert")).toHaveLength(0);
     expect(rows().at(-1)?.textContent).toContain("Hello");
+  });
+
+  it("shows what was not sent also when nothing could be loaded", async () => {
+    const down = () => new Response("{}", { status: 500 });
+    refuse = down;
+    const working = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) =>
+      input.includes("get-messages") ? down() : working(input, init)
+    );
+    await open();
+    await tick(20_000);
+    await type("Hello");
+    await enter();
+    await tick(60_000);
+    expect(container.textContent).toContain(messages.chat.loadFailed);
+    expect(container.textContent).toContain("Hello");
+    // The list and the message.
+    expect(byRole("alert")).toHaveLength(2);
+    expect(button("Discard")).toBeDefined();
   });
 
   it("gives the text back when sending again cannot help", async () => {

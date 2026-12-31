@@ -14,6 +14,8 @@ const PEEK_PX = 48;
 
 /** Marks the part of a row that must not move: its text. */
 const TEXT = "[data-chat-text]";
+/** What a text is made of: any of these may be what is being read. */
+const BLOCKS = "p, li, pre, tr, h1, h2, h3, h4, h5, h6";
 
 /** What is on screen, told after every scroll, resize and change. */
 export type MessageView = {
@@ -26,26 +28,48 @@ export type MessageView = {
   newestId: string | null;
 };
 
-type Place = { element: Element; top: number };
+type Place = { element: Element; top: number; text: string };
+
+const placeOf = (element: Element, top: number): Place => ({
+  element,
+  top,
+  text: element.textContent ?? "",
+});
+
+/**
+ * Where a recorded part is now. An edit renders new text into the elements
+ * that are there, so the same text in the same message counts first.
+ */
+function find({ element, text }: Place): Element | undefined {
+  if (!element.isConnected) return undefined;
+  if (element.textContent === text) return element;
+  const siblings = element.closest(TEXT)?.querySelectorAll(BLOCKS) ?? [];
+  return [...siblings].find((e) => e.textContent === text) ?? element;
+}
 
 export function useMessageScroll({
   atNewest,
+  open,
   onView,
 }: {
   /** The newest message is loaded: the end of the list is the end. */
   atNewest: boolean;
+  /** Goes to the first place, once the list is on screen. */
+  open: () => void;
   onView: (view: MessageView) => void;
 }) {
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const contentRef = React.useRef<HTMLOListElement>(null);
-  const latest = React.useRef({ atNewest, onView });
+  const latest = React.useRef({ atNewest, open, onView });
   const state = React.useRef({
     /** Opened at its first place; nothing is told before. */
     placed: false,
     following: false,
+    /** As it was at the last change. */
+    atNewest,
     /** The end is not followed for now (see `hold`). */
     held: false,
-    /** The texts on screen and their distance from its top. */
+    /** What starts on screen, block by block, and its distance from its top. */
     places: [] as Place[],
     /** The last position, and the last one set here. */
     top: 0,
@@ -74,11 +98,24 @@ export function useMessageScroll({
     const record = (viewport: Element, content: Element) => {
       const { top, bottom } = viewport.getBoundingClientRect();
       const places: Place[] = [];
-      for (const element of content.querySelectorAll(TEXT)) {
-        const box = element.getBoundingClientRect();
+      // The innermost one across the top edge, for when nothing starts below.
+      let across: Place | undefined;
+      for (const text of content.querySelectorAll(TEXT)) {
+        const box = text.getBoundingClientRect();
         if (box.top >= bottom) break;
-        if (box.bottom > top) places.push({ element, top: box.top - top });
+        if (box.bottom <= top) continue;
+        const blocks = [...text.querySelectorAll(BLOCKS)];
+        for (const element of blocks.length > 0 ? blocks : [text]) {
+          const block = element.getBoundingClientRect();
+          if (block.top >= bottom) break;
+          if (block.bottom <= top) continue;
+          const place = placeOf(element, block.top - top);
+          // Not one that starts above: it may still grow above the edge.
+          if (block.top >= top) places.push(place);
+          else across = place;
+        }
       }
+      if (places.length === 0 && across) places.push(across);
       state.current.places = places;
     };
 
@@ -110,15 +147,28 @@ export function useMessageScroll({
     /** After a change of the content or its size. */
     const keep = () => {
       const found = parts();
-      const { placed, following, held, places } = state.current;
-      if (!(found && placed)) return;
+      if (!found) return;
+      if (!state.current.placed) return latest.current.open();
       const { viewport, content } = found;
+      const { atNewest } = latest.current;
+      // More was missed than is loaded: that is read from here on, not run
+      // past. The last of it loaded at the very end, this is the end again.
+      if (!atNewest) state.current.following = false;
+      else if (!state.current.atNewest && isAtEnd(viewport)) {
+        state.current.following = true;
+      }
+      state.current.atNewest = atNewest;
+      const { following, held, places } = state.current;
       if (following && !held) {
         setTop(viewport, viewport.scrollHeight);
         record(viewport, content);
       } else {
-        const place = places.find(({ element }) => element.isConnected);
-        const by = place ? topIn(viewport, place.element) - place.top : 0;
+        let by = 0;
+        const place = places.find((candidate) => {
+          const element = find(candidate);
+          if (element) by = topIn(viewport, element) - candidate.top;
+          return element;
+        });
         // Less is rounding, and would add up.
         if (Math.abs(by) >= 1) setTop(viewport, viewport.scrollTop + by);
         if (!place) record(viewport, content);
@@ -168,9 +218,9 @@ export function useMessageScroll({
        * Brings a message to the top with a little of what is above it, or to
        * the middle. It is held there until the reader scrolls.
        */
-      toMessage(element: Element, align: "start" | "center") {
+      toMessage(element: Element, align: "start" | "center"): boolean {
         const found = parts();
-        if (!found) return;
+        if (!found) return false;
         const { viewport } = found;
         const height = element.getBoundingClientRect().height;
         const space = (viewport.clientHeight - height) / 2;
@@ -180,8 +230,9 @@ export function useMessageScroll({
         setTop(viewport, top);
         // All that follows fits: that is the end.
         settle(latest.current.atNewest && top >= last - END_PX, [
-          { element, top: topIn(viewport, element) },
+          placeOf(element, topIn(viewport, element)),
         ]);
+        return true;
       },
       /** Whether new messages leave the end where it is, instead of following. */
       hold(held: boolean) {
@@ -191,7 +242,7 @@ export function useMessageScroll({
   });
 
   React.useLayoutEffect(() => {
-    latest.current = { atNewest, onView };
+    latest.current = { atNewest, open, onView };
     actions.keep();
   });
 

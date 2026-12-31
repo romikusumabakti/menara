@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { ArrowLeft, MessagesSquare } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -18,7 +18,7 @@ import { Link } from "@/i18n/navigation";
 import type { ChatConversationSummary } from "@/lib/chat/types";
 import { chatHref } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
-import { chatConversationsQuery } from "@/web/api/chat";
+import { chatConversationsQuery, chatMessagesQuery } from "@/web/api/chat";
 import { useMe } from "@/web/api/session";
 import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
 import { ChatComposer } from "./chat-composer";
@@ -113,19 +113,25 @@ function ConversationPane({
   messageId: string | null;
 }) {
   const t = useTranslations("chat");
+  const client = useQueryClient();
   const nameOf = useConversationName();
   const impersonated = useMe()?.session.impersonated ?? false;
   // As it was when the conversation opened: reading moves the marker.
   const [lastReadId] = React.useState(() => readMarkerOf(conversation));
+  const [hasUnread] = React.useState(conversation?.unread ?? false);
   const [opening, setOpening] = React.useState<{
+    /** Every opening is a new list. */
+    count: number;
     around?: string;
     openAt: OpenAt;
   }>(() => {
-    if (messageId) return { around: messageId, openAt: { messageId } };
-    if (conversation?.unread && lastReadId) {
-      return { around: lastReadId, openAt: "unread" };
+    if (messageId) {
+      return { count: 0, around: messageId, openAt: { messageId } };
     }
-    return { openAt: "end" };
+    if (conversation?.unread && lastReadId) {
+      return { count: 0, around: lastReadId, openAt: "unread" };
+    }
+    return { count: 0, openAt: "end" };
   });
   const loaded = useChatMessages(conversationId, opening.around);
   const { pending, retry, discard } = useSendMessage(conversationId);
@@ -135,7 +141,12 @@ function ConversationPane({
 
   if (loaded.notFound) return <LocaleNotFoundContent />;
 
-  const openEnd = () => setOpening({ openAt: "end" });
+  // Read anew: what is kept as the end may lack more than one request brings.
+  const openEnd = () => {
+    const { queryKey } = chatMessagesQuery(conversationId);
+    void client.resetQueries({ queryKey, exact: true });
+    setOpening(({ count }) => ({ count: count + 1, openAt: "end" }));
+  };
   const name = conversation ? nameOf(conversation) : t("title");
   return (
     <>
@@ -160,11 +171,11 @@ function ConversationPane({
         )}
       </header>
       <MessageList
-        key={opening.around ?? "end"}
+        key={opening.count}
         ref={list}
         label={t("messagesIn", { name })}
         window={loaded}
-        lastReadId={lastReadId}
+        lastReadId={hasUnread ? lastReadId : null}
         openAt={opening.openAt}
         unsent={{
           pending,

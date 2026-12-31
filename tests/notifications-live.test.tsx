@@ -93,7 +93,12 @@ describe("NotificationsLive", () => {
     await flush();
     es?.emit("open"); // browser reconnected after sleep or the 10-minute cap
     await flush();
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    // Chat catches up by itself (chat-client.test.tsx).
+    const bell = invalidate.mock.calls.filter(
+      ([filters]: [{ queryKey?: string[] }]) =>
+        filters.queryKey?.[0] === "notifications"
+    );
+    expect(bell).toHaveLength(1);
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 

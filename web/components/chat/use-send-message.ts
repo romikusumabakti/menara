@@ -1,0 +1,249 @@
+import {
+  notifyManager,
+  type QueryClient,
+  useQueryClient,
+} from "@tanstack/react-query";
+import * as React from "react";
+import type { ChatMessage, ChatMessagePage } from "@/lib/chat/types";
+import { chatThreadsQuery, sendMessage } from "@/web/api/chat";
+import { ApiError } from "@/web/api/client";
+import { ME_QUERY_KEY } from "@/web/query-client";
+import { isNotFound, refetchWindows, syncMessage, syncRoot } from "./chat-live";
+
+/** Why a message was not sent. */
+export type SendFailure = {
+  /**
+   * Whether sending the same text again can work: the network, the rate
+   * limit or the server. False for a refusal, which is final.
+   */
+  canRetry: boolean;
+  /** The refusal's code (`chatRootDeleted`, `chatMessageTooLong`, …). */
+  code: string | null;
+  /** The server's words for the user; null when it gave no answer. */
+  message: string | null;
+};
+
+/** A message on its way: shown below the stored ones. */
+export type PendingMessage = {
+  nonce: string;
+  body: string;
+  state: "sending" | "failed";
+  /** Set when failed. */
+  failure: SendFailure | null;
+};
+
+type Place = { conversationId: string; rootId: string | null };
+type Entry = Place & { userId: string | null; message: PendingMessage };
+
+// Kept for the tab, so a message on its way or failed survives moving between
+// conversations. One list per query client; a reload forgets it.
+type Outbox = {
+  entries: Entry[];
+  listeners: Set<() => void>;
+  /** Per place, the last send: one after the other keeps their order. */
+  queues: Map<string, Promise<void>>;
+};
+
+const outboxes = new WeakMap<QueryClient, Outbox>();
+
+function outboxOf(client: QueryClient): Outbox {
+  const known = outboxes.get(client);
+  if (known) return known;
+  const outbox: Outbox = {
+    entries: [],
+    listeners: new Set(),
+    queues: new Map(),
+  };
+  outboxes.set(client, outbox);
+  // A stored message replaces its pending copy whichever way it arrives: the
+  // answer, its event or a refetch.
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "success") return;
+    const [module, kind] = event.query.queryKey;
+    if (module !== "chat" || (kind !== "messages" && kind !== "thread")) return;
+    if (outbox.entries.length === 0) return;
+    const { pages }: { pages: ChatMessagePage[] } = event.query.state.data;
+    const stored = new Set(
+      pages.flatMap((page) => page.messages.map((message) => message.nonce))
+    );
+    // Along with the query's own observers, so the pending copy goes in the
+    // same render as the stored message comes.
+    write(
+      outbox,
+      (entries) => entries.filter((entry) => !stored.has(entry.message.nonce)),
+      notifyManager.schedule
+    );
+  });
+  return outbox;
+}
+
+function write(
+  outbox: Outbox,
+  edit: (entries: Entry[]) => Entry[],
+  notify: (listener: () => void) => void = (listener) => listener()
+): void {
+  const next = edit(outbox.entries);
+  if (
+    next.length === outbox.entries.length &&
+    next.every((entry, index) => entry === outbox.entries[index])
+  ) {
+    return;
+  }
+  outbox.entries = next;
+  for (const listener of outbox.listeners) notify(listener);
+}
+
+function patch(
+  outbox: Outbox,
+  nonce: string,
+  change: Pick<PendingMessage, "state" | "failure">
+): void {
+  write(outbox, (entries) =>
+    entries.map((entry) =>
+      entry.message.nonce === nonce
+        ? { ...entry, message: { ...entry.message, ...change } }
+        : entry
+    )
+  );
+}
+
+/** Whose session this tab holds: nothing is ever sent for the one before. */
+function currentUserId(client: QueryClient): string | null {
+  const me = client.getQueryData<{ user: { id: string } } | null>(ME_QUERY_KEY);
+  return me?.user.id ?? null;
+}
+
+function failureOf(error: unknown): SendFailure {
+  if (!(error instanceof ApiError)) {
+    return { canRetry: true, code: null, message: null };
+  }
+  return {
+    canRetry: error.status === 429 || error.status >= 500,
+    code: error.code ?? null,
+    message: error.message,
+  };
+}
+
+function enqueue(client: QueryClient, nonce: string): void {
+  const outbox = outboxOf(client);
+  const entry = outbox.entries.find((e) => e.message.nonce === nonce);
+  if (!entry) return;
+  const place = `${entry.conversationId}/${entry.rootId ?? ""}`;
+  const before = outbox.queues.get(place) ?? Promise.resolve();
+  const sent = before.then(() => post(client, outbox, entry));
+  outbox.queues.set(place, sent);
+  void sent.then(() => {
+    if (outbox.queues.get(place) === sent) outbox.queues.delete(place);
+  });
+}
+
+/** Sends it. Resolves with the server's answer, not once it is shown. */
+async function post(
+  client: QueryClient,
+  outbox: Outbox,
+  { conversationId, rootId, userId, message: { nonce, body } }: Entry
+): Promise<void> {
+  // Shown as stored already, or somebody else signed in meanwhile.
+  if (!outbox.entries.some((e) => e.message.nonce === nonce)) return;
+  if (currentUserId(client) !== userId) return drop(outbox, nonce);
+  try {
+    const stored = await sendMessage({
+      conversationId,
+      ...(rootId ? { rootId } : {}),
+      body,
+      nonce,
+    });
+    void showSent(client, stored).then(() => drop(outbox, nonce));
+  } catch (error) {
+    patch(outbox, nonce, { state: "failed", failure: failureOf(error) });
+    if (isNotFound(error)) {
+      // Not theirs to open any more: the open pages find out the same way.
+      void refetchWindows(client, { id: nonce, conversationId, rootId });
+    }
+  }
+}
+
+function drop(outbox: Outbox, nonce: string): void {
+  write(outbox, (entries) => entries.filter((e) => e.message.nonce !== nonce));
+}
+
+async function showSent(
+  client: QueryClient,
+  message: ChatMessage
+): Promise<void> {
+  await syncMessage(client, message, message);
+  if (!message.rootId) return;
+  void syncRoot(client, message);
+  // A first reply makes them follow the thread.
+  void client.invalidateQueries({ queryKey: chatThreadsQuery().queryKey });
+}
+
+const NONE: PendingMessage[] = [];
+
+/**
+ * Sends messages to a channel, or to a thread in it with `rootId`. `pending`
+ * holds this place's messages that are not stored yet, oldest first; a stored
+ * one leaves it in the same render as it appears among the messages.
+ */
+export function useSendMessage(conversationId: string, rootId?: string) {
+  const client = useQueryClient();
+  const outbox = outboxOf(client);
+  const subscribe = React.useCallback(
+    (listener: () => void) => {
+      outbox.listeners.add(listener);
+      return () => {
+        outbox.listeners.delete(listener);
+      };
+    },
+    [outbox]
+  );
+  const entries = React.useSyncExternalStore(subscribe, () => outbox.entries);
+  const userId = currentUserId(client);
+  const pending = React.useMemo(() => {
+    const own = entries.filter(
+      (entry) =>
+        entry.conversationId === conversationId &&
+        entry.rootId === (rootId ?? null) &&
+        entry.userId === userId
+    );
+    return own.length > 0 ? own.map((entry) => entry.message) : NONE;
+  }, [entries, conversationId, rootId, userId]);
+
+  const send = React.useCallback(
+    (body: string) => {
+      const nonce = crypto.randomUUID();
+      const user = currentUserId(client);
+      write(outbox, (all) => [
+        ...all.filter((entry) => entry.userId === user),
+        {
+          conversationId,
+          rootId: rootId ?? null,
+          userId: user,
+          message: { nonce, body, state: "sending", failure: null },
+        },
+      ]);
+      enqueue(client, nonce);
+    },
+    [client, outbox, conversationId, rootId]
+  );
+  const retry = React.useCallback(
+    (nonce: string) => {
+      const entry = outbox.entries.find((e) => e.message.nonce === nonce);
+      if (entry?.message.state !== "failed") return;
+      patch(outbox, nonce, { state: "sending", failure: null });
+      enqueue(client, nonce);
+    },
+    [client, outbox]
+  );
+  const discard = React.useCallback(
+    (nonce: string) => {
+      write(outbox, (all) =>
+        all.filter(
+          ({ message }) => message.nonce !== nonce || message.state !== "failed"
+        )
+      );
+    },
+    [outbox]
+  );
+  return { send, pending, retry, discard };
+}

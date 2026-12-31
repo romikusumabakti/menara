@@ -63,7 +63,7 @@ export function SqlLibrary({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 sm:max-w-md">
-        <SheetHeader>
+        <SheetHeader className="pe-12">
           <SheetTitle>{t("library")}</SheetTitle>
           <SheetDescription>
             {t("libraryDescription", { database: target.database })}

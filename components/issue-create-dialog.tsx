@@ -298,13 +298,13 @@ function IssueCreateForm({
         <DialogTitle className="text-sm font-medium text-muted-foreground">
           {t("createTitle")}
         </DialogTitle>
-        {/* Beside the dialog's own close button (top-4 right-4). */}
+        {/* Beside the dialog's own close button (top-4 end-4). */}
         <TooltipHint label={expanded ? t("collapse") : t("expand")}>
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="absolute top-4 right-12"
+            className="absolute top-4 end-12"
             aria-label={expanded ? t("collapse") : t("expand")}
             onClick={() => onExpandedChange(!expanded)}
           >

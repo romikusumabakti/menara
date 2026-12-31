@@ -32,8 +32,8 @@ export function ApiDocsSheet({ content }: { content: string }) {
         className="w-full gap-0 sm:max-w-2xl"
         initialFocus={bodyRef}
       >
-        {/* pr-12 leaves room for the registry's close button. */}
-        <SheetHeader className="border-b pr-12">
+        {/* pe-12 leaves room for the registry's close button. */}
+        <SheetHeader className="border-b pe-12">
           <SheetTitle>{t("title")}</SheetTitle>
           <SheetDescription>{t("description")}</SheetDescription>
         </SheetHeader>

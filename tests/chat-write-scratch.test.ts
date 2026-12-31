@@ -615,6 +615,17 @@ describe.skipIf(!chatScratchEnabled)("writing in team chat", () => {
       );
     });
 
+    it("deletes the last reply together with their deleted message", async () => {
+      const root = await send(gone);
+      const last = await reply(eka, root.id);
+      await remove(gone, root.id);
+      const answer = await during(gone, () =>
+        chat.post(eka, "delete-message", { id: last.id })
+      );
+      expect(answer).toEqual({ status: 200, body: { removed: true } });
+      expect(await messageIds()).toEqual([]);
+    });
+
     it("answers their own message and reaction as gone", async () => {
       const root = await send(gone);
       const sending = await during(gone, () =>

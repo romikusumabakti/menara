@@ -954,7 +954,14 @@ export async function removeMessage(
     const current = await lockedMessage(tx, message);
     if (typeof current === "string") return current;
     const { id, rootId, authorId } = current;
-    await lockUsers(tx, [authorId]);
+    // The last reply takes its deleted root with it, whose author is another.
+    const [root] = rootId
+      ? await tx
+          .select({ authorId: chatMessages.authorId })
+          .from(chatMessages)
+          .where(eq(chatMessages.id, rootId))
+      : [];
+    await lockUsers(tx, [authorId, root?.authorId ?? null]);
     if (activity) await tx.insert(activityLog).values(activity);
     const hasReplies = async (root: string) => {
       const found = await tx

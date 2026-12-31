@@ -31,6 +31,8 @@ export function MarkdownEditor({
   compact = false,
   mentionPeople,
   onSubmit,
+  submitOnEnter,
+  autoFocus,
   onBlur,
   ariaLabel,
   onUpload,
@@ -51,6 +53,10 @@ export function MarkdownEditor({
   mentionPeople?: readonly MentionPerson[];
   /** Ctrl/⌘+Enter. */
   onSubmit?: () => void;
+  /** Enter submits too, Shift+Enter breaks the line (see KnowledgeEditor). */
+  submitOnEnter?: boolean;
+  /** Takes the focus once it is there. */
+  autoFocus?: boolean;
   /** Focus left the editor; gets the (flushed) markdown. */
   onBlur?: (markdown: string) => void;
   /** The editing surface's accessible name. */
@@ -77,6 +83,8 @@ export function MarkdownEditor({
       mentionPeople={mentionPeople}
       mentionLabel={t("mentionPeople")}
       onSubmit={onSubmit}
+      submitOnEnter={submitOnEnter}
+      autoFocus={autoFocus}
       onBlur={onBlur}
       ariaLabel={ariaLabel}
       onUpload={onUpload}

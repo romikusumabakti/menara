@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EditorHandle } from "@/components/knowledge-editor";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import messages from "../messages/en.json";
 
@@ -135,6 +136,115 @@ describe("compact markdown editor", () => {
     await type(editor, "@al");
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(mentionList()).toBeNull();
+  });
+});
+
+describe("Enter in a box that sends with it", () => {
+  const touch = (coarse: boolean) =>
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: coarse && query === "(pointer: coarse)",
+        }) as MediaQueryList
+    );
+  const box = async (value = "") => {
+    const onSubmit = vi.fn();
+    const mounted = await mount({
+      value,
+      compact: true,
+      submitOnEnter: true,
+      mentionPeople: PEOPLE,
+      onSubmit,
+    });
+    return { ...mounted, onSubmit };
+  };
+
+  it("sends", async () => {
+    touch(false);
+    const { editor, dom, onSubmit } = await box();
+    await type(editor, "Hi");
+    await key(dom, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(editor.getText()).toBe("Hi");
+  });
+
+  it("breaks the line with Shift", async () => {
+    touch(false);
+    const { editor, dom, onSubmit } = await box();
+    await type(editor, "Hi");
+    await key(dom, { key: "Enter", shiftKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(editor.getHTML()).toContain("<br");
+  });
+
+  it("starts the next list item with Shift, and ends the list on an empty one", async () => {
+    touch(false);
+    const { editor, dom } = await box("- one");
+    await key(dom, { key: "Enter", shiftKey: true });
+    expect(dom.querySelectorAll("li")).toHaveLength(2);
+    await key(dom, { key: "Enter", shiftKey: true });
+    expect(dom.querySelectorAll("li")).toHaveLength(1);
+    expect(editor.isActive("listItem")).toBe(false);
+  });
+
+  it("adds a line to a code block with Shift", async () => {
+    touch(false);
+    const { editor, dom } = await box("```\none\n```");
+    await act(async () => {
+      editor.commands.focus("start");
+    });
+    await key(dom, { key: "Enter", shiftKey: true });
+    expect(dom.querySelectorAll("pre")).toHaveLength(1);
+    expect(editor.getText()).toContain("\none");
+  });
+
+  it("does not send while an input method composes", async () => {
+    touch(false);
+    const { editor, dom, onSubmit } = await box();
+    await type(editor, "Hi");
+    await key(dom, { key: "Enter", isComposing: true });
+    await key(dom, { key: "Enter", keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("picks from an open list instead of sending", async () => {
+    touch(false);
+    const { editor, dom, onSubmit } = await box();
+    await type(editor, "Hi @al");
+    await vi.waitFor(() => {
+      if (!mentionList()) throw new Error("no mention list");
+    });
+    await key(dom, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(editor.getText()).toContain("@Alice Example");
+  });
+
+  it("breaks the line on a touch screen", async () => {
+    touch(true);
+    const { editor, dom, onSubmit } = await box();
+    await type(editor, "Hi");
+    await key(dom, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(dom.children.length).toBe(2);
+  });
+
+  it("is emptied without telling, whatever was typed last", async () => {
+    touch(false);
+    const ref = { current: null as EditorHandle | null };
+    const onChange = vi.fn();
+    const { editor } = await mount({
+      value: "",
+      compact: true,
+      submitOnEnter: true,
+      onChange,
+      ref,
+    });
+    await type(editor, "Hi");
+    await act(async () => ref.current?.clear());
+    expect(editor.getText()).toBe("");
+    await act(() => new Promise((r) => setTimeout(r, 350)));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(ref.current?.flush()).toBe("");
   });
 });
 

@@ -1,5 +1,11 @@
-import { EditorState } from "@tiptap/pm/state";
-import { EditorContent, useEditor } from "@tiptap/react";
+import {
+  chainCommands,
+  liftEmptyBlock,
+  newlineInCode,
+} from "@tiptap/pm/commands";
+import { splitListItem } from "@tiptap/pm/schema-list";
+import { type Command, EditorState } from "@tiptap/pm/state";
+import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import { FileText } from "lucide-react";
 import {
   type Ref,
@@ -60,6 +66,7 @@ import {
   ISSUE_ATTACHMENT_MAX_BYTES,
   KNOWLEDGE_IMAGE_MAX_BYTES,
 } from "@/lib/validation";
+import { shouldSend } from "@/web/components/assistant/composer-keys";
 
 export type { BlockHandleLabels } from "@/components/editor/block-handle";
 export type {
@@ -95,6 +102,51 @@ function imageFiles(list: FileList | null | undefined): File[] {
   return Array.from(list ?? []).filter((f) => f.type.startsWith("image/"));
 }
 
+/** A body as it came in, and as the editor writes it back. */
+type Baseline = { value: string; markdown: string };
+
+/**
+ * Puts in a body that is not the user's typing. It is a new baseline: the
+ * ProseMirror state is rebuilt with the same doc + plugins so all plugin
+ * state (undo history included) starts fresh. Otherwise Ctrl+Z after a
+ * revision restore would step back across the restore into the pre-restore
+ * document. Tiptap v3 exposes no clear-history command, so this state swap
+ * is the canonical route.
+ */
+function replaceBody(into: Editor, markdown: string): Baseline {
+  into.commands.setContent(markdown, {
+    contentType: "markdown",
+    emitUpdate: false,
+  });
+  into.view.updateState(
+    EditorState.create({
+      doc: into.state.doc,
+      selection: into.state.selection,
+      plugins: into.state.plugins,
+    })
+  );
+  return { value: markdown, markdown: editorMarkdown(into) };
+}
+
+/**
+ * Shift+Enter where Enter sends: what Enter does elsewhere inside a list or a
+ * code block. In other text it stays the editor's own line break.
+ */
+const breakLine: Command = (state, dispatch, view) => {
+  const { listItem, taskItem } = state.schema.nodes;
+  const { $from } = state.selection;
+  const inList = [listItem, taskItem].some(
+    (type) => type && $from.node(-1)?.type === type
+  );
+  return chainCommands(
+    newlineInCode,
+    ...(listItem ? [splitListItem(listItem)] : []),
+    ...(taskItem ? [splitListItem(taskItem, { checked: false })] : []),
+    // An empty item ends the list.
+    ...(inList ? [liftEmptyBlock] : [])
+  )(state, dispatch, view);
+};
+
 /**
  * TipTap-based markdown editor. The source of truth is markdown: `value` is a
  * markdown string parsed on mount, and `onChange` emits markdown serialized
@@ -113,6 +165,8 @@ export type EditorHandle = {
   /** Puts the caret at the end (or the start), without scrolling: the caller
    *  scrolls. False while the editor is not created yet. */
   focus: (at?: "start" | "end") => boolean;
+  /** Empties it, a pending change included, without reporting a change. */
+  clear: () => void;
 };
 
 export function KnowledgeEditor({
@@ -136,6 +190,8 @@ export function KnowledgeEditor({
   mentionPeople,
   mentionLabel = "People",
   onSubmit,
+  submitOnEnter = false,
+  autoFocus = false,
   onBlur,
   ariaLabel,
   onUpload,
@@ -175,6 +231,15 @@ export function KnowledgeEditor({
   mentionLabel?: string;
   /** Ctrl/⌘+Enter: the surrounding form's submit. */
   onSubmit?: () => void;
+  /**
+   * Enter submits too, and Shift+Enter breaks the line (a chat box). Not
+   * while an input method composes, not with an option highlighted in an open
+   * `/` or `@` list, and not on a touch screen, whose keyboard has no
+   * Shift+Enter. Fixed at mount.
+   */
+  submitOnEnter?: boolean;
+  /** Takes the focus, at the end of the text, once it is there. */
+  autoFocus?: boolean;
   /** Focus left the editing surface; gets the markdown as last reported
    *  through `onChange` (already flushed), for save-on-blur surfaces. */
   onBlur?: (markdown: string) => void;
@@ -255,7 +320,7 @@ export function KnowledgeEditor({
   // compact tables, a TrailingNode paragraph after a final block); until the
   // user edits it, the editor keeps reporting the body it was given, so merely
   // opening such a body never marks a form dirty or saves it.
-  const baselineRef = useRef<{ value: string; markdown: string } | null>(null);
+  const baselineRef = useRef<Baseline | null>(null);
 
   // Report a new markdown body upward — only when it differs from the last
   // one, so a transaction that leaves the markdown unchanged (a trailing-node
@@ -278,6 +343,7 @@ export function KnowledgeEditor({
 
   const editor = useEditor({
     immediatelyRender: false,
+    autofocus: autoFocus ? "end" : false,
     // Extension set lives in lib/knowledge-editor-extensions so the markdown
     // round-trip test builds from the exact same config the editor runs.
     // UploadPlaceholder is appended here, outside that shared set: it is pure
@@ -346,7 +412,7 @@ export function KnowledgeEditor({
       },
       // Alt+F10 or Ctrl/⌘+Shift+. moves focus into whichever contextual menu
       // is showing; with none up the key falls through to the browser.
-      handleKeyDown: (_view, event) => {
+      handleKeyDown: (view, event) => {
         if (
           event.key === "Enter" &&
           (event.ctrlKey || event.metaKey) &&
@@ -354,6 +420,19 @@ export function KnowledgeEditor({
         ) {
           event.preventDefault();
           onSubmitRef.current();
+          return true;
+        }
+        if (submitOnEnter && event.key === "Enter") {
+          if (event.shiftKey) {
+            return breakLine(view.state, view.dispatch, view);
+          }
+          // This runs before the lists' own keys: an open one with something
+          // to pick says so on the text.
+          const picking = view.dom.hasAttribute("aria-activedescendant");
+          const touch = window.matchMedia("(pointer: coarse)").matches;
+          if (!shouldSend(event) || picking || touch) return false;
+          event.preventDefault();
+          onSubmitRef.current?.();
           return true;
         }
         if (!isMenuShortcut(event)) return false;
@@ -410,6 +489,13 @@ export function KnowledgeEditor({
   });
 
   useImperativeHandle(ref, () => ({
+    clear: () => {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = undefined;
+      if (!editor) return;
+      lastEmittedRef.current = "";
+      baselineRef.current = replaceBody(editor, "");
+    },
     flush: () => {
       if (debounceRef.current && editor) {
         clearTimeout(debounceRef.current);
@@ -571,23 +657,7 @@ export function KnowledgeEditor({
       return;
     }
     lastEmittedRef.current = value;
-    editor.commands.setContent(value, {
-      contentType: "markdown",
-      emitUpdate: false,
-    });
-    // An external reset is a new baseline: rebuild the ProseMirror state with
-    // the same doc + plugins so all plugin state (undo history included)
-    // starts fresh. Otherwise Ctrl+Z after a revision restore would step back
-    // across the restore into the pre-restore document. Tiptap v3 exposes no
-    // clear-history command, so this state swap is the canonical route.
-    editor.view.updateState(
-      EditorState.create({
-        doc: editor.state.doc,
-        selection: editor.state.selection,
-        plugins: editor.state.plugins,
-      })
-    );
-    baselineRef.current = { value, markdown: editorMarkdown(editor) };
+    baselineRef.current = replaceBody(editor, value);
   }, [value, editor]);
 
   // null only on the first client render, before the editor instance exists.

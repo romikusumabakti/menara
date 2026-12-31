@@ -723,6 +723,316 @@ describe.skipIf(!enabled)(
         ).toMatchObject({ allProjects: true });
       });
 
+      it("keeps a deleted target named only by an id for them", async () => {
+        const app = one(
+          await d
+            .insert(schema.ciConnections)
+            .values({
+              name: "ci-releases",
+              provider: "woodpecker",
+              forge: "bitbucket",
+              baseUrl: "https://ci2.example.com",
+            })
+            .returning()
+        ).id;
+        await d.insert(schema.appComponents).values({
+          componentKey: "web",
+          ciConnectionId: app,
+          repoFullName: "acme/web",
+          bundleImage: "web-deploy",
+          notifySecret: "x",
+        });
+        const release = one(
+          await d
+            .insert(schema.releases)
+            .values({
+              projectId: beta,
+              componentKey: "web",
+              environmentName: "Dev",
+              branch: "main",
+              tag: "1",
+              commitSha: "abc",
+              version: "1.0",
+            })
+            .returning()
+        ).id;
+        const notes = call("update_release_notes", {
+          releaseId: release,
+          notes: "Fixes the leak",
+        });
+        expect(await needs(ask(acme), answer(notes))).toEqual({
+          ...NOTHING,
+          projects: [acme, beta],
+        });
+        await d.delete(schema.releases).where(eq(schema.releases.id, release));
+        const gone = { ...NOTHING, projects: [acme], allProjects: true };
+        expect(await needs(ask(acme), answer(notes))).toEqual(gone);
+
+        const id = crypto.randomUUID();
+        for (const part of [
+          call("get_s3_connection_location", { connectionId: id }),
+          call("check_server_disk", { serverId: id }),
+          call("get_deploy", { id }),
+        ]) {
+          expect(await needs(ask(acme), answer(part)), part.type).toEqual(gone);
+        }
+        // Ids that name nothing a project holds.
+        expect(
+          await needs(
+            ask(acme),
+            answer(
+              call("delete_saved_view", { id }),
+              call("rename_project_group", { groupId: id, name: "x" })
+            )
+          )
+        ).toEqual({ ...NOTHING, projects: [acme] });
+        // From before parts: the id was not recorded, so it may be gone.
+        for (const tool of ["get_run", "get_deploy"]) {
+          expect(
+            await needs(ask(acme), message({ toolCalls: [{ tool, meta: {} }] }))
+          ).toEqual(gone);
+        }
+      });
+
+      it("reads a name taken over since the message as one that is gone", async () => {
+        const before = new Date(Date.now() - 60_000);
+        const reused = await newProject("REUSE");
+        await newEnvironment(reused, "dev");
+        await newEnvironment(acme, "reused-env");
+        const document = await newDocument("reused-doc");
+        const gone = { ...NOTHING, projects: [acme], allProjects: true };
+        const parts = [
+          call("list_builds", { project: "REUSE" }, { project: "REUSE" }),
+          call("list_deploys", {}, { environment: "REUSE/dev" }),
+          call("list_deploys", { environment: "ACME/reused-env" }),
+          call("read_knowledge", {}, { docSlugs: ["reused-doc"] }),
+        ];
+        for (const part of parts) {
+          expect(
+            await needs(
+              ask(acme, { createdAt: before }),
+              message({ parts: [part], createdAt: before })
+            )
+          ).toEqual(gone);
+        }
+        const { projects, documents, allProjects } = await needs(
+          ask(acme),
+          answer(...parts)
+        );
+        expect({ projects, documents, allProjects }).toEqual({
+          projects: [acme, reused],
+          documents: [document],
+          allProjects: false,
+        });
+
+        // An issue's key goes with its project, a mirrored one's too.
+        await d.insert(schema.issues).values({
+          projectId: reused,
+          number: 1,
+          title: "Relinked",
+          jiraKey: "OLDJIRA-1",
+          createdAt: new Date(0),
+        });
+        for (const key of ["REUSE-1", "OLDJIRA-1"]) {
+          expect(
+            await needs(
+              ask(acme),
+              message({
+                parts: [call("get_issue", { key })],
+                createdAt: before,
+              })
+            )
+          ).toEqual(gone);
+          expect(
+            await needs(
+              ask(acme, { attachmentIds: [`${key}:1`], createdAt: before })
+            )
+          ).toEqual(gone);
+        }
+      });
+
+      it("knows what the chat itself created, also when named later", async () => {
+        const before = new Date(Date.now() - 60_000);
+        const conversationId = crypto.randomUUID();
+        const project = await newProject("MADE");
+        const environment = await newEnvironment(project, "dev");
+        const document = await newDocument("made-doc");
+        const messages = [
+          ask(null, { createdAt: before }),
+          message({
+            createdAt: before,
+            parts: [
+              call("create_project", { key: "MADE", name: "Made" }),
+              call("create_environment", { project: "MADE", name: "dev" }),
+              call("create_document", { collection: "c", title: "Made" }),
+            ],
+          }),
+          message({
+            createdAt: before,
+            parts: [
+              call("list_deploys", { environment: "MADE/dev" }),
+              call(
+                "read_knowledge",
+                { slug: "made-doc" },
+                { docSlugs: ["made-doc"] }
+              ),
+            ],
+          }),
+        ];
+        const { requirementsOf: rule } = await import(
+          "@/lib/assistant/share-requirements"
+        );
+        const read = () =>
+          rule(owner, { ...chat(messages), id: conversationId });
+        expect(await read()).toMatchObject({
+          requirements: { projects: [], documents: [], allProjects: true },
+        });
+
+        const created = (
+          action: string,
+          entityId: string,
+          viaConversationId: string
+        ) => ({
+          action,
+          entityId,
+          actorId: users.owner,
+          data: { viaChannel: "assistant", viaConversationId },
+        });
+        const log = (via: string) => [
+          created("project.created", project, via),
+          created("environment.created", environment, via),
+          created("knowledge.documentCreated", document, via),
+        ];
+        // Another chat's do not count.
+        await d.insert(schema.activityLog).values(log(crypto.randomUUID()));
+        expect(await read()).toMatchObject({
+          requirements: { allProjects: true },
+        });
+        await d.insert(schema.activityLog).values(log(conversationId));
+        expect(await read()).toEqual({
+          ok: true,
+          requirements: {
+            ...NOTHING,
+            projects: [project],
+            documents: [document],
+            // create_document names no document.
+            mayMentionOthers: true,
+          },
+        });
+      });
+
+      it("warns of notifications and backlinks, not of one's own settings", async () => {
+        expect(
+          await needs(ask(acme), answer(call("list_notifications")))
+        ).toEqual({ ...NOTHING, projects: [acme], mayMentionOthers: true });
+        expect(
+          await needs(
+            ask(acme),
+            answer(call("list_knowledge_backlinks", { document: "runbook" }))
+          )
+        ).toEqual({
+          ...NOTHING,
+          projects: [acme],
+          documents: [runbook],
+          mayMentionOthers: true,
+        });
+        expect(
+          await needs(
+            ask(acme),
+            answer(
+              call("get_my_profile"),
+              call("get_notification_preferences"),
+              call("set_my_locale", { locale: "en" })
+            )
+          )
+        ).toEqual({ ...NOTHING, projects: [acme] });
+      });
+
+      it("follows an old environment slug through the action's own resolver", async () => {
+        const id = await newEnvironment(beta, "moved-on");
+        await d.insert(schema.environmentSlugAliases).values({
+          projectId: beta,
+          slug: "before",
+          environmentId: id,
+        });
+        const { getAction } = await import("@/lib/actions/registry");
+        const def = getAction("dbClient.query");
+        if (!def) throw new Error("expected the action");
+        const resolver = vi.spyOn(def, "environmentOf");
+        try {
+          expect(
+            await needs(
+              ask(),
+              answer(
+                call("query_database", {
+                  environment: "BETA/before",
+                  sql: "select 1",
+                })
+              )
+            )
+          ).toEqual({
+            ...NOTHING,
+            projects: [beta],
+            permissions: [{ database: ["query"] }],
+          });
+          expect(await resolver.mock.results[0]?.value).toMatchObject({ id });
+        } finally {
+          resolver.mockRestore();
+        }
+      });
+
+      it("keeps a list of keys its summary cut for roles over every project", async () => {
+        const { summarizeToolInput } = await import(
+          "@/lib/assistant/turn-parts"
+        );
+        const bulk = (keys: string[]) =>
+          needs(
+            ask(acme),
+            answer(
+              call("bulk_update_issues", {
+                ...summarizeToolInput("bulk_update_issues", { keys }),
+              })
+            )
+          );
+        expect(await bulk(["ACME-1", "EXT-7"])).toEqual({
+          ...NOTHING,
+          projects: [acme, beta],
+        });
+        // The key that names BETA is past the cut.
+        const long = [...Array.from({ length: 20 }, () => "ACME-1"), "EXT-7"];
+        expect((await bulk(long)).allProjects).toBe(true);
+      });
+
+      it("needs one project that builds a CI pipeline's branch", async () => {
+        const log = (branch: string) =>
+          answer(
+            call("get_build_step_log", {
+              componentKey: "api",
+              branch,
+              number: 3,
+              stepId: 1,
+            })
+          );
+        expect(await needs(ask(acme), log("main"))).toEqual({
+          ...NOTHING,
+          projects: [acme, beta],
+        });
+        // No deploy target builds it any more.
+        expect(await needs(ask(acme), log("removed"))).toEqual({
+          ...NOTHING,
+          projects: [acme],
+          allProjects: true,
+        });
+        expect(
+          (
+            await needs(
+              ask(acme, { createdAt: new Date(0) }),
+              message({ parts: log("main").parts, createdAt: new Date(0) })
+            )
+          ).allProjects
+        ).toBe(true);
+      });
+
       it("names the first call that keeps the chat from being shared", async () => {
         expect(
           await requirementsOf([

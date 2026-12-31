@@ -60,6 +60,7 @@ export function readsWith(def: AnyActionDefinition, input: unknown): boolean {
 
 type JsonSchema = {
   type?: string;
+  format?: string;
   items?: JsonSchema;
   properties?: Record<string, JsonSchema>;
 } & Partial<Record<"anyOf" | "oneOf" | "allOf", JsonSchema[]>>;
@@ -70,6 +71,15 @@ const branchesOf = (schema: JsonSchema): JsonSchema[] => [
     (group ?? []).flatMap(branchesOf)
   ),
 ];
+
+/** Every top-level field the action's input can have. */
+const fieldsOf = (def: AnyActionDefinition): [string, JsonSchema][] =>
+  branchesOf(
+    z.toJSONSchema(def.input, {
+      io: "input",
+      unrepresentable: "any",
+    }) as JsonSchema
+  ).flatMap(({ properties }) => Object.entries(properties ?? {}));
 
 /** Whether an input summary drops the field (turn-parts summarizeToolInput). */
 const isDropped = (field: JsonSchema): boolean =>
@@ -86,15 +96,115 @@ function mayHaveLostRule(def: AnyActionDefinition, input: unknown): boolean {
   if (typeof def.strong !== "function" && !("variants" in def.permission)) {
     return false;
   }
-  const schema = z.toJSONSchema(def.input, {
-    io: "input",
-    unrepresentable: "any",
-  }) as JsonSchema;
   const given = (input ?? {}) as Record<string, unknown>;
-  return branchesOf(schema).some(({ properties }) =>
-    Object.entries(properties ?? {}).some(
-      ([key, field]) => given[key] === undefined && isDropped(field)
+  return fieldsOf(def).some(
+    ([key, field]) => given[key] === undefined && isDropped(field)
+  );
+}
+
+const ID_NAME = /(^|_)(id|ids|key|keys|slug)$|(Id|Ids|Key|Keys|Slug)$/;
+
+const holdsUuid = (field: JsonSchema): boolean =>
+  branchesOf(field).some(
+    ({ format, items }) =>
+      format === "uuid" || (items !== undefined && holdsUuid(items))
+  );
+
+/** The inputs of the action that look like an id, by name or format. */
+export const idInputsOf = (def: AnyActionDefinition): string[] => [
+  ...new Set(
+    fieldsOf(def).flatMap(([key, field]) =>
+      ID_NAME.test(key) || holdsUuid(field) ? [key] : []
     )
+  ),
+];
+
+/**
+ * Whether an id-like input names something a project holds or uses
+ * ("target"): a call that names one and nothing that is still found has lost
+ * its project. "other": people, secrets, groups, the owner's own things. A
+ * test makes every id-like input of the registry decided here.
+ */
+export const ID_INPUTS: Readonly<Record<string, "target" | "other">> = {
+  accessIdpId: "other",
+  accessKeyId: "other",
+  accessPolicyId: "other",
+  accountId: "other",
+  after: "other",
+  apiKey: "other",
+  appId: "target",
+  attachmentId: "target",
+  attachment_id: "target",
+  backendMockTimeApiKey: "other",
+  backendServerId: "target",
+  backupId: "target",
+  before: "other",
+  commentId: "target",
+  componentKey: "target",
+  connectionId: "target",
+  copyFromEnvironmentId: "target",
+  cursorId: "target",
+  databaseHostId: "target",
+  dbServerId: "target",
+  defaultServerId: "target",
+  deploymentId: "target",
+  environmentId: "target",
+  environmentSlug: "target",
+  file_id: "other",
+  from: "other",
+  frontendServerId: "target",
+  groupId: "other",
+  guestId: "target",
+  id: "target",
+  into: "other",
+  invitationId: "other",
+  invitationIds: "other",
+  issue_key: "target",
+  jiraAccountId: "other",
+  jiraProjectKey: "other",
+  key: "target",
+  keys: "target",
+  messageId: "target",
+  ownerId: "other",
+  parentCommentId: "target",
+  projectId: "target",
+  projectKey: "target",
+  releaseId: "target",
+  revisionId: "target",
+  runId: "target",
+  runIds: "target",
+  secretKey: "other",
+  serverId: "target",
+  serverIds: "target",
+  slug: "target",
+  stepId: "target",
+  tokenId: "other",
+  tunnelId: "target",
+  userId: "other",
+  userIds: "other",
+  zoneId: "target",
+};
+
+/** The same names meaning something else in one tool, by `tool.input`. */
+const ID_INPUT_EXCEPTIONS: ReadonlySet<string> = new Set([
+  // Only filters a list open to whoever works with projects.
+  "list_database_hosts.serverId",
+  // The owner's own.
+  "delete_saved_view.id",
+  "mark_notification_read.id",
+]);
+
+/**
+ * Whether the call gave an id that names a target. One that is not decided
+ * does, and so does a call whose input was not recorded but takes one.
+ */
+export function namesTarget(def: AnyActionDefinition, input: unknown): boolean {
+  const given = input as Record<string, unknown> | undefined;
+  return idInputsOf(def).some(
+    (key) =>
+      ID_INPUTS[key] !== "other" &&
+      !ID_INPUT_EXCEPTIONS.has(`${assistantToolName(def)}.${key}`) &&
+      (given === undefined || (given[key] ?? "") !== "")
   );
 }
 

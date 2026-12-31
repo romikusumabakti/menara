@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { StoredConversationDetail } from "@/lib/assistant/conversation-store";
-import { copyMessages } from "@/lib/assistant/share-content";
+import { copyMessages, successfulCalls } from "@/lib/assistant/share-content";
 import {
   type AssistantPart,
   TOOL_FAILED_TEXT,
@@ -179,7 +179,7 @@ describe("copyMessages", () => {
           {
             ...base,
             state: "output-available",
-            output: { ok: true, meta: { rows: 2 }, ...extra },
+            output: { ok: true, meta: { withheld: 2 }, ...extra },
             ...extra,
           },
           { type: "reasoning", text: "LEAK" } as never,
@@ -214,18 +214,18 @@ describe("copyMessages", () => {
     const copied = copyPart({
       ...base,
       state: "output-available",
-      output: { ok: true, meta: { rows: 2 } },
+      output: { ok: true, meta: { withheld: 2 } },
       approval: { id: "approval-id", approved: true },
     });
     expect(copied?.parts).toEqual([
       {
         ...base,
         state: "output-available",
-        output: { ok: true, meta: { rows: 2 } },
+        output: { ok: true, meta: { withheld: 2 } },
       },
     ]);
     expect(copied?.toolCalls).toEqual([
-      { tool: "query_database", meta: { rows: 2 } },
+      { tool: "query_database", meta: { withheld: 2 } },
     ]);
   });
 
@@ -358,5 +358,47 @@ describe("copyMessages", () => {
       ].map((m) => m[1]);
       expect(values.filter((path) => path !== "./turn-parts")).toEqual([]);
     }
+  });
+
+  it("keeps of a result's metadata only what the reader's view shows", () => {
+    const shown = {
+      project: "ACME",
+      environment: "ACME/dev",
+      version: "main",
+      paths: ["api/a.ts"],
+      ranges: ["api/a.ts:1-9"],
+      issueKeys: ["ACME-1"],
+      docSlugs: ["runbook"],
+      withheld: 1,
+    };
+    const meta = {
+      ...shown,
+      fileIds: ["f1"],
+      madeFileId: "f2",
+      draftId: "d1",
+      attachmentIds: ["7"],
+      projectKeys: ["BETA"],
+      reason: "notEnabled",
+      rows: 2,
+      addedLater: "secret",
+    };
+    const live = message({
+      parts: [
+        { ...base, state: "output-available", output: { ok: true, meta } },
+      ],
+    });
+    const legacy = message({ toolCalls: [{ tool: "read_file", meta }] });
+    const [first, second] = copyMessages([live, legacy]).messages;
+    expect(first?.parts).toEqual([
+      {
+        ...base,
+        state: "output-available",
+        output: { ok: true, meta: shown },
+      },
+    ]);
+    expect(first?.toolCalls).toEqual([{ tool: "query_database", meta: shown }]);
+    expect(second?.toolCalls).toEqual([{ tool: "read_file", meta: shown }]);
+    // The requirements read all of it.
+    expect(successfulCalls(live)[0]?.meta).toEqual(meta);
   });
 });

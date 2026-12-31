@@ -104,8 +104,7 @@ export function shareBlocker(
   const { projects: live, documents } = targets;
   const untold =
     requirements.allProjects ||
-    requirements.projects.some((id) => !live.has(id)) ||
-    requirements.documents.some((id) => !documents.has(id));
+    requirements.projects.some((id) => !live.has(id));
   if (untold && !scope.seesAllProjects) return { reason: "allProjects" };
 
   const projectIds = requirements.projects.filter((id) => live.has(id));
@@ -129,7 +128,12 @@ export function shareBlocker(
   };
   for (const id of requirements.documents) {
     const document = documents.get(id);
-    if (document && !canViewDoc(document, viewer)) {
+    if (!document) {
+      // Deleted since: it may have been limited to some roles.
+      if (viewer.canManage) continue;
+      return { reason: "permission", permission: "knowledge.manage" };
+    }
+    if (!canViewDoc(document, viewer)) {
       return { reason: "document", title: document.title };
     }
   }

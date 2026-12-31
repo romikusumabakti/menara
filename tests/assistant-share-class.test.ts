@@ -13,7 +13,14 @@ const { assistantToolName, FIND_ACTIONS } = await import(
   "@/lib/assistant/action-tools"
 );
 const { listActions } = await import("@/lib/actions/registry");
-const { shareClassOf } = await import("@/lib/assistant/share-class");
+const { ID_INPUTS, idInputsOf, namesTarget, shareClassOf } = await import(
+  "@/lib/assistant/share-class"
+);
+const definition = (tool: string) => {
+  const def = listActions().find((d) => assistantToolName(d) === tool);
+  if (!def) throw new Error(`no action ${tool}`);
+  return def;
+};
 
 const tools = [
   ...new Set(
@@ -125,5 +132,37 @@ describe("shareClassOf", () => {
       return `${tool}: ${found.kind}${permissions}`;
     });
     expect(classes).toMatchSnapshot();
+  });
+});
+
+describe("ID_INPUTS", () => {
+  it("decides every input of every action that looks like an id", () => {
+    const found = new Set(listActions().flatMap(idInputsOf));
+    expect(found.size).toBeGreaterThan(50);
+    // A new one: does a project hold what it names ("target"), or not?
+    expect([...found].filter((key) => !(key in ID_INPUTS))).toEqual([]);
+    expect(Object.keys(ID_INPUTS).filter((key) => !found.has(key))).toEqual([]);
+  });
+
+  it("tells an id that names a target from one that does not", () => {
+    for (const [tool, input, expected] of [
+      ["update_release_notes", { releaseId: "r", notes: "n" }, true],
+      ["get_s3_connection_location", { connectionId: "c" }, true],
+      ["check_server_disk", { serverId: "s" }, true],
+      ["get_deploy", { id: "d" }, true],
+      ["get_run", { runId: "r" }, true],
+      // An optional one that was not given.
+      ["create_issue", { title: "t", environmentSlug: null }, false],
+      ["list_database_hosts", { serverId: "s" }, false],
+      ["delete_saved_view", { id: "v" }, false],
+      ["mark_notification_read", { id: "n" }, false],
+      ["rename_project_group", { groupId: "g", name: "n" }, false],
+      ["list_projects", {}, false],
+      // Input not recorded: it may have named one.
+      ["get_run", undefined, true],
+      ["list_projects", undefined, false],
+    ] as const) {
+      expect(namesTarget(definition(tool), input), tool).toBe(expected);
+    }
   });
 });

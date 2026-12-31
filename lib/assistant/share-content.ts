@@ -6,6 +6,7 @@ import type {
 import type { ShareContent, SharedMessage } from "./share-types";
 import type { AssistantSource } from "./sources";
 import type { StoredSubject } from "./subject";
+import type { ToolMeta } from "./tools/code";
 import {
   type AssistantPart,
   TOOL_FAILED_TEXT,
@@ -29,6 +30,30 @@ function resultMeta(part: ToolPart): ToolCallMeta["meta"] | null {
     ? ((output.meta ?? {}) as ToolCallMeta["meta"])
     : null;
 }
+
+type Meta = ToolCallMeta["meta"];
+
+/**
+ * The metadata an answer's sources show (web message-sources). The rest is
+ * the owner's audit: files, drafts, attachments, counts.
+ */
+const SHOWN_META = [
+  "project",
+  "environment",
+  "version",
+  "ranges",
+  "paths",
+  "issueKeys",
+  "docSlugs",
+  "withheld",
+] as const satisfies readonly (keyof ToolMeta)[];
+
+const copyMeta = (meta: Meta): Meta =>
+  Object.fromEntries(
+    SHOWN_META.flatMap((key) =>
+      meta[key] === undefined ? [] : [[key, meta[key]]]
+    )
+  );
 
 /** A call that returned data; `input` is its summary, as its part shows it. */
 export type SuccessfulCall = ToolCallMeta & { input?: unknown };
@@ -60,7 +85,7 @@ function copyToolPart(part: ToolPart): AssistantPart {
       ...call,
       state: "output-available",
       input: part.input,
-      output: { ok: true, meta },
+      output: { ok: true, meta: copyMeta(meta) },
     };
   }
   if (
@@ -213,7 +238,7 @@ export function copyMessages(
           sources: message.sources?.map(copySource) ?? null,
           toolCalls: successfulCalls(message).map(({ tool, meta }) => ({
             tool,
-            meta,
+            meta: copyMeta(meta),
           })),
           attachmentCount: message.attachmentIds.length,
           context: message.context && copyContext(message.context),

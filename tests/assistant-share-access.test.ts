@@ -139,7 +139,6 @@ describe("shareBlocker", () => {
     const member = scopeOf("engineer", [ACME, BETA]);
     for (const requirements of [
       needs({ projects: [ACME, GONE] }),
-      needs({ projects: [ACME], documents: [GONE] }),
       needs({ allProjects: true }),
     ]) {
       expect(shareBlocker(member, requirements, targets())).toEqual({
@@ -149,5 +148,22 @@ describe("shareBlocker", () => {
         shareBlocker(scopeOf("admin"), requirements, targets())
       ).toBeNull();
     }
+  });
+
+  it("leaves a document deleted since to who manages the knowledge base", () => {
+    const requirements = needs({ projects: [ACME], documents: [DOC, GONE] });
+    const reason = { reason: "permission", permission: "knowledge.manage" };
+    for (const reader of [
+      scopeOf("engineer", [ACME]),
+      scopeOf("infra"),
+      scopeOf("observer"),
+    ]) {
+      expect(shareBlocker(reader, requirements, targets(doc()))).toEqual(
+        reason
+      );
+    }
+    expect(
+      shareBlocker(scopeOf("admin"), requirements, targets(doc()))
+    ).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { type AccessScope, projectIdOf, roleOn } from "@/lib/access-scope";
@@ -8,6 +8,7 @@ import type { AssistantMode } from "@/lib/actions/types";
 import { componentTargetBranches } from "@/lib/apps";
 import { db } from "@/lib/db";
 import {
+  activityLog,
   deployTargets,
   environments,
   issues,
@@ -22,7 +23,12 @@ import type { ProjectPermissions } from "@/lib/permissions";
 import { uuidSchema } from "@/lib/validation";
 import { parseAttachmentRef } from "./attachment-refs";
 import type { StoredConversationDetail } from "./conversation-store";
-import { definitionsOf, readsWith, shareClassOf } from "./share-class";
+import {
+  definitionsOf,
+  namesTarget,
+  readsWith,
+  shareClassOf,
+} from "./share-class";
 import { type SuccessfulCall, successfulCalls } from "./share-content";
 import type { ShareRequirements } from "./share-types";
 import type { StoredSubject } from "./subject";
@@ -45,6 +51,15 @@ type Found = string[] | null;
 
 type Question = { mode: AssistantMode; projectId: string | null };
 
+/** Reads of the owner's own settings: nobody else's data is in them. */
+const OWN_SETTINGS: ReadonlySet<string> = new Set([
+  "get_my_profile",
+  "get_notification_preferences",
+]);
+
+/** Names other documents than the one it was asked about. */
+const BACKLINKS = "list_knowledge_backlinks";
+
 const text = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 
@@ -53,26 +68,77 @@ const texts = (value: unknown): string[] =>
 
 const isUuid = (value: string) => uuidSchema.safeParse(value).success;
 
+/** The activity of a write that made something a later call can name. */
+const CREATED = [
+  "project.created",
+  "environment.created",
+  "knowledge.documentCreated",
+];
+
+/** The ids of what the chat's own calls created, by their activity rows. */
+async function createdIn({
+  id,
+  messages,
+}: StoredConversationDetail): Promise<Set<string>> {
+  const [first] = messages;
+  if (!first) return new Set();
+  const rows = await db
+    .select({ id: activityLog.entityId })
+    .from(activityLog)
+    .where(
+      and(
+        gte(activityLog.createdAt, first.createdAt),
+        inArray(activityLog.action, CREATED),
+        sql`${activityLog.data} ->> 'viaConversationId' = ${id}`
+      )
+    );
+  return new Set(rows.flatMap((row) => row.id ?? []));
+}
+
 /**
  * Looks names up for everyone, not within the owner's scope: a project they
  * have left since still counts. A cut input value matches nothing, so it is
  * never taken for the name it starts like.
+ *
+ * A key or slug can be taken over once its first holder is gone: what was
+ * created after the message that named it (`at`) is not what it named, unless
+ * the chat itself created it. Known limit: an older project or document that
+ * was renamed onto a freed name cannot be told from the first holder.
  */
-async function createLookup() {
-  const rows = await db
-    .select({ id: projects.id, key: projects.key })
-    .from(projects);
-  const ids = new Set(rows.map((p) => p.id));
+async function createLookup(detail: StoredConversationDetail) {
+  const [rows, created] = await Promise.all([
+    db
+      .select({
+        id: projects.id,
+        key: projects.key,
+        createdAt: projects.createdAt,
+      })
+      .from(projects),
+    createdIn(detail),
+  ]);
+  const byId = new Map(rows.map((p) => [p.id, p]));
   const idByKey = new Map(rows.map((p) => [p.key.toUpperCase(), p.id]));
 
-  const project = (ref: string): string | null =>
-    ids.has(ref) ? ref : (idByKey.get(ref.toUpperCase()) ?? null);
+  const existed = (
+    row: { id: string; createdAt: Date } | undefined,
+    at: Date
+  ): boolean =>
+    row !== undefined && (row.createdAt <= at || created.has(row.id));
+
+  /** By id, which is never reused, or by key. */
+  const project = (ref: string, at: Date): string | null => {
+    if (byId.has(ref)) return ref;
+    const id = idByKey.get(ref.toUpperCase());
+    return id && existed(byId.get(id), at) ? id : null;
+  };
 
   const only = (projectId: string | null | undefined): Found =>
-    projectId && ids.has(projectId) ? [projectId] : null;
+    projectId && byId.has(projectId) ? [projectId] : null;
 
   return {
-    project: (ref: string): Found => only(project(ref)),
+    project: (ref: string, at: Date): Found => only(project(ref, at)),
+
+    projectId: (id: string): Found => only(id),
 
     environmentId: async (id: string): Promise<Found> =>
       only(await projectIdOf({ environmentId: id })),
@@ -81,23 +147,38 @@ async function createLookup() {
       only(await projectIdOf({ issueId: id })),
 
     /** `KEY/slug`, an id, or a slug within the project `within` names. */
-    async environment(ref: string, within: string | null): Promise<Found> {
+    async environment(
+      ref: string,
+      within: string | null,
+      at: Date
+    ): Promise<Found> {
       if (isUuid(ref)) return only(await projectIdOf({ environmentId: ref }));
       const slash = ref.indexOf("/");
       const key = slash < 0 ? within : ref.slice(0, slash).trim();
-      const projectId = key && project(key);
+      const projectId = key && project(key, at);
       if (!projectId) return null;
       const slug = ref.slice(slash + 1).trim();
       const found = await resolveEnvironmentBySlug(projectId, slug);
-      return only(found?.environment.projectId);
+      if (!found) return null;
+      const { id, projectId: current } = found.environment;
+      // The table has no created_at; the uuidv7 id tells (an older v4 one
+      // does not, and is taken as there before).
+      const [row] = await db
+        .select({
+          existed: sql<boolean>`coalesce(uuid_extract_timestamp(${environments.id}) <= ${at.toISOString()}::timestamptz, true)`,
+        })
+        .from(environments)
+        .where(eq(environments.id, id));
+      return row?.existed || created.has(id) ? only(current) : null;
     },
 
     /**
      * The projects of every issue a key names: Menara's own key and the Jira
      * key of a mirrored issue, all of them when it is ambiguous. Null when
-     * one of the keys names none.
+     * one of the keys names none. A key goes with its project: a Jira one is
+     * mirrored into another project once its first is gone.
      */
-    async issues(keys: string[]): Promise<Found> {
+    async issues(keys: string[], at: Date): Promise<Found> {
       if (keys.length === 0) return [];
       const parsed = keys.map(parseIssueKey);
       const wanted = parsed.flatMap((key) => key ?? []);
@@ -131,6 +212,7 @@ async function createLookup() {
         found.filter(
           (issue) =>
             key !== null &&
+            existed(byId.get(issue.projectId), at) &&
             (issue.jiraKey === key.key ||
               (issue.number === key.number &&
                 issue.projectId === idByKey.get(key.prefix)))
@@ -175,10 +257,15 @@ async function createLookup() {
       componentKey: string,
       branch: string | null,
       question: Question,
-      owner: AccessScope
+      owner: AccessScope,
+      at: Date
     ): Promise<Found> {
       const building = (await componentTargetBranches(componentKey))
-        .filter((target) => target.sourceBranch === branch)
+        .filter(
+          (target) =>
+            target.sourceBranch === branch &&
+            existed(byId.get(target.projectId), at)
+        )
         .map((target) => target.projectId)
         .sort();
       return only(
@@ -186,20 +273,24 @@ async function createLookup() {
           building.find((id) => roleOn(owner, id) !== null)
       );
     },
+
+    /** The documents of the slugs; null when one of them names none. */
+    async documents(slugs: string[], at: Date): Promise<Found> {
+      const wanted = new Set(slugs);
+      const found = await db
+        .select({
+          id: knowledgeDocuments.id,
+          createdAt: knowledgeDocuments.createdAt,
+        })
+        .from(knowledgeDocuments)
+        .where(inArray(knowledgeDocuments.slug, [...wanted]));
+      const ids = found.filter((row) => existed(row, at)).map(({ id }) => id);
+      return ids.length < wanted.size ? null : ids;
+    },
   };
 }
 
 type Lookup = Awaited<ReturnType<typeof createLookup>>;
-
-/** The documents of the slugs; null when one of them names none. */
-async function documentsOf(slugs: string[]): Promise<Found> {
-  const wanted = new Set(slugs);
-  const rows = await db
-    .select({ id: knowledgeDocuments.id })
-    .from(knowledgeDocuments)
-    .where(inArray(knowledgeDocuments.slug, [...wanted]));
-  return rows.length < wanted.size ? null : rows.map((row) => row.id);
-}
 
 /**
  * The project the action itself says the call targets: null when that is
@@ -224,7 +315,7 @@ async function targetOf(
     }
     const target = await def.projectOf?.(parsed.data, owner);
     if (!target) return undefined;
-    if ("projectId" in target) return lookup.project(target.projectId);
+    if ("projectId" in target) return lookup.projectId(target.projectId);
     return "issueId" in target
       ? await lookup.issueId(target.issueId)
       : await lookup.environmentId(target.environmentId);
@@ -244,7 +335,8 @@ async function namedBy(
   def: AnyActionDefinition,
   call: SuccessfulCall,
   question: Question,
-  lookup: Lookup
+  lookup: Lookup,
+  at: Date
 ): Promise<{ named: Found[]; listed: Found[] }> {
   const input = (call.input ?? {}) as Record<string, unknown>;
   const { meta } = call;
@@ -253,12 +345,12 @@ async function namedBy(
   const projectRef = text(input.project) ?? text(input.projectKey);
   const metaProject = text(meta.project);
   for (const ref of [projectRef, metaProject, text(input.projectId)]) {
-    if (ref) named.push(lookup.project(ref));
+    if (ref) named.push(lookup.project(ref, at));
   }
   // The key of a project that create_project made.
   const key = text(input.key);
   if (key && def.area === "projects" && !text(input.projectId)) {
-    named.push(lookup.project(key));
+    named.push(lookup.project(key, at));
   }
 
   const within =
@@ -270,7 +362,7 @@ async function namedBy(
     text(input.environment),
     text(input.environmentSlug),
   ])) {
-    if (ref) named.push(await lookup.environment(ref, within));
+    if (ref) named.push(await lookup.environment(ref, within, at));
   }
   for (const id of [
     text(input.environmentId),
@@ -289,12 +381,13 @@ async function namedBy(
       ? [key, ...(text(input.keys)?.split(", ") ?? [])]
       : []),
   ].flatMap((k) => k ?? []);
-  if (issueKeys.length > 0) named.push(await lookup.issues(issueKeys));
+  if (issueKeys.length > 0) named.push(await lookup.issues(issueKeys, at));
 
   // `projectKeys` is left out: only list_projects reports it, whose list is
   // a warning case, not a project the chat read.
   const listedKeys = texts(meta.issueKeys);
-  const listed = listedKeys.length > 0 ? [await lookup.issues(listedKeys)] : [];
+  const listed =
+    listedKeys.length > 0 ? [await lookup.issues(listedKeys, at)] : [];
   return { named, listed };
 }
 
@@ -332,7 +425,8 @@ async function addCall(
   call: SuccessfulCall,
   question: Question,
   owner: AccessScope,
-  lookup: Lookup
+  lookup: Lookup,
+  at: Date
 ): Promise<boolean> {
   const found = shareClassOf(call.tool, call.input);
   if (found.kind === "protected") found.permissions.forEach(needs.permission);
@@ -351,8 +445,10 @@ async function addCall(
     // The metadata has the slugs whole.
     const read = texts(call.meta.docSlugs);
     const slugs = read.length > 0 ? read : texts([slug, document]);
-    if (slugs.length > 0) needs.documents(await documentsOf(slugs));
-    else needs.flags.mayMentionOthers = true;
+    if (slugs.length > 0) needs.documents(await lookup.documents(slugs, at));
+    if (slugs.length === 0 || call.tool === BACKLINKS) {
+      needs.flags.mayMentionOthers = true;
+    }
     return false;
   }
 
@@ -360,11 +456,13 @@ async function addCall(
     call.input === undefined
       ? undefined
       : await targetOf(def, call.input, owner, lookup);
-  const { named, listed } = await namedBy(def, call, question, lookup);
+  const { named, listed } = await namedBy(def, call, question, lookup, at);
   if (target !== undefined) named.push(target);
   // The pinned code tools read the question's own project and name none.
   if (def.assistant?.modes?.every((mode) => mode === "pinned")) {
-    named.push(question.projectId ? lookup.project(question.projectId) : null);
+    named.push(
+      question.projectId ? lookup.projectId(question.projectId) : null
+    );
   }
   if (named.length === 0 && def.area === "deploys") {
     const { componentKey, branch } = (call.input ?? {}) as Record<
@@ -374,9 +472,14 @@ async function addCall(
     const component = text(componentKey);
     if (component) {
       named.push(
-        await lookup.pipelines(component, text(branch), question, owner)
+        await lookup.pipelines(component, text(branch), question, owner, at)
       );
     }
+  }
+  // An id only the action can follow, which it no longer can: a deleted
+  // release, storage connection or deploy.
+  if (named.length + listed.length === 0 && namesTarget(def, call.input)) {
+    named.push(null);
   }
   for (const ids of [...named, ...listed]) needs.projects(ids);
 
@@ -386,7 +489,7 @@ async function addCall(
     } else if (
       readsWith(def, call.input) &&
       def.area !== "assistant" &&
-      def.area !== "profile"
+      !OWN_SETTINGS.has(call.tool)
     ) {
       // A read across projects, also when it tells which issues it listed.
       needs.flags.mayMentionOthers = true;
@@ -447,7 +550,7 @@ export async function requirementsOf(
     if (refused) return { ok: false, tool: refused.tool };
   }
 
-  const lookup = await createLookup();
+  const lookup = await createLookup(detail);
   const needs = createRequirements();
   let question: Question = { mode: "auto", projectId: null };
   /** An Automatic question's answers have named no project so far. */
@@ -458,6 +561,7 @@ export async function requirementsOf(
 
   for (const message of detail.messages) {
     let named = false;
+    const at = message.createdAt;
     if (message.role === "user") {
       settleQuestion();
       const { context, subject } = message;
@@ -468,23 +572,23 @@ export async function requirementsOf(
       untold = question.mode === "auto";
       if (context?.deleted) needs.projects(null);
       if (question.projectId) {
-        needs.projects(lookup.project(question.projectId));
+        needs.projects(lookup.projectId(question.projectId));
       }
       if (subject) named = await addSubject(needs, subject, lookup);
       for (const raw of message.attachmentIds) {
         const ref = parseAttachmentRef(raw);
-        needs.projects(ref ? await lookup.issues([ref.issueKey]) : null);
+        needs.projects(ref ? await lookup.issues([ref.issueKey], at) : null);
         named = true;
       }
     }
     // The code an Automatic answer opened, which the copy lists.
     for (const { projectKey } of message.sources ?? []) {
       if (projectKey === undefined) continue;
-      needs.projects(lookup.project(projectKey));
+      needs.projects(lookup.project(projectKey, at));
       named = true;
     }
     for (const call of successfulCalls(message)) {
-      if (await addCall(needs, call, question, owner, lookup)) named = true;
+      if (await addCall(needs, call, question, owner, lookup, at)) named = true;
     }
     if (named) untold = false;
   }

@@ -3,6 +3,7 @@ import type { ChatMessage } from "@/lib/chat/types";
 import {
   addReaction,
   chatConversationsQuery,
+  chatThreadsQuery,
   deleteMessage,
   editMessage,
   markRead,
@@ -113,14 +114,16 @@ export async function markChatThreadRead(
   );
 }
 
-/** Resolves once the conversation list shows it. */
+/** Resolves once the lists show it: what is unread in both depends on it. */
 export async function setChatMuted(
   client: QueryClient,
   conversationId: string,
   muted: boolean
 ): Promise<void> {
   await setMuted({ conversationId, muted });
-  await client.invalidateQueries({
-    queryKey: chatConversationsQuery().queryKey,
-  });
+  await Promise.all(
+    [chatConversationsQuery(), chatThreadsQuery()].map(({ queryKey }) =>
+      client.invalidateQueries({ queryKey })
+    )
+  );
 }

@@ -177,7 +177,8 @@ function ThreadMessages({
     markChatThreadRead,
     rootId,
     opening?.lastReadId ?? null,
-    !impersonated && (root?.following ?? false)
+    // After a failure the end is shown, without what was missed before it.
+    isReady && !impersonated && (root?.following ?? false)
   );
   // As in the channel: read anew, what is kept may lack the newest ones.
   const openEnd = () => {

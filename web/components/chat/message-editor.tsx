@@ -1,14 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
+import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import type { EditorHandle } from "@/components/knowledge-editor";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { Button } from "@/components/ui/button";
 import type { ChatMessage } from "@/lib/chat/types";
 import { chatPeopleQuery } from "@/web/api/chat";
-import { ApiError } from "@/web/api/client";
 import { editChatMessage } from "./chat-actions";
-import { isBlank, MAX_CHARS } from "./chat-text";
+import { isBlank, isComposing, MAX_CHARS, refusalText } from "./chat-text";
 
 /**
  * Edits one's own message in its place. Enter saves (on a touch screen the
@@ -28,15 +28,24 @@ export function MessageEditor({
   const client = useQueryClient();
   const people = useQuery(chatPeopleQuery(message.conversationId)).data ?? [];
   // A change from another tab does not take away what is being typed.
-  const [text, setText] = React.useState(message.body ?? "");
+  const [opened] = React.useState(message.body ?? "");
+  const [text, setText] = React.useState(opened);
   const [isSaving, setIsSaving] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
   const editor = React.useRef<EditorHandle>(null);
+  // Left while it is being saved: what is open by then is not this one.
+  const isOpen = React.useRef(true);
+  React.useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
 
   const save = async () => {
     const body = (editor.current?.flush() ?? text).trim();
     if (isSaving || isBlank(body)) return;
-    if (body === message.body) return onClose();
+    if (body === opened) return onClose();
     if (body.length > MAX_CHARS) {
       return setFailure(tErrors("chatMessageTooLong"));
     }
@@ -44,9 +53,11 @@ export function MessageEditor({
     setFailure(null);
     try {
       await editChatMessage(client, message, body);
-      onClose();
+      if (isOpen.current) onClose();
     } catch (error) {
-      setFailure(error instanceof ApiError ? error.message : t("editFailed"));
+      const words = refusalText(error) ?? t("editFailed");
+      if (!isOpen.current) return void toast.error(words);
+      setFailure(words);
       setIsSaving(false);
     }
   };
@@ -60,6 +71,7 @@ export function MessageEditor({
       onKeyDown={(event) => {
         if (
           event.key !== "Escape" ||
+          isComposing(event) ||
           !event.currentTarget.contains(event.target as Node)
         )
           return;

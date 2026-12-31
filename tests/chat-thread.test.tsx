@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/react";
 import * as React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { toast } from "sonner";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -269,6 +270,34 @@ function answer(
   }
 }
 
+/** Requests to a path wait until the returned function lets them through. */
+function holdBack(path: string): () => Promise<void> {
+  const working = globalThis.fetch;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    if (input.includes(path)) await held;
+    return working(input, init);
+  });
+  return async () => {
+    release();
+    await tick(300);
+  };
+}
+/** An answer nobody worded for the reader. */
+const broken = () =>
+  Response.json({ error: "Internal Server Error" }, { status: 500 });
+/** A refusal the server words for the reader. */
+const refusal = () =>
+  Response.json(
+    { error: "Please wait.", code: "chatRateLimited" },
+    {
+      status: 429,
+    }
+  );
+
 const sent = (path: string) =>
   requests.filter((r) => r.path === path).map((r) => r.json);
 
@@ -351,9 +380,14 @@ async function click(element: Element | undefined | null) {
   });
   await tick(300);
 }
-async function press(element: Element, key: string) {
+async function press(
+  element: Element,
+  key: string,
+  init: KeyboardEventInit = {}
+) {
   const event = new KeyboardEvent("keydown", {
     key,
+    ...init,
     bubbles: true,
     cancelable: true,
   });
@@ -576,6 +610,50 @@ describe("a thread", () => {
       pane()?.querySelector<HTMLElement>("[data-first-unread]")?.dataset
         .messageId
     ).toBe(missed.id);
+  });
+
+  it("marks nothing before the first missed one is loaded", async () => {
+    const first = store();
+    const replies = Array.from({ length: 80 }, () => reply(first));
+    follows.set(first.id, replies[9]?.id ?? null);
+    const working = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) =>
+      input.includes("get-thread") && input.includes("before=")
+        ? broken()
+        : working(input, init)
+    );
+    await openThread(first.id);
+    await tick(20_000);
+    expect(pane()?.textContent).toContain(replies.at(-1)?.body);
+    expect(sent("mark-thread-read")).toEqual([]);
+    vi.stubGlobal("fetch", working);
+    await click(named(t.retry, pane() as HTMLElement));
+    await tick(1000);
+    expect(
+      pane()?.querySelector<HTMLElement>("[data-first-unread]")?.dataset
+        .messageId
+    ).toBe(replies[10]?.id);
+    expect(sent("mark-thread-read")).not.toEqual([]);
+  });
+
+  it("counts a reply from just now as past", async () => {
+    const first = store();
+    reply(first);
+    follows.set(first.id, null);
+    await openChannel();
+    await tick(30_000);
+    reply(first, { createdAt: new Date(Date.now()).toISOString() });
+    await event(first);
+    await tick(100);
+    expect(messageOf(first.id)?.textContent).toContain("2 replies · last now");
+    await open(chatHref("threads"));
+    await tick(30_000);
+    reply(first, { createdAt: new Date(Date.now()).toISOString() });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["chat", "threads"] })
+    );
+    await tick(100);
+    expect(main().textContent).toContain("3 replies · last now");
   });
 
   it("marks nothing for somebody who does not follow it", async () => {
@@ -870,6 +948,30 @@ describe("editing", () => {
     expect(document.activeElement).toBe(messageOf(own.id));
   });
 
+  it("goes on while an input method composes", async () => {
+    const own = store({ author: me, body: "Before" });
+    await openChannel();
+    await choose(own.id, t.edit);
+    await write(editorBox(), "After");
+    await press(editorBox(), "Escape", { isComposing: true });
+    // Safari sends this one when the composition has just ended.
+    await press(editorBox(), "Escape", { keyCode: 229 });
+    expect(editorBox()?.textContent).toBe("After");
+  });
+
+  it("does not write an untouched text over a newer one", async () => {
+    const own = store({ author: me, body: "Before" });
+    await openChannel();
+    await choose(own.id, t.edit);
+    Object.assign(own, { body: "Changed elsewhere" });
+    await event(own);
+    await tick(100);
+    await press(editorBox(), "Enter");
+    expect(sent("edit-message")).toEqual([]);
+    expect(editorBox()).toBeNull();
+    expect(messageOf(own.id)?.textContent).toContain("Changed elsewhere");
+  });
+
   it("does not save an empty text", async () => {
     const own = store({ author: me });
     await openChannel();
@@ -889,6 +991,101 @@ describe("editing", () => {
     await tick(100);
     expect(editorBox()).toBeNull();
     expect(document.activeElement).toBe(box());
+  });
+});
+
+describe("a save that takes its time", () => {
+  it("leaves the editor of another message alone", async () => {
+    const first = store({ author: me, body: "One" });
+    const second = store({ author: me, body: "Two" });
+    await openChannel();
+    const answerIt = holdBack("edit-message");
+    await choose(first.id, t.edit);
+    await write(editorBox(), "One, changed");
+    await press(editorBox(), "Enter");
+    await choose(second.id, t.edit);
+    await write(editorBox(), "Two, changed");
+    await answerIt();
+    expect(messageOf(first.id)?.textContent).toContain("One, changed");
+    expect(messageOf(second.id)?.contains(editorBox())).toBe(true);
+    expect(editorBox().textContent).toBe("Two, changed");
+    expect(document.activeElement).toBe(editorBox());
+  });
+
+  it("leaves the same message's editor alone when it was opened again", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    const answerIt = holdBack("edit-message");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await press(editorBox(), "Escape");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Three");
+    await answerIt();
+    expect(editorBox()?.textContent).toBe("Three");
+  });
+
+  it("does not take the focus from the message box", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    const answerIt = holdBack("edit-message");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    box().focus();
+    await answerIt();
+    expect(editorBox()).toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("says so when it fails after its editor is gone", async () => {
+    const own = store({ author: me, body: "One" });
+    refusals.set("edit-message", broken);
+    await openChannel();
+    const answerIt = holdBack("edit-message");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await press(editorBox(), "Escape");
+    await answerIt();
+    expect(toast.error).toHaveBeenCalledWith(t.editFailed);
+  });
+});
+
+describe("what the server did not word", () => {
+  it("is said in the reader's language, and a refusal as it was worded", async () => {
+    const own = store({ author: me, body: "Before" });
+    await openChannel();
+    const alert = () => main().querySelector('[role="alert"]')?.textContent;
+    for (const [answerWith, words] of [
+      [broken, null],
+      [refusal, "Please wait."],
+    ] as const) {
+      for (const path of [
+        "send-message",
+        "edit-message",
+        "delete-message",
+        "set-muted",
+      ]) {
+        refusals.set(path, answerWith);
+      }
+      await write(box(), "Hello");
+      await press(box(), "Enter");
+      await tick(100);
+      expect(alert()).toBe(words ?? t.sendFailed);
+      await click(named(t.discard));
+      await choose(own.id, t.edit);
+      await write(editorBox(), "After");
+      await press(editorBox(), "Enter");
+      expect(alert()).toBe(words ?? t.editFailed);
+      await press(editorBox(), "Escape");
+      await choose(own.id, t.delete);
+      await click(named(t.delete, document, '[role="alertdialog"] button'));
+      expect(toast.error).toHaveBeenLastCalledWith(words ?? t.deleteFailed);
+      await click(named(t.mute, main()));
+      expect(toast.error).toHaveBeenLastCalledWith(words ?? t.muteFailed);
+    }
   });
 });
 
@@ -936,6 +1133,11 @@ describe("mute", () => {
     expect(sent("set-muted")).toEqual([
       { conversationId: GENERAL, muted: true },
     ]);
+    // What Threads counts depends on it.
+    const after = requests.slice(
+      requests.findIndex((r) => r.path === "set-muted")
+    );
+    expect(after.map((r) => r.path)).toContain("list-threads");
     expect(named(t.unmute, main())).toBeDefined();
     await rightClick(
       container.querySelector(`nav a[href="${chatHref(GENERAL)}"]`) as Element

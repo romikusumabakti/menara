@@ -15,6 +15,7 @@ import {
   showSent,
   syncRoot,
 } from "./chat-live";
+import { refusalText } from "./chat-text";
 
 /** Why a message was not sent. */
 export type SendFailure = {
@@ -26,7 +27,7 @@ export type SendFailure = {
   canRetry: boolean;
   /** The refusal's code (`chatRootDeleted`, `chatMessageTooLong`, …). */
   code: string | null;
-  /** The server's words for the user; null when it gave no answer. */
+  /** The server's words for the user; null when it had none for them. */
   message: string | null;
 };
 
@@ -124,7 +125,7 @@ function failureOf(error: unknown): SendFailure {
     canRetry:
       error.status === 401 || error.status === 429 || error.status >= 500,
     code: error.code ?? null,
-    message: error.message,
+    message: refusalText(error),
   };
 }
 

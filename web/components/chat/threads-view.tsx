@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { MessageSquareReply } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { useRelativeTimeText } from "@/components/relative-time";
+import { useTimeAgoText } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -105,7 +105,7 @@ function ThreadRow({
 }) {
   const t = useTranslations("chat");
   const tPeople = useTranslations("people");
-  const ago = useRelativeTimeText();
+  const ago = useTimeAgoText();
   const nameOf = useConversationName();
   const conversation = useSuspenseQuery(chatConversationsQuery()).data.find(
     (c) => c.id === conversationId

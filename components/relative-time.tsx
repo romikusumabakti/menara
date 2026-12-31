@@ -40,3 +40,16 @@ export function useRelativeTimeText(): (date: DateInput) => string {
   const now = useNow({ updateInterval: UPDATE_INTERVAL_MS });
   return (date) => format.relativeTime(new Date(date), now);
 }
+
+/**
+ * The same for what has happened ("last reply …"), also when it is newer than
+ * the last recomputation: "now", not "in 20 seconds".
+ */
+export function useTimeAgoText(): (date: DateInput) => string {
+  const format = useFormatter();
+  const now = useNow({ updateInterval: UPDATE_INTERVAL_MS });
+  return (date) => {
+    const value = new Date(date);
+    return format.relativeTime(value, value > now ? value : now);
+  };
+}

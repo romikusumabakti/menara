@@ -935,7 +935,7 @@ describe("sending", () => {
       expect(outbox.pending[0]?.failure).toEqual({
         canRetry,
         code: code ?? null,
-        message: "Words",
+        message: code ? "Words" : null,
       });
       await act(async () => outbox.discard(outbox.pending[0]?.nonce ?? ""));
       expect(outbox.pending).toEqual([]);

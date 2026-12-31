@@ -2,7 +2,7 @@ import { Clock } from "lucide-react";
 import * as React from "react";
 import { useFormatter, useTranslations } from "use-intl";
 import { Markdown } from "@/components/markdown";
-import { useRelativeTimeText } from "@/components/relative-time";
+import { useTimeAgoText } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
 import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { UserAvatar } from "@/components/user/user-avatar";
@@ -69,7 +69,10 @@ export const MessageItem = React.memo(function MessageItem({
       }
     >
       {isEditing ? (
-        <MessageEditor message={message} onClose={closeEditor} />
+        <MessageEditor
+          message={message}
+          onClose={() => closeEditor(message.id)}
+        />
       ) : (
         <MessageBody message={message} />
       )}
@@ -298,7 +301,7 @@ function ReplyCount({
   replies: NonNullable<ChatMessage["replies"]>;
 }) {
   const t = useTranslations("chat");
-  const ago = useRelativeTimeText();
+  const ago = useTimeAgoText();
   return (
     <Button
       variant="link"

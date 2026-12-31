@@ -13,11 +13,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { ChatMessage } from "@/lib/chat/types";
-import { ApiError } from "@/web/api/client";
 import { useMe } from "@/web/api/session";
 import { deleteChatMessage } from "./chat-actions";
 import { ChatComposer, type ChatComposerHandle } from "./chat-composer";
 import { useChatDraft } from "./chat-drafts";
+import { refusalText } from "./chat-text";
 import {
   type MessageActions,
   MessageActionsContext,
@@ -37,6 +37,10 @@ export type MessagePaneHandle = {
   /** To a message that is on screen, else as `focus`. */
   focusMessage: (messageId: string) => void;
 };
+
+/** Nothing has the focus: what had it is gone. */
+const isFocusLost = () =>
+  !document.activeElement || document.activeElement === document.body;
 
 /**
  * The messages of a channel, or of a thread in it with `rootId`, the box
@@ -112,8 +116,7 @@ export function MessagePane({
   const wasClosed = React.useRef(isClosed);
   React.useEffect(() => {
     if (isClosed && !wasClosed.current) {
-      const { activeElement, body } = document;
-      if (!activeElement || activeElement === body) focus();
+      if (isFocusLost()) focus();
     }
     wasClosed.current = isClosed;
   }, [isClosed, focus]);
@@ -131,13 +134,16 @@ export function MessagePane({
     edit: ({ id }: ChatMessage) => setEditing({ id, fromBox: false }),
     remove: (message: ChatMessage) => setDeleting({ message, isOpen: true }),
   }));
-  const closeEditor = useStable(() => {
-    if (!editing) return;
+  const closeEditor = useStable((messageId: string) => {
+    if (editing?.id !== messageId) return;
     setEditing(null);
-    // Once the editor is gone.
-    requestAnimationFrame(() =>
-      editing.fromBox ? focus() : focusMessage(editing.id)
-    );
+    // Once the editor is gone, and a focus in it with it. One that is
+    // elsewhere by now stays there.
+    requestAnimationFrame(() => {
+      if (!isFocusLost()) return;
+      if (editing.fromBox) focus();
+      else focusMessage(messageId);
+    });
   });
   const context = React.useMemo(
     () => ({ ...actions, canWrite, openThread, closeEditor }),
@@ -160,15 +166,13 @@ export function MessagePane({
     editing !== null &&
     [root, ...loaded.messages].some((m) => m?.id === editing.id && editable(m));
   React.useEffect(() => {
-    if (editing && !isEditing) closeEditor();
+    if (editing && !isEditing) closeEditor(editing.id);
   }, [editing, isEditing, closeEditor]);
 
   const remove = useMutation({
     mutationFn: (message: ChatMessage) => deleteChatMessage(client, message),
     onError: (error) => {
-      toast.error(
-        error instanceof ApiError ? error.message : t("deleteFailed")
-      );
+      toast.error(refusalText(error) ?? t("deleteFailed"));
     },
     onSettled: () => closeDialog(),
   });

@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import type { ChatConversationSummary } from "@/lib/chat/types";
-import { ApiError } from "@/web/api/client";
 import { setChatMuted } from "./chat-actions";
+import { refusalText } from "./chat-text";
 
 /**
  * Mutes the conversation or ends that: no bold name, number, bell or push for
@@ -18,7 +18,7 @@ export function useMute({
   const { mutate, isPending } = useMutation({
     mutationFn: () => setChatMuted(client, id, !muted),
     onError: (error) => {
-      toast.error(error instanceof ApiError ? error.message : t("muteFailed"));
+      toast.error(refusalText(error) ?? t("muteFailed"));
     },
   });
   return () => {

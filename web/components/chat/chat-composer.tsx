@@ -12,7 +12,7 @@ import {
 import { TooltipHint } from "@/components/ui/tooltip";
 import { chatPeopleQuery } from "@/web/api/chat";
 import { useChatDraft } from "./chat-drafts";
-import { isBlank, MAX_CHARS } from "./chat-text";
+import { isBlank, isComposing, MAX_CHARS } from "./chat-text";
 import { useSendMessage } from "./use-send-message";
 
 export type ChatComposerHandle = {
@@ -101,8 +101,7 @@ export function ChatComposer({
         <div
           className="w-full min-w-0"
           onKeyDown={(event) => {
-            if (event.key !== "ArrowUp" || event.nativeEvent.isComposing)
-              return;
+            if (event.key !== "ArrowUp" || isComposing(event)) return;
             if (event.shiftKey || event.altKey) return;
             if (event.ctrlKey || event.metaKey) return;
             // Blank lines are not empty: the caret moves in them.

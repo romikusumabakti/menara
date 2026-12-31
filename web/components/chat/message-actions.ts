@@ -14,8 +14,11 @@ export type MessageActions = {
    */
   openThread: ((rootId: string) => void) | null;
   edit: (message: ChatMessage) => void;
-  /** Leaves the editor; the focus goes back to where it was started. */
-  closeEditor: () => void;
+  /**
+   * Leaves this message's editor, if it is the open one; a focus that was in
+   * it goes back to where it was started.
+   */
+  closeEditor: (messageId: string) => void;
   /** Asks first. */
   remove: (message: ChatMessage) => void;
 };

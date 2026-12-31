@@ -360,6 +360,30 @@ describe("reading what would be shared", () => {
     expect(alerts()).toEqual([enMessages.common.errorGeneric]);
     expect(button(t.add)).toBeUndefined();
   });
+
+  it("removes nobody from a list it could not read again", async () => {
+    withBoth();
+    await open();
+    instead.set("get-share", () => json({ error: "No" }, 400));
+    const removeSam = button("Remove Sam Roe");
+    removeSam?.focus();
+    await click(removeSam);
+    expect(sent).toHaveLength(1);
+    // Sam is off, but still listed: Alex would not be known as the last one.
+    expect(access()).toHaveLength(2);
+    expect(button("Remove Sam Roe")).toBeUndefined();
+    expect(button("Remove Alex Doe")).toBeUndefined();
+    expect(button(t.stop)).toBeDefined();
+    // Not lost with the buttons.
+    expect(document.activeElement).toBe(dialog());
+    instead.delete("get-share");
+    await click(button(enMessages.common.tryAgain));
+    expect(access()).toHaveLength(1);
+    // Now known as the last one, so it asks.
+    await click(button("Remove Alex Doe"));
+    expect(confirmation()).not.toBeNull();
+    expect(sent).toHaveLength(1);
+  });
 });
 
 describe("reading again", () => {

@@ -147,8 +147,8 @@ export function PipelineSheet({
   );
 }
 
-// The header's padding leaves room for the sheet's close button, which the
-// registry places at the physical right.
+// The header's padding leaves room for the sheet's close button, at the end
+// side.
 const HEADER_CLASS = "border-b pe-12";
 
 function PipelineMissing({ number }: { number: number }) {

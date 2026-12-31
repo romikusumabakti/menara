@@ -206,7 +206,7 @@ function ShareSettings({
   }
 
   const { share, refusal } = state;
-  // Updating, like adding, waits for a read that succeeds.
+  // Updating, like adding and removing, waits for a read that succeeds.
   const next = failure ? null : state.next;
   const listed = state.people.filter((p) => p.added || pending.includes(p.id));
 
@@ -280,7 +280,9 @@ function ShareSettings({
           <PeopleWithAccess
             people={listed}
             pending={pending}
-            onRemove={remove}
+            // Who is off already may still be listed: the last one left
+            // would not be known as such, and go without being asked about.
+            onRemove={failure ? undefined : remove}
           />
         )}
         {/* The list leaves out deactivated people. */}
@@ -481,7 +483,8 @@ function PeopleWithAccess({
   people: SharePerson[];
   /** Those the server has yet to answer for, by id. */
   pending: (string | undefined)[];
-  onRemove: (person: SharePerson, button: HTMLElement) => void;
+  /** Without it nobody can be removed now. */
+  onRemove?: (person: SharePerson, button: HTMLElement) => void;
 }) {
   const tShare = useTranslations("assistantShare");
   const blockerText = useShareBlockerText();
@@ -512,7 +515,7 @@ function PeopleWithAccess({
             {pending.includes(person.id) ? (
               // In the middle of the button's place.
               <Spinner className="mx-2 text-muted-foreground" />
-            ) : (
+            ) : onRemove ? (
               <TooltipHint label={tShare("remove", { name: person.name })}>
                 <Button
                   variant="ghost"
@@ -524,7 +527,7 @@ function PeopleWithAccess({
                   <X />
                 </Button>
               </TooltipHint>
-            )}
+            ) : null}
           </li>
         ))}
       </ul>

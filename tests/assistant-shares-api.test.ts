@@ -37,8 +37,8 @@ const state = vi.hoisted(() => ({
   title: "Why did dev fail?",
   temporary: false,
   messages: [] as ConversationMessage[],
-  /** The tool that keeps the chat from being shared, or null. */
-  unshareable: null as string | null,
+  /** A call keeps the chat from being shared. */
+  unshareable: false,
   mentionsOthers: true,
   shares: new Map<string, ShareRow>(),
   recipients: new Map<string, string[]>(),
@@ -105,7 +105,7 @@ const requirements: ShareRequirements = {
 vi.mock("@/lib/assistant/share-requirements", () => ({
   requirementsOf: async () =>
     state.unshareable
-      ? { ok: false, tool: state.unshareable }
+      ? { ok: false }
       : {
           ok: true,
           requirements: {
@@ -361,7 +361,7 @@ beforeEach(() => {
     members: { [OWNER]: [ACME], [DANA]: [ACME], [EKO]: [ACME], [STRANGER]: [] },
     title: "Why did dev fail?",
     temporary: false,
-    unshareable: null,
+    unshareable: false,
     mentionsOthers: true,
     shares: new Map(),
     recipients: new Map(),
@@ -598,7 +598,7 @@ describe("get-share", () => {
         mayMentionOthers: false,
       },
     });
-    state.unshareable = "read_server_file";
+    state.unshareable = true;
     expect(await read()).toMatchObject({
       share: { outdated: true },
       refusal: "assistant.share_restricted",
@@ -658,7 +658,7 @@ describe("what cannot be shared", () => {
     [
       "assistant.share_restricted",
       () => {
-        state.unshareable = "read_server_file";
+        state.unshareable = true;
       },
     ],
   ] as [string, () => void][])("%s", async (code, arrange) => {
@@ -670,9 +670,7 @@ describe("what cannot be shared", () => {
       userIds: [DANA],
     });
     expect(res.status).toBe(409);
-    const body = await res.text();
-    expect(JSON.parse(body)).toMatchObject({ code });
-    expect(body).not.toContain("read_server_file");
+    expect(await res.json()).toMatchObject({ code });
     expect(state.shares.size).toBe(0);
     expect(state.objects.size).toBe(1);
   });
@@ -775,7 +773,7 @@ describe("sharing, updating and stopping", () => {
     const shareId = await share();
     state.messages = [...state.messages, message("user", { id: id(33) })];
     // A chat that could not be shared any more keeps its copy open to others.
-    state.unshareable = "read_server_file";
+    state.unshareable = true;
     expect(await share([EKO])).toBe(shareId);
     expect(state.shares.get(shareId)?.content.messages).toHaveLength(2);
     expect(state.recipients.get(shareId)).toEqual([DANA, EKO]);

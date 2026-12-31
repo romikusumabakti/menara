@@ -246,7 +246,7 @@ describe.skipIf(!enabled)(
       );
     const needs = async (...messages: Message[]) => {
       const found = await requirementsOf(messages);
-      if (!found.ok) throw new Error(`unshareable: ${found.tool}`);
+      if (!found.ok) throw new Error("unshareable");
       return found.requirements;
     };
 
@@ -1185,7 +1185,7 @@ describe.skipIf(!enabled)(
         ).toBe(true);
       });
 
-      it("names the first call that keeps the chat from being shared", async () => {
+      it("refuses a chat with a call that cannot be shared", async () => {
         expect(
           await requirementsOf([
             ask(acme),
@@ -1195,7 +1195,7 @@ describe.skipIf(!enabled)(
               call("run_command", { command: "id" })
             ),
           ])
-        ).toEqual({ ok: false, tool: "list_servers" });
+        ).toEqual({ ok: false });
       });
 
       it("treats a target hidden from the owner as one that is gone", async () => {

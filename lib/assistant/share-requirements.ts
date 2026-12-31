@@ -44,8 +44,8 @@ import type { StoredSubject } from "./subject";
 
 export type Requirement =
   | { ok: true; requirements: ShareRequirements }
-  /** The first call that keeps the chat from being shared. */
-  | { ok: false; tool: string };
+  /** A call keeps the chat from being shared. */
+  | { ok: false };
 
 /** The project ids a name stands for; null when it names nothing (any more). */
 type Found = string[] | null;
@@ -577,12 +577,12 @@ export async function requirementsOf(
   owner: AccessScope,
   detail: StoredConversationDetail
 ): Promise<Requirement> {
-  for (const message of detail.messages) {
-    const refused = successfulCalls(message).find(
+  const refused = detail.messages.some((message) =>
+    successfulCalls(message).some(
       ({ tool, input }) => shareClassOf(tool, input).kind === "unshareable"
-    );
-    if (refused) return { ok: false, tool: refused.tool };
-  }
+    )
+  );
+  if (refused) return { ok: false };
 
   const lookup = await createLookup(detail);
   const needs = createRequirements();

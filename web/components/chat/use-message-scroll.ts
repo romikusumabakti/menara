@@ -174,6 +174,31 @@ export function useMessageScroll({
       });
     };
 
+    /** The reader scrolled: that is the place from now on. */
+    const take = (viewport: Element, content: Element) => {
+      const now = state.current;
+      const top = viewport.scrollTop;
+      now.own = -1;
+      // Something above came in since: only what the reader scrolled moves
+      // the text. The new sizes are told after this.
+      if (viewport.scrollHeight !== now.height) {
+        const scrolled = top - now.top;
+        const moved = follow(
+          now.places.map((place) => ({ ...place, top: place.top - scrolled })),
+          (element) => topIn(viewport, element)
+        );
+        if (moved && Math.abs(moved.by) >= 1) {
+          setTop(viewport, top + moved.by);
+        }
+      }
+      // Still following when the content just grew: only going up leaves.
+      now.following =
+        latest.current.atNewest &&
+        (isAtEnd(viewport) || (now.following && top >= now.top));
+      record(viewport, content);
+      now.top = viewport.scrollTop;
+    };
+
     /** After a change of the content or its size. */
     const keep = () => {
       const found = parts();
@@ -181,6 +206,12 @@ export function useMessageScroll({
       if (!state.current.placed) return latest.current.open();
       const { viewport, content } = found;
       const { atNewest } = latest.current;
+      // Scrolled, and the event is still to come. Not when the end came up to
+      // the reader: that is the browser, after the content got shorter.
+      const scrolled = viewport.scrollTop - state.current.top;
+      if (scrolled >= 1 || (scrolled <= -1 && !isAtEnd(viewport))) {
+        take(viewport, content);
+      }
       // More was missed than is loaded: that is read from here on, not run
       // past. The last of it loaded at the very end, this is the end again.
       if (!atNewest) state.current.following = false;
@@ -212,32 +243,10 @@ export function useMessageScroll({
       const found = parts();
       if (!found) return;
       const { viewport, content } = found;
-      const now = state.current;
-      const top = viewport.scrollTop;
-      if (Math.abs(top - now.own) >= 1) {
-        now.own = -1;
-        // Something above came in since: only what the reader scrolled moves
-        // the text. The new sizes are told after this.
-        if (viewport.scrollHeight !== now.height) {
-          const scrolled = top - now.top;
-          const moved = follow(
-            now.places.map((place) => ({
-              ...place,
-              top: place.top - scrolled,
-            })),
-            (element) => topIn(viewport, element)
-          );
-          if (moved && Math.abs(moved.by) >= 1) {
-            setTop(viewport, top + moved.by);
-          }
-        }
-        // Still following when the content just grew: only going up leaves.
-        now.following =
-          latest.current.atNewest &&
-          (isAtEnd(viewport) || (now.following && top >= now.top));
-        record(viewport, content);
+      if (Math.abs(viewport.scrollTop - state.current.own) >= 1) {
+        take(viewport, content);
       }
-      now.top = viewport.scrollTop;
+      state.current.top = viewport.scrollTop;
       tell();
     };
 

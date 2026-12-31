@@ -725,6 +725,33 @@ describe("what is being read stays where it is", () => {
     expect(topOf("Paragraph 4")).toBe(before - 10);
   });
 
+  it("when the list renders between a scroll and its event", async () => {
+    for (let i = 0; i < 40; i++) store();
+    await open();
+    const end = region().scrollTop;
+    // From the end, further up, and down again.
+    for (const top of [end - 300, end - 800, end - 200]) {
+      region().scrollTop = top;
+      await open();
+      expect(region().scrollTop).toBe(top);
+      await scrollTo(top);
+      expect(region().scrollTop).toBe(top);
+    }
+  });
+
+  it("at the end, when the browser moves it up because the list got shorter", async () => {
+    for (let i = 0; i < 20; i++) store();
+    const last = store({ body: LONG.join("\n\n") });
+    await open();
+    await edit(last, "Short");
+    // As the browser does it: moved to the new end, and told afterwards.
+    region().scrollTop = region().scrollHeight - VIEWPORT;
+    await open();
+    await scrollTo(region().scrollTop);
+    await arrive();
+    expect(region().scrollTop).toBe(region().scrollHeight - VIEWPORT);
+  });
+
   it("when a picture below it in the same message loads", async () => {
     await openLong([
       ...LONG.slice(0, 4),

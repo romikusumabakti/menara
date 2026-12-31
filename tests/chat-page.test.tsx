@@ -695,6 +695,84 @@ describe("what is being read stays where it is", () => {
     expect(paragraph("Added too")).toBeDefined();
     expect(topOf("Paragraph 4")).toBe(before);
   });
+
+  it("when an edit adds to the start and changes the first one on screen", async () => {
+    const long = await openLong(LONG);
+    const before = topOf("Paragraph 5");
+    const edited = LONG.with(3, "Paragraph 4, changed");
+    expect(topOf("Paragraph 4")).toBe(50);
+    await edit(long, ["Added", "Added too", ...edited].join("\n\n"));
+    expect(paragraph("Paragraph 4, changed")).toBeDefined();
+    expect(topOf("Paragraph 5")).toBe(before);
+  });
+});
+
+describe("a message not sent that is taller than the screen", () => {
+  const TALL = Array.from({ length: 12 }, (_, n) => `Line ${n}`).join("\n\n");
+  /** Leaves it in General, with 30 messages that are read. */
+  async function fail() {
+    for (let i = 0; i < 30; i++) store();
+    conversations = [conversation({ lastReadId: stored[29]?.id })];
+    refuse = () => new Response("{}", { status: 500 });
+    await open();
+    await act(async () => {
+      box().editor.commands.setContent(TALL, { contentType: "markdown" });
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    await enter();
+    await tick(1000);
+    expect(button("Retry")).toBeDefined();
+  }
+  const isOnScreen = (id?: string) => {
+    const at = rowOf(id ?? "")?.getBoundingClientRect();
+    return at !== undefined && at.bottom > 0 && at.top < VIEWPORT;
+  };
+
+  it("neither loads page after page nor marks them read", async () => {
+    await fail();
+    for (let i = 0; i < 400; i++) store({ author: BOB });
+    await open(GENERAL, stored[40]?.id);
+    const before = rows().length;
+    requests = [];
+    await scrollTo(100_000);
+    for (let i = 0; i < 20; i++) await tick(200);
+    expect(rows().length).toBeGreaterThan(before);
+    expect(requests.filter((r) => r.path === "get-messages")).toHaveLength(1);
+    expect(isOnScreen(marks().at(-1))).toBe(true);
+    expect(button("Retry")).toBeDefined();
+  });
+
+  it("does not have what was missed marked read past the New line", async () => {
+    await fail();
+    for (let i = 0; i < 400; i++) store({ author: BOB });
+    await act(async () => {
+      void catchUpChat(client);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    await tick(1000);
+    expect(rowOf(stored[30]?.id ?? "")?.getBoundingClientRect().top).toBe(48);
+    expect(marks().at(-1)).toBe(stored[33]?.id);
+  });
+
+  it("does not have what arrives above the screen marked read", async () => {
+    await fail();
+    const message = await arrive();
+    await tick(1000);
+    expect(isOnScreen(message.id)).toBe(false);
+    expect(marks()).toEqual([]);
+  });
+
+  it("goes to the end when it is sent again", async () => {
+    await fail();
+    for (let i = 0; i < 400; i++) store({ author: BOB });
+    await open(GENERAL, stored[40]?.id);
+    refuse = null;
+    await click(button("Retry"));
+    await tick();
+    await tick();
+    expect(rows().at(-1)?.textContent).toContain("Line 11");
+    expect(region().scrollTop).toBe(region().scrollHeight - VIEWPORT);
+  });
 });
 
 describe("more than one request's worth missed", () => {
@@ -753,7 +831,7 @@ describe("more than one request's worth missed", () => {
     await tick(60_000);
     for (let i = 0; i < 200; i++) store();
     await open(GENERAL, stored[40]?.id);
-    expect(region().textContent).toContain("Hello");
+    expect(container.querySelector("main")?.textContent).toContain("Hello");
     expect(button("Retry")).toBeDefined();
   });
 

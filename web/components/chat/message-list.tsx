@@ -84,11 +84,7 @@ export function MessageList(props: ListProps) {
       ) : (
         <MessagesSkeleton label={label} />
       )}
-      {unsent.pending.length > 0 && (
-        <ol className="mx-auto max-h-1/2 w-full max-w-3xl shrink-0 overflow-y-auto px-2 pb-4 sm:px-4">
-          <PendingRows {...unsent} pending={unsent.pending} after={undefined} />
-        </ol>
-      )}
+      <PendingBelow {...unsent} />
     </div>
   );
 }
@@ -124,6 +120,8 @@ function LoadedList({
     if (known.hasNewer || hasNewer) setSeenId(lastId);
   }
 
+  /** Set until the list is at the line that was just drawn. */
+  const toUnread = React.useRef(false);
   const { viewportRef, contentRef, toEnd, toMessage, hold, tell } =
     useMessageScroll({
       atNewest: !hasNewer,
@@ -145,6 +143,8 @@ function LoadedList({
         // After a failure it is the person who tries again.
         if (nearStart && hasOlder && !error) void loaded.loadOlder();
         if (nearEnd && hasNewer && !error) void loaded.loadNewer();
+        // About to go to what was missed: not what will be on screen.
+        if (toUnread.current) return;
         if (newestId && document.visibilityState === "visible") {
           onRead(newestId);
         }
@@ -180,13 +180,13 @@ function LoadedList({
   // What came while the tab was hidden is new to the reader, also at the end:
   // it gets the line, and the list stops there instead of running past it.
   const awayId = React.useRef<string | null>(null);
-  const toUnread = React.useRef(false);
   const showMissed = React.useEffectEvent(() => {
     const away = awayId.current;
     if (!away || document.visibilityState === "hidden") return;
     if (messages.some((m) => m.id > away && m.author?.id !== me?.id)) {
       awayId.current = null;
-      toUnread.current = true;
+      // The same line as before moves nothing.
+      toUnread.current = away !== readId;
       setReadId(away);
     }
   });
@@ -239,10 +239,8 @@ function LoadedList({
   const highlightedId = useHighlight(
     typeof openAt === "object" ? openAt.messageId : null
   );
-  // Below what is not loaded only what failed: nobody would know otherwise.
-  const pending = hasNewer
-    ? unsent.pending.filter(({ state }) => state === "failed")
-    : unsent.pending;
+  // Below what is not loaded they are no part of the list.
+  const pending = hasNewer ? [] : unsent.pending;
   const isEmpty = messages.length === 0 && pending.length === 0;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -314,6 +312,17 @@ function LoadedList({
           </Alert>
         </div>
       ) : null}
+      {hasNewer && (
+        <PendingBelow
+          {...unsent}
+          // One on its way shows at the end, where sending goes.
+          pending={unsent.pending.filter(({ state }) => state === "failed")}
+          retry={(nonce) => {
+            unsent.retry(nonce);
+            onToEnd();
+          }}
+        />
+      )}
       <Arrivals messages={messages} hasNewer={hasNewer} />
     </div>
   );
@@ -351,6 +360,20 @@ function PendingRows({
       />
     </li>
   ));
+}
+
+/**
+ * The same outside the list, while its end is not loaded: in the list, pages
+ * would go in above them, and one that fills the screen would be all there is
+ * to see. The list keeps at least half of the height.
+ */
+function PendingBelow(props: Unsent) {
+  if (props.pending.length === 0) return null;
+  return (
+    <ol className="mx-auto max-h-1/2 w-full max-w-3xl shrink-0 overflow-y-auto px-2 pb-4 sm:px-4">
+      <PendingRows {...props} after={undefined} />
+    </ol>
+  );
 }
 
 type Formatter = ReturnType<typeof useFormatter>;

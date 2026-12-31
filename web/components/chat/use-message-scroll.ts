@@ -37,14 +37,26 @@ const placeOf = (element: Element, top: number): Place => ({
 });
 
 /**
- * Where a recorded part is now. An edit renders new text into the elements
- * that are there, so the same text in the same message counts first.
+ * How far what was recorded has moved. An edit renders new text into the
+ * elements that are there, so the same text in the same message counts first;
+ * only without any such text, the element that holds another one now.
  */
-function find({ element, text }: Place): Element | undefined {
-  if (!element.isConnected) return undefined;
-  if (element.textContent === text) return element;
-  const siblings = element.closest(TEXT)?.querySelectorAll(BLOCKS) ?? [];
-  return [...siblings].find((e) => e.textContent === text) ?? element;
+function movedBy(
+  places: readonly Place[],
+  topOf: (element: Element) => number
+): number | null {
+  const present = places.filter(({ element }) => element.isConnected);
+  for (const { element, top, text } of present) {
+    const isSame = (e: Element) => e.textContent === text;
+    const same = isSame(element)
+      ? element
+      : [...(element.closest(TEXT)?.querySelectorAll(BLOCKS) ?? [])].find(
+          isSame
+        );
+    if (same) return topOf(same) - top;
+  }
+  const [first] = present;
+  return first ? topOf(first.element) - first.top : null;
 }
 
 export function useMessageScroll({
@@ -132,6 +144,8 @@ export function useMessageScroll({
         ...content.querySelectorAll<HTMLElement>("[data-message-id]"),
       ].findLast((row) => {
         const box = row.getBoundingClientRect();
+        // Not one above the screen: the user's own unsent text may fill it.
+        if (box.bottom <= top) return false;
         // One taller than the screen counts from where it fills it.
         return box.bottom <= bottom + END_PX || box.top <= top;
       });
@@ -157,23 +171,22 @@ export function useMessageScroll({
       else if (!state.current.atNewest && isAtEnd(viewport)) {
         state.current.following = true;
       }
+      const missed = !atNewest && state.current.atNewest;
       state.current.atNewest = atNewest;
       const { following, held, places } = state.current;
       if (following && !held) {
         setTop(viewport, viewport.scrollHeight);
         record(viewport, content);
       } else {
-        let by = 0;
-        const place = places.find((candidate) => {
-          const element = find(candidate);
-          if (element) by = topIn(viewport, element) - candidate.top;
-          return element;
-        });
+        const by = movedBy(places, (element) => topIn(viewport, element));
         // Less is rounding, and would add up.
-        if (Math.abs(by) >= 1) setTop(viewport, viewport.scrollTop + by);
-        if (!place) record(viewport, content);
+        if (by !== null && Math.abs(by) >= 1) {
+          setTop(viewport, viewport.scrollTop + by);
+        }
+        if (by === null) record(viewport, content);
       }
-      tell();
+      // The list may still go to the first missed one. Its new height tells.
+      if (!missed) tell();
     };
 
     const onScroll = () => {

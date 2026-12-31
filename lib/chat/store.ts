@@ -614,6 +614,15 @@ export async function threadMarker(
   return follow?.lastReadId ?? null;
 }
 
+/** Everybody who follows the thread. */
+export async function threadFollowers(rootId: string): Promise<string[]> {
+  const rows = await db
+    .select({ userId: chatThreadFollows.userId })
+    .from(chatThreadFollows)
+    .where(eq(chatThreadFollows.rootId, rootId));
+  return rows.map((row) => row.userId);
+}
+
 /** Where a page of threads ends: whether that one was unread, its last reply. */
 export type ThreadCursor = { unread: boolean; lastReplyId: string };
 
@@ -805,8 +814,8 @@ export async function findSentMessage(
 /**
  * Stores a message, or a reply when `replyTo` is set, and answers its row.
  * `replyTo` may be a reply itself; the new one goes under the same root. The
- * author's earlier message with this nonce is answered instead, whatever this
- * one says; it may be in another conversation.
+ * author's earlier message with this nonce is answered instead (`isNew`
+ * false), whatever this one says; it may be in another conversation.
  */
 export async function insertMessage(
   message: {
@@ -817,14 +826,14 @@ export async function insertMessage(
     replyTo?: string;
   },
   mentioned: readonly string[]
-): Promise<ChatMessageRow | "gone" | "rootDeleted"> {
+): Promise<{ row: ChatMessageRow; isNew: boolean } | "gone" | "rootDeleted"> {
   const { conversationId, authorId, body, nonce, replyTo } = message;
   return db.transaction(async (tx) => {
     if (!(await lockConversation(tx, conversationId))) return "gone";
     const stored = () =>
       tx.select().from(chatMessages).where(byNonce(authorId, nonce));
     const [earlier] = await stored();
-    if (earlier) return earlier;
+    if (earlier) return { row: earlier, isNew: false };
 
     let root: ChatMessageRow | undefined;
     // Who follows the thread by its first message: its author and those it
@@ -871,7 +880,9 @@ export async function insertMessage(
       })
       .returning();
     // Stored at the same moment in another conversation.
-    if (!row) return one(await stored(), "message");
+    if (!row) {
+      return { row: one(await stored(), "message"), isNew: false };
+    }
 
     await insertMentions(
       tx,
@@ -889,7 +900,7 @@ export async function insertMessage(
           set: { lastReadId: row.id },
         });
     }
-    return row;
+    return { row, isNew: true };
   });
 }
 
@@ -943,13 +954,13 @@ export async function updateMessage(
 
 /**
  * Deletes the message. One with replies keeps its row, without text, mentions
- * and reactions (`removed` false); it goes with its last reply. `activity` is
- * recorded with it or, when that fails, neither happens.
+ * and reactions (`removed` false); it goes with its last reply (`withRoot`).
+ * `activity` is recorded with it or, when that fails, neither happens.
  */
 export async function removeMessage(
   message: ChatMessageRow,
   activity: typeof activityLog.$inferInsert | null
-): Promise<{ removed: boolean } | "gone" | "deleted"> {
+): Promise<{ removed: boolean; withRoot: boolean } | "gone" | "deleted"> {
   return db.transaction(async (tx) => {
     const current = await lockedMessage(tx, message);
     if (typeof current === "string") return current;
@@ -978,17 +989,20 @@ export async function removeMessage(
         .where(eq(chatMessages.id, id));
       await tx.delete(chatMentions).where(eq(chatMentions.messageId, id));
       await tx.delete(chatReactions).where(eq(chatReactions.messageId, id));
-      return { removed: false };
+      return { removed: false, withRoot: false };
     }
     await tx.delete(chatMessages).where(eq(chatMessages.id, id));
+    let withRoot = false;
     if (rootId && !(await hasReplies(rootId))) {
-      await tx
+      const roots = await tx
         .delete(chatMessages)
         .where(
           and(eq(chatMessages.id, rootId), isNotNull(chatMessages.deletedAt))
-        );
+        )
+        .returning({ id: chatMessages.id });
+      withRoot = roots.length > 0;
     }
-    return { removed: true };
+    return { removed: true, withRoot };
   });
 }
 

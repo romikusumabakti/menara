@@ -10,6 +10,7 @@ import {
   openConversation,
   openMessage,
 } from "@/lib/chat/access";
+import { publishChatEvent } from "@/lib/chat/bus";
 import {
   deleteReaction,
   ensureConversations,
@@ -28,6 +29,7 @@ import {
   removeMessage,
   storeMuted,
   type ThreadCursor,
+  threadFollowers,
   threadMarker,
   toChatMessages,
   updateMessage,
@@ -274,6 +276,70 @@ async function mentionsIn(
     });
 }
 
+// Live events, sent after the write is stored. They are hints: nothing waits
+// for them, and one that fails is only logged.
+
+/**
+ * Whose unread state a change may touch: `nobody`'s, or that of everybody
+ * who follows the thread (in the channel: everybody) but the message's
+ * author. Null as author leaves nobody out.
+ */
+type Affects = "nobody" | { exceptAuthor: string | null };
+
+/** Tells everybody who may open the conversation by now about a message. */
+function announce(
+  conversation: ChatConversation,
+  message: Pick<ChatMessageRow, "id" | "rootId">,
+  change: "message" | "removed",
+  affects: Affects
+): void {
+  const work = async () => {
+    const { id: messageId, rootId } = message;
+    const [audience, followers] = await Promise.all([
+      conversationAudience(conversation),
+      rootId && affects !== "nobody" ? threadFollowers(rootId) : null,
+    ]);
+    const isAffected = (userId: string) =>
+      affects !== "nobody" &&
+      userId !== affects.exceptAuthor &&
+      (!followers || followers.includes(userId));
+    const event = {
+      conversationId: conversation.id,
+      rootId,
+      messageId,
+      change,
+    };
+    const groups = Map.groupBy(audience, isAffected);
+    await Promise.all(
+      [...groups].map(([affectsUnread, userIds]) =>
+        publishChatEvent(userIds, { ...event, affectsUnread })
+      )
+    );
+  };
+  work().catch(logEventFailure);
+}
+
+/** Tells the person's other tabs that they read or muted something. */
+function announceRead(
+  userId: string,
+  conversationId: string,
+  rootId: string | null = null
+): void {
+  const work = async () =>
+    publishChatEvent([userId], {
+      conversationId,
+      rootId,
+      messageId: null,
+      change: "read",
+      affectsUnread: true,
+    });
+  work().catch(logEventFailure);
+}
+
+function logEventFailure(error: unknown): void {
+  console.error("Chat event failed:", error);
+}
+
 const SENDS_PER_MINUTE = 60;
 
 export type SendMessageInput = {
@@ -320,7 +386,10 @@ export async function sendMessageFor(
   );
   if (stored === "gone") notFound();
   if (stored === "rootDeleted") throw await refusal("chatRootDeleted");
-  return asSent(scope, conversation, stored);
+  if (stored.isNew) {
+    announce(conversation, stored.row, "message", { exceptAuthor: authorId });
+  }
+  return asSent(scope, conversation, stored.row);
 }
 
 /** The answer to a send into `conversation` whose nonce is on this row. */
@@ -371,6 +440,7 @@ export async function editMessageFor(
   );
   if (stored === "gone") notFound();
   if (stored === "deleted") throw await refusal("chatMessageDeleted");
+  announce(conversation, stored, "message", { exceptAuthor: scope.userId });
   return asSeenBy(scope, stored);
 }
 
@@ -405,7 +475,16 @@ export async function deleteMessageFor(
   const result = await removeMessage(message, activity);
   if (result === "gone") notFound();
   if (result === "deleted") throw await refusal("chatMessageDeleted");
-  return result;
+  const { removed, withRoot } = result;
+  announce(conversation, message, removed ? "removed" : "message", {
+    exceptAuthor: message.authorId,
+  });
+  if (withRoot && message.rootId) {
+    // Who followed the thread is gone with it, so everybody looks again.
+    const root = { id: message.rootId, rootId: null };
+    announce(conversation, root, "removed", { exceptAuthor: null });
+  }
+  return { removed };
 }
 
 export async function addReaction(
@@ -422,12 +501,13 @@ export async function addReactionFor(
   id: string,
   emoji: string
 ): Promise<ReactionSummary[]> {
-  const { message } = await openMessage(scope, id);
+  const { message, conversation } = await openMessage(scope, id);
   const stored = normalizeEmoji(emoji);
   if (stored === null) throw await refusal("invalidEmoji");
   const reactions = await insertReaction(message.id, scope.userId, stored);
   if (reactions === "gone") notFound();
   if (reactions === "deleted") throw await refusal("chatMessageDeleted");
+  announce(conversation, message, "message", "nobody");
   return reactions;
 }
 
@@ -446,10 +526,12 @@ export async function removeReactionFor(
   id: string,
   emoji: string
 ): Promise<ReactionSummary[]> {
-  const { message } = await openMessage(scope, id);
+  const { message, conversation } = await openMessage(scope, id);
   const stored = normalizeEmoji(emoji);
   if (stored === null) throw await refusal("invalidEmoji");
-  return deleteReaction(message.id, scope.userId, stored);
+  const reactions = await deleteReaction(message.id, scope.userId, stored);
+  announce(conversation, message, "message", "nobody");
+  return reactions;
 }
 
 export async function markRead(
@@ -471,6 +553,7 @@ export async function markReadFor(
   if (!(await moveReadMarker(conversation.id, scope.userId, messageId))) {
     notFound();
   }
+  announceRead(scope.userId, conversation.id);
   return { success: true };
 }
 
@@ -491,6 +574,7 @@ export async function markThreadReadFor(
   const { message: root } = await openMessage(scope, rootId);
   if (root.rootId) notFound();
   if (!(await moveThreadMarker(root, scope.userId, messageId))) notFound();
+  announceRead(scope.userId, root.conversationId, root.id);
   return { success: true };
 }
 
@@ -510,5 +594,6 @@ export async function setMutedFor(
 ): Promise<{ success: true }> {
   const conversation = await openConversation(scope, conversationId);
   if (!(await storeMuted(conversation.id, scope.userId, muted))) notFound();
+  announceRead(scope.userId, conversation.id);
   return { success: true };
 }

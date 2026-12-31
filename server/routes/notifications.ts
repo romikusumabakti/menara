@@ -74,9 +74,10 @@ const preferencesSchema = z.object({
 
 export const notificationsRouter = sessionRouter()
   /**
-   * The bell's live feed as SSE. Each frame only says "something changed for
-   * you"; the client refetches the list and count through the API, which
-   * applies the access rules. The stream ends after ten minutes and the
+   * The live feed of the bell and team chat as SSE, one stream per tab for
+   * both. A `notification` frame only says "something changed for you"; the
+   * client refetches the list and count through the API, which applies the
+   * access rules. A `chat` frame says what changed, by id (ChatEvent). The stream ends after ten minutes and the
    * browser reconnects, which also makes it refetch, so a tab that slept
    * catches up the same way. The hub holds one Valkey subscriber for all
    * streams.
@@ -91,8 +92,10 @@ export const notificationsRouter = sessionRouter()
         onClose: () => off(),
       });
       channel.write(": connected\n\n");
-      off = notificationHub.subscribe(user.id, () =>
-        channel.send("notification", {})
+      off = notificationHub.subscribe(user.id, (event) =>
+        event.type === "chat"
+          ? channel.send("chat", event.event)
+          : channel.send("notification", {})
       );
       if (channel.closed) off();
       await channel.done;

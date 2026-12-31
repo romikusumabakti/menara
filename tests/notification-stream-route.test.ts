@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import type { HubEvent } from "@/lib/notifications/hub";
 
-const listeners = new Map<string, Set<() => void>>();
+type Listener = (event: HubEvent) => void;
+const listeners = new Map<string, Set<Listener>>();
 vi.mock("@/lib/notifications/hub", () => ({
   notificationHub: {
-    subscribe: (userId: string, cb: () => void) => {
+    subscribe: (userId: string, cb: Listener) => {
       const set = listeners.get(userId) ?? new Set();
       set.add(cb);
       listeners.set(userId, set);
@@ -42,7 +44,9 @@ describe("GET /stream", () => {
 
     expect(listeners.get("ua")?.size).toBe(1);
     expect(listeners.get("ub")).toBeUndefined();
-    for (const cb of listeners.get("ua") ?? []) cb();
+    for (const cb of listeners.get("ua") ?? []) {
+      cb({ type: "notification" });
+    }
     const text = await readUntil(reader, "event: notification");
     expect(text).toContain("event: notification");
 

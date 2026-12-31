@@ -1,35 +1,51 @@
 import type IORedis from "ioredis";
+import { CHAT_CHANNEL, parseChatBusMessage } from "@/lib/chat/bus";
+import type { ChatEvent } from "@/lib/chat/types";
 import { createRedisConnection } from "@/lib/queue";
 import { NOTIFICATIONS_CHANNEL } from "./bus";
 
-type Listener = () => void;
+/** The bell only hears that something changed; chat hears what, by id. */
+export type HubEvent =
+  { type: "notification" } | { type: "chat"; event: ChatEvent };
+type Listener = (event: HubEvent) => void;
 
 /**
- * Fans the notification bus out to open streams in memory, by user. One
- * Valkey subscriber connection serves every SSE client of the process, not
- * one connection per browser tab: it opens with the first listener and
- * closes with the last.
+ * Fans the notification and chat buses out to open streams in memory, by
+ * user. One Valkey subscriber connection serves every SSE client of the
+ * process, not one connection per browser tab: it opens with the first
+ * listener and closes with the last.
  *
- * A listener is only told that "something changed" for its user. The bus
- * carries one message per recipient per row, so a bulk change can fire many
- * times; readers refetch rather than count messages.
+ * For the bell, a listener is only told that "something changed" for its
+ * user. The bus carries one message per recipient per row, so a bulk change
+ * can fire many times; readers refetch rather than count messages.
  */
 export function createNotificationHub(connect: () => IORedis) {
   const byUser = new Map<string, Set<Listener>>();
   let connection: IORedis | undefined;
 
-  function onMessage(_channel: string, raw: string) {
+  function onMessage(channel: string, raw: string) {
+    if (channel === CHAT_CHANNEL) {
+      const message = parseChatBusMessage(raw);
+      if (!message) return;
+      for (const userId of message.userIds) {
+        tell(userId, { type: "chat", event: message.event });
+      }
+      return;
+    }
     let userId: unknown;
     try {
       userId = (JSON.parse(raw) as { userId?: unknown } | null)?.userId;
     } catch {
       return;
     }
-    if (typeof userId !== "string") return;
+    if (typeof userId === "string") tell(userId, { type: "notification" });
+  }
+
+  function tell(userId: string, event: HubEvent) {
     // Copy: a listener may unsubscribe while it runs.
     for (const listener of [...(byUser.get(userId) ?? [])]) {
       try {
-        listener();
+        listener(event);
       } catch (err) {
         console.error("notification listener failed:", err);
       }
@@ -42,9 +58,11 @@ export function createNotificationHub(connect: () => IORedis) {
     conn.on("message", onMessage);
     // ioredis re-subscribes on its own after a reconnect; clients catch up
     // through their own reconnect, so a failure here only needs logging.
-    conn.subscribe(NOTIFICATIONS_CHANNEL).catch((err: unknown) => {
-      console.error("notification subscribe failed:", err);
-    });
+    conn
+      .subscribe(NOTIFICATIONS_CHANNEL, CHAT_CHANNEL)
+      .catch((err: unknown) => {
+        console.error("notification subscribe failed:", err);
+      });
   }
 
   function close() {
@@ -56,7 +74,7 @@ export function createNotificationHub(connect: () => IORedis) {
   }
 
   return {
-    /** Call `listener` whenever the bus announces a row for `userId`. */
+    /** Call `listener` whenever a bus announces something for `userId`. */
     subscribe(userId: string, listener: Listener): () => void {
       let set = byUser.get(userId);
       if (!set) {

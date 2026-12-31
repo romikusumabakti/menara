@@ -1,0 +1,84 @@
+import IORedis from "ioredis";
+import { z } from "zod";
+import type { ChatEvent } from "./types";
+
+/**
+ * The Valkey pub/sub channel of team chat's live events. A message names the
+ * people it is for, so the hub (lib/notifications/hub) can pass the event,
+ * and only the event, to their open tabs.
+ */
+export const CHAT_CHANNEL = "chat";
+
+const busMessageSchema = z.object({
+  userIds: z.array(z.string()),
+  event: z.object({
+    conversationId: z.string(),
+    rootId: z.string().nullable(),
+    messageId: z.string().nullable(),
+    change: z.enum(["message", "removed", "read"]),
+    affectsUnread: z.boolean(),
+  }) satisfies z.ZodType<ChatEvent>,
+});
+export type ChatBusMessage = z.infer<typeof busMessageSchema>;
+
+export function chatBusMessage(userIds: string[], event: ChatEvent): string {
+  return JSON.stringify({ userIds, event } satisfies ChatBusMessage);
+}
+
+/** The message, or null when it is malformed; unknown fields are dropped. */
+export function parseChatBusMessage(raw: string): ChatBusMessage | null {
+  try {
+    return busMessageSchema.safeParse(JSON.parse(raw)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The part of an ioredis client the publisher uses. */
+type PublishConnection = {
+  publish(channel: string, message: string): Promise<unknown>;
+};
+
+/** Announces events over one connection, opened on first use. */
+export function createChatPublisher(connect: () => PublishConnection) {
+  let connection: PublishConnection | undefined;
+  let outageLogged = false;
+
+  return async (userIds: string[], event: ChatEvent): Promise<void> => {
+    if (userIds.length === 0) return;
+    try {
+      connection ??= connect();
+      await connection.publish(CHAT_CHANNEL, chatBusMessage(userIds, event));
+      outageLogged = false;
+    } catch (error) {
+      if (outageLogged) return;
+      outageLogged = true;
+      console.error(
+        "Chat events unavailable, open tabs catch up later:",
+        error instanceof Error ? error.message : error
+      );
+    }
+  };
+}
+
+// As long as the bell waits.
+const COMMAND_TIMEOUT_MS = 3_000;
+
+/**
+ * Tells these people's open tabs about the change. Best effort: it never
+ * rejects, and gives up after a few seconds.
+ */
+export const publishChatEvent = createChatPublisher(() => {
+  const url = process.env.REDIS_URL;
+  if (!url) throw new Error("REDIS_URL is not set");
+  // Not lib/queue's connection, which keeps commands until Valkey is back: an
+  // event that old would reach people who may have lost access since.
+  const client = new IORedis(url, {
+    commandTimeout: COMMAND_TIMEOUT_MS,
+    maxRetriesPerRequest: 1,
+  });
+  // An outage is reported by the publish it fails; without a listener ioredis
+  // prints every reconnect attempt.
+  client.on("error", () => {});
+  return client;
+});

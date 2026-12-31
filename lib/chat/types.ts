@@ -96,3 +96,26 @@ export type ChatThreadList = {
   /** The next page's `before`; null on the last page. */
   next: string | null;
 };
+
+/**
+ * What a live event tells a browser: ids only, never a name or text. It is a
+ * hint; the browser reads what changed through the API.
+ */
+export type ChatEvent = {
+  conversationId: string;
+  /** The thread it is about; null for a message in the channel. */
+  rootId: string | null;
+  /** Null when no single message is meant (`read`). */
+  messageId: string | null;
+  /**
+   * `message`: added or changed, a deleted one that stays included.
+   * `removed`: gone. `read`: the person's own marker or mute changed.
+   */
+  change: "message" | "removed" | "read";
+  /**
+   * False when what the person has unread cannot have changed: their own
+   * message, a reply in a thread they do not follow, a reaction. The
+   * conversation list needs no refetch then.
+   */
+  affectsUnread: boolean;
+};

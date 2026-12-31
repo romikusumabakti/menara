@@ -33,7 +33,7 @@ describe("notification hub", () => {
 
     expect(connect).toHaveBeenCalledTimes(1);
     expect(conn.subscribe).toHaveBeenCalledTimes(1);
-    expect(conn.subscribe).toHaveBeenCalledWith("notifications");
+    expect(conn.subscribe).toHaveBeenCalledWith("notifications", "chat");
 
     conn.deliver({ userId: "ua", id: "n1" });
     expect(a1).toHaveBeenCalledTimes(1);

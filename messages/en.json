@@ -5104,7 +5104,7 @@
     "fileTypeUnsupported": "This file can't be attached: its type isn't supported or its content doesn't match its name. Attach images, PDFs, Word, Excel or text files.",
     "fileTooComplex": "This file can't be read safely: it would unpack to far more data than its size. Save it again or attach only the part that matters.",
     "nothingToShare": "There is nothing to share in this chat yet.",
-    "shareRestricted": "This chat used server access or a protected sign-in, so it can't be shared.",
+    "shareRestricted": "This chat used server access or a strong sign-in, so it can't be shared.",
     "shareNotAllowed": "Someone you picked can't open everything in this chat. Check the list of people and try again."
   },
   "assistant": {

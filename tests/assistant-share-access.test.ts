@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { type AccessScope, resolveProjectAccess } from "@/lib/access-scope";
-import { type ShareTargets, shareBlocker } from "@/lib/assistant/share-access";
+import {
+  type ShareTargets,
+  shareBlocker,
+  targetsSeenBy,
+} from "@/lib/assistant/share-access";
 import type { ShareRequirements } from "@/lib/assistant/share-types";
 import type { OrgRole } from "@/lib/permissions";
 
@@ -169,5 +173,30 @@ describe("shareBlocker", () => {
         shareBlocker(scopeOf("admin"), requirements, targets())
       ).toBeNull();
     }
+  });
+});
+
+describe("targetsSeenBy", () => {
+  it("names only what the viewer can see now, and changes no decision", () => {
+    const limited = targets(doc({ collection: { visibleToRoles: ["pm"] } }));
+    const seen = targetsSeenBy(scopeOf("qa", [BETA]), limited);
+    expect([...seen.projects]).toEqual([
+      [ACME, null],
+      [BETA, "Beta"],
+    ]);
+    expect(seen.documents.get(DOC)?.title).toBeNull();
+    const reader = scopeOf("ba", [ACME]);
+    const needed = needs({ projects: [ACME], documents: [DOC] });
+    expect(shareBlocker(reader, needed, limited)).toEqual({
+      reason: "document",
+      title: "Runbook",
+    });
+    expect(shareBlocker(reader, needed, seen)).toEqual({
+      reason: "document",
+      title: null,
+    });
+    expect(
+      targetsSeenBy(scopeOf("pm", [ACME]), limited).documents.get(DOC)?.title
+    ).toBe("Runbook");
   });
 });

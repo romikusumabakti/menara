@@ -20,6 +20,7 @@ import {
   openShare,
   type ShareBlocker,
   shareBlocker,
+  targetsSeenBy,
 } from "@/lib/assistant/share-access";
 import { copyMessages } from "@/lib/assistant/share-content";
 import { requirementsOf } from "@/lib/assistant/share-requirements";
@@ -30,6 +31,7 @@ import {
   findShare,
   findShareFile,
   findShareOfConversation,
+  keysWithoutShare,
   recipientsOfShare,
   removeRecipient,
   replaceShareCopy,
@@ -103,6 +105,8 @@ export type SharePerson = ShareUser & {
   blocker: ShareBlocker | null;
 };
 
+type ShareStateFile = Omit<UploadSummary, "id">;
+
 export type ShareState = {
   /** `outdated`: the chat has other messages than the copy by now. */
   share: { id: string; copiedAt: string; outdated: boolean } | null;
@@ -110,7 +114,12 @@ export type ShareState = {
   refusal: ShareRefusal | null;
   mayMentionOthers: boolean;
   /** Of the copy, or of the chat when it is not shared. */
-  files: Omit<UploadSummary, "id">[];
+  files: ShareStateFile[];
+  /**
+   * What an update would put in the copy; null unless the copy is outdated
+   * and may be updated now.
+   */
+  next: { files: ShareStateFile[]; mayMentionOthers: boolean } | null;
   /**
    * The active users but the owner, judged by what the copy needs, or the
    * chat when it is not shared; none when the chat is restricted.
@@ -194,7 +203,17 @@ async function requireCopy(conversationId: string) {
   if (draft.refusal) throw await refusal(409, draft.refusal);
   const { content, requirements } = draft;
   if (!requirements) throw await refusal(409, "assistant.share_restricted");
-  return { detail, copy: { title: detail.title, content, requirements } };
+  return {
+    detail,
+    copy: {
+      title: detail.title,
+      content,
+      requirements,
+      // Compared when it is stored: the chat may move on while files are
+      // copied, or have done so between the reads that loaded it.
+      messageIds: detail.messages.map((m) => m.id),
+    },
+  };
 }
 
 /** The files on the messages that are in the copy. */
@@ -255,19 +274,40 @@ async function copyFiles(
 }
 
 /**
- * `store` with the copied files. Their objects are removed again when it
- * throws; a person's account deleted meanwhile is a refusal.
+ * `store` with the copied files. When it throws, their objects are removed
+ * again, but not those a share holds: the answer to a commit can get lost. A
+ * person's account deleted meanwhile is a refusal.
  */
 async function storingFiles<T>(
+  conversationId: string,
   files: ShareFileRow[],
   store: () => Promise<T>
 ): Promise<T> {
   try {
     return await store();
   } catch (error) {
-    await removeFiles(files);
+    await removeUnheldFiles(conversationId, files);
     throw await asRefusal(error);
   }
+}
+
+async function removeUnheldFiles(
+  conversationId: string,
+  files: ShareFileRow[]
+): Promise<void> {
+  if (files.length === 0) return;
+  const keys = files.map((f) => f.storageKey);
+  let unheld: string[];
+  try {
+    unheld = await keysWithoutShare(conversationId, keys);
+  } catch (error) {
+    console.error(
+      `[assistant] could not check copied files, left in storage: ${keys.join(", ")}`,
+      error
+    );
+    return;
+  }
+  await deleteStoredObjects(unheld);
 }
 
 const removeFiles = (files: ShareFileRow[]) =>
@@ -310,38 +350,44 @@ async function requireAllMayOpen(
 
 /** The chat's share, whether it can be shared now, and with whom. */
 export async function getShare(conversationId: string): Promise<ShareState> {
-  const { conversation, userId } = await ownConversation(conversationId);
+  const { conversation } = await ownConversation(conversationId);
   const [detail, shared] = await Promise.all([
     loadConversationDetail(conversation.id),
     sharedCopyOf(conversation.id),
   ]);
   if (!detail) notFound();
-  const draft = await draftCopy(await accessScopeFromSession(), detail);
+  const owner = await accessScopeFromSession();
+  const draft = await draftCopy(owner, detail);
   const share = shared?.share;
   const requirements = share?.requirements ?? draft.requirements;
-  const files = share
-    ? await filesOfShare(share.id)
-    : filesInCopy(detail, draft.content);
+  const files = filesInCopy(detail, draft.content).map(stateFile);
+  const outdated = share ? !sameMessages(share.content, detail) : false;
   return {
     share: share
       ? {
           id: share.id,
           copiedAt: share.copiedAt.toISOString(),
-          outdated: !sameMessages(share.content, detail),
+          outdated,
         }
       : null,
     refusal: draft.refusal,
     mayMentionOthers: requirements?.mayMentionOthers ?? false,
-    files: files.map(({ filename, mediaType, size }) => ({
-      filename,
-      mediaType,
-      size,
-    })),
+    files: share ? (await filesOfShare(share.id)).map(stateFile) : files,
+    next:
+      outdated && !draft.refusal && draft.requirements
+        ? { files, mayMentionOthers: draft.requirements.mayMentionOthers }
+        : null,
     people: requirements
-      ? await candidates(userId, requirements, shared?.people ?? [])
+      ? await candidates(owner, requirements, shared?.people ?? [])
       : [],
   };
 }
+
+const stateFile = ({ filename, mediaType, size }: ShareStateFile) => ({
+  filename,
+  mediaType,
+  size,
+});
 
 function sameMessages(
   { messages }: ShareContent,
@@ -354,18 +400,19 @@ function sameMessages(
 }
 
 async function candidates(
-  ownerId: string,
+  owner: AccessScope,
   requirements: ShareRequirements,
   added: string[]
 ): Promise<SharePerson[]> {
-  const [users, scopes, targets] = await Promise.all([
+  const [users, scopes, found] = await Promise.all([
     shareUsers(),
     accessScopesOfActiveUsers(),
     loadShareTargets(requirements),
   ]);
+  const targets = targetsSeenBy(owner, found);
   return users.flatMap((user) => {
     const scope = scopes.get(user.id);
-    if (!scope || user.id === ownerId) return [];
+    if (!scope || user.id === owner.userId) return [];
     return [
       {
         ...user,
@@ -409,7 +456,7 @@ export async function shareConversation(
   // id, as another tab may have shared the chat since.
   if (share && people.length === 0) await endShare(share.id);
   const files = await copyFiles(detail, copy.content, ownerId);
-  const saved = await storingFiles(files, () =>
+  const saved = await storingFiles(conversation.id, files, () =>
     saveShare({
       ...copy,
       conversationId: conversation.id,
@@ -421,6 +468,10 @@ export async function shareConversation(
   if (saved.status === "gone") {
     await removeFiles(files);
     notFound();
+  }
+  if (saved.status === "changed") {
+    await removeFiles(files);
+    throw await refusal(409, "assistant.busy");
   }
   const { shareId, added } = saved;
   if (saved.status === "created") {
@@ -440,9 +491,12 @@ export async function shareConversation(
   return { shareId };
 }
 
-/** Deletes a share with its files. */
-async function endShare(shareId: string): Promise<void> {
-  await deleteStoredObjects(await deleteShare(shareId));
+/** Deletes a share with its files; false when it was gone already. */
+async function endShare(shareId: string): Promise<boolean> {
+  const storageKeys = await deleteShare(shareId);
+  if (!storageKeys) return false;
+  await deleteStoredObjects(storageKeys);
+  return true;
 }
 
 /** removeRecipient, with the files of a share that ends by it. */
@@ -526,12 +580,13 @@ export async function updateShare(
   const { id: shareId } = shared.share;
   const { detail, copy } = await requireCopy(conversation.id);
   const files = await copyFiles(detail, copy.content, userId);
-  const replaced = await storingFiles(files, () =>
+  const replaced = await storingFiles(conversation.id, files, () =>
     replaceShareCopy(shareId, { ...copy, files })
   );
-  if (!replaced) {
+  if (!replaced || replaced === "changed") {
     await removeFiles(files);
-    notFound();
+    if (!replaced) notFound();
+    throw await refusal(409, "assistant.busy");
   }
   await deleteStoredObjects(replaced.removedKeys);
   await logShare(userId, "assistant.share_updated", shareId);
@@ -547,8 +602,8 @@ export async function stopSharing(
 ): Promise<{ id: string }> {
   const { conversation, userId } = await ownConversation(conversationId);
   const share = await findShareOfConversation(conversation.id);
-  if (share) {
-    await endShare(share.id);
+  // Of two stops at once, only the one that ended it is logged.
+  if (share && (await endShare(share.id))) {
     await logShare(userId, "assistant.share_stopped", share.id);
   }
   return { id: conversation.id };
@@ -590,15 +645,14 @@ export async function getShared(shareId: string): Promise<SharedChat> {
   const share = isId(shareId) ? await openShare(user.id, shareId) : null;
   if (!share) notFound();
   const { messages } = share.content;
-  const [files, [owner], subjects] = await Promise.all([
-    filesOfShare(share.id),
+  const [[owner], subjects] = await Promise.all([
     shareUsers([share.ownerId]),
     describeSubjects(
       await accessScopeFromSession(),
       messages.flatMap((m) => m.subject ?? [])
     ),
   ]);
-  const filesOf = Map.groupBy(files, (f) => f.messageId);
+  const filesOf = Map.groupBy(share.files, (f) => f.messageId);
   return {
     id: share.id,
     title: share.title,
@@ -639,10 +693,15 @@ export async function leaveShare(shareId: string): Promise<{ id: string }> {
   return { id: shareId };
 }
 
-/** A file of a shared chat, as a download, for someone the chat is open to. */
+/**
+ * A file of a shared chat, as a download, for someone the chat is open to. It
+ * must be in the copy they were checked for, not only in one before it.
+ */
 export async function downloadSharedFile(fileId: string): Promise<Response> {
   const { user } = await requireAssistantGate();
-  const file = isId(fileId) ? await findShareFile(fileId) : null;
-  if (!file || !(await openShare(user.id, file.shareId))) notFound();
+  const found = isId(fileId) ? await findShareFile(fileId) : null;
+  const share = found && (await openShare(user.id, found.shareId));
+  const file = share?.files.find((f) => f.id === found?.id);
+  if (!file) notFound();
   return fileDownload(file);
 }

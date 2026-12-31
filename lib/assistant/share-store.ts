@@ -11,6 +11,7 @@ import {
 import { db } from "@/lib/db";
 import {
   assistantConversations,
+  assistantMessages,
   assistantShareFiles,
   assistantShareRecipients,
   assistantShares,
@@ -79,6 +80,36 @@ export async function filesOfShare(shareId: string): Promise<ShareFileRow[]> {
     .from(assistantShareFiles)
     .where(eq(assistantShareFiles.shareId, shareId))
     .orderBy(asc(assistantShareFiles.id));
+}
+
+/** A share with its files, both read at one moment. */
+export type ShareCopy = ShareRow & { files: ShareFileRow[] };
+
+/**
+ * findShare with its files, in one snapshot: an update of the copy meanwhile
+ * gives either all of the old one or all of the new.
+ */
+export async function findShareCopy(
+  shareId: string
+): Promise<ShareCopy | null> {
+  const { shareId: _, ...fileColumns } = getColumns(assistantShareFiles);
+  return db.transaction(
+    async (tx) => {
+      const [share] = await tx
+        .select()
+        .from(assistantShares)
+        .where(eq(assistantShares.id, shareId))
+        .limit(1);
+      if (!share) return null;
+      const files = await tx
+        .select(fileColumns)
+        .from(assistantShareFiles)
+        .where(eq(assistantShareFiles.shareId, shareId))
+        .orderBy(asc(assistantShareFiles.id));
+      return { ...share, files };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" }
+  );
 }
 
 /** One file of a share, with the share it belongs to. */
@@ -153,7 +184,9 @@ export async function sharesWithRecipient(
  * Shares a chat with `userIds`, or adds them to its share. "existing": the
  * share keeps its copy, so `files` were not stored and the caller removes
  * their objects. "gone" (nothing written) when the owner's chat was deleted
- * meanwhile. `added` are the people who were not on it yet.
+ * meanwhile; "changed" (nothing written) when it has other messages than
+ * `messageIds`, those it had when it was read. `added` are the people who
+ * were not on it yet.
  */
 export async function saveShare(values: {
   conversationId: string;
@@ -163,11 +196,13 @@ export async function saveShare(values: {
   requirements: ShareRequirements;
   files: ShareFileRow[];
   userIds: string[];
+  messageIds: string[];
 }): Promise<
   | { status: "created" | "existing"; shareId: string; added: string[] }
   | { status: "gone" }
+  | { status: "changed" }
 > {
-  const { files, userIds, ...copy } = values;
+  const { files, userIds, messageIds, ...copy } = values;
   return db.transaction(async (tx) => {
     const [conversation] = await tx
       .select({ id: assistantConversations.id })
@@ -180,6 +215,9 @@ export async function saveShare(values: {
       )
       .for("update");
     if (!conversation) return { status: "gone" };
+    if (!(await hasMessages(tx, copy.conversationId, messageIds))) {
+      return { status: "changed" };
+    }
 
     // Locked, so its last person leaving now cannot take it away.
     const [existing] = await tx
@@ -202,6 +240,53 @@ export async function saveShare(values: {
       shareId,
       added: await addRecipients(tx, shareId, userIds),
     };
+  });
+}
+
+/** Whether a chat, locked by the caller, has exactly these messages. */
+async function hasMessages(
+  tx: Tx,
+  conversationId: string,
+  messageIds: string[]
+): Promise<boolean> {
+  const now = await tx
+    .select({ id: assistantMessages.id })
+    .from(assistantMessages)
+    .where(eq(assistantMessages.conversationId, conversationId))
+    .orderBy(asc(assistantMessages.id));
+  return (
+    now.length === messageIds.length &&
+    now.every((m, i) => m.id === messageIds[i])
+  );
+}
+
+/** How long keysWithoutShare waits for a transaction on the chat to end. */
+const UNCLEAR_COMMIT_WAIT = "5s";
+
+/**
+ * Those of the storage keys that no share holds. For after a save that threw,
+ * which may still have been committed: the chat is locked, as a save does, so
+ * one still running on the server ends first. Throws when it does not.
+ */
+export async function keysWithoutShare(
+  conversationId: string,
+  storageKeys: string[]
+): Promise<string[]> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('lock_timeout', ${UNCLEAR_COMMIT_WAIT}, true)`
+    );
+    await tx
+      .select({ id: assistantConversations.id })
+      .from(assistantConversations)
+      .where(eq(assistantConversations.id, conversationId))
+      .for("update");
+    const held = await tx
+      .select({ storageKey: assistantShareFiles.storageKey })
+      .from(assistantShareFiles)
+      .where(inArray(assistantShareFiles.storageKey, storageKeys));
+    const keys = new Set(held.map((f) => f.storageKey));
+    return storageKeys.filter((key) => !keys.has(key));
   });
 }
 
@@ -252,16 +337,35 @@ async function addRecipients(
 
 /**
  * Replaces the copy and its files; the people stay. The old files' storage
- * keys, or null (nothing written) when the share is gone.
+ * keys, or null (nothing written) when the share is gone, or "changed"
+ * (nothing written) when the chat has other messages than `messageIds`,
+ * those it had when it was read.
  */
 export async function replaceShareCopy(
   shareId: string,
   values: Pick<ShareRow, "title" | "content" | "requirements"> & {
     files: ShareFileRow[];
+    messageIds: string[];
   }
-): Promise<{ removedKeys: string[] } | null> {
-  const { files, ...copy } = values;
+): Promise<{ removedKeys: string[] } | "changed" | null> {
+  const { files, messageIds, ...copy } = values;
   return db.transaction(async (tx) => {
+    // The chat first, as every lock here.
+    const [chat] = await tx
+      .select({ id: assistantConversations.id })
+      .from(assistantConversations)
+      .where(
+        inArray(
+          assistantConversations.id,
+          tx
+            .select({ id: assistantShares.conversationId })
+            .from(assistantShares)
+            .where(eq(assistantShares.id, shareId))
+        )
+      )
+      .for("update");
+    if (!chat) return null;
+    if (!(await hasMessages(tx, chat.id, messageIds))) return "changed";
     const [share] = await tx
       .update(assistantShares)
       .set({ ...copy, copiedAt: sql`now()` })
@@ -311,12 +415,15 @@ export async function removeRecipient(
       tx,
       eq(assistantShares.id, shareId)
     );
-    return { removed: true, stopped: true, removedKeys };
+    return { removed: true, stopped: true, removedKeys: removedKeys ?? [] };
   });
 }
 
-/** Deletes the share, its people and files; the files' storage keys. */
-export async function deleteShare(shareId: string): Promise<string[]> {
+/**
+ * Deletes the share, its people and files; the files' storage keys, or null
+ * when there was no share to delete.
+ */
+export async function deleteShare(shareId: string): Promise<string[] | null> {
   return db.transaction((tx) =>
     deleteShareRow(tx, eq(assistantShares.id, shareId))
   );
@@ -327,20 +434,21 @@ export async function deleteShareOfConversation(
   tx: Tx,
   conversationId: string
 ): Promise<string[]> {
-  return deleteShareRow(tx, eq(assistantShares.conversationId, conversationId));
+  const where = eq(assistantShares.conversationId, conversationId);
+  return (await deleteShareRow(tx, where)) ?? [];
 }
 
 /**
  * The share is locked before its files are read, so an update of the copy
  * that is still running cannot leave files nobody collects.
  */
-async function deleteShareRow(tx: Tx, where: SQL): Promise<string[]> {
+async function deleteShareRow(tx: Tx, where: SQL): Promise<string[] | null> {
   const [share] = await tx
     .select({ id: assistantShares.id })
     .from(assistantShares)
     .where(where)
     .for("update");
-  if (!share) return [];
+  if (!share) return null;
   const storageKeys = await deleteFiles(tx, share.id);
   await tx.delete(assistantShares).where(eq(assistantShares.id, share.id));
   return storageKeys;

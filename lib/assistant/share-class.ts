@@ -73,7 +73,7 @@ const branchesOf = (schema: JsonSchema): JsonSchema[] => [
 ];
 
 /** Every top-level field the action's input can have. */
-const fieldsOf = (def: AnyActionDefinition): [string, JsonSchema][] =>
+export const fieldsOf = (def: AnyActionDefinition): [string, JsonSchema][] =>
   branchesOf(
     z.toJSONSchema(def.input, {
       io: "input",
@@ -122,10 +122,13 @@ export const idInputsOf = (def: AnyActionDefinition): string[] => [
 /**
  * Whether an id-like input names something a project holds or uses
  * ("target"): a call that names one and nothing that is still found has lost
- * its project. "other": people, secrets, groups, the owner's own things. A
- * test makes every id-like input of the registry decided here.
+ * its project. "person": a user, whose id a copy leaves out (share-content
+ * USER_ID_INPUTS). "other": secrets, groups, the owner's own things. A test
+ * makes every id-like input of the registry decided here.
  */
-export const ID_INPUTS: Readonly<Record<string, "target" | "other">> = {
+export const ID_INPUTS: Readonly<
+  Record<string, "target" | "person" | "other">
+> = {
   accessIdpId: "other",
   accessKeyId: "other",
   accessPolicyId: "other",
@@ -165,7 +168,7 @@ export const ID_INPUTS: Readonly<Record<string, "target" | "other">> = {
   key: "target",
   keys: "target",
   messageId: "target",
-  ownerId: "other",
+  ownerId: "person",
   parentCommentId: "target",
   projectId: "target",
   projectKey: "target",
@@ -180,8 +183,8 @@ export const ID_INPUTS: Readonly<Record<string, "target" | "other">> = {
   stepId: "target",
   tokenId: "other",
   tunnelId: "target",
-  userId: "other",
-  userIds: "other",
+  userId: "person",
+  userIds: "person",
   zoneId: "target",
 };
 
@@ -203,6 +206,7 @@ export function namesTarget(def: AnyActionDefinition, input: unknown): boolean {
   return idInputsOf(def).some(
     (key) =>
       ID_INPUTS[key] !== "other" &&
+      ID_INPUTS[key] !== "person" &&
       !ID_INPUT_EXCEPTIONS.has(`${assistantToolName(def)}.${key}`) &&
       (given === undefined || (given[key] ?? "") !== "")
   );

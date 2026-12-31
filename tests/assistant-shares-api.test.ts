@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   messages: [] as ConversationMessage[],
   /** The tool that keeps the chat from being shared, or null. */
   unshareable: null as string | null,
+  mentionsOthers: true,
   shares: new Map<string, ShareRow>(),
   recipients: new Map<string, string[]>(),
   files: [] as (ShareFileRow & { shareId: string })[],
@@ -104,7 +105,13 @@ vi.mock("@/lib/assistant/share-requirements", () => ({
   requirementsOf: async () =>
     state.unshareable
       ? { ok: false, tool: state.unshareable }
-      : { ok: true, requirements },
+      : {
+          ok: true,
+          requirements: {
+            ...requirements,
+            mayMentionOthers: state.mentionsOthers,
+          },
+        },
 }));
 
 vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => ({
@@ -152,6 +159,12 @@ const PEOPLE = [
 ] as const;
 vi.mock("@/lib/assistant/share-store", () => ({
   findShare: async (shareId: string) => state.shares.get(shareId) ?? null,
+  findShareCopy: async (shareId: string) => {
+    const share = state.shares.get(shareId);
+    return share
+      ? { ...share, files: state.files.filter((f) => f.shareId === shareId) }
+      : null;
+  },
   findShareOfConversation: async (chat: string) =>
     [...state.shares.values()].find((s) => s.conversationId === chat) ?? null,
   filesOfShare: async (shareId: string) =>
@@ -178,10 +191,11 @@ vi.mock("@/lib/assistant/share-store", () => ({
     v: Omit<ShareRow, "id" | "copiedAt" | "createdAt"> & {
       files: ShareFileRow[];
       userIds: string[];
+      messageIds: string[];
     }
   ) => {
     const shareId = id(900 + state.shares.size);
-    const { files, userIds, ...copy } = v;
+    const { files, userIds, messageIds: _, ...copy } = v;
     const now = new Date("2026-12-01T00:00:00Z");
     state.shares.set(shareId, {
       ...copy,
@@ -202,7 +216,11 @@ vi.mock("@/lib/assistant/share-store", () => ({
   },
   replaceShareCopy: async (
     shareId: string,
-    { files, ...copy }: Partial<ShareRow> & { files: ShareFileRow[] }
+    {
+      files,
+      messageIds: _,
+      ...copy
+    }: Partial<ShareRow> & { files: ShareFileRow[]; messageIds: string[] }
   ) => {
     const share = state.shares.get(shareId);
     if (!share) return null;
@@ -222,7 +240,7 @@ vi.mock("@/lib/assistant/share-store", () => ({
     return { removed: true, stopped: left.length === 0, removedKeys: [] };
   },
   deleteShare: async (shareId: string) => {
-    state.shares.delete(shareId);
+    if (!state.shares.delete(shareId)) return null;
     state.recipients.delete(shareId);
     const removed = state.files.filter((f) => f.shareId === shareId);
     state.files = state.files.filter((f) => f.shareId !== shareId);
@@ -342,6 +360,7 @@ beforeEach(() => {
     members: { [OWNER]: [ACME], [DANA]: [ACME], [EKO]: [ACME], [STRANGER]: [] },
     temporary: false,
     unshareable: null,
+    mentionsOthers: true,
     shares: new Map(),
     recipients: new Map(),
     files: [],
@@ -448,6 +467,7 @@ describe("get-share", () => {
       share: null,
       refusal: null,
       mayMentionOthers: true,
+      next: null,
       files: [{ filename: "log.txt", mediaType: "text/plain", size: 3 }],
       people: [
         person(DANA, "Dana", null),
@@ -488,6 +508,56 @@ describe("get-share", () => {
         {},
       ],
     });
+  });
+
+  it("shows what an update would hold, while the copy is outdated and may be updated", async () => {
+    await share();
+    const read = async () =>
+      (await (await get(`get-share?conversationId=${CHAT}`)).json()) as object;
+    expect(await read()).toMatchObject({ next: null });
+    const added = {
+      id: id(53),
+      filename: "fees.xlsx",
+      mediaType: "text/plain",
+      size: 9,
+    };
+    const before = state.messages;
+    state.messages = [
+      ...before,
+      message("user", { id: id(33) }),
+      message("assistant", { id: id(34), files: [added] }),
+    ];
+    state.mentionsOthers = false;
+    const log = { filename: "log.txt", mediaType: "text/plain", size: 3 };
+    expect(await read()).toMatchObject({
+      share: { outdated: true },
+      files: [log],
+      mayMentionOthers: true,
+      next: {
+        files: [log, { filename: "fees.xlsx", size: 9 }],
+        mayMentionOthers: false,
+      },
+    });
+    state.unshareable = "read_server_file";
+    expect(await read()).toMatchObject({
+      share: { outdated: true },
+      refusal: "assistant.share_restricted",
+      next: null,
+    });
+  });
+
+  it("does not name what the owner cannot see any more", async () => {
+    await share();
+    state.members[EKO] = [id(12)];
+    const eko = async () => {
+      const body = (await (
+        await get(`get-share?conversationId=${CHAT}`)
+      ).json()) as { people: { id: string; blocker: unknown }[] };
+      return body.people.find((p) => p.id === EKO)?.blocker;
+    };
+    expect(await eko()).toEqual({ reason: "project", name: "ACME" });
+    state.members[OWNER] = [id(12)];
+    expect(await eko()).toEqual({ reason: "project", name: null });
   });
 
   it("counts a share whose people are all gone as not shared", async () => {
@@ -818,7 +888,7 @@ describe("reading a shared chat", () => {
         await get(`shared-files/${fileId}`),
       ]) {
         expect(res.status).toBe(404);
-        bodies.add(await res.text());
+        bodies.add(JSON.stringify([await res.text(), [...res.headers].sort()]));
       }
     };
     state.userId = DANA;
@@ -847,7 +917,9 @@ describe("reading a shared chat", () => {
     delete state.members[OWNER];
     state.userId = DANA;
     await refused();
-    expect([...bodies]).toEqual(['{"error":"Not Found"}']);
+    // One answer, headers included.
+    expect(bodies.size).toBe(1);
+    expect([...bodies][0]).toContain("Not Found");
   });
 });
 

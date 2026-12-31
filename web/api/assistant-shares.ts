@@ -16,8 +16,8 @@ type Body<K extends keyof typeof routes> = PostJson<typeof routes, K>;
 
 /**
  * The caller's chat: its share (null when not shared), why it cannot be
- * shared or updated now (`refusal`), the files that go along and the people,
- * each with why they could not open it.
+ * shared or updated now (`refusal`), the files that go along, what an update
+ * would hold (`next`) and the people, each with why they could not open it.
  */
 export async function getShare(conversationId: string) {
   return parseResponse(routes["get-share"].$get({ query: { conversationId } }));

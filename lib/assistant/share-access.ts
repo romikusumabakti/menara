@@ -16,7 +16,12 @@ import {
   type ProjectPermissions,
   projectRoleForOrgRole,
 } from "@/lib/permissions";
-import { findShare, recipientsOfShare, type ShareRow } from "./share-store";
+import {
+  findShareCopy,
+  recipientsOfShare,
+  type ShareCopy,
+  type ShareRow,
+} from "./share-store";
 import type { ShareRequirements } from "./share-types";
 
 /**
@@ -25,22 +30,25 @@ import type { ShareRequirements } from "./share-types";
  * now. Checked when sharing and again at every open.
  */
 
-/** Why a person may not read a shared chat; the client words it. */
+/**
+ * Why a person may not read a shared chat; the client words it. A name is
+ * null when who asks cannot see what it names (targetsSeenBy).
+ */
 export type ShareBlocker =
   | { reason: "noProject" }
-  | { reason: "project"; name: string }
+  | { reason: "project"; name: string | null }
   /** `resource.action`, e.g. "database.query". */
   | { reason: "permission"; permission: string }
-  | { reason: "document"; title: string }
+  | { reason: "document"; title: string | null }
   | { reason: "allProjects" };
 
 /** What a chat's requirements name, as it is now; a deleted one is absent. */
 export type ShareTargets = {
   /** Names by project id. */
-  projects: ReadonlyMap<string, string>;
+  projects: ReadonlyMap<string, string | null>;
   documents: ReadonlyMap<
     string,
-    { title: string } & Parameters<typeof canViewDoc>[0]
+    { title: string | null } & Parameters<typeof canViewDoc>[0]
   >;
 };
 
@@ -79,6 +87,36 @@ export async function loadShareTargets(
   };
 }
 
+/** The reader as the knowledge base judges them. */
+const docViewer = (scope: AccessScope) => ({
+  userId: scope.userId,
+  role: scope.orgRole,
+  canManage: canOrg(scope.orgRole, { knowledge: ["manage"] }),
+});
+
+/**
+ * The targets with the names only of what `viewer` can see now: the owner of
+ * a chat may have lost a project or a document that it touched, and does not
+ * learn its later name from why someone else cannot open it.
+ */
+export function targetsSeenBy(
+  viewer: AccessScope,
+  { projects: live, documents }: ShareTargets
+): ShareTargets {
+  const reader = docViewer(viewer);
+  return {
+    projects: new Map(
+      [...live].map(([id, name]) => [id, roleOn(viewer, id) ? name : null])
+    ),
+    documents: new Map(
+      [...documents].map(([id, doc]) => [
+        id,
+        canViewDoc(doc, reader) ? doc : { ...doc, title: null },
+      ])
+    ),
+  };
+}
+
 /** Each action of the statements on its own, so a refusal can name it. */
 function singleActions(
   permissions: readonly ProjectPermissions[]
@@ -110,7 +148,7 @@ export function shareBlocker(
 
   const projectIds = requirements.projects.filter((id) => live.has(id));
   const unseen = projectIds.find((id) => !roleOn(scope, id));
-  if (unseen) return { reason: "project", name: live.get(unseen) ?? "" };
+  if (unseen) return { reason: "project", name: live.get(unseen) ?? null };
 
   // The job role is asked too: the rows of a deleted project, or of one that
   // could not be told, leave no project to ask the permission on.
@@ -122,11 +160,7 @@ export function shareBlocker(
   );
   if (lacking) return { reason: "permission", permission: lacking.name };
 
-  const viewer = {
-    userId: scope.userId,
-    role: scope.orgRole,
-    canManage: canOrg(scope.orgRole, { knowledge: ["manage"] }),
-  };
+  const viewer = docViewer(scope);
   // A deleted document may have been limited to some roles.
   const gone =
     requirements.goneDocuments ||
@@ -156,14 +190,14 @@ async function activeScope(userId: string): Promise<AccessScope | null> {
 /**
  * The share if the user may open it now: its owner, or one of its people who
  * meets its requirements, while the owner is active. Null for any other, a
- * share that does not exist included. The row is the one that was checked,
- * so an update of the copy meanwhile cannot slip in.
+ * share that does not exist included. The row and its files are the ones that
+ * were checked, so an update of the copy meanwhile cannot slip in.
  */
 export async function openShare(
   userId: string,
   shareId: string
-): Promise<ShareRow | null> {
-  const share = await findShare(shareId);
+): Promise<ShareCopy | null> {
+  const share = await findShareCopy(shareId);
   if (!share) return null;
   const isOwner = share.ownerId === userId;
   if (!isOwner && !(await recipientsOfShare(shareId)).includes(userId)) {

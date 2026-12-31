@@ -76,11 +76,17 @@ export function successfulCalls(
   });
 }
 
-/** Inputs that hold a user's id: no step shows them, and a reader gets none. */
-const USER_ID_INPUTS: ReadonlySet<string> = new Set([
+/**
+ * Inputs that can hold a user's id: no step shows them, and a reader gets
+ * none. A test compares them with the inputs of every action.
+ */
+export const USER_ID_INPUTS: ReadonlySet<string> = new Set([
+  "assignee",
+  "assigneeId",
+  "ownerId",
+  "reporter",
   "userId",
   "userIds",
-  "ownerId",
 ]);
 
 const copyInput = (input: unknown): unknown =>

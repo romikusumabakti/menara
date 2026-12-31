@@ -1279,8 +1279,9 @@ describe.skipIf(!enabled)(
           },
           files: [],
           userIds: [users.member],
+          messageIds: [],
         });
-        if (saved.status === "gone") throw new Error("expected a share");
+        if (!("shareId" in saved)) throw new Error("expected a share");
         const { shareId } = saved;
         const opens = (userId: string) => canOpenShare(userId, shareId);
 

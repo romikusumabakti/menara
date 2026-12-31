@@ -32,6 +32,12 @@ const state = vi.hoisted(() => ({
   onCopy: async (_from: string) => {},
   /** Runs before the chat is read. */
   onLoad: async () => {},
+  /** Runs once a file's row was found by its id. */
+  onFileFound: async () => {},
+  /** Runs while a reader is checked, after the share was read. */
+  onCheck: async () => {},
+  /** What saving or replacing a copy does after its commit. */
+  afterStore: async () => {},
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -58,6 +64,40 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => {
     loadConversationDetail: async (id: string) => {
       await state.onLoad();
       return real.loadConversationDetail(id);
+    },
+  };
+});
+vi.mock("@/lib/assistant/share-store", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@/lib/assistant/share-store")>();
+  return {
+    ...real,
+    findShareFile: async (id: string) => {
+      const file = await real.findShareFile(id);
+      await state.onFileFound();
+      return file;
+    },
+    saveShare: async (...args: Parameters<typeof real.saveShare>) => {
+      const saved = await real.saveShare(...args);
+      await state.afterStore();
+      return saved;
+    },
+    replaceShareCopy: async (
+      ...args: Parameters<typeof real.replaceShareCopy>
+    ) => {
+      const replaced = await real.replaceShareCopy(...args);
+      await state.afterStore();
+      return replaced;
+    },
+  };
+});
+vi.mock("@/lib/access-scope", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/access-scope")>();
+  return {
+    ...real,
+    accessScopeForUser: async (userId: string) => {
+      await state.onCheck();
+      return real.accessScopeForUser(userId);
     },
   };
 });
@@ -201,11 +241,22 @@ describe.skipIf(!enabled)("sharing a chat on a real Postgres", () => {
     });
   };
 
+  const messageIds = async () =>
+    (
+      await d
+        .select({ id: schema.assistantMessages.id })
+        .from(schema.assistantMessages)
+        .orderBy(schema.assistantMessages.id)
+    ).map((m) => m.id);
+
   /** Owner, Dana and Eko on ACME, and a chat about it with one answer. */
   beforeEach(async () => {
     state.objects = new Map();
     state.onCopy = async () => {};
     state.onLoad = async () => {};
+    state.onFileFound = async () => {};
+    state.onCheck = async () => {};
+    state.afterStore = async () => {};
     await client`truncate users, projects, activity_log cascade`;
     [owner, dana, eko] = [
       crypto.randomUUID(),
@@ -394,6 +445,7 @@ describe.skipIf(!enabled)("sharing a chat on a real Postgres", () => {
         },
         files: [],
         userIds: [dana],
+        messageIds: await messageIds(),
       });
     };
     const res = await share([eko]);
@@ -478,6 +530,151 @@ describe.skipIf(!enabled)("sharing a chat on a real Postgres", () => {
       expect(await file.text()).toBe("The fee is 3%.");
     });
     expect(await notified()).toEqual([dana]);
+  });
+
+  it("stores nothing of a chat retried while its files are copied", async () => {
+    const retry = async () => {
+      state.onCopy = async () => {};
+      const retried = await store.replaceLastAnswer(chat);
+      if (typeof retried === "string") throw new Error(retried);
+      return retried.assistantMessageId;
+    };
+    let next = "";
+    state.onCopy = async () => {
+      next = await retry();
+    };
+    const first = await share([dana]);
+    expect(first.status).toBe(409);
+    expect(await first.json()).toMatchObject({ code: "assistant.busy" });
+    expect(await rows()).toEqual({ shares: 0, files: [] });
+    expect(sharedKeys()).toEqual([]);
+    expect(await notified()).toEqual([]);
+
+    // The same for an update, whose copy stays as it was.
+    await finish(next, "The fee is 3%.");
+    const shareId = await shared([dana]);
+    const kept = sharedKeys();
+    state.onCopy = async () => {
+      next = await retry();
+      await finish(next, "The fee is 4%.");
+    };
+    const update = await post("update-share", { conversationId: chat });
+    expect(update.status).toBe(409);
+    expect(await update.json()).toMatchObject({ code: "assistant.busy" });
+    expect(sharedKeys()).toEqual(kept);
+    const copy = await as(dana, () => read(shareId));
+    expect(copy.messages.at(-1)?.content).toBe("The fee is 3%.");
+  });
+
+  it("keeps the newest copy of two updates at once", async () => {
+    const shareId = await shared([dana]);
+    const slow = Promise.withResolvers<void>();
+    const copying = Promise.withResolvers<void>();
+    state.onCopy = async () => {
+      state.onCopy = async () => {};
+      copying.resolve();
+      await slow.promise;
+    };
+    // The first update loaded the old answer; the second one, the new.
+    const older = post("update-share", { conversationId: chat });
+    await copying.promise;
+    const retried = await store.replaceLastAnswer(chat);
+    if (typeof retried === "string") throw new Error(retried);
+    await finish(retried.assistantMessageId, "The fee is 3%.");
+    const newer = await post("update-share", { conversationId: chat });
+    expect(newer.status).toBe(200);
+    slow.resolve();
+    expect((await older).status).toBe(409);
+    expect(sharedKeys()).toEqual((await rows()).files);
+    expect(sharedKeys()).toHaveLength(1);
+    const copy = await as(dana, () => read(shareId));
+    expect(copy.messages.at(-1)?.content).toBe("The fee is 3%.");
+
+    // Two of the same chat: both answer, one set of files stays.
+    const both = await Promise.all([
+      post("update-share", { conversationId: chat }),
+      post("update-share", { conversationId: chat }),
+    ]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(sharedKeys()).toEqual((await rows()).files);
+    expect(sharedKeys()).toHaveLength(1);
+  });
+
+  it("keeps the files of a copy whose commit was not heard of", async () => {
+    state.afterStore = async () => {
+      throw Object.assign(new Error("closed"), { code: "CONNECTION_CLOSED" });
+    };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await share([dana])).status).toBe(500);
+    expect(sharedKeys()).toEqual((await rows()).files);
+    expect(sharedKeys()).toHaveLength(1);
+
+    // It cannot even be checked: nothing is removed, and that is logged.
+    const shares = await import("@/lib/assistant/share-store");
+    const check = vi
+      .spyOn(shares, "keysWithoutShare")
+      .mockRejectedValue(new Error("down"));
+    error.mockClear();
+    await post("update-share", { conversationId: chat });
+    expect(check).toHaveBeenCalled();
+    expect(sharedKeys()).toEqual(expect.arrayContaining((await rows()).files));
+    expect(error.mock.calls.flat().join(" ")).toContain("could not check");
+    check.mockRestore();
+    error.mockRestore();
+  });
+
+  it("gives a reader only files of the copy they were checked for", async () => {
+    const shareId = await shared([dana]);
+    const old = fileOf(await as(dana, () => read(shareId)));
+    const update = async () => {
+      state.onCheck = async () => {};
+      state.onFileFound = async () => {};
+      const res = await as(owner, () =>
+        post("update-share", { conversationId: chat })
+      );
+      expect(res.status).toBe(200);
+      state.userId = dana;
+    };
+    // Updated while the reader is checked: the copy that was checked.
+    state.onCheck = update;
+    const copy = await as(dana, () => read(shareId));
+    expect(fileOf(copy)).toBe(old);
+    // Updated once the file was found: it is not in the copy checked then.
+    const current = fileOf(await as(dana, () => read(shareId)));
+    expect(current).not.toBe(old);
+    state.onFileFound = update;
+    expect((await as(dana, () => get(`shared-files/${current}`))).status).toBe(
+      404
+    );
+  });
+
+  it("logs one stop for two at once", async () => {
+    await shared([dana]);
+    await Promise.all(
+      [1, 2].map(() => post("stop-sharing", { conversationId: chat }))
+    );
+    const log = await d
+      .select({ action: schema.activityLog.action })
+      .from(schema.activityLog);
+    expect(
+      log.filter((a) => a.action === "assistant.share_stopped")
+    ).toHaveLength(1);
+  });
+
+  it("does not name a project the owner has left", async () => {
+    await shared([dana]);
+    await d
+      .delete(schema.projectMembers)
+      .where(eq(schema.projectMembers.projectId, acme));
+    await client`update projects set name = 'Acme Next' where id = ${acme}`;
+    const body = await (await get(`get-share?conversationId=${chat}`)).text();
+    expect(JSON.parse(body)).toMatchObject({
+      people: [
+        { id: dana, blocker: { reason: "project", name: null } },
+        { id: eko, blocker: { reason: "project", name: null } },
+      ],
+    });
+    expect(body).not.toContain("Acme Next");
   });
 
   it("closes for a recipient who loses the project, and opens again", async () => {

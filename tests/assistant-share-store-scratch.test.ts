@@ -176,6 +176,7 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
       requirements,
       files: [copied],
       userIds,
+      messageIds: [],
     });
     if (saved.status !== "created") throw new Error(saved.status);
     return { conversationId, shareId: saved.shareId, copied };
@@ -217,6 +218,7 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
           requirements,
           files: [copied],
           userIds,
+          messageIds: [],
         })
         .then((result) => ({ name, copied, userIds, result }));
     };
@@ -271,8 +273,75 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
         requirements,
         files: [file("gone")],
         userIds: [DANA],
+        messageIds: [],
       })
     ).toEqual({ status: "gone" });
+  });
+
+  it("stores no copy of a chat that has other messages by now", async () => {
+    const { chats, shares } = await stores();
+    const { conversationId, shareId, copied } = await shared([DANA]);
+    const turn = await chats.insertTurn({
+      conversationId,
+      text: "And next year?",
+      attachmentIds: [],
+      context: { kind: "auto" },
+    });
+    if (typeof turn === "string") throw new Error(turn);
+    const next = {
+      title: "Later",
+      content: content("Later"),
+      requirements,
+      files: [file("later")],
+    };
+    const now = [turn.userMessageId, turn.assistantMessageId];
+    for (const messageIds of [[], now.toReversed(), now.slice(0, 1)]) {
+      expect(
+        await shares.replaceShareCopy(shareId, { ...next, messageIds })
+      ).toBe("changed");
+      expect(
+        await shares.saveShare({
+          ...next,
+          conversationId,
+          ownerId: OWNER,
+          userIds: [EKO],
+          messageIds,
+        })
+      ).toEqual({ status: "changed" });
+    }
+    expect((await shares.findShare(shareId))?.title).toBe("Fees of ACME");
+    expect(await shares.filesOfShare(shareId)).toEqual([copied]);
+    expect(await shares.recipientsOfShare(shareId)).toEqual([DANA]);
+    expect(
+      await shares.replaceShareCopy(shareId, { ...next, messageIds: now })
+    ).toEqual({ removedKeys: [copied.storageKey] });
+  });
+
+  it("tells the keys no share holds, once an open transaction ended", async () => {
+    const { shares } = await stores();
+    const { conversationId, copied } = await shared([DANA]);
+    const late = file("late");
+    const [share] = await drizzle({ client })
+      .select()
+      .from(schema.assistantShares);
+    // A commit whose outcome its client did not hear: still open here.
+    let keys: Promise<string[]> | undefined;
+    await client.begin(async (tx) => {
+      await tx`select 1 from assistant_conversations where id = ${conversationId} for update`;
+      await tx`insert into assistant_share_files (id, share_id, message_id, storage_key, filename, media_type, size) values (${late.id}, ${share?.id ?? ""}, ${MESSAGE}, ${late.storageKey}, 'late', 'text/plain', 1)`;
+      keys = shares.keysWithoutShare(conversationId, [
+        copied.storageKey,
+        late.storageKey,
+        "assistant-shares/none",
+      ]);
+      await vi.waitFor(async () => {
+        await tx`select pg_stat_clear_snapshot()`;
+        expect(
+          await tx`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`
+        ).toHaveLength(1);
+      });
+    });
+    expect(await keys).toEqual(["assistant-shares/none"]);
   });
 
   it("replaces the copy and its files, and keeps the people", async () => {
@@ -287,6 +356,7 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
         content: content("The fee is 3%."),
         requirements: wider,
         files: [next],
+        messageIds: [],
       })
     ).toEqual({ removedKeys: [copied.storageKey] });
     const after = await shares.findShare(shareId);
@@ -307,6 +377,7 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
         content: content(""),
         requirements,
         files: [file("none")],
+        messageIds: [],
       })
     ).toBeNull();
   });
@@ -355,7 +426,7 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
     expect(await shares.findShare(shareId)).toBeNull();
     expect(await shares.recipientsOfShare(shareId)).toEqual([]);
     expect(await chats.findConversation(conversationId)).not.toBeNull();
-    expect(await shares.deleteShare(shareId)).toEqual([]);
+    expect(await shares.deleteShare(shareId)).toBeNull();
   });
 
   it("lists what a person received, the newest shared first, without the copy", async () => {
@@ -371,6 +442,7 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
       requirements,
       files: [],
       userIds: [EKO],
+      messageIds: [],
     });
     const list = await shares.sharesWithRecipient(EKO);
     expect(list.map((s) => [s.id, s.title])).toEqual([
@@ -414,6 +486,7 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
         content: content("The fee is 3%."),
         requirements,
         files: [],
+        messageIds: [],
       });
     } finally {
       vi.useRealTimers();

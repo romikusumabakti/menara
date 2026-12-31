@@ -911,7 +911,7 @@ describe("lookups by client-supplied id check the caller first", () => {
       /openShare\(user\.id, shareId\)[\s\S]*if \(!share\) notFound\(\)/
     );
     expect(body(service, "downloadSharedFile")).toMatch(
-      /!\(await openShare\(user\.id, file\.shareId\)\)\) notFound\(\);\s*return fileDownload\(file\)/
+      /openShare\(user\.id, found\.shareId\)[\s\S]*share\?\.files\.find\([\s\S]*if \(!file\) notFound\(\);\s*return fileDownload\(file\)/
     );
   });
 

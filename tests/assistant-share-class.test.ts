@@ -13,9 +13,9 @@ const { assistantToolName, FIND_ACTIONS } = await import(
   "@/lib/assistant/action-tools"
 );
 const { listActions } = await import("@/lib/actions/registry");
-const { ID_INPUTS, idInputsOf, namesTarget, shareClassOf } = await import(
-  "@/lib/assistant/share-class"
-);
+const { fieldsOf, ID_INPUTS, idInputsOf, namesTarget, shareClassOf } =
+  await import("@/lib/assistant/share-class");
+const { USER_ID_INPUTS } = await import("@/lib/assistant/share-content");
 const definition = (tool: string) => {
   const def = listActions().find((d) => assistantToolName(d) === tool);
   if (!def) throw new Error(`no action ${tool}`);
@@ -142,6 +142,33 @@ describe("ID_INPUTS", () => {
     // A new one: does a project hold what it names ("target"), or not?
     expect([...found].filter((key) => !(key in ID_INPUTS))).toEqual([]);
     expect(Object.keys(ID_INPUTS).filter((key) => !found.has(key))).toEqual([]);
+  });
+
+  it("leaves every input that can hold a user's id out of a copy", () => {
+    const people = Object.keys(ID_INPUTS).filter(
+      (key) => ID_INPUTS[key] === "person"
+    );
+    expect(people).toEqual(expect.arrayContaining(["userId", "ownerId"]));
+    // By name too: a person may be given as an id where a name also works
+    // (list_issues). These name one, but never by id.
+    const NEVER_AN_ID = new Set([
+      "assigneeEmail",
+      "dbUser",
+      "forgeUsername",
+      "username",
+    ]);
+    const PERSON =
+      /user|owner|assignee|reporter|member|author|creator|approver|actor|person|people|recipient/i;
+    const named = listActions()
+      .filter((def) => !def.channels || def.channels.includes("assistant"))
+      .flatMap((def) => fieldsOf(def).map(([key]) => key))
+      .filter((key) => PERSON.test(key) && !NEVER_AN_ID.has(key));
+    expect(named).toContain("reporter");
+    expect(
+      [...new Set([...people, ...named])].filter(
+        (key) => !USER_ID_INPUTS.has(key)
+      )
+    ).toEqual([]);
   });
 
   it("tells an id that names a target from one that does not", () => {

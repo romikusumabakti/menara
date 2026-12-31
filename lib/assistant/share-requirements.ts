@@ -70,31 +70,43 @@ const texts = (value: unknown): string[] =>
 
 const isUuid = (value: string) => uuidSchema.safeParse(value).success;
 
-/** The activity of a write that made something a later call can name. */
-const CREATED = [
-  "project.created",
-  "environment.created",
-  "knowledge.documentCreated",
-];
+/** The calls that make something a later call can name, by their activity. */
+const CREATES: Readonly<Record<string, string>> = {
+  create_project: "project.created",
+  create_environment: "environment.created",
+  create_environment_setup: "environment.setup",
+  create_document: "knowledge.documentCreated",
+};
 
-/** The ids of what the chat's own calls created, by their activity rows. */
+/** When a name was used. */
+type Moment = {
+  at: Date;
+  /** The next message's time; null for the last message. */
+  until: Date | null;
+  /** The activities of CREATES that the answer's calls so far recorded. */
+  made: ReadonlySet<string>;
+};
+
+/** What the chat's own calls created: activity by id. */
 async function createdIn({
   id,
   messages,
-}: StoredConversationDetail): Promise<Set<string>> {
+}: StoredConversationDetail): Promise<Map<string, string>> {
   const [first] = messages;
-  if (!first) return new Set();
+  if (!first) return new Map();
   const rows = await db
-    .select({ id: activityLog.entityId })
+    .select({ id: activityLog.entityId, action: activityLog.action })
     .from(activityLog)
     .where(
       and(
         gte(activityLog.createdAt, first.createdAt),
-        inArray(activityLog.action, CREATED),
+        inArray(activityLog.action, Object.values(CREATES)),
         sql`${activityLog.data} ->> 'viaConversationId' = ${id}`
       )
     );
-  return new Set(rows.flatMap((row) => row.id ?? []));
+  return new Map(
+    rows.flatMap(({ id: made, action }) => (made ? [[made, action]] : []))
+  );
 }
 
 /**
@@ -102,10 +114,12 @@ async function createdIn({
  * have left since still counts. A cut input value matches nothing, so it is
  * never taken for the name it starts like.
  *
- * A key or slug can be taken over once its first holder is gone: what was
- * created after the message that named it (`at`) is not what it named, unless
- * the chat itself created it. Known limit: an older project or document that
- * was renamed onto a freed name cannot be told from the first holder.
+ * A key or slug can be taken over once its first holder is gone, so what it
+ * named must have existed when the message was written. The exception is what
+ * the same answer created before the call that names it. Known limits: an
+ * older project or document renamed onto a freed name cannot be told from
+ * the first holder; a page retitled after it was read has another slug and
+ * counts as missing (the closed side).
  */
 async function createLookup(detail: StoredConversationDetail) {
   const [rows, created] = await Promise.all([
@@ -123,22 +137,25 @@ async function createLookup(detail: StoredConversationDetail) {
 
   const existed = (
     row: { id: string; createdAt: Date } | undefined,
-    at: Date
+    { at, until, made }: Moment
   ): boolean =>
-    row !== undefined && (row.createdAt <= at || created.has(row.id));
+    row !== undefined &&
+    (row.createdAt <= at ||
+      (made.has(created.get(row.id) ?? "") &&
+        (until === null || row.createdAt < until)));
 
   /** By id, which is never reused, or by key. */
-  const project = (ref: string, at: Date): string | null => {
+  const project = (ref: string, when: Moment): string | null => {
     if (byId.has(ref)) return ref;
     const id = idByKey.get(ref.toUpperCase());
-    return id && existed(byId.get(id), at) ? id : null;
+    return id && existed(byId.get(id), when) ? id : null;
   };
 
   const only = (projectId: string | null | undefined): Found =>
     projectId && byId.has(projectId) ? [projectId] : null;
 
   return {
-    project: (ref: string, at: Date): Found => only(project(ref, at)),
+    project: (ref: string, when: Moment): Found => only(project(ref, when)),
 
     projectId: (id: string): Found => only(id),
 
@@ -152,12 +169,12 @@ async function createLookup(detail: StoredConversationDetail) {
     async environment(
       ref: string,
       within: string | null,
-      at: Date
+      when: Moment
     ): Promise<Found> {
       if (isUuid(ref)) return only(await projectIdOf({ environmentId: ref }));
       const slash = ref.indexOf("/");
       const key = slash < 0 ? within : ref.slice(0, slash).trim();
-      const projectId = key && project(key, at);
+      const projectId = key && project(key, when);
       if (!projectId) return null;
       const slug = ref.slice(slash + 1).trim();
       const found = await resolveEnvironmentBySlug(projectId, slug);
@@ -167,11 +184,18 @@ async function createLookup(detail: StoredConversationDetail) {
       // does not, and is taken as there before).
       const [row] = await db
         .select({
-          existed: sql<boolean>`coalesce(uuid_extract_timestamp(${environments.id}) <= ${at.toISOString()}::timestamptz, true)`,
+          createdMs: sql<
+            number | null
+          >`extract(epoch from uuid_extract_timestamp(${environments.id})) * 1000`.mapWith(
+            Number
+          ),
         })
         .from(environments)
         .where(eq(environments.id, id));
-      return row?.existed || created.has(id) ? only(current) : null;
+      return row &&
+        existed({ id, createdAt: new Date(row.createdMs ?? 0) }, when)
+        ? only(current)
+        : null;
     },
 
     /**
@@ -180,7 +204,7 @@ async function createLookup(detail: StoredConversationDetail) {
      * one of the keys names none. A key goes with its project: a Jira one is
      * mirrored into another project once its first is gone.
      */
-    async issues(keys: string[], at: Date): Promise<Found> {
+    async issues(keys: string[], when: Moment): Promise<Found> {
       if (keys.length === 0) return [];
       const parsed = keys.map(parseIssueKey);
       const wanted = parsed.flatMap((key) => key ?? []);
@@ -214,7 +238,7 @@ async function createLookup(detail: StoredConversationDetail) {
         found.filter(
           (issue) =>
             key !== null &&
-            existed(byId.get(issue.projectId), at) &&
+            existed(byId.get(issue.projectId), when) &&
             (issue.jiraKey === key.key ||
               (issue.number === key.number &&
                 issue.projectId === idByKey.get(key.prefix)))
@@ -260,13 +284,13 @@ async function createLookup(detail: StoredConversationDetail) {
       branch: string | null,
       question: Question,
       owner: AccessScope,
-      at: Date
+      when: Moment
     ): Promise<Found> {
       const building = (await componentTargetBranches(componentKey))
         .filter(
           (target) =>
             target.sourceBranch === branch &&
-            existed(byId.get(target.projectId), at)
+            existed(byId.get(target.projectId), when)
         )
         .map((target) => target.projectId)
         .sort();
@@ -277,7 +301,7 @@ async function createLookup(detail: StoredConversationDetail) {
     },
 
     /** The documents of the slugs; null when one of them names none. */
-    async documents(slugs: string[], at: Date): Promise<Found> {
+    async documents(slugs: string[], when: Moment): Promise<Found> {
       const wanted = new Set(slugs);
       const found = await db
         .select({
@@ -286,7 +310,7 @@ async function createLookup(detail: StoredConversationDetail) {
         })
         .from(knowledgeDocuments)
         .where(inArray(knowledgeDocuments.slug, [...wanted]));
-      const ids = found.filter((row) => existed(row, at)).map(({ id }) => id);
+      const ids = found.filter((row) => existed(row, when)).map(({ id }) => id);
       return ids.length < wanted.size ? null : ids;
     },
   };
@@ -338,7 +362,7 @@ async function namedBy(
   call: SuccessfulCall,
   question: Question,
   lookup: Lookup,
-  at: Date
+  when: Moment
 ): Promise<{ named: Found[]; listed: Found[] }> {
   const input = (call.input ?? {}) as Record<string, unknown>;
   const { meta } = call;
@@ -347,12 +371,12 @@ async function namedBy(
   const projectRef = text(input.project) ?? text(input.projectKey);
   const metaProject = text(meta.project);
   for (const ref of [projectRef, metaProject, text(input.projectId)]) {
-    if (ref) named.push(lookup.project(ref, at));
+    if (ref) named.push(lookup.project(ref, when));
   }
   // The key of a project that create_project made.
   const key = text(input.key);
   if (key && def.area === "projects" && !text(input.projectId)) {
-    named.push(lookup.project(key, at));
+    named.push(lookup.project(key, when));
   }
 
   const within =
@@ -364,7 +388,7 @@ async function namedBy(
     text(input.environment),
     text(input.environmentSlug),
   ])) {
-    if (ref) named.push(await lookup.environment(ref, within, at));
+    if (ref) named.push(await lookup.environment(ref, within, when));
   }
   for (const id of [
     text(input.environmentId),
@@ -383,13 +407,13 @@ async function namedBy(
       ? [key, ...(text(input.keys)?.split(", ") ?? [])]
       : []),
   ].flatMap((k) => k ?? []);
-  if (issueKeys.length > 0) named.push(await lookup.issues(issueKeys, at));
+  if (issueKeys.length > 0) named.push(await lookup.issues(issueKeys, when));
 
   // `projectKeys` is left out: only list_projects reports it, whose list is
   // a warning case, not a project the chat read.
   const listedKeys = texts(meta.issueKeys);
   const listed =
-    listedKeys.length > 0 ? [await lookup.issues(listedKeys, at)] : [];
+    listedKeys.length > 0 ? [await lookup.issues(listedKeys, when)] : [];
   return { named, listed };
 }
 
@@ -434,7 +458,7 @@ async function addCall(
   question: Question,
   owner: AccessScope,
   lookup: Lookup,
-  at: Date
+  when: Moment
 ): Promise<boolean> {
   const found = shareClassOf(call.tool, call.input);
   if (found.kind === "protected") found.permissions.forEach(needs.permission);
@@ -453,7 +477,7 @@ async function addCall(
     // The metadata has the slugs whole.
     const read = texts(call.meta.docSlugs);
     const slugs = read.length > 0 ? read : texts([slug, document]);
-    if (slugs.length > 0) needs.documents(await lookup.documents(slugs, at));
+    if (slugs.length > 0) needs.documents(await lookup.documents(slugs, when));
     if (slugs.length === 0 || call.tool === BACKLINKS) {
       needs.flags.mayMentionOthers = true;
     }
@@ -464,7 +488,7 @@ async function addCall(
     call.input === undefined
       ? undefined
       : await targetOf(def, call.input, owner, lookup);
-  const { named, listed } = await namedBy(def, call, question, lookup, at);
+  const { named, listed } = await namedBy(def, call, question, lookup, when);
   if (target !== undefined) named.push(target);
   // The pinned code tools read the question's own project and name none.
   if (def.assistant?.modes?.every((mode) => mode === "pinned")) {
@@ -480,7 +504,7 @@ async function addCall(
     const component = text(componentKey);
     if (component) {
       named.push(
-        await lookup.pipelines(component, text(branch), question, owner, at)
+        await lookup.pipelines(component, text(branch), question, owner, when)
       );
     }
   }
@@ -567,9 +591,14 @@ export async function requirementsOf(
     if (untold) needs.flags.mayMentionOthers = true;
   };
 
-  for (const message of detail.messages) {
+  for (const [index, message] of detail.messages.entries()) {
     let named = false;
-    const at = message.createdAt;
+    const made = new Set<string>();
+    const when: Moment = {
+      at: message.createdAt,
+      until: detail.messages[index + 1]?.createdAt ?? null,
+      made,
+    };
     if (message.role === "user") {
       settleQuestion();
       const { context, subject } = message;
@@ -585,18 +614,21 @@ export async function requirementsOf(
       if (subject) named = await addSubject(needs, subject, lookup);
       for (const raw of message.attachmentIds) {
         const ref = parseAttachmentRef(raw);
-        needs.projects(ref ? await lookup.issues([ref.issueKey], at) : null);
+        needs.projects(ref ? await lookup.issues([ref.issueKey], when) : null);
         named = true;
       }
     }
     // The code an Automatic answer opened, which the copy lists.
     for (const { projectKey } of message.sources ?? []) {
       if (projectKey === undefined) continue;
-      needs.projects(lookup.project(projectKey, at));
+      needs.projects(lookup.project(projectKey, when));
       named = true;
     }
     for (const call of successfulCalls(message)) {
-      if (await addCall(needs, call, question, owner, lookup, at)) named = true;
+      const creates = CREATES[call.tool];
+      if (creates) made.add(creates);
+      if (await addCall(needs, call, question, owner, lookup, when))
+        named = true;
     }
     if (named) untold = false;
   }

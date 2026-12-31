@@ -862,70 +862,72 @@ describe.skipIf(!enabled)(
         }
       });
 
+      /** Minutes from now: what a test creates lies between two messages. */
+      const minute = (n: number) => new Date(Date.now() + n * 60_000);
+      const readsAs = async (messages: Message[], conversationId: string) =>
+        (await import("@/lib/assistant/share-requirements")).requirementsOf(
+          owner,
+          { ...chat(messages), id: conversationId }
+        );
+      const logCreated = (
+        conversationId: string,
+        ...rows: [action: string, entityId: string][]
+      ) =>
+        d.insert(schema.activityLog).values(
+          rows.map(([action, entityId]) => ({
+            action,
+            entityId,
+            actorId: users.owner,
+            data: {
+              viaChannel: "assistant",
+              viaConversationId: conversationId,
+            },
+          }))
+        );
+
       it("knows what the chat itself created, also when named later", async () => {
-        const before = new Date(Date.now() - 60_000);
         const conversationId = crypto.randomUUID();
         const project = await newProject("MADE");
         const environment = await newEnvironment(project, "dev");
         const document = await newDocument("made-doc");
-        const messages = [
-          ask(null, { createdAt: before }),
-          message({
-            createdAt: before,
-            parts: [
-              call("create_project", { key: "MADE", name: "Made" }),
-              call("create_environment", { project: "MADE", name: "dev" }),
-              call("create_document", { collection: "c", title: "Made" }),
-            ],
-          }),
-          message({
-            createdAt: before,
-            parts: [
-              call("list_deploys", { environment: "MADE/dev" }),
-              call(
-                "read_knowledge",
-                { slug: "made-doc" },
-                { docSlugs: ["made-doc"] }
-              ),
-            ],
-          }),
+        const reads = () => [
+          call("list_deploys", { environment: "MADE/dev" }),
+          call(
+            "read_knowledge",
+            { slug: "made-doc" },
+            { docSlugs: ["made-doc"] }
+          ),
         ];
-        const { requirementsOf: rule } = await import(
-          "@/lib/assistant/share-requirements"
-        );
-        const read = () =>
-          rule(owner, { ...chat(messages), id: conversationId });
-        expect(await read()).toMatchObject({
-          requirements: {
-            projects: [],
-            documents: [],
-            allProjects: true,
-            goneDocuments: true,
-          },
-        });
-
-        const created = (
-          action: string,
-          entityId: string,
-          viaConversationId: string
-        ) => ({
-          action,
-          entityId,
-          actorId: users.owner,
-          data: { viaChannel: "assistant", viaConversationId },
-        });
-        const log = (via: string) => [
-          created("project.created", project, via),
-          created("environment.created", environment, via),
-          created("knowledge.documentCreated", document, via),
+        const creates = () => [
+          call("create_project", { key: "MADE", name: "Made" }),
+          call("create_environment", { project: "MADE", name: "dev" }),
+          call("create_document", { collection: "c", title: "Made" }),
         ];
+        const found = (...parts: AssistantPart[]) =>
+          readsAs(
+            [
+              ask(null, { createdAt: minute(-2) }),
+              message({ createdAt: minute(-1), parts }),
+              ask(null, { createdAt: minute(1) }),
+              message({ createdAt: minute(2), parts: reads() }),
+            ],
+            conversationId
+          );
+        const closed = {
+          requirements: { allProjects: true, goneDocuments: true },
+        };
+        const rows: [string, string][] = [
+          ["project.created", project],
+          ["environment.created", environment],
+          ["knowledge.documentCreated", document],
+        ];
+        expect(await found(...creates(), ...reads())).toMatchObject(closed);
         // Another chat's do not count.
-        await d.insert(schema.activityLog).values(log(crypto.randomUUID()));
-        expect(await read()).toMatchObject({
-          requirements: { allProjects: true },
-        });
-        await d.insert(schema.activityLog).values(log(conversationId));
-        expect(await read()).toEqual({
+        await logCreated(crypto.randomUUID(), ...rows);
+        expect(await found(...creates(), ...reads())).toMatchObject(closed);
+
+        await logCreated(conversationId, ...rows);
+        const open = {
           ok: true,
           requirements: {
             ...NOTHING,
@@ -934,7 +936,105 @@ describe.skipIf(!enabled)(
             // create_document names no document.
             mayMentionOthers: true,
           },
-        });
+        };
+        expect(await found(...creates())).toEqual(open);
+        expect(await found(...creates(), ...reads())).toEqual(open);
+        // Read before the call that created it: it was another one.
+        expect(await found(...reads(), ...creates())).toMatchObject(closed);
+        // The last answer has no message after it.
+        expect(
+          await readsAs(
+            [
+              message({
+                createdAt: minute(-1),
+                parts: [...creates(), ...reads()],
+              }),
+            ],
+            conversationId
+          )
+        ).toEqual(open);
+      });
+
+      it("does not take what a later question created anew for what was read", async () => {
+        const closing = [
+          {
+            key: "project",
+            create: async (id: string) =>
+              logCreated(id, ["project.created", await newProject("AGAIN")]),
+            remove: () =>
+              d.delete(schema.projects).where(eq(schema.projects.key, "AGAIN")),
+            read: call("list_builds", { project: "AGAIN" }),
+            creating: call("create_project", { key: "AGAIN", name: "Again" }),
+            closed: { allProjects: true },
+          },
+          {
+            key: "document",
+            create: async (id: string) =>
+              logCreated(id, [
+                "knowledge.documentCreated",
+                await newDocument("again"),
+              ]),
+            remove: () =>
+              d
+                .delete(schema.knowledgeDocuments)
+                .where(eq(schema.knowledgeDocuments.slug, "again")),
+            read: call(
+              "read_knowledge",
+              { slug: "again" },
+              { docSlugs: ["again"] }
+            ),
+            creating: call("create_document", {
+              collection: "c",
+              title: "Again",
+            }),
+            closed: { goneDocuments: true },
+          },
+          {
+            key: "environment",
+            create: async (id: string) =>
+              logCreated(id, [
+                "environment.created",
+                await newEnvironment(acme, "again"),
+              ]),
+            remove: () =>
+              d
+                .delete(schema.environments)
+                .where(eq(schema.environments.slug, "again")),
+            read: call("list_deploys", { environment: "ACME/again" }),
+            creating: call("create_environment", {
+              project: "ACME",
+              name: "again",
+            }),
+            closed: { allProjects: true },
+          },
+        ];
+        // ACME was created with the suite, after the first messages below.
+        await d
+          .update(schema.projects)
+          .set({ createdAt: new Date(0) })
+          .where(eq(schema.projects.id, acme));
+        for (const { key, create, remove, read, creating, closed } of closing) {
+          const conversationId = crypto.randomUUID();
+          const messages = [
+            ask(acme, { createdAt: minute(-4) }),
+            message({ createdAt: minute(-3), parts: [read] }),
+            ask(acme, { createdAt: minute(-2) }),
+            message({ createdAt: minute(-1), parts: [creating] }),
+          ];
+          await create(conversationId);
+          await remove();
+          await create(conversationId);
+          expect(await readsAs(messages, conversationId), key).toMatchObject({
+            requirements: closed,
+          });
+          // Without the first read, it is the chat's own.
+          expect(
+            await readsAs(messages.slice(2), conversationId),
+            key
+          ).toMatchObject({
+            requirements: { allProjects: false, goneDocuments: false },
+          });
+        }
       });
 
       it("warns of notifications and backlinks, not of one's own settings or count", async () => {

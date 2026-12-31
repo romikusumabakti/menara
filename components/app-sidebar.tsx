@@ -368,7 +368,7 @@ export function AppSidebar({
       : nav.scope === "project"
         ? projects.find((p) => p.key === nav.projectKey)
         : undefined) ?? null;
-  // Not waited for: the marks appear once it is in, and stay live from then.
+  // Loaded with the shell; without it there are no marks and no project entry.
   const conversations = useQuery(chatConversationsQuery()).data ?? [];
   const projectChat = conversations.find(
     (c) => activeProject !== null && c.project?.id === activeProject.id

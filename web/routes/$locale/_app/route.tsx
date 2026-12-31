@@ -27,6 +27,7 @@ import { effectiveAccent } from "@/lib/accents";
 import { dailyMotif, effectiveMotifPreference } from "@/lib/motifs";
 import { activeStatus } from "@/lib/user-display";
 import { getAllowanceQuery } from "@/web/api/assistant";
+import { chatConversationsQuery } from "@/web/api/chat";
 import {
   favoriteEnvironmentsQuery,
   listEnvironmentsQuery,
@@ -65,7 +66,7 @@ const ASSISTANT_WAIT_MS = 1_000;
 export const Route = createFileRoute("/$locale/_app")({
   // What the shell reads on every page: the sidebar, the breadcrumb and
   // palette pickers, and the notification bell. Loaded together: serially
-  // they would stack seven round-trips in front of every first paint. Only the
+  // they would stack eight round-trips in front of every first paint. Only the
   // first load waits: after that this runs on every navigation, and cached
   // data is served at once while a stale entry refetches behind it.
   loader: async ({ context: { queryClient }, params, location }) => {
@@ -76,6 +77,8 @@ export const Route = createFileRoute("/$locale/_app")({
       loaderQuery(queryClient, listEnvironmentsQuery()),
       // Favorites only decorate the shell; a failure must not block it.
       loaderQuery(queryClient, favoriteEnvironmentsQuery()).catch(() => {}),
+      // The same for chat. Later it would push the sidebar's rows down.
+      loaderQuery(queryClient, chatConversationsQuery()).catch(() => {}),
       loaderQuery(queryClient, listProjectsQuery()),
       loaderQuery(queryClient, listNotificationsQuery()),
       loaderQuery(queryClient, getUnreadNotificationCountQuery()),

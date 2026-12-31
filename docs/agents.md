@@ -53,9 +53,9 @@ carries a pending marker). What agents never do:
   explorer files, raw mail); the live feeds (the notification bell's and the
   mail inbox's event streams) and the Microsoft photo import; secret values
   (variable reveal, the env-file value preview, a variable import read from a server); files inside an
-  environment archive; the Assistant's own chat; restoring an instance
-  backup, applying an update and restoring the safety backup (they replace
-  and restart Menara itself); verifying the secrets key and reading the Jira
+  environment archive; the Assistant's own chat; sharing a chat and
+  reading a shared one; restoring an instance backup, applying an update and
+  restoring the safety backup (they replace and restart Menara itself); verifying the secrets key and reading the Jira
   webhook URL (credentials); and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
@@ -63,8 +63,9 @@ carries a pending marker). What agents never do:
   apply, safety-backup restore, the backup secrets-key check, the Jira
   webhook URL, the server-sent event streams, the Microsoft avatar import
   and the old-link service-catalog redirect.
-- A person who is impersonated by an admin cannot use the Assistant or
-  grant MCP access in that session, and cannot decide an approval.
+- A person who is impersonated by an admin cannot use the Assistant, change
+  who a chat is shared with or grant MCP access in that session, and cannot
+  decide an approval.
 
 The variables listing reveals values with `reveal=1` in the UI. Its route
 maps to `list_variables`, which never takes that switch and answers no value

@@ -42,9 +42,7 @@ export function useMayShare(): boolean {
  * shared (new, empty, temporary); disabled until its answer is finished.
  */
 export function ShareButton({ chat }: { chat: AssistantChat }) {
-  const tShare = useTranslations("assistantShare");
   const mayShare = useMayShare();
-  const [open, setOpen] = React.useState(false);
   const { conversation, chatOpen, emptyChat, busy } = chat;
   if (
     !mayShare ||
@@ -57,6 +55,25 @@ export function ShareButton({ chat }: { chat: AssistantChat }) {
   }
   const unfinished =
     busy || conversation.messages.some((m) => m.status === "awaiting_approval");
+  // By chat: its dialog must not stay open, or open later, for another one.
+  return (
+    <ShareThisChat
+      key={conversation.id}
+      conversation={conversation}
+      disabled={unfinished}
+    />
+  );
+}
+
+function ShareThisChat({
+  conversation,
+  disabled,
+}: {
+  conversation: { id: string; title: string };
+  disabled: boolean;
+}) {
+  const tShare = useTranslations("assistantShare");
+  const [open, setOpen] = React.useState(false);
   return (
     <>
       <TooltipHint label={tShare("action")}>
@@ -64,7 +81,7 @@ export function ShareButton({ chat }: { chat: AssistantChat }) {
           variant="ghost"
           size="icon-sm"
           aria-label={tShare("action")}
-          disabled={unfinished}
+          disabled={disabled}
           focusableWhenDisabled
           onClick={() => setOpen(true)}
         >

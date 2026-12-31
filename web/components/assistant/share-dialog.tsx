@@ -87,18 +87,7 @@ export function ShareDialog({
 }
 
 /** A person being added or removed. */
-type Change = { userId: string; added: boolean };
-
-/** The people as they will be once what is under way is done. */
-function withChanges(
-  people: readonly SharePerson[],
-  changes: readonly (Change | undefined)[]
-): SharePerson[] {
-  return people.map((person) => {
-    const last = changes.findLast((change) => change?.userId === person.id);
-    return last ? { ...person, added: last.added } : person;
-  });
-}
+type Change = { person: Pick<SharePerson, "id" | "name">; added: boolean };
 
 function ShareSettings({
   conversationId,
@@ -119,14 +108,20 @@ function ShareSettings({
   const [confirming, setConfirming] = React.useState(false);
 
   const { queryKey } = getShareQuery(conversationId);
-  const { data: state, error } = useQuery({
+  const {
+    data: state,
+    error,
+    isFetchedAfterMount,
+  } = useQuery({
     ...getShareQuery(conversationId),
     // The chat, the people and what they may open change elsewhere.
     refetchOnMount: "always",
+    // Offline it says so instead of waiting, and reads again once online.
+    networkMode: "always",
+    refetchOnReconnect: true,
   });
 
   const onError = (failure: unknown) => {
-    setSaid("");
     // Its usual wording is about a question; here the chat moved on, or was
     // changed while it was copied.
     toast.error(
@@ -145,23 +140,29 @@ function ShareSettings({
   // The owner may have the copy itself open.
   const copyChanged = () =>
     void queryClient.invalidateQueries({ queryKey: SHARED_CHATS_KEY });
-  // One after the other: the first person makes the copy, the next join it.
-  const scope = { id: queryKey.join("/") };
+  const mode = {
+    // One after the other: the first person makes the copy, the next join it.
+    scope: { id: queryKey.join("/") },
+    // Offline a change fails: it must not be sent later, unseen.
+    networkMode: "always",
+  } as const;
 
   const changeKey = ["assistant", "changeSharePeople", conversationId];
   const change = useMutation({
+    ...mode,
     mutationKey: changeKey,
-    scope,
-    mutationFn: async ({ userId, added }: Change) => {
+    mutationFn: async ({ person: { id: userId }, added }: Change) => {
       if (added) await shareConversation({ conversationId, userIds: [userId] });
       else if ((await removeShareRecipient({ conversationId, userId })).stopped)
         copyChanged();
     },
+    onSuccess: (_, { person: { name }, added }) =>
+      setSaid(tShare(added ? "added" : "removed", { name })),
     onError,
     onSettled,
   });
   const update = useMutation({
-    scope,
+    ...mode,
     mutationFn: () => updateShare(conversationId),
     onSuccess: () => {
       copyChanged();
@@ -171,7 +172,7 @@ function ShareSettings({
     onSettled,
   });
   const stop = useMutation({
-    scope,
+    ...mode,
     mutationFn: () => stopSharing(conversationId),
     onSuccess: () => {
       copyChanged();
@@ -183,41 +184,60 @@ function ShareSettings({
       setConfirming(false);
     },
   });
-  const changes = usePendingChanges(changeKey);
+  const pending = usePendingPeople(changeKey);
 
-  if (!state) {
-    return error ? (
-      <p role="alert" className="text-destructive">
-        {errorText(error)}
-      </p>
-    ) : (
-      <Spinner className="mx-auto text-muted-foreground" />
+  const failure = error && (
+    <p role="alert" className="text-destructive">
+      {errorText(error)}
+    </p>
+  );
+  // What an earlier opening read may be old: nobody is added on the strength
+  // of files and warnings that were not shown.
+  if (!state || !isFetchedAfterMount) {
+    return (
+      (isFetchedAfterMount && failure) || (
+        <Spinner className="mx-auto text-muted-foreground" />
+      )
     );
   }
 
-  const { share, refusal, next } = state;
-  const people = withChanges(state.people, changes);
-  const added = people.filter((person) => person.added);
+  const { share, refusal } = state;
+  // Updating, like adding, waits for a read that succeeds.
+  const next = failure ? null : state.next;
+  const listed = state.people.filter((p) => p.added || pending.includes(p.id));
 
-  const setAdded = (person: Pick<SharePerson, "id" | "name">, to: boolean) => {
+  const setAdded = ({ id, name }: SharePerson, added: boolean) => {
     // Asked of the cache: two clicks can precede a render.
-    const now = withChanges(
-      state.people,
-      queryClient
-        .getMutationCache()
-        .findAll({ mutationKey: changeKey, status: "pending" })
-        .map((m) => m.state.variables as Change | undefined)
+    const underWay = queryClient
+      .getMutationCache()
+      .findAll({ mutationKey: changeKey, status: "pending" });
+    if (underWay.some((m) => changedPerson(m.state.variables) === id)) return;
+    setSaid("");
+    change.mutate({ person: { id, name }, added });
+  };
+  const remove = (person: SharePerson, button: HTMLElement) => {
+    // One being added may still be refused: they do not count.
+    const others = state.people.some(
+      (p) => p.added && p.id !== person.id && !pending.includes(p.id)
     );
-    if (now.find((p) => p.id === person.id)?.added === to) return;
-    setSaid(tShare(to ? "added" : "removed", { name: person.name }));
-    change.mutate({ userId: person.id, added: to });
+    if (!others) {
+      // Without people the share ends.
+      setConfirming(true);
+      return;
+    }
+    // The button goes while its row waits: the focus moves on first.
+    const all = [...(button.closest("ul")?.querySelectorAll("button") ?? [])];
+    const at = all.indexOf(button as HTMLButtonElement);
+    (all[at + 1] ?? all[at - 1])?.focus();
+    setAdded(person, false);
   };
   const updateCopy = (button: HTMLElement) =>
     update.mutate(undefined, {
       onSettled: () => {
         // The button goes with what it offered: the focus moves on, unless
         // it is on another control by now.
-        if (queryClient.getQueryData(queryKey)?.next) return;
+        const { data, error } = queryClient.getQueryState(queryKey) ?? {};
+        if (data?.next && !error) return;
         const at = document.activeElement;
         if (at === button || !at?.matches("button, input")) {
           document.getElementById(copyId)?.focus();
@@ -238,31 +258,30 @@ function ShareSettings({
   return (
     <>
       <div className="flex min-w-0 flex-col gap-5">
-        {refusal ? (
-          <p>
-            {refusal === "assistant.busy" ? tShare("busy") : codeText(refusal)}
-          </p>
-        ) : (
-          <AddPeople
-            id={pickerId}
-            people={people.filter((person) => !person.added)}
-            onAdd={(person) => setAdded(person, true)}
+        {failure ||
+          (refusal ? (
+            <p>
+              {refusal === "assistant.busy"
+                ? tShare("busy")
+                : codeText(refusal)}
+            </p>
+          ) : (
+            <AddPeople
+              id={pickerId}
+              people={state.people.filter((p) => !listed.includes(p))}
+              onAdd={(person) => setAdded(person, true)}
+            />
+          ))}
+        {listed.length > 0 && (
+          <PeopleWithAccess
+            people={listed}
+            pending={pending}
+            onRemove={remove}
           />
         )}
-        {added.length > 0 && (
-          <PeopleWithAccess
-            people={added}
-            onRemove={(person, row) => {
-              // The button goes with its row: the focus moves on first.
-              const near =
-                row?.nextElementSibling ?? row?.previousElementSibling;
-              (
-                near?.querySelector("button") ??
-                document.getElementById(pickerId)
-              )?.focus();
-              setAdded(person, false);
-            }}
-          />
+        {/* The list leaves out deactivated people. */}
+        {share && listed.length === 0 && (
+          <p className="text-muted-foreground">{tShare("nobodyActive")}</p>
         )}
         <Files
           heading={tShare("files", { count: state.files.length })}
@@ -356,11 +375,14 @@ function ShareSettings({
   );
 }
 
-/** The people being added or removed now, also since before a reopening. */
-const usePendingChanges = (mutationKey: QueryKey) =>
+const changedPerson = (variables: unknown) =>
+  (variables as Change | undefined)?.person.id;
+
+/** Who is being added or removed now, also since before a reopening. */
+const usePendingPeople = (mutationKey: QueryKey) =>
   useMutationState({
     filters: { mutationKey, status: "pending" },
-    select: (mutation) => mutation.state.variables as Change | undefined,
+    select: (mutation) => changedPerson(mutation.state.variables),
   });
 
 /** Picking a person shares at once; who cannot open the chat comes last. */
@@ -403,10 +425,13 @@ function AddPeople({
 
 function PeopleWithAccess({
   people,
+  pending,
   onRemove,
 }: {
   people: SharePerson[];
-  onRemove: (person: SharePerson, row: Element | null) => void;
+  /** Those the server has yet to answer for, by id. */
+  pending: (string | undefined)[];
+  onRemove: (person: SharePerson, button: HTMLElement) => void;
 }) {
   const tShare = useTranslations("assistantShare");
   const blockerText = useShareBlockerText();
@@ -434,19 +459,22 @@ function PeopleWithAccess({
                 </bdi>
               )}
             </div>
-            <TooltipHint label={tShare("remove", { name: person.name })}>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={tShare("remove", { name: person.name })}
-                className="text-muted-foreground"
-                onClick={(event) =>
-                  onRemove(person, event.currentTarget.closest("li"))
-                }
-              >
-                <X />
-              </Button>
-            </TooltipHint>
+            {pending.includes(person.id) ? (
+              // In the middle of the button's place.
+              <Spinner className="mx-2 text-muted-foreground" />
+            ) : (
+              <TooltipHint label={tShare("remove", { name: person.name })}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={tShare("remove", { name: person.name })}
+                  className="text-muted-foreground"
+                  onClick={(event) => onRemove(person, event.currentTarget)}
+                >
+                  <X />
+                </Button>
+              </TooltipHint>
+            )}
           </li>
         ))}
       </ul>

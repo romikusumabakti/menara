@@ -5077,6 +5077,7 @@
     "description": "People you add can read a copy of this chat as it is now. Later questions are not included.",
     "add": "Add people",
     "people": "People with access",
+    "nobodyActive": "Nobody who has access is active now.",
     "remove": "Remove {name}",
     "added": "Shared with {name}.",
     "removed": "{name} can no longer open it.",

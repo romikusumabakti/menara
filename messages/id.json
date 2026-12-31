@@ -5077,6 +5077,7 @@
     "description": "Orang yang Anda tambahkan bisa membaca salinan chat ini seperti keadaannya sekarang. Pertanyaan setelahnya tidak ikut.",
     "add": "Tambah orang",
     "people": "Orang yang punya akses",
+    "nobodyActive": "Saat ini tidak ada yang aktif di antara orang yang punya akses.",
     "remove": "Hapus {name}",
     "added": "Dibagikan kepada {name}.",
     "removed": "{name} tidak bisa membukanya lagi.",

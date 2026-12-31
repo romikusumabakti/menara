@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { toast } from "sonner";
@@ -30,6 +30,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const t = enMessages.assistantShare;
 const CHAT = "8b9d7a10-1c2d-4e5f-8a9b-0c1d2e3f4a5d";
+const OTHER_CHAT = "8b9d7a10-1c2d-4e5f-8a9b-0c1d2e3f4a5e";
 const SHARE = "8b9d7a10-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
 
 const person = (
@@ -77,6 +78,22 @@ const json = (body: unknown, status = 200) =>
   });
 const refuse = (path: string, code: string) =>
   instead.set(path, () => json({ error: "Refused", code }, 409));
+
+/** Holds the answers to a path; the returned function gives them all. */
+const hold = (path: string) => {
+  let give = () => {};
+  const held = new Promise<void>((resolve) => {
+    give = resolve;
+  });
+  instead.set(path, async () => {
+    await held;
+    return answer(path, JSON.parse(sent.at(-1)?.split(" ")[1] ?? "{}"));
+  });
+  return () => {
+    instead.delete(path);
+    give();
+  };
+};
 
 /** The server's rules, as far as the dialog can see them. */
 function answer(path: string, body: Record<string, string & string[]>) {
@@ -174,6 +191,7 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(async () => {
+  onlineManager.setOnline(true);
   await act(async () => root.unmount());
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
@@ -242,6 +260,18 @@ const list = (heading: string) => {
     : null;
 };
 const access = () => list(t.people);
+const LOADING = `[role="status"][aria-label="${enMessages.common.loading}"]`;
+/** The rows that wait for the server, by the text they show. */
+const pending = () =>
+  [...(dialog()?.querySelectorAll("li") ?? [])]
+    .filter((li) => li.querySelector(LOADING))
+    .map((li) => li.querySelector("bdi")?.textContent);
+const confirmation = () =>
+  document.querySelector<HTMLElement>('[role="alertdialog"]');
+const alerts = () =>
+  [...(dialog()?.querySelectorAll('[role="alert"]') ?? [])].map(
+    (el) => el.textContent
+  );
 const options = () => [
   ...document.querySelectorAll<HTMLElement>('[role="option"]'),
 ];
@@ -266,6 +296,96 @@ const withAlex = (over: Partial<ShareState> = {}) => {
     ...over,
   };
 };
+
+const withBoth = () => {
+  withAlex();
+  state.people = state.people.map((p) =>
+    p.id === "sam" ? { ...p, added: true } : p
+  );
+};
+
+describe("reading what would be shared", () => {
+  it("offers nothing on what an earlier opening read", async () => {
+    withAlex({
+      share: { ...COPY, outdated: true },
+      next: { files: [], mayMentionOthers: false },
+    });
+    await open();
+    expect(button(t.update)).toBeDefined();
+    await act(async () => root.render(null));
+    // Files were added since.
+    state = { ...state, files: [REPORT] };
+    const give = hold("get-share");
+    await open();
+    expect(dialog()?.querySelector(LOADING)).not.toBeNull();
+    expect(button(t.add)).toBeUndefined();
+    expect(button(t.update)).toBeUndefined();
+    give();
+    await settle();
+    expect(list("Files that go along (1)")).toEqual(["report.pdf2 KB"]);
+    expect(button(t.add)).toBeDefined();
+    expect(button(t.update)).toBeDefined();
+  });
+
+  it("says so when a reopening cannot read it, and offers no change", async () => {
+    withAlex({
+      share: { ...COPY, outdated: true },
+      next: { files: [REPORT], mayMentionOthers: false },
+    });
+    await open();
+    await act(async () => root.render(null));
+    instead.set("get-share", () => json({ error: "No" }, 400));
+    await open();
+    expect(alerts()).toEqual([enMessages.assistantErrors.failed]);
+    expect(button(t.add)).toBeUndefined();
+    expect(button(t.update)).toBeUndefined();
+    expect(list("Files in the new copy (1)")).toBeNull();
+    // What there was can still be taken back.
+    expect(button(t.stop)).toBeDefined();
+    // The next opening reads before it says anything.
+    await act(async () => root.render(null));
+    hold("get-share");
+    await open();
+    expect(alerts()).toEqual([]);
+    expect(dialog()?.querySelector(LOADING)).not.toBeNull();
+  });
+
+  it("says so when it cannot be read again after someone was added", async () => {
+    withAlex();
+    await open();
+    instead.set("get-share", () => json({ error: "No" }, 400));
+    await pick("Sam Roe");
+    expect(sent).toHaveLength(1);
+    expect(alerts()).toEqual([enMessages.assistantErrors.failed]);
+    expect(button(t.add)).toBeUndefined();
+  });
+});
+
+describe("offline", () => {
+  it("a change fails at once, and the dialog reads again once online", async () => {
+    await open();
+    onlineManager.setOnline(false);
+    const down = () => Promise.reject(new TypeError("Failed to fetch"));
+    instead.set("share-conversation", down);
+    instead.set("get-share", down);
+    await pick("Alex Doe");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      enMessages.assistantErrors.failed
+    );
+    // A read is tried twice, a second apart.
+    await act(() =>
+      vi.waitFor(() => expect(alerts()).toHaveLength(1), { timeout: 3000 })
+    );
+    expect(access()).toBeNull();
+    instead.clear();
+    await act(async () => onlineManager.setOnline(true));
+    await settle();
+    expect(alerts()).toEqual([]);
+    expect(button(t.add)).toBeDefined();
+    // Not sent behind the user's back.
+    expect(sent).toHaveLength(1);
+  });
+});
 
 describe("adding people", () => {
   it("shares with who is picked, shows them and offers the link", async () => {
@@ -303,30 +423,21 @@ describe("adding people", () => {
     expect(access()).toHaveLength(1);
   });
 
-  it("shows the person before the server answers, and two in a row stay", async () => {
-    let answerNow = () => {};
-    instead.set(
-      "share-conversation",
-      () =>
-        new Promise((resolve) => {
-          answerNow = () => {
-            instead.clear();
-            resolve(
-              answer("share-conversation", { userIds: ["alex"] } as never)
-            );
-          };
-        })
-    );
+  it("shows them as pending until the server has them, then says so", async () => {
+    const give = hold("share-conversation");
     await open();
     await pick("Alex Doe");
     await pick("Sam Roe");
-    expect(access()).toHaveLength(2);
+    expect(pending()).toEqual(["Alex Doe", "Sam Roe"]);
+    expect(said()).toBe("");
     // One at a time: the first makes the copy, the next only joins it.
     expect(sent).toHaveLength(1);
-    answerNow();
+    give();
     await settle();
     expect(sent).toHaveLength(2);
     expect(access()).toHaveLength(2);
+    expect(pending()).toEqual([]);
+    expect(said()).toBe("Shared with Sam Roe.");
   });
 
   it("puts a refused person back and says why", async () => {
@@ -384,10 +495,7 @@ describe("adding people", () => {
 
 describe("the people with access", () => {
   it("removes one and keeps the rest", async () => {
-    withAlex();
-    state.people = state.people.map((p) =>
-      p.id === "sam" ? { ...p, added: true } : p
-    );
+    withBoth();
     await open();
     await click(button("Remove Alex Doe"));
     expect(sent).toEqual([
@@ -399,11 +507,54 @@ describe("the people with access", () => {
     expect(button(t.stop)).toBeDefined();
   });
 
-  it("removing the last one ends the share", async () => {
+  it("shows one as pending until they are off, then says so", async () => {
+    withBoth();
+    const give = hold("remove-share-recipient");
+    await open();
+    await click(button("Remove Alex Doe"));
+    expect(pending()).toEqual(["Alex Doe"]);
+    expect(button("Remove Alex Doe")).toBeUndefined();
+    expect(said()).toBe("");
+    await click(button(t.add));
+    expect(option("Alex Doe")).toBeUndefined();
+    give();
+    await settle();
+    expect(access()).toHaveLength(1);
+    expect(said()).toBe("Alex Doe can no longer open it.");
+  });
+
+  it("asks before removing the last one, as that ends the share", async () => {
+    withAlex();
+    await open();
+    button("Remove Alex Doe")?.focus();
+    await click(button("Remove Alex Doe"));
+    expect(confirmation()?.textContent).toContain(t.stopConfirm);
+    expect(confirmation()?.textContent).toContain("“Why did the export stop?”");
+    await click(button(enMessages.common.cancel, confirmation()));
+    expect(confirmation()).toBeNull();
+    expect(sent).toEqual([]);
+    expect(access()).toHaveLength(1);
+    expect(document.activeElement).toBe(button("Remove Alex Doe"));
+  });
+
+  it("asks for the last one left while another is being removed", async () => {
+    withBoth();
+    hold("remove-share-recipient");
+    await open();
+    await click(button("Remove Alex Doe"));
+    await click(button("Remove Sam Roe"));
+    expect(confirmation()).not.toBeNull();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("removing the last one, once confirmed, ends the share", async () => {
     withAlex();
     queryClient.setQueryData(getSharedChatQuery(SHARE).queryKey, {} as never);
     await open();
     await click(button("Remove Alex Doe"));
+    await click(button(t.stop, confirmation()));
+    expect(sent).toEqual([`stop-sharing {"conversationId":"${CHAT}"}`]);
+    expect(confirmation()).toBeNull();
     expect(access()).toBeNull();
     expect(button(enMessages.common.copyLink)).toBeUndefined();
     expect(button(t.stop)).toBeUndefined();
@@ -415,12 +566,28 @@ describe("the people with access", () => {
   });
 
   it("puts someone back when the removal fails", async () => {
-    withAlex();
+    withBoth();
     instead.set("remove-share-recipient", () => json({ error: "No" }, 400));
     await open();
     await click(button("Remove Alex Doe"));
-    expect(access()).toHaveLength(1);
+    expect(access()).toHaveLength(2);
+    expect(button("Remove Alex Doe")).toBeDefined();
+    expect(said()).toBe("");
     expect(toast.error).toHaveBeenCalledOnce();
+  });
+
+  it("says when nobody who has it is active any more", async () => {
+    const nobody = "Nobody who has access is active now.";
+    await open();
+    expect(dialog()?.textContent).not.toContain(nobody);
+    await act(async () => root.render(null));
+    // Deactivated people are not in the answer.
+    state = { ...state, share: COPY };
+    await open();
+    expect(dialog()?.textContent).toContain(nobody);
+    expect(button(t.stop)).toBeDefined();
+    await pick("Alex Doe");
+    expect(dialog()?.textContent).not.toContain(nobody);
   });
 
   it("keeps who no longer qualifies, with the reason", async () => {
@@ -655,6 +822,37 @@ describe("the button", () => {
   ])("is not there for %s", async (_, value) => {
     await show(<ShareButton chat={value} />);
     expect(share()).toBeUndefined();
+  });
+
+  it("its dialog does not outlive the chat it was opened for", async () => {
+    const other = chat(
+      { conversationId: OTHER_CHAT },
+      { id: OTHER_CHAT, title: "Another" }
+    );
+    await show(<ShareButton chat={chat()} />);
+    await click(share());
+    expect(dialog()).not.toBeNull();
+    await show(<ShareButton chat={chat({ chatOpen: false })} />);
+    expect(dialog()).toBeNull();
+    await show(<ShareButton chat={other} />);
+    expect(share()).toBeDefined();
+    expect(dialog()).toBeNull();
+  });
+
+  it("another chat in its place closes the dialog and its confirmation", async () => {
+    withAlex();
+    const other = chat(
+      { conversationId: OTHER_CHAT },
+      { id: OTHER_CHAT, title: "Another" }
+    );
+    await show(<ShareButton chat={chat()} />);
+    await click(share());
+    await click(button(t.stop));
+    expect(confirmation()).not.toBeNull();
+    await show(<ShareButton chat={other} />);
+    expect(confirmation()).toBeNull();
+    expect(dialog()).toBeNull();
+    expect(sent).toEqual([]);
   });
 
   it("is not there while impersonating", async () => {

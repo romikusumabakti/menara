@@ -2,6 +2,7 @@
 // projects' services, and environments.
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
+import { ensureProjectConversation } from "@/lib/chat/store";
 import {
   appComponents,
   ciConnections,
@@ -88,6 +89,7 @@ export async function seedProjects(ctx: SeedContext): Promise<void> {
       .onConflictDoNothing()
       .returning({ id: projects.id, name: projects.name });
     if (inserted) {
+      await ensureProjectConversation(tx, inserted.id);
       count(ctx, "projects");
       ctx.projects.set(project.key, inserted);
       continue;

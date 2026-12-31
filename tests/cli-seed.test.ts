@@ -148,6 +148,7 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
       select
         (select count(*) from projects)::int as projects,
         (select count(*) from project_groups)::int as "projectGroups",
+        (select count(*) from chat_conversations)::int as "chatConversations",
         (select count(*) from environments)::int as environments,
         (select count(*) from servers)::int as servers,
         (select count(*) from issues)::int as issues,
@@ -247,6 +248,8 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
       projects: 5,
       // The two projects created now (NPCP, BSAC) bring their groups.
       projectGroups: 2,
+      // General, from the migration, and one for each of those two.
+      chatConversations: 3,
       // DEMO keeps its own Dev; NPMB gets none; the other 3 × 3.
       environments: 10,
       servers: 3,

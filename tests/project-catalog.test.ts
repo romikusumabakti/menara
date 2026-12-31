@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const USER_ID = "0197f3a0-1b2c-7def-8000-0123456789a9";
 const PROJECT_ID = "0197f3a0-1b2c-7def-8000-0123456789f1";
+const CONVERSATION_ID = "0197f3a0-1b2c-7def-8000-0123456789f2";
 
 const state = vi.hoisted(() => ({
   orgRole: "engineer" as string,
@@ -63,8 +64,15 @@ vi.mock("@/lib/db", () => {
       values: (values: unknown) => {
         state.inserts.push({ table, values, inTx });
         const rows = [{ id: PROJECT_ID, ...(values as object) }];
-        return { returning: async () => rows };
+        return {
+          returning: async () => rows,
+          onConflictDoNothing: async () => {},
+        };
       },
+    }),
+    // The new project's conversation, read back after its insert.
+    select: () => ({
+      from: () => ({ where: async () => [{ id: CONVERSATION_ID }] }),
     }),
   });
   return {
@@ -127,6 +135,12 @@ describe("addProject", () => {
     expect(state.inserts.find((i) => i.table === schema.projects)?.inTx).toBe(
       true
     );
+    expect(
+      state.inserts.find((i) => i.table === schema.chatConversations)
+    ).toMatchObject({
+      inTx: true,
+      values: { kind: "project", projectId: PROJECT_ID },
+    });
     expect(state.activity).toEqual([
       {
         actorId: USER_ID,

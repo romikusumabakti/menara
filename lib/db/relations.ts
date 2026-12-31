@@ -167,6 +167,22 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.users.id,
     }),
   },
+  chatConversations: {
+    project: r.one.projects({
+      from: r.chatConversations.projectId,
+      to: r.projects.id,
+    }),
+  },
+  chatMessages: {
+    conversation: r.one.chatConversations({
+      from: r.chatMessages.conversationId,
+      to: r.chatConversations.id,
+    }),
+    author: r.one.users({
+      from: r.chatMessages.authorId,
+      to: r.users.id,
+    }),
+  },
   runs: {
     environment: r.one.environments({
       from: r.runs.environmentId,

@@ -317,6 +317,7 @@ describe("creating a project", () => {
     expect(state.writes.map((w) => `${w.op} ${w.table}`)).toEqual([
       "insert projects",
       "insert project_members",
+      "insert chat_conversations",
     ]);
     expect(state.activity.map((a) => a.action)).toEqual([
       "member.added",

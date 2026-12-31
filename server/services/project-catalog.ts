@@ -15,6 +15,7 @@ import {
   projectIdsWhere,
   projectScope,
 } from "@/lib/authz";
+import { ensureProjectConversation } from "@/lib/chat/store";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -207,6 +208,7 @@ export async function addProjectFor(
       await tx
         .insert(projectMembers)
         .values({ projectId: project.id, userId: scope.userId });
+      await ensureProjectConversation(tx, project.id);
       return project;
     });
     // The membership is logged like one added on the Members tab.

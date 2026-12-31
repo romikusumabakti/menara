@@ -33,6 +33,7 @@ import type { AssistantSource } from "@/lib/assistant/sources";
 import type { StoredSubject } from "@/lib/assistant/subject";
 import type { PendingTurn } from "@/lib/assistant/turn-approvals";
 import type { AssistantPart } from "@/lib/assistant/turn-parts";
+import type { ChatConversationKind } from "@/lib/chat/types";
 import type { BuildSpec } from "@/lib/ci/build-spec";
 import type { PipelineFileCommits } from "@/lib/ci/types";
 import type { ServerDisk } from "@/lib/disk/types";
@@ -4497,3 +4498,175 @@ export const agentApprovals = pgTable(
 );
 
 export type AgentApproval = typeof agentApprovals.$inferSelect;
+
+// Team chat: one conversation for everybody (`general`), one per project, and
+// direct ones. Who may open a channel is the project's own rule, asked on
+// every request and never stored here.
+export const chatConversations = pgTable(
+  "chat_conversations",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    kind: text("kind").$type<ChatConversationKind>().notNull(),
+    projectId: uuid("project_id")
+      .unique("chat_conversations_project_id_key")
+      .references(() => projects.id, {
+        name: "chat_conversations_project_id_fk",
+        onDelete: "cascade",
+      }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "chat_conversations_kind_check",
+      sql`${t.kind} in ('general', 'project', 'direct')`
+    ),
+    check(
+      "chat_conversations_project_check",
+      sql`(${t.kind} = 'project') = (${t.projectId} is not null)`
+    ),
+    uniqueIndex("chat_conversations_one_general_idx")
+      .on(t.kind)
+      .where(sql`${t.kind} = 'general'`),
+  ]
+);
+
+// A message, or a reply when `root_id` is set (one level: a root's own
+// `root_id` is null). A deleted message with replies keeps its row, without
+// its text. The author goes null with the account, and the message stays.
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => chatConversations.id, {
+        name: "chat_messages_conversation_id_fk",
+        onDelete: "cascade",
+      }),
+    rootId: uuid("root_id").references((): AnyPgColumn => chatMessages.id, {
+      name: "chat_messages_root_id_fk",
+      onDelete: "cascade",
+    }),
+    authorId: uuid("author_id").references(() => users.id, {
+      name: "chat_messages_author_id_fk",
+      onDelete: "set null",
+    }),
+    body: text("body").notNull(),
+    // The browser's own id for the message, so a retry never stores it twice.
+    nonce: uuid("nonce").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    editedAt: timestamp("edited_at"),
+    deletedAt: timestamp("deleted_at"),
+  },
+  (t) => [
+    // Also serves the author's set null on delete via the leading column.
+    uniqueIndex("chat_messages_author_nonce_key").on(t.authorId, t.nonce),
+    // A page of a channel, and a page of a thread.
+    index("chat_messages_conversation_roots_idx")
+      .on(t.conversationId, t.id)
+      .where(sql`${t.rootId} is null`),
+    index("chat_messages_root_replies_idx")
+      .on(t.rootId, t.id)
+      .where(sql`${t.rootId} is not null`),
+  ]
+);
+
+// How far a person has read a conversation, and whether they muted it. No
+// foreign key on the marker here or below: the message may be deleted since.
+export const chatReadPositions = pgTable(
+  "chat_read_positions",
+  {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => chatConversations.id, {
+        name: "chat_read_positions_conversation_id_fk",
+        onDelete: "cascade",
+      }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "chat_read_positions_user_id_fk",
+        onDelete: "cascade",
+      }),
+    lastReadId: uuid("last_read_id"),
+    muted: boolean("muted").notNull().default(false),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.conversationId, t.userId] }),
+    index("chat_read_positions_user_idx").on(t.userId),
+  ]
+);
+
+// A row means the person follows the thread; the marker is how far they read.
+export const chatThreadFollows = pgTable(
+  "chat_thread_follows",
+  {
+    rootId: uuid("root_id")
+      .notNull()
+      .references(() => chatMessages.id, {
+        name: "chat_thread_follows_root_id_fk",
+        onDelete: "cascade",
+      }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "chat_thread_follows_user_id_fk",
+        onDelete: "cascade",
+      }),
+    lastReadId: uuid("last_read_id"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.rootId, t.userId] }),
+    index("chat_thread_follows_user_idx").on(t.userId),
+  ]
+);
+
+export const chatMentions = pgTable(
+  "chat_mentions",
+  {
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => chatMessages.id, {
+        name: "chat_mentions_message_id_fk",
+        onDelete: "cascade",
+      }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "chat_mentions_user_id_fk",
+        onDelete: "cascade",
+      }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.userId] }),
+    index("chat_mentions_user_idx").on(t.userId),
+  ]
+);
+
+export const chatReactions = pgTable(
+  "chat_reactions",
+  {
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => chatMessages.id, {
+        name: "chat_reactions_message_id_fk",
+        onDelete: "cascade",
+      }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "chat_reactions_user_id_fk",
+        onDelete: "cascade",
+      }),
+    emoji: text("emoji").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.userId, t.emoji] }),
+    index("chat_reactions_user_idx").on(t.userId),
+  ]
+);
+
+export type ChatConversation = InferSelectModel<typeof chatConversations>;
+export type ChatMessageRow = InferSelectModel<typeof chatMessages>;

@@ -17,8 +17,8 @@ function requireEnv(name: "DATABASE_URL" | "REDIS_URL") {
 
 /**
  * A row for the admin written straight into the e2e database, as another
- * server process or the worker would. Creating a second signed-in user is not
- * possible here (sign-up is closed after setup). Returns the ids to announce.
+ * server process or the worker would. Returns the ids to announce. (One that
+ * another person causes: assistant-share.spec.ts.)
  */
 async function insertAdminNotification(title: string) {
   const sql = postgres(requireEnv("DATABASE_URL"), {

@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
-import { expect, type Page } from "@playwright/test";
+import { type Browser, expect, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { MCP_SCOPES } from "../lib/mcp/scopes";
 
@@ -29,9 +29,13 @@ export async function totpCode() {
 }
 
 /** First step of sign-in: email and password. Labels differ per locale, so address the inputs by type. */
-export async function submitCredentials(page: Page, submitName: string) {
-  await page.locator('input[type="email"]').fill(ADMIN.email);
-  await page.locator('input[type="password"]').fill(ADMIN.password);
+export async function submitCredentials(
+  page: Page,
+  submitName: string,
+  { email, password }: { email: string; password: string } = ADMIN
+) {
+  await page.locator('input[type="email"]').fill(email);
+  await page.locator('input[type="password"]').fill(password);
   await page.getByRole("button", { name: submitName, exact: true }).click();
 }
 
@@ -40,12 +44,12 @@ export async function submitCredentials(page: Page, submitName: string) {
  * shared bucket on the e2e server) has reset: auth.spec.ts signs in several
  * times, and may have just run.
  */
-export async function signInPastRateLimit(page: Page) {
+export async function signInPastRateLimit(page: Page, account = ADMIN) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const answer = page.waitForResponse((r) =>
       r.url().endsWith("/api/auth/sign-in/email")
     );
-    await submitCredentials(page, "Sign in");
+    await submitCredentials(page, "Sign in", account);
     const response = await answer;
     if (response.status() !== 429) return;
     const wait = Number(response.headers()["x-retry-after"] ?? "60");
@@ -82,6 +86,58 @@ export async function verifyTotp(page: Page, submit: () => Promise<void>) {
   const response = await answered;
   lastVerifyAt = Date.now();
   expect(response.status(), "the TOTP rate limit").not.toBe(429);
+}
+
+/**
+ * A second person with their own session, for specs about what others see:
+ * accepts an invitation and signs in. The invitation is a row of its own,
+ * since inviting someone sends the link by email only and no email leaves
+ * this server. No authenticator, so nothing that needs a strong sign-in.
+ */
+export async function signUpUser(
+  browser: Browser,
+  baseURL: string | undefined,
+  { name, role }: { name: string; role: string }
+) {
+  const email = `${name.toLowerCase().replace(/\s+/g, ".")}@example.com`;
+  const { password } = ADMIN;
+  const token = randomBytes(32).toString("hex");
+  const sql = postgres(process.env.DATABASE_URL ?? "", {
+    max: 1,
+    onnotice: () => {},
+  });
+  // Empty: the file's `test.use` session would otherwise apply here too.
+  const context = await browser.newContext({
+    baseURL,
+    storageState: { cookies: [], origins: [] },
+  });
+  try {
+    await sql`
+      insert into invitations (email, name, role, token, expires_at)
+      values (${email}, ${name}, ${role}, ${token}, now() + interval '1 day')`;
+    const page = await context.newPage();
+    const accepted = await page.request.post(
+      "/api/onboarding/accept-invitation",
+      { data: { input: { token, password } } }
+    );
+    expect(((await accepted.json()) as { success: boolean }).success).toBe(
+      true
+    );
+    await page.goto("/en/sign-in");
+    await signInPastRateLimit(page, { name, email, password });
+    await expect(page).toHaveURL(/\/en\/?$/);
+    const [user] = await sql<{ id: string }[]>`
+      select id from users where email = ${email}`;
+    if (!user) throw new Error(`${email} was not created`);
+    return {
+      id: user.id,
+      name,
+      storageState: await context.storageState(),
+    };
+  } finally {
+    await context.close();
+    await sql.end();
+  }
 }
 
 /** Second step of sign-in: the code field is the only one-time-code input on the page. */

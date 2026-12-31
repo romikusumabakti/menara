@@ -19,6 +19,9 @@ import type { AddressInfo } from "node:net";
  * A question containing "bad links for <project>" is answered with a commit
  * and that project, both linked to addresses that do not exist.
  *
+ * A question containing "list the servers" (with no tool result yet) calls
+ * `list_servers`, which nobody may share.
+ *
  * A question containing "merge into excel" (with no tool result yet) calls
  * `create_spreadsheet` on its first uploaded file: rows 1 to 3 copied and one
  * new, highlighted row. "merge into excel as <name>" names the new file.
@@ -38,10 +41,10 @@ import type { AddressInfo } from "node:net";
  */
 export const NAMED_TITLE = "Named by the stub";
 
-function titleFor(prompt: string): string {
-  const question = prompt.split("\n")[1] ?? "";
-  return question.includes("name me") ? NAMED_TITLE : question;
-}
+/** The question a title is asked for. */
+const titledQuestion = (prompt: string) => prompt.split("\n")[1] ?? "";
+const titleFor = (question: string) =>
+  question.includes("name me") ? NAMED_TITLE : question;
 const STEP_MS = 300;
 const SLOW_WORDS = 100;
 export const LONG_PARAGRAPHS = 60;
@@ -98,6 +101,8 @@ const JIRA_DRAFT_ARGS = JSON.stringify({
 });
 const DRAFT_PREAMBLE = ["Drafting", " the", " ticket."];
 const DRAFT_FINAL = ["The", " draft", " is", " ready."];
+
+const SERVERS_PREAMBLE = ["Looking", " at", " the", " servers."];
 
 const COMPARE_QUESTION = /compare (\S+) with (\S+)/;
 const COMPARE_PREAMBLE = ["Reading", " both", " versions."];
@@ -170,12 +175,15 @@ export type AssistantStub = {
    * text with the notes the server adds to it. Titles are not counted.
    */
   questions: string[];
+  /** The question of every title asked for. */
+  titles: string[];
   close: () => Promise<void>;
 };
 
 export async function startAssistantStub(): Promise<AssistantStub> {
   const seenSlow = new Set<string>();
   const questions: string[] = [];
+  const titles: string[] = [];
   const server: Server = createServer((req, res) => {
     if (req.method !== "POST" || !req.url?.endsWith("/chat/completions")) {
       res.writeHead(404).end();
@@ -191,6 +199,8 @@ export async function startAssistantStub(): Promise<AssistantStub> {
       };
       const question = lastUserText(body.messages ?? []);
       if (!body.stream) {
+        const titled = titledQuestion(question);
+        titles.push(titled);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
@@ -201,7 +211,7 @@ export async function startAssistantStub(): Promise<AssistantStub> {
             choices: [
               {
                 index: 0,
-                message: { role: "assistant", content: titleFor(question) },
+                message: { role: "assistant", content: titleFor(titled) },
                 finish_reason: "stop",
               },
             ],
@@ -229,12 +239,15 @@ export async function startAssistantStub(): Promise<AssistantStub> {
       const callsDraft = question.includes("draft a ticket") && !hasToolResult;
       const badLinksFor = BAD_LINKS_QUESTION.exec(question)?.[1];
       const compares = COMPARE_QUESTION.exec(question);
+      const callsServers =
+        question.includes("list the servers") && !hasToolResult;
       const merge = MERGE_QUESTION.exec(question);
       if (question.includes("long answer")) words = LONG_ANSWER;
       else if (badLinksFor) words = badLinksAnswer(badLinksFor);
       else if (merge) words = hasToolResult ? [MERGE_ANSWER] : MERGE_PREAMBLE;
       else if (compares)
         words = hasToolResult ? [COMPARE_ANSWER] : COMPARE_PREAMBLE;
+      else if (callsServers) words = SERVERS_PREAMBLE;
       else if (callsTool) words = TOOL_PREAMBLE;
       else if (question.includes("use a tool")) words = TOOL_FINAL;
       else if (callsDraft) words = DRAFT_PREAMBLE;
@@ -242,6 +255,8 @@ export async function startAssistantStub(): Promise<AssistantStub> {
       const toolCalls: { name: string; args: string }[] = [];
       if (callsTool) {
         toolCalls.push({ name: "list_issues", args: LIST_ISSUES_ARGS });
+      } else if (callsServers) {
+        toolCalls.push({ name: "list_servers", args: "{}" });
       } else if (callsDraft) {
         toolCalls.push({ name: "propose_jira_draft", args: JIRA_DRAFT_ARGS });
       } else if (merge && !hasToolResult) {
@@ -333,6 +348,7 @@ export async function startAssistantStub(): Promise<AssistantStub> {
   return {
     baseUrl: `http://127.0.0.1:${port}/v1`,
     questions,
+    titles,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

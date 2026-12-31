@@ -132,9 +132,9 @@ function ThreadRow({
             {root.author?.name ?? tPeople("deletedUser")}
           </bdi>
           {conversation && (
-            <bdi className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              {nameOf(conversation)}
-            </bdi>
+            <span className="flex min-w-0 flex-1 text-xs text-muted-foreground">
+              <bdi className="truncate">{nameOf(conversation)}</bdi>
+            </span>
           )}
         </span>
         {root.body === null ? (
@@ -142,8 +142,12 @@ function ThreadRow({
             {t("deleted")}
           </span>
         ) : (
-          <span dir="auto" className="line-clamp-2 text-sm break-words">
-            {markdownToPlainText(root.body).slice(0, EXCERPT_CHARS)}
+          // As wide as its text: in the other direction it stays beside the
+          // author, not at the far side.
+          <span className="flex text-sm">
+            <span dir="auto" className="line-clamp-2 min-w-0 break-words">
+              {markdownToPlainText(root.body).slice(0, EXCERPT_CHARS)}
+            </span>
           </span>
         )}
         <span className="text-xs text-muted-foreground">

@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
@@ -44,6 +45,18 @@ export async function putObject(
       Key: key,
       Body: body,
       ContentType: contentType,
+    })
+  );
+}
+
+/** Copies an object inside the bucket, server side; rejects if it is missing. */
+export async function copyObject(from: string, to: string): Promise<void> {
+  const source = from.split("/").map(encodeURIComponent).join("/");
+  await getClient().send(
+    new CopyObjectCommand({
+      Bucket: bucket(),
+      Key: to,
+      CopySource: `${bucket()}/${source}`,
     })
   );
 }

@@ -32,6 +32,7 @@ export const HISTORICAL_TABLES: ReadonlySet<string> = new Set([
   "assistant_tool_calls",
   "assistant_usage",
   "assistant_message_ratings",
+  "assistant_shares",
 ]);
 
 /** Columns holding credentials or key material, by name. */

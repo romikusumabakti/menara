@@ -16,6 +16,8 @@ import {
   assistantConversations,
   assistantFiles,
   assistantMessages,
+  assistantShareFiles,
+  assistantShares,
 } from "@/lib/db/schema";
 import { pgErrorCode } from "@/lib/domains/errors";
 import { deleteObject } from "@/lib/storage";
@@ -103,9 +105,9 @@ export async function deleteStaleUnsentUploads(): Promise<string[]> {
 }
 
 /**
- * The storage keys of every upload of the user, sent or not: read before
- * the user is deleted (the rows go with them, ON DELETE CASCADE) so the
- * objects can be removed after.
+ * The storage keys of every upload of the user, sent or not, and of the files
+ * in the chats they shared: read before the user is deleted (the rows go with
+ * them, ON DELETE CASCADE) so the objects can be removed after.
  */
 export async function uploadStorageKeysOfUser(
   userId: string
@@ -113,7 +115,17 @@ export async function uploadStorageKeysOfUser(
   const rows = await db
     .select({ storageKey: assistantFiles.storageKey })
     .from(assistantFiles)
-    .where(eq(assistantFiles.userId, userId));
+    .where(eq(assistantFiles.userId, userId))
+    .unionAll(
+      db
+        .select({ storageKey: assistantShareFiles.storageKey })
+        .from(assistantShareFiles)
+        .innerJoin(
+          assistantShares,
+          eq(assistantShares.id, assistantShareFiles.shareId)
+        )
+        .where(eq(assistantShares.ownerId, userId))
+    );
   return rows.map((r) => r.storageKey);
 }
 

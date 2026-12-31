@@ -1,0 +1,743 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "3baea847-3e45-4863-9e2a-f3813120bc22",
+  "prevIds": [
+    "6080e599-7b3b-420c-835c-109c1446bf6a"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_share_files"
+      ],
+      "writes": [
+        "s|tbl|public.assistant_share_files",
+        "n|tbl|public.assistant_share_files",
+        "e|tbl|public.assistant_share_files",
+        "n|rel|public.assistant_share_files",
+        "n|type|public.assistant_share_files",
+        "n|rel|public.assistant_share_files_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_share_recipients"
+      ],
+      "writes": [
+        "s|tbl|public.assistant_share_recipients",
+        "n|tbl|public.assistant_share_recipients",
+        "e|tbl|public.assistant_share_recipients",
+        "n|rel|public.assistant_share_recipients",
+        "n|type|public.assistant_share_recipients",
+        "n|rel|public.assistant_share_recipients_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_shares"
+      ],
+      "writes": [
+        "s|tbl|public.assistant_shares",
+        "n|tbl|public.assistant_shares",
+        "e|tbl|public.assistant_shares",
+        "n|rel|public.assistant_shares",
+        "n|type|public.assistant_shares",
+        "n|rel|public.assistant_shares_pkey",
+        "n|rel|public.assistant_shares_conversation_id_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "assistant_share_files",
+        "assistant_share_files_share_idx"
+      ],
+      "writes": [
+        "s|idx|public.assistant_share_files_share_idx",
+        "n|idx|public.assistant_share_files_share_idx",
+        "e|idx|public.assistant_share_files_share_idx",
+        "n|rel|public.assistant_share_files_share_idx"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_share_files",
+        "n|sch|public",
+        "n|col|public.assistant_share_files.share_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "assistant_share_recipients",
+        "assistant_share_recipients_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.assistant_share_recipients_user_idx",
+        "n|idx|public.assistant_share_recipients_user_idx",
+        "e|idx|public.assistant_share_recipients_user_idx",
+        "n|rel|public.assistant_share_recipients_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_share_recipients",
+        "n|sch|public",
+        "n|col|public.assistant_share_recipients.user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_share_files"
+      ],
+      "writes": [
+        "s|fk|public.assistant_share_files.assistant_share_files_share_id_fk",
+        "n|fk|public.assistant_share_files.assistant_share_files_share_id_fk",
+        "e|fk|public.assistant_share_files.assistant_share_files_share_id_fk",
+        "n|con|public.assistant_share_files.assistant_share_files_share_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_share_files",
+        "n|sch|public",
+        "n|tbl|public.assistant_shares",
+        "n|sch|public",
+        "n|col|public.assistant_share_files.share_id",
+        "n|col|public.assistant_shares.id",
+        "e|uniqueness|public.assistant_shares.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_share_recipients"
+      ],
+      "writes": [
+        "s|fk|public.assistant_share_recipients.assistant_share_recipients_share_id_fk",
+        "n|fk|public.assistant_share_recipients.assistant_share_recipients_share_id_fk",
+        "e|fk|public.assistant_share_recipients.assistant_share_recipients_share_id_fk",
+        "n|con|public.assistant_share_recipients.assistant_share_recipients_share_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_share_recipients",
+        "n|sch|public",
+        "n|tbl|public.assistant_shares",
+        "n|sch|public",
+        "n|col|public.assistant_share_recipients.share_id",
+        "n|col|public.assistant_shares.id",
+        "e|uniqueness|public.assistant_shares.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_share_recipients"
+      ],
+      "writes": [
+        "s|fk|public.assistant_share_recipients.assistant_share_recipients_user_id_fk",
+        "n|fk|public.assistant_share_recipients.assistant_share_recipients_user_id_fk",
+        "e|fk|public.assistant_share_recipients.assistant_share_recipients_user_id_fk",
+        "n|con|public.assistant_share_recipients.assistant_share_recipients_user_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_share_recipients",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.assistant_share_recipients.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_shares"
+      ],
+      "writes": [
+        "s|fk|public.assistant_shares.assistant_shares_conversation_id_fk",
+        "n|fk|public.assistant_shares.assistant_shares_conversation_id_fk",
+        "e|fk|public.assistant_shares.assistant_shares_conversation_id_fk",
+        "n|con|public.assistant_shares.assistant_shares_conversation_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_shares",
+        "n|sch|public",
+        "n|tbl|public.assistant_conversations",
+        "n|sch|public",
+        "n|col|public.assistant_shares.conversation_id",
+        "n|col|public.assistant_conversations.id",
+        "e|uniqueness|public.assistant_conversations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assistant_shares"
+      ],
+      "writes": [
+        "s|fk|public.assistant_shares.assistant_shares_owner_id_fk",
+        "n|fk|public.assistant_shares.assistant_shares_owner_id_fk",
+        "e|fk|public.assistant_shares.assistant_shares_owner_id_fk",
+        "n|con|public.assistant_shares.assistant_shares_owner_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_shares",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.assistant_shares.owner_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "assistant_share_files",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "assistant_share_recipients",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "assistant_shares",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "share_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "message_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "storage_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "filename",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "media_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "size",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_recipients",
+        "name": "share_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_recipients",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_recipients",
+        "name": "created_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "conversation_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "owner_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "content",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "requirements",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "copied_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "created_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "assistant_share_files_share_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "share_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_recipients",
+        "name": "assistant_share_recipients_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "assistant_share_files_share_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "share_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "assistant_shares",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_recipients",
+        "name": "assistant_share_recipients_share_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "share_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "assistant_shares",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_recipients",
+        "name": "assistant_share_recipients_user_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "assistant_shares_conversation_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "conversation_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "assistant_conversations",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "assistant_shares_owner_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "owner_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_recipients",
+        "name": "assistant_share_recipients_pkey",
+        "columns": [
+          "share_id",
+          "user_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_share_files",
+        "name": "assistant_share_files_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "assistant_shares_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_shares",
+        "name": "assistant_shares_conversation_id_key",
+        "nameExplicit": true,
+        "columns": [
+          "conversation_id"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}

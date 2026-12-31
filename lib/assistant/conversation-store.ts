@@ -39,6 +39,7 @@ import {
 } from "./file-store";
 import { readsFilesNatively } from "./providers";
 import { type MessageRating, ratingsOfMessages } from "./rating-store";
+import { deleteShareOfConversation } from "./share-store";
 import type { AssistantSource } from "./sources";
 import type { MessageSubject, StoredSubject } from "./subject";
 import type { AssistantPart } from "./turn-parts";
@@ -418,9 +419,10 @@ export async function saveGeneratedTitle(
 /**
  * Deletes a conversation in one transaction: its messages, tool calls,
  * drafts and files go with it (ON DELETE CASCADE); usage rows stay, their
- * message nulled. Returns the storage keys of the deleted files, for the
- * caller to remove after the commit. The row is locked first, so a question
- * or a file attached meanwhile waits and then finds the chat gone.
+ * message nulled. Its share goes too. Returns the storage keys of the deleted
+ * files, the share's included, for the caller to remove after the commit. The
+ * row is locked first, so a question or a file attached meanwhile waits and
+ * then finds the chat gone.
  */
 export async function deleteConversationRows(
   conversationId: string
@@ -470,10 +472,11 @@ async function deleteRowsIf(
         )
       )
       .returning({ storageKey: assistantFiles.storageKey });
+    const shareKeys = await deleteShareOfConversation(tx, conversationId);
     await tx
       .delete(assistantConversations)
       .where(eq(assistantConversations.id, conversationId));
-    return files.map((f) => f.storageKey);
+    return [...files.map((f) => f.storageKey), ...shareKeys];
   });
 }
 

@@ -25,6 +25,10 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AccentColor } from "@/lib/accents";
+import type {
+  ShareContent,
+  ShareRequirements,
+} from "@/lib/assistant/share-types";
 import type { AssistantSource } from "@/lib/assistant/sources";
 import type { StoredSubject } from "@/lib/assistant/subject";
 import type { PendingTurn } from "@/lib/assistant/turn-approvals";
@@ -4074,6 +4078,77 @@ export const assistantFiles = pgTable(
     index("assistant_files_conversation_idx").on(t.conversationId),
     index("assistant_files_message_idx").on(t.messageId),
   ]
+);
+
+// A frozen copy of a chat for chosen readers (lib/assistant/share-store.ts),
+// one per chat. `requirements` is what a reader must hold, checked on every
+// read.
+export const assistantShares = pgTable("assistant_shares", {
+  id: uuid("id").primaryKey().default(sql`uuidv7()`),
+  conversationId: uuid("conversation_id")
+    .notNull()
+    .unique("assistant_shares_conversation_id_key")
+    .references(() => assistantConversations.id, {
+      name: "assistant_shares_conversation_id_fk",
+      onDelete: "cascade",
+    }),
+  ownerId: uuid("owner_id")
+    .notNull()
+    .references(() => users.id, {
+      name: "assistant_shares_owner_id_fk",
+      onDelete: "cascade",
+    }),
+  title: text("title").notNull(),
+  content: jsonb("content").$type<ShareContent>().notNull(),
+  requirements: jsonb("requirements").$type<ShareRequirements>().notNull(),
+  // When the copy was last taken from the chat.
+  copiedAt: timestamp("copied_at").notNull().defaultNow(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const assistantShareRecipients = pgTable(
+  "assistant_share_recipients",
+  {
+    shareId: uuid("share_id")
+      .notNull()
+      .references(() => assistantShares.id, {
+        name: "assistant_share_recipients_share_id_fk",
+        onDelete: "cascade",
+      }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "assistant_share_recipients_user_id_fk",
+        onDelete: "cascade",
+      }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.shareId, t.userId] }),
+    index("assistant_share_recipients_user_idx").on(t.userId),
+  ]
+);
+
+// The share's own copy of a file, stored under assistant-shares/<id>.
+export const assistantShareFiles = pgTable(
+  "assistant_share_files",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    shareId: uuid("share_id")
+      .notNull()
+      .references(() => assistantShares.id, {
+        name: "assistant_share_files_share_id_fk",
+        onDelete: "cascade",
+      }),
+    // The message in the copy. No foreign key: an edit or a retry deletes
+    // the chat's message while the copy keeps it.
+    messageId: uuid("message_id").notNull(),
+    storageKey: text("storage_key").notNull(),
+    filename: text("filename").notNull(),
+    mediaType: text("media_type").notNull(),
+    size: integer("size").notNull(),
+  },
+  (t) => [index("assistant_share_files_share_idx").on(t.shareId)]
 );
 
 export type AssistantConversation = InferSelectModel<

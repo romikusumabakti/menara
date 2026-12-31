@@ -27,6 +27,12 @@ import {
 } from "@/web/components/chat/use-chat-window";
 import { useSendMessage } from "@/web/components/chat/use-send-message";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
+import { signOut } from "@/web/sign-out";
+
+vi.mock("@/lib/auth-client", () => ({
+  authClient: { signOut: async () => ({}) },
+}));
+vi.mock("@/web/push-device", () => ({ forgetDevicePush: async () => {} }));
 
 // The whole client over a small server behind fetch, on the app's own query
 // client: that is the one the API client refetches through.
@@ -505,6 +511,32 @@ describe("live events", () => {
     }
   );
 
+  it("settles when the root of the open thread is deleted beside its channel", async () => {
+    const first = store();
+    const other = store();
+    await show(
+      <>
+        <Channel id={ACME} />
+        <Thread id={first.id} />
+      </>
+    );
+    requests = [];
+    const done = vi.fn();
+    await act(async () => {
+      void deleteChatMessage(client, first).then(done);
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(done).toHaveBeenCalled();
+    expect(ids()).toEqual([other.id]);
+    expect(thread.notFound).toBe(true);
+    expect(requests.length).toBeLessThan(10);
+    // Nor does an event for it start over.
+    requests = [];
+    await apply(event({ messageId: first.id }));
+    await tick(5000);
+    expect(requests.length).toBeLessThan(10);
+  });
+
   it("does not lose a removal while a failed read is made up for", async () => {
     const message = store();
     const other = store();
@@ -729,6 +761,34 @@ describe("the conversation list", () => {
     expect(listed()).toMatchObject({ unread: true, lastReadId: first.id });
   });
 
+  it("does not turn unread again by an answer from before the reading", async () => {
+    const last = store();
+    conversations = [summary()];
+    await show(
+      <>
+        <List />
+        <Channel id={ACME} />
+      </>
+    );
+    const slow = gate();
+    onAnswer = ({ path }) =>
+      path === "list-conversations" ? slow.held : undefined;
+    await act(
+      async () =>
+        void client.invalidateQueries({
+          queryKey: chatConversationsQuery().queryKey,
+        })
+    );
+    await act(() => markChatRead(client, ACME, last.id));
+    slow.open();
+    await tick(10);
+    expect(listed()).toMatchObject({ unread: false, lastReadId: last.id });
+    // What the canceled answer would have brought comes with the next one.
+    conversations = [summary({ unread: false, count: 7 })];
+    await tick(5000);
+    expect(listed()?.count).toBe(7);
+  });
+
   it("takes a thread's replies off once it is read", async () => {
     const first = store();
     const reply = store({ rootId: first.id });
@@ -947,6 +1007,20 @@ describe("sending", () => {
     await act(async () => outbox.retry(outbox.pending[0]?.nonce ?? ""));
     await tick(10);
     expect(texts()).toEqual(["hello"]);
+  });
+
+  it("forgets unsent texts when the user signs out", async () => {
+    await show(<Channel id={ACME} />);
+    const slow = gate();
+    onRequest = ({ path }) => (path === "send-message" ? slow.held : undefined);
+    await send("under way");
+    await send("waiting");
+    await act(() => signOut());
+    expect(outbox.pending).toEqual([]);
+    slow.open();
+    await tick(20);
+    expect(outbox.pending).toEqual([]);
+    expect(reads("send-message")).toHaveLength(1);
   });
 
   it("keeps the pending copy while the messages cannot be read", async () => {

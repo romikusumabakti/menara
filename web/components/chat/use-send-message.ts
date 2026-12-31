@@ -192,6 +192,14 @@ async function showStored(
   void client.invalidateQueries({ queryKey: chatThreadsQuery().queryKey });
 }
 
+/**
+ * Forgets every unsent text: for a deliberate sign-out, since the computer
+ * may be shared. A session that ran out keeps them, for the same person.
+ */
+export function forgetUnsent(client: QueryClient): void {
+  write(outboxOf(client), () => []);
+}
+
 const NONE: PendingMessage[] = [];
 
 /**

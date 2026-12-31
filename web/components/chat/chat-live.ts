@@ -115,7 +115,20 @@ function createRefresh(client: QueryClient, queryKey: readonly string[]) {
   };
 }
 
-/** What the user has unread changed through themselves, here or elsewhere. */
+/**
+ * What the user has unread changed through themselves, here or elsewhere. An
+ * answer under way may be from before that, and would undo what is shown.
+ */
+function refreshListsAfterReading(client: QueryClient): void {
+  for (const { queryKey } of [chatConversationsQuery(), chatThreadsQuery()]) {
+    // The first load has nothing to go back to.
+    if (client.getQueryData<unknown>(queryKey) !== undefined) {
+      void client.cancelQueries({ queryKey });
+    }
+  }
+  refreshLists(client);
+}
+
 function refreshLists(client: QueryClient): void {
   const { conversations, threads } = stateOf(client);
   conversations();
@@ -188,7 +201,7 @@ export function showRead(
       count: less(summary.count, mentions.length),
     };
   });
-  refreshLists(client);
+  refreshListsAfterReading(client);
 }
 
 /** The same for a thread, whose replies count for its conversation. */
@@ -229,7 +242,7 @@ export function showThreadRead(
       count: less(count, entry.unread - left),
     }));
   }
-  refreshLists(client);
+  refreshListsAfterReading(client);
 }
 
 /** Takes a conversation that is not theirs to open any more off the lists. */
@@ -426,7 +439,14 @@ async function settle(
   await Promise.all(windows.map((query) => untilIdle(client, query)));
   await Promise.all(
     windows
-      .filter((query) => query.state.status === "error" && query.isActive())
+      .filter(
+        (query) =>
+          query.isActive() &&
+          query.state.status === "error" &&
+          // Final until the next catch-up. Asked again here, each 404 would
+          // have the conversation read again, and this job wait for that.
+          !isNotFound(query.state.error)
+      )
       .map(({ queryKey }) => client.refetchQueries({ queryKey, exact: true }))
   );
 }

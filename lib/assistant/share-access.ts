@@ -35,6 +35,8 @@ import type { ShareRequirements } from "./share-types";
  * null when who asks cannot see what it names (targetsSeenBy).
  */
 export type ShareBlocker =
+  /** The account is deactivated; shareBlocker is only asked of active ones. */
+  | { reason: "inactive" }
   | { reason: "noProject" }
   | { reason: "project"; name: string | null }
   /** `resource.action`, e.g. "database.query". */

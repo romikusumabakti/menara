@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import {
@@ -530,6 +530,54 @@ describe.skipIf(!enabled)("sharing a chat on a real Postgres", () => {
       expect(await file.text()).toBe("The fee is 3%.");
     });
     expect(await notified()).toEqual([dana]);
+  });
+
+  it("takes a new title over with an update only", async () => {
+    const shareId = await shared([dana]);
+    await store.updateConversationTitle(chat, "Fees this year");
+    const outdated = async () =>
+      (
+        (await (await get(`get-share?conversationId=${chat}`)).json()) as {
+          share: { outdated: boolean };
+        }
+      ).share.outdated;
+    const titles = () =>
+      as(dana, async () => {
+        const res = await get(`get-shared?shareId=${shareId}`);
+        const { title } = (await res.json()) as { title: string };
+        const items = (await listed()) as { title: string }[];
+        return [title, one(items).title];
+      });
+    expect(await outdated()).toBe(true);
+    expect(await titles()).not.toContain("Fees this year");
+    expect((await post("update-share", { conversationId: chat })).status).toBe(
+      200
+    );
+    expect(await outdated()).toBe(false);
+    expect(await titles()).toEqual(["Fees this year", "Fees this year"]);
+  });
+
+  it("lists a deactivated person who has it, and takes them off", async () => {
+    const shareId = await shared([dana]);
+    await d
+      .update(schema.users)
+      .set({ banned: true })
+      .where(inArray(schema.users.id, [dana, eko]));
+    expect(
+      await (await get(`get-share?conversationId=${chat}`)).json()
+    ).toMatchObject({
+      share: { id: shareId },
+      people: [{ id: dana, added: true, blocker: { reason: "inactive" } }],
+    });
+    await as(dana, async () => {
+      expect((await get(`get-shared?shareId=${shareId}`)).status).toBe(404);
+    });
+    const res = await post("remove-share-recipient", {
+      conversationId: chat,
+      userId: dana,
+    });
+    expect(await res.json()).toEqual({ stopped: true });
+    expect(await rows()).toEqual({ shares: 0, files: [] });
   });
 
   it("stores nothing of a chat retried while its files are copied", async () => {

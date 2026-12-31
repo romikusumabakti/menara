@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
   enabled: true,
   /** Project ids by user; a user who is not listed is deactivated. */
   members: {} as Record<string, string[]>,
+  title: "Why did dev fail?",
   temporary: false,
   messages: [] as ConversationMessage[],
   /** The tool that keeps the chat from being shared, or null. */
@@ -131,7 +132,7 @@ vi.mock("@/lib/assistant/conversation-store", async (importOriginal) => ({
     })[chat] ?? null,
   loadConversationDetail: async (chat: string) => ({
     id: chat,
-    title: "Why did dev fail?",
+    title: state.title,
     temporary: state.temporary,
     pinnedAt: null,
     messages: state.messages,
@@ -358,6 +359,7 @@ beforeEach(() => {
     impersonatedBy: null,
     enabled: true,
     members: { [OWNER]: [ACME], [DANA]: [ACME], [EKO]: [ACME], [STRANGER]: [] },
+    title: "Why did dev fail?",
     temporary: false,
     unshareable: null,
     mentionsOthers: true,
@@ -508,6 +510,64 @@ describe("get-share", () => {
         {},
       ],
     });
+  });
+
+  it("counts another title as a change, which an update takes over", async () => {
+    const shareId = await share();
+    const read = async () =>
+      (await get(`get-share?conversationId=${CHAT}`)).json();
+    state.title = "Disk full on dev";
+    expect(await read()).toMatchObject({
+      share: { id: shareId, outdated: true },
+      next: { files: [{ filename: "log.txt" }] },
+    });
+    const res = await post("update-share", { conversationId: CHAT });
+    expect(res.status).toBe(200);
+    expect(await read()).toMatchObject({
+      share: { id: shareId, outdated: false },
+      next: null,
+    });
+    state.userId = DANA;
+    expect(await (await get(`get-shared?shareId=${shareId}`)).json()).toEqual(
+      expect.objectContaining({ title: "Disk full on dev" })
+    );
+  });
+
+  it("keeps a deactivated person who has it, to be removed", async () => {
+    const shareId = await share([DANA, EKO]);
+    delete state.members[DANA];
+    const people = async () =>
+      (
+        (await (await get(`get-share?conversationId=${CHAT}`)).json()) as {
+          people: { id: string; added: boolean; blocker: unknown }[];
+        }
+      ).people.map(({ id: userId, added, blocker }) => ({
+        userId,
+        added,
+        blocker,
+      }));
+    const eko = { userId: EKO, added: true, blocker: null };
+    const sari = {
+      userId: STRANGER,
+      added: false,
+      blocker: { reason: "noProject" },
+    };
+    // Tono is deactivated too, but does not have it.
+    expect(await people()).toEqual([
+      { userId: DANA, added: true, blocker: { reason: "inactive" } },
+      eko,
+      sari,
+    ]);
+    const res = await post("remove-share-recipient", {
+      conversationId: CHAT,
+      userId: DANA,
+    });
+    expect(await res.json()).toEqual({ stopped: false });
+    expect(await people()).toEqual([eko, sari]);
+    // Active again, they do not have it back.
+    state.members[DANA] = [ACME];
+    state.userId = DANA;
+    expect((await get(`get-shared?shareId=${shareId}`)).status).toBe(404);
   });
 
   it("shows what an update would hold, while the copy is outdated and may be updated", async () => {

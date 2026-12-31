@@ -5077,7 +5077,6 @@
     "description": "你添加的人可以阅读此聊天当前内容的副本，之后的提问不包含在内。",
     "add": "添加人员",
     "people": "有访问权限的人",
-    "nobodyActive": "有访问权限的人目前均已停用。",
     "remove": "移除 {name}",
     "added": "已与 {name} 共享。",
     "removed": "{name} 无法再打开它。",
@@ -5095,6 +5094,7 @@
     "busy": "有回答仍在生成或正在等待你的批准。请在完成后再共享此聊天。",
     "changed": "聊天刚刚发生了变化，请重试。",
     "blocked": {
+      "inactive": "账户已停用",
       "noProject": "没有项目",
       "project": "无权访问 <name>{project}</name>",
       "projectUnnamed": "无权访问其中一个项目",

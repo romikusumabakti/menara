@@ -5077,7 +5077,6 @@
     "description": "Orang yang Anda tambahkan bisa membaca salinan chat ini seperti keadaannya sekarang. Pertanyaan setelahnya tidak ikut.",
     "add": "Tambah orang",
     "people": "Orang yang punya akses",
-    "nobodyActive": "Saat ini tidak ada yang aktif di antara orang yang punya akses.",
     "remove": "Hapus {name}",
     "added": "Dibagikan kepada {name}.",
     "removed": "{name} tidak bisa membukanya lagi.",
@@ -5095,6 +5094,7 @@
     "busy": "Sebuah jawaban masih ditulis atau menunggu persetujuan Anda. Bagikan chat ini setelah selesai.",
     "changed": "Chat ini baru saja berubah. Coba lagi.",
     "blocked": {
+      "inactive": "Akun dinonaktifkan",
       "noProject": "Tidak punya proyek",
       "project": "Tidak punya akses ke <name>{project}</name>",
       "projectUnnamed": "Tidak punya akses ke salah satu proyeknya",

@@ -5077,7 +5077,6 @@
     "description": "Las personas que añadas podrán leer una copia de este chat tal como está ahora. Las preguntas posteriores no se incluyen.",
     "add": "Añadir personas",
     "people": "Personas con acceso",
-    "nobodyActive": "Ninguna de las personas con acceso está activa ahora.",
     "remove": "Quitar a {name}",
     "added": "Compartido con {name}.",
     "removed": "{name} ya no puede abrirlo.",
@@ -5095,6 +5094,7 @@
     "busy": "Todavía se está escribiendo una respuesta o hay una pendiente de tu aprobación. Comparte el chat cuando termine.",
     "changed": "El chat acaba de cambiar. Inténtalo de nuevo.",
     "blocked": {
+      "inactive": "Cuenta desactivada",
       "noProject": "Sin proyectos",
       "project": "Sin acceso a <name>{project}</name>",
       "projectUnnamed": "Sin acceso a uno de sus proyectos",

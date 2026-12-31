@@ -285,10 +285,6 @@ function ShareSettings({
             onRemove={failure ? undefined : remove}
           />
         )}
-        {/* The list leaves out deactivated people. */}
-        {share && listed.length === 0 && (
-          <p className="text-muted-foreground">{tShare("nobodyActive")}</p>
-        )}
         <Files
           heading={tShare("files", { count: state.files.length })}
           files={state.files}

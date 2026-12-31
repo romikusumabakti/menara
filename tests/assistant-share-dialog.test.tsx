@@ -305,6 +305,12 @@ const withBoth = () => {
   );
 };
 
+const deactivateAlex = () => {
+  state.people = state.people.map((p) =>
+    p.id === "alex" ? { ...p, blocker: { reason: "inactive" } } : p
+  );
+};
+
 describe("reading what would be shared", () => {
   it("offers nothing on what an earlier opening read", async () => {
     withAlex({
@@ -659,18 +665,32 @@ describe("the people with access", () => {
     expect(toast.error).toHaveBeenCalledOnce();
   });
 
-  it("says when nobody who has it is active any more", async () => {
-    const nobody = "Nobody who has access is active now.";
+  it("keeps a deactivated person listed, and removes them", async () => {
+    withBoth();
+    deactivateAlex();
     await open();
-    expect(dialog()?.textContent).not.toContain(nobody);
-    await act(async () => root.render(null));
-    // Deactivated people are not in the answer.
-    state = { ...state, share: COPY };
+    expect(access()).toEqual([
+      "ADAlex DoeAccount deactivated",
+      "SRSam Roesam@example.com",
+    ]);
+    await click(button("Remove Alex Doe"));
+    expect(confirmation()).toBeNull();
+    expect(sent).toEqual([
+      `remove-share-recipient {"conversationId":"${CHAT}","userId":"alex"}`,
+    ]);
+    expect(access()).toHaveLength(1);
+  });
+
+  it("does not take someone for the last one while a deactivated person has it", async () => {
+    withBoth();
+    deactivateAlex();
     await open();
-    expect(dialog()?.textContent).toContain(nobody);
-    expect(button(t.stop)).toBeDefined();
-    await pick("Alex Doe");
-    expect(dialog()?.textContent).not.toContain(nobody);
+    await click(button("Remove Sam Roe"));
+    expect(confirmation()).toBeNull();
+    expect(access()).toEqual(["ADAlex DoeAccount deactivated"]);
+    // Now they are the last one.
+    await click(button("Remove Alex Doe"));
+    expect(confirmation()).not.toBeNull();
   });
 
   it("keeps who no longer qualifies, with the reason", async () => {

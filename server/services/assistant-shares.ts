@@ -108,7 +108,7 @@ export type SharePerson = ShareUser & {
 type ShareStateFile = Omit<UploadSummary, "id">;
 
 export type ShareState = {
-  /** `outdated`: the chat has other messages than the copy by now. */
+  /** `outdated`: the chat has other messages or another title by now. */
   share: { id: string; copiedAt: string; outdated: boolean } | null;
   /** Why it cannot be shared (or updated) now; null when it can. */
   refusal: ShareRefusal | null;
@@ -121,8 +121,9 @@ export type ShareState = {
    */
   next: { files: ShareStateFile[]; mayMentionOthers: boolean } | null;
   /**
-   * The active users but the owner, judged by what the copy needs, or the
-   * chat when it is not shared; none when the chat is restricted.
+   * The active users but the owner, and the deactivated ones who have it;
+   * judged by what the copy needs, or the chat when it is not shared. None
+   * when the chat is restricted.
    */
   people: SharePerson[];
 };
@@ -361,7 +362,9 @@ export async function getShare(conversationId: string): Promise<ShareState> {
   const share = shared?.share;
   const requirements = share?.requirements ?? draft.requirements;
   const files = filesInCopy(detail, draft.content).map(stateFile);
-  const outdated = share ? !sameMessages(share.content, detail) : false;
+  const outdated = share
+    ? share.title !== detail.title || !sameMessages(share.content, detail)
+    : false;
   return {
     share: share
       ? {
@@ -411,15 +414,15 @@ async function candidates(
   ]);
   const targets = targetsSeenBy(owner, found);
   return users.flatMap((user) => {
+    if (user.id === owner.userId) return [];
     const scope = scopes.get(user.id);
-    if (!scope || user.id === owner.userId) return [];
-    return [
-      {
-        ...user,
-        added: added.includes(user.id),
-        blocker: shareBlocker(scope, requirements, targets),
-      },
-    ];
+    const hasIt = added.includes(user.id);
+    // Kept while deactivated: the share opens again for them on reactivation.
+    if (!scope && !hasIt) return [];
+    const blocker: ShareBlocker | null = scope
+      ? shareBlocker(scope, requirements, targets)
+      : { reason: "inactive" };
+    return [{ ...user, added: hasIt, blocker }];
   });
 }
 

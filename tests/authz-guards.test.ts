@@ -176,7 +176,8 @@ const SCOPE_CORES: Record<
       wrapper: "listPeople",
     },
   },
-  // Team chat: every read opens its conversation through lib/chat/access.
+  // Team chat: every read and write opens its conversation through
+  // lib/chat/access.
   "server/services/chat.ts": {
     listConversationsFor: {
       check: /listOpenConversations\(scope\)/,
@@ -201,6 +202,39 @@ const SCOPE_CORES: Record<
     listPeopleFor: {
       check: /await openConversation\(scope, conversationId\)/,
       wrapper: "listPeople",
+    },
+    sendMessageFor: {
+      check: /await openConversation\(scope, conversationId\)/,
+      wrapper: "sendMessage",
+    },
+    editMessageFor: {
+      check: /await openMessage\(scope, id\)/,
+      wrapper: "editMessage",
+    },
+    deleteMessageFor: {
+      check:
+        /await openMessage\(scope, id\)[\s\S]*scope\.orgRole === "admin" && conversation\.kind !== "direct"/,
+      wrapper: "deleteMessage",
+    },
+    addReactionFor: {
+      check: /await openMessage\(scope, id\)/,
+      wrapper: "addReaction",
+    },
+    removeReactionFor: {
+      check: /await openMessage\(scope, id\)/,
+      wrapper: "removeReaction",
+    },
+    markReadFor: {
+      check: /await openConversation\(scope, conversationId\)/,
+      wrapper: "markRead",
+    },
+    markThreadReadFor: {
+      check: /await openMessage\(scope, rootId\)/,
+      wrapper: "markThreadRead",
+    },
+    setMutedFor: {
+      check: /await openConversation\(scope, conversationId\)/,
+      wrapper: "setMuted",
     },
   },
   "lib/chat/store.ts": {

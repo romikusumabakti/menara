@@ -2,9 +2,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { IntlProvider } from "use-intl";
+import { createTranslator, IntlProvider } from "use-intl";
 import { describe, expect, it, vi } from "vitest";
 import { applyBranding } from "@/i18n/branding";
+import { locales } from "@/i18n/locales";
 import enMessages from "../messages/en.json";
 import idMessages from "../messages/id.json";
 
@@ -110,6 +111,51 @@ describe("activity page membership events", () => {
     expect(text).not.toContain("as undefined");
     expect(text).toContain("Rina added Raka to Kestrel as engineer");
     expect(text).toContain("Rina changed Raka in Kestrel from engineer to qa");
+  });
+});
+
+describe("activity page chat events", () => {
+  const events = [
+    row("1", "chat.messageDeleted", {
+      author: "Dana",
+      project: "Kestrel",
+      key: "ACME",
+    }),
+    row("2", "chat.messageDeleted", {}),
+  ];
+
+  it("names the author and the channel of a message an administrator deleted", async () => {
+    const text = await renderEvents(events);
+    expect(text).toContain(
+      "Rina deleted a message by Dana in the chat of Kestrel (ACME)"
+    );
+    expect(text).toContain(
+      "Rina deleted a message by a deleted user in the General chat"
+    );
+  });
+
+  it.each(locales)("words it in %s", async (locale) => {
+    const catalog = (await import(`../messages/${locale}.json`)).default;
+    const t = createTranslator({
+      locale,
+      messages: catalog as typeof enMessages,
+      namespace: "activity",
+      onError: (error) => {
+        throw error;
+      },
+    });
+    const text = t("chatMessageDeleted", {
+      actor: "Rina",
+      hasAuthor: "true",
+      author: "Dana",
+      hasProject: "true",
+      project: "Kestrel",
+      key: "ACME",
+    });
+    for (const name of ["Rina", "Dana", "Kestrel", "ACME"]) {
+      expect(text).toContain(name);
+    }
+    expect(text).not.toMatch(/[{}]/);
   });
 });
 

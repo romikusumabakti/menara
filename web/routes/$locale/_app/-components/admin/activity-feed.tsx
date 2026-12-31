@@ -243,6 +243,15 @@ function message(
         key: String(d.key),
         filename: String(d.filename),
       });
+    case "chat.messageDeleted":
+      return t("chatMessageDeleted", {
+        actor,
+        hasAuthor: String(Boolean(d.author)),
+        author: String(d.author ?? ""),
+        hasProject: String(Boolean(d.project)),
+        project: String(d.project ?? ""),
+        key: String(d.key ?? ""),
+      });
     case "member.added":
       // Rows written before memberships lost their role still name it.
       return d.role

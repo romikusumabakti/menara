@@ -1,20 +1,31 @@
 import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity } from "@/lib/activity";
+import { requireSession } from "@/lib/auth-session";
 import {
   conversationAudience,
   openConversation,
   openMessage,
 } from "@/lib/chat/access";
 import {
+  deleteReaction,
   ensureConversations,
+  insertMessage,
+  insertReaction,
   listChatPeople,
   listFollowedThreads,
   listOpenConversations,
+  messageNames,
+  moveReadMarker,
+  moveThreadMarker,
   type PageCursor,
   readMessages,
   readReplies,
+  removeMessage,
+  storeMuted,
   type ThreadCursor,
   threadMarker,
   toChatMessages,
+  updateMessage,
 } from "@/lib/chat/store";
 import type {
   ChatConversationSummary,
@@ -23,8 +34,14 @@ import type {
   ChatPerson,
   ChatThreadList,
   ChatThreadPage,
+  ReactionSummary,
 } from "@/lib/chat/types";
-import { notFound } from "@/server/errors";
+import type { ChatConversation, ChatMessageRow } from "@/lib/db/schema";
+import { normalizeEmoji } from "@/lib/emoji";
+import { mentionedUsers } from "@/lib/mentions";
+import { consumeMinuteQuota } from "@/lib/rate-limit";
+import { CodedHTTPException, notFound } from "@/server/errors";
+import { getServerTranslator } from "@/server/i18n";
 
 // Team chat for the signed-in person. Every core takes the scope and opens
 // the conversation through lib/chat/access before it reads anything else.
@@ -183,4 +200,287 @@ export async function listPeopleFor(
 ): Promise<ChatPerson[]> {
   const conversation = await openConversation(scope, conversationId);
   return listChatPeople(await conversationAudience(conversation));
+}
+
+// Writes. What a refusal says is decided in this order: a conversation that
+// is closed to the person (404), an administrator acting as them, the input.
+
+const REFUSALS = {
+  chatImpersonation: 403,
+  chatNotAuthor: 403,
+  chatMessageDeleted: 409,
+  chatRootDeleted: 409,
+  chatMessageEmpty: 400,
+  chatMessageTooLong: 400,
+  chatRateLimited: 429,
+  invalidEmoji: 400,
+} as const;
+
+/** The coded refusal, in the reader's language. */
+async function refusal(
+  code: keyof typeof REFUSALS,
+  params?: Record<string, number>
+): Promise<CodedHTTPException> {
+  const t = await getServerTranslator("actionErrors");
+  return new CodedHTTPException(REFUSALS[code], code, t(code), params);
+}
+
+/**
+ * Nobody speaks for somebody else: refuses the write of an administrator who
+ * is acting as the person. `open` runs first, so a closed conversation stays
+ * the same 404 for them.
+ */
+async function refuseWhileActingAs(open: () => Promise<unknown>) {
+  if (!(await requireSession()).session.impersonatedBy) return;
+  await open();
+  throw await refusal("chatImpersonation");
+}
+
+const MAX_MESSAGE_LENGTH = 20_000;
+
+/** The text as it is stored. */
+async function messageBody(raw: string): Promise<string> {
+  const body = raw.trim();
+  if (!body) throw await refusal("chatMessageEmpty");
+  if (body.length > MAX_MESSAGE_LENGTH) {
+    throw await refusal("chatMessageTooLong");
+  }
+  return body;
+}
+
+/** The others the text mentions who may open the conversation, by id. */
+async function mentionsIn(
+  body: string,
+  conversation: ChatConversation,
+  authorId: string
+): Promise<string[]> {
+  if (!body.includes("@")) return [];
+  const audience = await conversationAudience(conversation);
+  const people = await listChatPeople(audience.filter((id) => id !== authorId));
+  return mentionedUsers(body, people).map((person) => person.id);
+}
+
+const SENDS_PER_MINUTE = 60;
+
+export type SendMessageInput = {
+  conversationId: string;
+  /** The message to reply to; a reply stands for its root. */
+  rootId?: string;
+  body: string;
+  /** The browser's own id for the message: a retry sends the same one. */
+  nonce: string;
+};
+
+export async function sendMessage(
+  input: SendMessageInput
+): Promise<ChatMessage> {
+  const scope = await accessScopeFromSession();
+  await refuseWhileActingAs(() =>
+    openConversation(scope, input.conversationId)
+  );
+  return sendMessageFor(scope, input);
+}
+
+export async function sendMessageFor(
+  scope: AccessScope,
+  { conversationId, rootId, body: raw, nonce }: SendMessageInput
+): Promise<ChatMessage> {
+  const conversation = await openConversation(scope, conversationId);
+  const authorId = scope.userId;
+  const body = await messageBody(raw);
+  const quota = await consumeMinuteQuota(
+    `chat:send:${authorId}`,
+    SENDS_PER_MINUTE
+  );
+  if (!quota.ok) {
+    throw await refusal("chatRateLimited", {
+      retryAfterSeconds: quota.retryAfterSeconds,
+    });
+  }
+  const stored = await insertMessage(
+    { conversationId: conversation.id, authorId, body, nonce, replyTo: rootId },
+    await mentionsIn(body, conversation, authorId)
+  );
+  if (stored === "gone") notFound();
+  if (stored === "rootDeleted") throw await refusal("chatRootDeleted");
+  // The nonce of a message sent elsewhere: only if that place is still open.
+  if (stored.conversationId !== conversation.id) {
+    await openMessage(scope, stored.id);
+  }
+  return asSeenBy(scope, stored);
+}
+
+async function asSeenBy(
+  scope: AccessScope,
+  row: ChatMessageRow
+): Promise<ChatMessage> {
+  const [message] = await toChatMessages([row], scope.userId);
+  if (!message) notFound();
+  return message;
+}
+
+export async function editMessage(
+  id: string,
+  body: string
+): Promise<ChatMessage> {
+  const scope = await accessScopeFromSession();
+  await refuseWhileActingAs(() => openMessage(scope, id));
+  return editMessageFor(scope, id, body);
+}
+
+/** Only its author edits a message. */
+export async function editMessageFor(
+  scope: AccessScope,
+  id: string,
+  raw: string
+): Promise<ChatMessage> {
+  const { message, conversation } = await openMessage(scope, id);
+  if (message.authorId !== scope.userId) throw await refusal("chatNotAuthor");
+  if (message.deletedAt) throw await refusal("chatMessageDeleted");
+  const body = await messageBody(raw);
+  const stored = await updateMessage(
+    message,
+    body,
+    await mentionsIn(body, conversation, scope.userId)
+  );
+  if (stored === "gone") notFound();
+  if (stored === "deleted") throw await refusal("chatMessageDeleted");
+  return asSeenBy(scope, stored);
+}
+
+export async function deleteMessage(id: string): Promise<{ removed: boolean }> {
+  const scope = await accessScopeFromSession();
+  await refuseWhileActingAs(() => openMessage(scope, id));
+  return deleteMessageFor(scope, id);
+}
+
+/**
+ * Its author deletes a message, or an administrator in a channel, which
+ * Activity records without the text. `removed` is false when it stays as a
+ * deleted message because it has replies.
+ */
+export async function deleteMessageFor(
+  scope: AccessScope,
+  id: string
+): Promise<{ removed: boolean }> {
+  const { message, conversation } = await openMessage(scope, id);
+  const own = message.authorId === scope.userId;
+  const moderates = scope.orgRole === "admin" && conversation.kind !== "direct";
+  if (!(own || moderates)) throw await refusal("chatNotAuthor");
+  const result = await removeMessage(message);
+  if (result === "gone") notFound();
+  if (result === "deleted") throw await refusal("chatMessageDeleted");
+  if (!own) {
+    await recordActivity({
+      actorId: scope.userId,
+      action: "chat.messageDeleted",
+      entityType: "chatConversation",
+      entityId: conversation.id,
+      data: await messageNames(message, conversation),
+    });
+  }
+  return result;
+}
+
+export async function addReaction(
+  id: string,
+  emoji: string
+): Promise<ReactionSummary[]> {
+  const scope = await accessScopeFromSession();
+  await refuseWhileActingAs(() => openMessage(scope, id));
+  return addReactionFor(scope, id, emoji);
+}
+
+export async function addReactionFor(
+  scope: AccessScope,
+  id: string,
+  emoji: string
+): Promise<ReactionSummary[]> {
+  const { message } = await openMessage(scope, id);
+  const stored = normalizeEmoji(emoji);
+  if (stored === null) throw await refusal("invalidEmoji");
+  const reactions = await insertReaction(message.id, scope.userId, stored);
+  if (reactions === "gone") notFound();
+  if (reactions === "deleted") throw await refusal("chatMessageDeleted");
+  return reactions;
+}
+
+export async function removeReaction(
+  id: string,
+  emoji: string
+): Promise<ReactionSummary[]> {
+  const scope = await accessScopeFromSession();
+  await refuseWhileActingAs(() => openMessage(scope, id));
+  return removeReactionFor(scope, id, emoji);
+}
+
+/** Takes back one's own reaction; one that is not there changes nothing. */
+export async function removeReactionFor(
+  scope: AccessScope,
+  id: string,
+  emoji: string
+): Promise<ReactionSummary[]> {
+  const { message } = await openMessage(scope, id);
+  const stored = normalizeEmoji(emoji);
+  if (stored === null) throw await refusal("invalidEmoji");
+  return deleteReaction(message.id, scope.userId, stored);
+}
+
+export async function markRead(
+  conversationId: string,
+  messageId: string
+): Promise<{ success: true }> {
+  const scope = await accessScopeFromSession();
+  await refuseWhileActingAs(() => openConversation(scope, conversationId));
+  return markReadFor(scope, conversationId, messageId);
+}
+
+/** The channel's own messages up to this one are read; its threads are not. */
+export async function markReadFor(
+  scope: AccessScope,
+  conversationId: string,
+  messageId: string
+): Promise<{ success: true }> {
+  const conversation = await openConversation(scope, conversationId);
+  await moveReadMarker(conversation.id, scope.userId, messageId);
+  return { success: true };
+}
+
+export async function markThreadRead(
+  rootId: string,
+  messageId: string
+): Promise<{ success: true }> {
+  const scope = await accessScopeFromSession();
+  await refuseWhileActingAs(() => openMessage(scope, rootId));
+  return markThreadReadFor(scope, rootId, messageId);
+}
+
+export async function markThreadReadFor(
+  scope: AccessScope,
+  rootId: string,
+  messageId: string
+): Promise<{ success: true }> {
+  const { message: root } = await openMessage(scope, rootId);
+  if (root.rootId) notFound();
+  await moveThreadMarker(root.id, scope.userId, messageId);
+  return { success: true };
+}
+
+export async function setMuted(
+  conversationId: string,
+  muted: boolean
+): Promise<{ success: true }> {
+  const scope = await accessScopeFromSession();
+  await refuseWhileActingAs(() => openConversation(scope, conversationId));
+  return setMutedFor(scope, conversationId, muted);
+}
+
+export async function setMutedFor(
+  scope: AccessScope,
+  conversationId: string,
+  muted: boolean
+): Promise<{ success: true }> {
+  const conversation = await openConversation(scope, conversationId);
+  await storeMuted(conversation.id, scope.userId, muted);
+  return { success: true };
 }

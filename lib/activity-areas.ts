@@ -10,6 +10,7 @@ export const ACTIVITY_AREAS = [
   "projects",
   "instance",
   "knowledge",
+  "chat",
   "integrations",
 ] as const;
 export type ActivityArea = (typeof ACTIVITY_AREAS)[number];
@@ -50,6 +51,7 @@ const PREFIXES: Record<ActivityArea, readonly string[]> = {
   projects: ["project.", "projectGroup."],
   instance: ["instance.", "mcp.", "assistant.", "approval."],
   knowledge: ["knowledge."],
+  chat: ["chat."],
   integrations: [
     "ciConnection.",
     "jiraConnection.",

@@ -97,19 +97,43 @@ export async function createChatScratch() {
     return `${cookieName}=${encodeURIComponent(`${token}.${signature}`)}`;
   };
 
-  /** GET /api/chat/<path> as the person, through the whole app. */
-  const get = async (
-    userId: string,
-    path: string
+  type Answer = {
+    status: number;
     // biome-ignore lint/suspicious/noExplicitAny: assertions read the JSON as is.
-  ): Promise<{ status: number; body: any }> => {
-    const cookie = cookies.get(userId) ?? (await signIn(userId));
-    cookies.set(userId, cookie);
+    body: any;
+  };
+  /** One request to /api/chat/<path>, through the whole app. */
+  const request = async (
+    path: string,
+    cookie: string,
+    init: RequestInit = {}
+  ): Promise<Answer> => {
     const response = await app.request(`/api/chat/${path}`, {
-      headers: { cookie },
+      ...init,
+      headers: { cookie, "Content-Type": "application/json" },
     });
     return { status: response.status, body: await response.json() };
   };
+  const cookieOf = async (userId: string): Promise<string> => {
+    const cookie = cookies.get(userId) ?? (await signIn(userId));
+    cookies.set(userId, cookie);
+    return cookie;
+  };
+
+  /** GET /api/chat/<path> as the person. */
+  const get = async (userId: string, path: string): Promise<Answer> =>
+    request(path, await cookieOf(userId));
+
+  /** POST /api/chat/<path> as the person, or with the given session cookie. */
+  const post = async (
+    who: string | { cookie: string },
+    path: string,
+    body: object
+  ): Promise<Answer> =>
+    request(path, typeof who === "string" ? await cookieOf(who) : who.cookie, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
 
   const addProject = async (key: string, name = `Project ${key}`) =>
     first(
@@ -198,6 +222,7 @@ export async function createChatScratch() {
     pgClient,
     signIn,
     get,
+    post,
     addUser,
     addProject,
     addChannel,

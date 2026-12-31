@@ -47,6 +47,7 @@ describe("activity areas", () => {
 
   it("maps the knowledge, integrations and extra environment prefixes", () => {
     expect(activityArea("knowledge.pageCreated")).toBe("knowledge");
+    expect(activityArea("chat.messageDeleted")).toBe("chat");
     expect(activityArea("ciConnection.created")).toBe("integrations");
     expect(activityArea("jiraConnection.updated")).toBe("integrations");
     expect(activityArea("jiraLink.created")).toBe("integrations");

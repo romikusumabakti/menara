@@ -13,6 +13,7 @@ import enMessages from "@/messages/en.json";
 import { listConversationsQuery } from "@/web/api/assistant";
 import {
   getSharedChatQuery,
+  getShareQuery,
   type SharePerson,
   type ShareState,
 } from "@/web/api/assistant-shares";
@@ -336,7 +337,7 @@ describe("reading what would be shared", () => {
     await act(async () => root.render(null));
     instead.set("get-share", () => json({ error: "No" }, 400));
     await open();
-    expect(alerts()).toEqual([enMessages.assistantErrors.failed]);
+    expect(alerts()).toEqual([enMessages.common.errorGeneric]);
     expect(button(t.add)).toBeUndefined();
     expect(button(t.update)).toBeUndefined();
     expect(list("Files in the new copy (1)")).toBeNull();
@@ -356,9 +357,67 @@ describe("reading what would be shared", () => {
     instead.set("get-share", () => json({ error: "No" }, 400));
     await pick("Sam Roe");
     expect(sent).toHaveLength(1);
-    expect(alerts()).toEqual([enMessages.assistantErrors.failed]);
+    expect(alerts()).toEqual([enMessages.common.errorGeneric]);
     expect(button(t.add)).toBeUndefined();
   });
+});
+
+describe("reading again", () => {
+  it("gives the owner of a first share its people and Stop sharing", async () => {
+    const give = hold("share-conversation");
+    await open();
+    instead.set("get-share", () => json({ error: "No" }, 400));
+    await pick("Alex Doe");
+    button(t.add)?.focus();
+    give();
+    await settle();
+    // Not lost with the picker.
+    expect(document.activeElement).toBe(dialog());
+    expect(alerts()).toEqual([enMessages.common.errorGeneric]);
+    expect(access()).toBeNull();
+    expect(button(t.stop)).toBeUndefined();
+    instead.delete("get-share");
+    const again = button(enMessages.common.tryAgain);
+    again?.focus();
+    await click(again);
+    expect(alerts()).toEqual([]);
+    expect(button(enMessages.common.tryAgain)).toBeUndefined();
+    expect(access()).toEqual(["ADAlex Doealex@example.com"]);
+    expect(button(t.stop)).toBeDefined();
+    expect(button(t.add)).toBeDefined();
+    // Not lost with the button.
+    expect(document.activeElement).toBe(dialog());
+    expect(sent).toHaveLength(1);
+  });
+
+  it("cannot be asked twice at once", async () => {
+    instead.set("get-share", () => json({ error: "No" }, 400));
+    withAlex();
+    queryClient.setQueryData(getShareQuery(CHAT).queryKey, state);
+    await open();
+    const give = hold("get-share");
+    await click(button(enMessages.common.tryAgain));
+    expect(button(enMessages.common.tryAgain)?.disabled).toBe(true);
+    state = { ...state, files: [REPORT] };
+    give();
+    await settle();
+    expect(alerts()).toEqual([]);
+    expect(list("Files that go along (1)")).toHaveLength(1);
+  });
+});
+
+describe("a failure without a code of its own", () => {
+  it.each([400, 403, 500])(
+    "%i reads as something that went wrong",
+    async (status) => {
+      await open();
+      instead.set("share-conversation", () => json({ error: "No" }, status));
+      await pick("Alex Doe");
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        enMessages.common.errorGeneric
+      );
+    }
+  );
 });
 
 describe("offline", () => {
@@ -370,7 +429,7 @@ describe("offline", () => {
     instead.set("get-share", down);
     await pick("Alex Doe");
     expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-      enMessages.assistantErrors.failed
+      enMessages.common.errorGeneric
     );
     // A read is tried twice, a second apart.
     await act(() =>

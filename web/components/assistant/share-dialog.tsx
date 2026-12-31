@@ -100,7 +100,7 @@ function ShareSettings({
   const tCommon = useTranslations("common");
   const locale = useLocale();
   const queryClient = useQueryClient();
-  const { codeText, errorText } = useAssistantErrorText();
+  const { codeText, shareErrorText } = useAssistantErrorText();
   const id = React.useId();
   const pickerId = `${id}-add`;
   const copyId = `${id}-copy`;
@@ -111,7 +111,9 @@ function ShareSettings({
   const {
     data: state,
     error,
+    isFetching,
     isFetchedAfterMount,
+    refetch,
   } = useQuery({
     ...getShareQuery(conversationId),
     // The chat, the people and what they may open change elsewhere.
@@ -127,7 +129,7 @@ function ShareSettings({
     toast.error(
       failure instanceof ApiError && failure.code === "assistant.busy"
         ? tShare("changed")
-        : errorText(failure)
+        : shareErrorText(failure)
     );
   };
   // Waited for, so that what a change shows stays until it is read.
@@ -187,9 +189,11 @@ function ShareSettings({
   const pending = usePendingPeople(changeKey);
 
   const failure = error && (
-    <p role="alert" className="text-destructive">
-      {errorText(error)}
-    </p>
+    <ReadFailed
+      text={shareErrorText(error)}
+      reading={isFetching}
+      onRetry={() => void refetch()}
+    />
   );
   // What an earlier opening read may be old: nobody is added on the strength
   // of files and warnings that were not shown.
@@ -372,6 +376,52 @@ function ShareSettings({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+/** In place of the controls, whose focus the popup takes, as on opening. */
+function ReadFailed({
+  text,
+  reading,
+  onRetry,
+}: {
+  text: string;
+  reading: boolean;
+  onRetry: () => void;
+}) {
+  const tCommon = useTranslations("common");
+  const ref = React.useRef<HTMLDivElement>(null);
+  const focusPopup = () =>
+    ref.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it appears
+  React.useEffect(() => {
+    // Later than the picker's list, which may close along with it and would
+    // give the focus to the page behind.
+    queueMicrotask(() => {
+      const at = document.activeElement;
+      // Not from the confirmation: it gives the focus back itself.
+      if (!at?.closest('[data-slot="dialog-content"], [role="alertdialog"]')) {
+        focusPopup();
+      }
+    });
+  }, []);
+  return (
+    <div ref={ref} className="flex flex-col items-start gap-3">
+      <p role="alert" className="text-destructive">
+        {text}
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={reading}
+        onClick={() => {
+          focusPopup();
+          onRetry();
+        }}
+      >
+        {tCommon("tryAgain")}
+      </Button>
+    </div>
   );
 }
 

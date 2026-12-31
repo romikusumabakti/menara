@@ -459,7 +459,7 @@ function SharedWithMe({
 }) {
   const t = useTranslations("assistant");
   const tCommon = useTranslations("common");
-  const { errorText } = useAssistantErrorText();
+  const { shareErrorText } = useAssistantErrorText();
   const queryClient = useQueryClient();
   const { data, refetch } = useQuery({
     ...listSharedChatsQuery(),
@@ -490,7 +490,7 @@ function SharedWithMe({
       toast.success(t("leftShare"));
     },
     onError: (error, id) => {
-      toast.error(errorText(error));
+      toast.error(shareErrorText(error));
       // Taken back meanwhile: the page that shows it is told.
       if (error instanceof ApiError && error.status === 404) {
         void queryClient.invalidateQueries({

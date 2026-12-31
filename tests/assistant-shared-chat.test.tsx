@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { toast } from "sonner";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "@/messages/en.json";
@@ -210,6 +211,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
 const settle = () =>
@@ -586,6 +588,9 @@ describe("the chat list beside it", () => {
     await confirmRemove();
     expect(router.state.location.href).toBe(`/en/assistant/shared/${SHARE}`);
     expect(sharedRow("Why did the export stop?")).toBeDefined();
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      enMessages.common.errorGeneric
+    );
   });
 });
 

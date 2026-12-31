@@ -21,6 +21,7 @@ function isKnownCode(
 export function useAssistantErrorText() {
   const t = useTranslations("assistantErrors");
   const tAssistant = useTranslations("assistant");
+  const tCommon = useTranslations("common");
 
   const codeText = (code: string | null | undefined, params?: ErrorParams) => {
     const key =
@@ -44,5 +45,16 @@ export function useAssistantErrorText() {
     return codeText("assistant.failed");
   };
 
-  return { codeText, errorText };
+  /** For sharing, where no answer and no issue is asked for. */
+  const shareErrorText = (error: unknown) => {
+    if (error instanceof ApiError) {
+      if (error.code && isKnownCode(error.code)) {
+        return codeText(error.code, error.params);
+      }
+      if (error.status === 404) return tAssistant("notFound");
+    }
+    return tCommon("errorGeneric");
+  };
+
+  return { codeText, errorText, shareErrorText };
 }

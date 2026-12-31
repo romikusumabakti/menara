@@ -82,6 +82,7 @@ import { Route as LocaleAppAdminTunnelsIndexRouteImport } from './routes/$locale
 import { Route as LocaleAppAdminTunnelsNewRouteImport } from './routes/$locale/_app/admin.tunnels.new'
 import { Route as LocaleAppAppsAppKeyIndexRouteImport } from './routes/$locale/_app/apps.$appKey.index'
 import { Route as LocaleAppAppsAppKeyVariablesRouteImport } from './routes/$locale/_app/apps.$appKey.variables'
+import { Route as LocaleAppAssistantSharedShareIdRouteImport } from './routes/$locale/_app/assistant_.shared.$shareId'
 import { Route as LocaleAppIssuesKeyKeyRouteImport } from './routes/$locale/_app/issues_.key.$key'
 import { Route as LocaleAppKnowledgeSlugIndexRouteImport } from './routes/$locale/_app/knowledge.$slug.index'
 import { Route as LocaleAppKnowledgeSlugEditRouteImport } from './routes/$locale/_app/knowledge.$slug.edit'
@@ -512,6 +513,12 @@ const LocaleAppAppsAppKeyVariablesRoute =
     path: '/apps/$appKey/variables',
     getParentRoute: () => LocaleAppRouteRoute,
   } as any)
+const LocaleAppAssistantSharedShareIdRoute =
+  LocaleAppAssistantSharedShareIdRouteImport.update({
+    id: '/assistant_/shared/$shareId',
+    path: '/assistant/shared/$shareId',
+    getParentRoute: () => LocaleAppRouteRoute,
+  } as any)
 const LocaleAppIssuesKeyKeyRoute = LocaleAppIssuesKeyKeyRouteImport.update({
   id: '/issues_/key/$key',
   path: '/issues/key/$key',
@@ -757,6 +764,7 @@ export interface FileRoutesByFullPath {
   '/$locale/admin/services/$serviceKey': typeof LocaleAppAdminServicesServiceKeyRoute
   '/$locale/admin/tunnels/new': typeof LocaleAppAdminTunnelsNewRoute
   '/$locale/apps/$appKey/variables': typeof LocaleAppAppsAppKeyVariablesRoute
+  '/$locale/assistant/shared/$shareId': typeof LocaleAppAssistantSharedShareIdRoute
   '/$locale/issues/key/$key': typeof LocaleAppIssuesKeyKeyRoute
   '/$locale/knowledge/$slug/edit': typeof LocaleAppKnowledgeSlugEditRoute
   '/$locale/knowledge/$slug/history': typeof LocaleAppKnowledgeSlugHistoryRoute
@@ -858,6 +866,7 @@ export interface FileRoutesByTo {
   '/$locale/admin/services/$serviceKey': typeof LocaleAppAdminServicesServiceKeyRoute
   '/$locale/admin/tunnels/new': typeof LocaleAppAdminTunnelsNewRoute
   '/$locale/apps/$appKey/variables': typeof LocaleAppAppsAppKeyVariablesRoute
+  '/$locale/assistant/shared/$shareId': typeof LocaleAppAssistantSharedShareIdRoute
   '/$locale/issues/key/$key': typeof LocaleAppIssuesKeyKeyRoute
   '/$locale/knowledge/$slug/edit': typeof LocaleAppKnowledgeSlugEditRoute
   '/$locale/knowledge/$slug/history': typeof LocaleAppKnowledgeSlugHistoryRoute
@@ -965,6 +974,7 @@ export interface FileRoutesById {
   '/$locale/_app/admin/services/$serviceKey': typeof LocaleAppAdminServicesServiceKeyRoute
   '/$locale/_app/admin/tunnels/new': typeof LocaleAppAdminTunnelsNewRoute
   '/$locale/_app/apps/$appKey/variables': typeof LocaleAppAppsAppKeyVariablesRoute
+  '/$locale/_app/assistant_/shared/$shareId': typeof LocaleAppAssistantSharedShareIdRoute
   '/$locale/_app/issues_/key/$key': typeof LocaleAppIssuesKeyKeyRoute
   '/$locale/_app/knowledge/$slug/edit': typeof LocaleAppKnowledgeSlugEditRoute
   '/$locale/_app/knowledge/$slug/history': typeof LocaleAppKnowledgeSlugHistoryRoute
@@ -1072,6 +1082,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/services/$serviceKey'
     | '/$locale/admin/tunnels/new'
     | '/$locale/apps/$appKey/variables'
+    | '/$locale/assistant/shared/$shareId'
     | '/$locale/issues/key/$key'
     | '/$locale/knowledge/$slug/edit'
     | '/$locale/knowledge/$slug/history'
@@ -1173,6 +1184,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/services/$serviceKey'
     | '/$locale/admin/tunnels/new'
     | '/$locale/apps/$appKey/variables'
+    | '/$locale/assistant/shared/$shareId'
     | '/$locale/issues/key/$key'
     | '/$locale/knowledge/$slug/edit'
     | '/$locale/knowledge/$slug/history'
@@ -1279,6 +1291,7 @@ export interface FileRouteTypes {
     | '/$locale/_app/admin/services/$serviceKey'
     | '/$locale/_app/admin/tunnels/new'
     | '/$locale/_app/apps/$appKey/variables'
+    | '/$locale/_app/assistant_/shared/$shareId'
     | '/$locale/_app/issues_/key/$key'
     | '/$locale/_app/knowledge/$slug/edit'
     | '/$locale/_app/knowledge/$slug/history'
@@ -1840,6 +1853,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleAppAppsAppKeyVariablesRouteImport
       parentRoute: typeof LocaleAppRouteRoute
     }
+    '/$locale/_app/assistant_/shared/$shareId': {
+      id: '/$locale/_app/assistant_/shared/$shareId'
+      path: '/assistant/shared/$shareId'
+      fullPath: '/$locale/assistant/shared/$shareId'
+      preLoaderRoute: typeof LocaleAppAssistantSharedShareIdRouteImport
+      parentRoute: typeof LocaleAppRouteRoute
+    }
     '/$locale/_app/issues_/key/$key': {
       id: '/$locale/_app/issues_/key/$key'
       path: '/issues/key/$key'
@@ -2254,6 +2274,7 @@ interface LocaleAppRouteRouteChildren {
   LocaleAppProjectKeyEnvironmentsNewRoute: typeof LocaleAppProjectKeyEnvironmentsNewRoute
   LocaleAppProjectKeyIssuesNumberRoute: typeof LocaleAppProjectKeyIssuesNumberRoute
   LocaleAppAppsAppKeyVariablesRoute: typeof LocaleAppAppsAppKeyVariablesRoute
+  LocaleAppAssistantSharedShareIdRoute: typeof LocaleAppAssistantSharedShareIdRoute
   LocaleAppIssuesKeyKeyRoute: typeof LocaleAppIssuesKeyKeyRoute
   LocaleAppProjectsKeySplatRoute: typeof LocaleAppProjectsKeySplatRoute
   LocaleAppServersIdFilesRoute: typeof LocaleAppServersIdFilesRoute
@@ -2300,6 +2321,7 @@ const LocaleAppRouteRouteChildren: LocaleAppRouteRouteChildren = {
     LocaleAppProjectKeyEnvironmentsNewRoute,
   LocaleAppProjectKeyIssuesNumberRoute: LocaleAppProjectKeyIssuesNumberRoute,
   LocaleAppAppsAppKeyVariablesRoute: LocaleAppAppsAppKeyVariablesRoute,
+  LocaleAppAssistantSharedShareIdRoute: LocaleAppAssistantSharedShareIdRoute,
   LocaleAppIssuesKeyKeyRoute: LocaleAppIssuesKeyKeyRoute,
   LocaleAppProjectsKeySplatRoute: LocaleAppProjectsKeySplatRoute,
   LocaleAppServersIdFilesRoute: LocaleAppServersIdFilesRoute,

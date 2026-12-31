@@ -92,6 +92,13 @@ vi.mock("@/web/api/assistant", () => ({
     `/api/assistant/answer-stream?conversationId=${id}`,
   ...api,
 }));
+vi.mock("@/web/api/assistant-shares", () => ({
+  listSharedChatsQuery: () => ({
+    queryKey: ["assistant", "listSharedChats"],
+    queryFn: () => new Promise(() => {}),
+  }),
+  leaveShare: vi.fn(),
+}));
 vi.mock("@/web/api/assistant-transport", () => ({
   AssistantChatTransport: class {
     readonly resumeStreamIsReplay = true;
@@ -4972,6 +4979,85 @@ describe("context picker", () => {
       expect(document.activeElement).toBe(field);
     });
 
+    it("marks a chat of the caller's that is shared", async () => {
+      await renderList();
+      await act(async () => {
+        queryClient.setQueryData(["assistant", "listConversations"], {
+          pinned: [{ ...pajak, shared: true }],
+          recent: [{ ...tagihan, shared: false }],
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      const [shared, own] = [...(nav()?.querySelectorAll("li") ?? [])];
+      expect(shared?.querySelector("svg.lucide-users")).not.toBeNull();
+      expect(shared?.querySelector(".sr-only")?.textContent).toBe(t.sharedChat);
+      expect(own?.querySelector("svg.lucide-users")).toBeNull();
+      expect(own?.textContent).toBe("Tagihan");
+    });
+
+    describe("shared with me", () => {
+      const share = (items: object[]) =>
+        act(async () => {
+          queryClient.setQueryData(["assistant", "listSharedChats"], { items });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      const notes = {
+        id: "s1",
+        title: "Release notes",
+        owner: "Alex Doe",
+        sharedAt: "2026-11-16T03:00:00Z",
+      };
+
+      it("is a section below Recent, a row's owner in its tooltip", async () => {
+        await renderList();
+        await share([notes, { ...notes, id: "s2", title: "" }]);
+        expect(sections().at(-1)).toEqual({
+          heading: t.sharedWithMe,
+          rows: ["Release notes", t.untitled],
+        });
+        const row = nav()?.querySelector('a[href="/assistant/shared/s1"]');
+        expect(row?.getAttribute("title")).toBe("Alex Doe");
+      });
+
+      it("is not there when nothing is shared", async () => {
+        await renderList();
+        await share([]);
+        expect(sections().map((s) => s.heading)).toEqual([
+          t.pinnedChats,
+          t.recentChats,
+        ]);
+      });
+
+      it("is not there while searching", async () => {
+        await renderList();
+        await share([notes]);
+        queryClient.setQueryData(
+          ["assistant", "listConversations", { query: "zzz" }],
+          { pinned: [], recent: [] }
+        );
+        await search("zzz");
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        });
+        expect(nav()?.textContent).toContain(t.noChatsFound);
+        expect(nav()?.textContent).not.toContain("Release notes");
+      });
+
+      it("shows for someone without a chat of their own", async () => {
+        await renderList();
+        await share([notes]);
+        await act(async () => {
+          queryClient.setQueryData(["assistant", "listConversations"], {
+            pinned: [],
+            recent: [],
+          });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(nav()?.textContent).toContain(t.noChats);
+        expect(sections().map((s) => s.heading)).toEqual([t.sharedWithMe]);
+      });
+    });
+
     it("a search replaces the list with one flat result list, newest first", async () => {
       await renderList();
       queryClient.setQueryData(
@@ -5601,6 +5687,7 @@ describe("assistant messages", () => {
     const files = [
       ...readdirSync(dir).map((f) => `${dir}/${f}`),
       "web/routes/$locale/_app/assistant.tsx",
+      "web/routes/$locale/_app/assistant_.shared.$shareId.tsx",
     ];
     const missing: string[] = [];
     let used = 0;

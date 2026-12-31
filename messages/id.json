@@ -5629,7 +5629,15 @@
     "approveAll": "Setujui semua {count}",
     "denyAll": "Tolak semua {count}",
     "thread": "Pesan",
-    "scrollToEnd": "Gulir ke akhir"
+    "scrollToEnd": "Gulir ke akhir",
+    "sharedChat": "Dibagikan",
+    "sharedWithMe": "Dibagikan kepada saya",
+    "sharedBy": "Dibagikan oleh <user>{name}</user> · Salinan dari <date></date>",
+    "answerUnfinished": "Jawaban ini tidak selesai.",
+    "leaveShare": "Hapus dari daftar saya",
+    "leaveShareConfirm": "Hapus chat ini dari daftar Anda?",
+    "leaveShareDescription": "Anda melepas akses ke “<chat>{title}</chat>”. Untuk membacanya lagi, chat ini harus dibagikan ulang kepada Anda.",
+    "leftShare": "Dihapus dari daftar Anda."
   },
   "oauthConsent": {
     "title": "Izinkan {client} memakai akun {{APP_NAME}} Anda?",

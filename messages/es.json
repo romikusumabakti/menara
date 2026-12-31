@@ -5629,7 +5629,15 @@
     "approveAll": "Aprobar todas {count}",
     "denyAll": "Denegar todas {count}",
     "thread": "Mensajes",
-    "scrollToEnd": "Ir al final"
+    "scrollToEnd": "Ir al final",
+    "sharedChat": "Compartido",
+    "sharedWithMe": "Compartidos conmigo",
+    "sharedBy": "Compartido por <user>{name}</user> · Copiado <date></date>",
+    "answerUnfinished": "Esta respuesta no se completó.",
+    "leaveShare": "Quitar de mi lista",
+    "leaveShareConfirm": "¿Quitar este chat de tu lista?",
+    "leaveShareDescription": "Renuncias a tu acceso a «<chat>{title}</chat>». Para volver a leerlo, tendrán que compartirlo contigo de nuevo.",
+    "leftShare": "Quitado de tu lista."
   },
   "oauthConsent": {
     "title": "¿Permitir que {client} use tu cuenta de {{APP_NAME}}?",

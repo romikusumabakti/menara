@@ -5,7 +5,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cn, formatBytes } from "@/lib/utils";
 import type { UploadedFile } from "@/web/api/assistant";
-import { fileUrl, ImageAttachment } from "./image-attachment";
+import { useFileUrl } from "./file-url";
+import { ImageAttachment } from "./image-attachment";
 
 /**
  * A stored file of a chat: its name and size, as a link that downloads it.
@@ -14,6 +15,7 @@ import { fileUrl, ImageAttachment } from "./image-attachment";
  */
 function FileLink({ file, size }: { file: UploadedFile; size: "xs" | "sm" }) {
   const t = useTranslations("assistant");
+  const fileUrl = useFileUrl();
   const sizeId = React.useId();
   const Icon = file.mediaType.startsWith("image/") ? ImageIcon : FileText;
   return (

@@ -206,6 +206,7 @@ export function MessageView({
   onOpenDraft,
   conversationId,
   rateable = false,
+  failedText,
 }: {
   message: ShownMessage;
   /** The chat, read again when an approval card is decided. */
@@ -229,6 +230,8 @@ export function MessageView({
   onOpenDraft?: (draftId: string) => void;
   /** The chat's answers can be rated: not temporary, and the user's own. */
   rateable?: boolean;
+  /** Said of a failed answer in place of its reason, for one without it. */
+  failedText?: string;
 }) {
   const t = useTranslations("assistant");
   const [editing, setEditing] = React.useState(false);
@@ -366,7 +369,10 @@ export function MessageView({
           </p>
         )}
       {message.status === "failed" &&
-        message.errorCode !== "assistant.stopped" && (
+        message.errorCode !== "assistant.stopped" &&
+        (failedText ? (
+          <p className="text-xs text-muted-foreground">{failedText}</p>
+        ) : (
           <Alert variant="destructive">
             <AlertDescription>
               {codeText(
@@ -375,7 +381,7 @@ export function MessageView({
               )}
             </AlertDescription>
           </Alert>
-        )}
+        ))}
       {!pending && <MadeFiles files={message.files} />}
       {!pending &&
         onOpenDraft &&

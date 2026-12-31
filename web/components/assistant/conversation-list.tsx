@@ -12,6 +12,8 @@ import {
   Plus,
   Search,
   Trash,
+  UserRoundMinus,
+  Users,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -45,6 +47,7 @@ import {
   RowContextMenuItems,
 } from "@/components/ui/row-context-menu";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import {
   type ConversationSummary,
@@ -54,6 +57,12 @@ import {
   pinConversation,
   renameConversation,
 } from "@/web/api/assistant";
+import {
+  getSharedChatQuery,
+  leaveShare,
+  listSharedChatsQuery,
+  type SharedChatItem,
+} from "@/web/api/assistant-shares";
 import { useAssistantErrorText } from "./error-text";
 
 // The server's limits (TITLE_MAX_CHARS in lib/assistant/conversation-store.ts,
@@ -61,6 +70,13 @@ import { useAssistantErrorText } from "./error-text";
 const TITLE_MAX_CHARS = 80;
 const SEARCH_MAX_CHARS = 200;
 const SEARCH_DEBOUNCE_MS = 250;
+
+// A row: its title, the open chat's, and the ⋯ button over its end.
+const ROW_CLASS =
+  "flex h-8 w-full items-center gap-2 rounded-lg px-2 group-hover:pe-9 group-focus-within:pe-9 group-has-data-popup-open:pe-9 pointer-coarse:pe-9 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
+const ROW_OPEN_CLASS = "bg-muted font-medium";
+const ROW_MENU_CLASS =
+  "absolute end-1 top-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100";
 
 const newestFirst = (a: ConversationSummary, b: ConversationSummary) =>
   Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
@@ -72,16 +88,21 @@ const newestFirst = (a: ConversationSummary, b: ConversationSummary) =>
  * place: Enter or leaving the field saves, Escape cancels) or delete it
  * (after a confirmation). While a search is typed (debounced, server-side:
  * title or any message text of the caller's own chats) one flat list of its
- * results, newest first, replaces the sections; Escape clears it. The list
- * scrolls on its own below the "New chat" button and the search.
+ * results, newest first, replaces the sections; Escape clears it. A chat the
+ * caller shares has an icon at the end of its row; the ones shared with them
+ * are a section below their own. The list scrolls on its own below the "New
+ * chat" button and the search.
  */
 export function ConversationList({
   selectedId,
+  selectedSharedId = null,
   onSelect,
   onNew,
   onDeleted,
 }: {
   selectedId: string | null;
+  /** The open chat of someone else's, by its share. */
+  selectedSharedId?: string | null;
   onSelect: (id: string) => void;
   onNew: () => void;
   /** After a chat was deleted, before its cached read is dropped. */
@@ -265,12 +286,18 @@ export function ConversationList({
             onClick={() => onSelect(c.id)}
             aria-current={c.id === selectedId ? "true" : undefined}
             title={c.title || t("untitled")}
-            className={cn(
-              "flex h-8 w-full items-center rounded-lg px-2 group-hover:pe-9 group-focus-within:pe-9 group-has-data-popup-open:pe-9 pointer-coarse:pe-9 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
-              c.id === selectedId && "bg-muted font-medium"
-            )}
+            className={cn(ROW_CLASS, c.id === selectedId && ROW_OPEN_CLASS)}
           >
             <span className="min-w-0 truncate">{c.title || t("untitled")}</span>
+            {c.shared && (
+              <>
+                <Users
+                  className="ms-auto size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden
+                />
+                <span className="sr-only">{t("sharedChat")}</span>
+              </>
+            )}
           </button>
         )}
         <DropdownMenu onOpenChangeComplete={onMenuClosed}>
@@ -280,10 +307,7 @@ export function ConversationList({
                 variant="ghost"
                 size="icon-xs"
                 aria-label={t("chatActions")}
-                className={cn(
-                  "absolute end-1 top-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100",
-                  editingId === c.id && "hidden"
-                )}
+                className={cn(ROW_MENU_CLASS, editingId === c.id && "hidden")}
               />
             }
           >
@@ -328,26 +352,30 @@ export function ConversationList({
           }}
         />
       </InputGroup>
-      {empty ? (
+      {empty && (
         <p className="px-2 text-sm text-muted-foreground">
           {searching ? t("noChatsFound") : t("noChats")}
         </p>
-      ) : (
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-          {sections.map((section) => (
-            <section key={section.key} className="flex flex-col gap-0.5">
-              {section.heading && (
-                <h2 className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                  {section.heading}
-                </h2>
-              )}
-              <ul className="flex flex-col gap-0.5">
-                {section.rows.map((c) => renderRow(c, pinnedIds.has(c.id)))}
-              </ul>
-            </section>
-          ))}
-        </div>
       )}
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+        {sections.map((section) => (
+          <section key={section.key} className="flex flex-col gap-0.5">
+            {section.heading && (
+              <h2 className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                {section.heading}
+              </h2>
+            )}
+            <ul className="flex flex-col gap-0.5">
+              {section.rows.map((c) => renderRow(c, pinnedIds.has(c.id)))}
+            </ul>
+          </section>
+        ))}
+        {!searching && (
+          // Leaving the open one opens New chat: there is nothing to go
+          // back to.
+          <SharedWithMe selectedId={selectedSharedId} onLeftOpen={onNew} />
+        )}
+      </div>
       <AlertDialog
         open={deleting !== null}
         onOpenChange={(open) => {
@@ -378,5 +406,139 @@ export function ConversationList({
         </AlertDialogContent>
       </AlertDialog>
     </nav>
+  );
+}
+
+/**
+ * The chats others shared with the caller, nothing while there are none. A
+ * row opens the copy; its tooltip and description is the owner's name. Its
+ * menu gives the access up, after a confirmation.
+ */
+function SharedWithMe({
+  selectedId,
+  onLeftOpen,
+}: {
+  selectedId: string | null;
+  /** The open chat was removed from the list. */
+  onLeftOpen: () => void;
+}) {
+  const t = useTranslations("assistant");
+  const tCommon = useTranslations("common");
+  const { errorText } = useAssistantErrorText();
+  const queryClient = useQueryClient();
+  const items = useQuery({
+    ...listSharedChatsQuery(),
+    // Others change it: a chat just opened from its notification must be here,
+    // one just found gone must not.
+    refetchOnMount: "always",
+  }).data?.items;
+  const [leaving, setLeaving] = React.useState<SharedChatItem | null>(null);
+  const leave = useMutation({
+    mutationFn: (id: string) => leaveShare(id),
+    onSuccess: async (_result, id) => {
+      if (id === selectedId) onLeftOpen();
+      // Read again if it is ever opened again. Not dropped: the page that
+      // shows it is only now going away, and would ask for it at once.
+      await queryClient.invalidateQueries({
+        queryKey: getSharedChatQuery(id).queryKey,
+        refetchType: "none",
+      });
+      toast.success(t("leftShare"));
+    },
+    onError: (error) => toast.error(errorText(error)),
+    // A refusal can mean that it was taken back meanwhile.
+    onSettled: () => {
+      setLeaving(null);
+      return queryClient.invalidateQueries({
+        queryKey: listSharedChatsQuery().queryKey,
+      });
+    },
+  });
+  if (!items?.length) return null;
+  return (
+    <section className="flex flex-col gap-0.5">
+      <h2 className="px-2 py-1 text-xs font-medium text-muted-foreground">
+        {t("sharedWithMe")}
+      </h2>
+      <ul className="flex flex-col gap-0.5">
+        {items.map((chat) => {
+          const actions = (
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => setLeaving(chat)}
+            >
+              <UserRoundMinus />
+              {t("leaveShare")}
+            </DropdownMenuItem>
+          );
+          return (
+            <RowContextMenu
+              key={chat.id}
+              render={<li className="group relative" />}
+            >
+              <Link
+                href={`/assistant/shared/${chat.id}`}
+                aria-current={chat.id === selectedId ? "page" : undefined}
+                title={chat.owner}
+                className={cn(
+                  ROW_CLASS,
+                  chat.id === selectedId && ROW_OPEN_CLASS
+                )}
+              >
+                <bdi className="min-w-0 truncate">
+                  {chat.title || t("untitled")}
+                </bdi>
+              </Link>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={t("chatActions")}
+                      className={ROW_MENU_CLASS}
+                    />
+                  }
+                >
+                  <Ellipsis />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">{actions}</DropdownMenuContent>
+              </DropdownMenu>
+              <RowContextMenuItems>{actions}</RowContextMenuItems>
+            </RowContextMenu>
+          );
+        })}
+      </ul>
+      <AlertDialog
+        open={leaving !== null}
+        onOpenChange={(open) => {
+          if (!open && !leave.isPending) setLeaving(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("leaveShareConfirm")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t.rich("leaveShareDescription", {
+                title: leaving?.title || t("untitled"),
+                chat: (title) => <bdi>{title}</bdi>,
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={leave.isPending}>
+              {tCommon("cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={leave.isPending}
+              onClick={() => leaving && leave.mutate(leaving.id)}
+            >
+              {t("leaveShare")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
   );
 }

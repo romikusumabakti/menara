@@ -18,9 +18,7 @@ import {
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cn, formatBytes } from "@/lib/utils";
 import type { UploadedFile } from "@/web/api/assistant";
-
-/** Where a stored chat file is read; only its owner can. */
-export const fileUrl = (id: string) => `/api/assistant/files/${id}`;
+import { useFileUrl } from "./file-url";
 
 /**
  * A stored image of a chat as a thumbnail that opens it large, with its
@@ -35,7 +33,7 @@ export function ImageAttachment({
   onError: () => void;
 }) {
   const t = useTranslations("assistant");
-  const src = fileUrl(file.id);
+  const src = useFileUrl()(file.id);
   return (
     <Dialog>
       <Attachment orientation="vertical">

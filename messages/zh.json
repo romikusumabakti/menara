@@ -5629,7 +5629,15 @@
     "approveAll": "全部批准 {count} 个",
     "denyAll": "全部拒绝 {count} 个",
     "thread": "消息",
-    "scrollToEnd": "滚动到末尾"
+    "scrollToEnd": "滚动到末尾",
+    "sharedChat": "已共享",
+    "sharedWithMe": "与我共享",
+    "sharedBy": "由 <user>{name}</user> 共享 · 副本创建于<date></date>",
+    "answerUnfinished": "此回答未完成。",
+    "leaveShare": "从我的列表中移除",
+    "leaveShareConfirm": "从你的列表中移除此聊天？",
+    "leaveShareDescription": "你将放弃对“<chat>{title}</chat>”的访问权限。要再次阅读，需要对方重新与你共享。",
+    "leftShare": "已从你的列表中移除。"
   },
   "oauthConsent": {
     "title": "允许 {client} 使用你的 {{APP_NAME}} 账户？",

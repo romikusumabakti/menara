@@ -440,7 +440,7 @@ export function AppSidebar({
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       render={<Link href="/assistant" />}
-                      isActive={pathname === "/assistant"}
+                      isActive={pathname.startsWith("/assistant")}
                       tooltip={tNav("assistant")}
                     >
                       <Bot />

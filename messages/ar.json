@@ -5629,7 +5629,15 @@
     "approveAll": "الموافقة على الكل ({count})",
     "denyAll": "رفض الكل ({count})",
     "thread": "الرسائل",
-    "scrollToEnd": "التمرير إلى النهاية"
+    "scrollToEnd": "التمرير إلى النهاية",
+    "sharedChat": "مشتركة",
+    "sharedWithMe": "المشتركة معي",
+    "sharedBy": "شاركها <user>{name}</user> · نُسخت <date></date>",
+    "answerUnfinished": "لم تكتمل هذه الإجابة.",
+    "leaveShare": "إزالة من قائمتي",
+    "leaveShareConfirm": "هل تريد إزالة هذه الدردشة من قائمتك؟",
+    "leaveShareDescription": "ستفقد إمكانية الوصول إلى «<chat>{title}</chat>». لقراءتها مجددًا يجب أن تُشارَك معك من جديد.",
+    "leftShare": "أُزيلت من قائمتك."
   },
   "oauthConsent": {
     "title": "هل تسمح لـ {client} باستخدام حسابك على {{APP_NAME}}؟",

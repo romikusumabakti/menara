@@ -21,8 +21,8 @@ import type { getMe } from "@/web/api/session";
 import { ME_QUERY_KEY, refetchChanged } from "@/web/query-client";
 import { mayHaveChangedData } from "./answer-changes";
 import { draftResultsOf } from "./draft-results";
-import type { NamedEnvironment } from "./message-sources";
 import { MessageView, type ShownMessage } from "./message-view";
+import { isProjectBranches, ownEnvironmentOf } from "./question-context";
 import { refreshTitleAfterFirstAnswer } from "./title-refresh";
 import { useAnswerStream } from "./use-answer-stream";
 
@@ -53,32 +53,6 @@ function changedSince(before: Conversation, now: Conversation): boolean {
       return ended && mayHaveChangedData(m.parts);
     })
   );
-}
-
-/**
- * The question read project branches: a pinned project still there, or an
- * automatic question (it reads the branches of the projects it opens).
- */
-function isProjectBranches(question: ShownMessage | undefined) {
-  const context = question?.context;
-  return (
-    context?.kind === "auto" ||
-    (context?.kind === "project" && !context.deleted)
-  );
-}
-
-/**
- * The environment the question asked about, if it did: its name then, and its
- * slug when it is still among the `environments` the caller sees.
- */
-function ownEnvironmentOf(
-  question: ShownMessage | undefined,
-  environments: { id: string; slug: string }[]
-): NamedEnvironment | null {
-  const context = question?.context;
-  if (context?.kind !== "environment" || !context.label) return null;
-  const known = environments.find((e) => e.id === context.environmentId);
-  return { name: context.label, slug: known?.slug ?? null };
 }
 
 /** The conversation's unfinished answer, if any (at most one at a time). */

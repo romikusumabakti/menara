@@ -5,6 +5,7 @@ import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import en from "@/messages/en.json";
 import type { UploadedFile } from "@/web/api/assistant";
+import { FileUrlProvider } from "@/web/components/assistant/file-url";
 import { MadeFiles, SentFiles } from "@/web/components/assistant/message-files";
 
 (
@@ -84,5 +85,27 @@ it("keeps other files as links", async () => {
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("a[download]")?.textContent).toContain(
     "report.pdf"
+  );
+});
+
+it("reads files where the host says they are, in the dialog too", async () => {
+  await render(
+    <FileUrlProvider urlOf={(id) => `/elsewhere/${id}`}>
+      <SentFiles files={[image, pdf]} />
+    </FileUrlProvider>
+  );
+  expect(container.querySelector("img")?.getAttribute("src")).toBe(
+    "/elsewhere/f1"
+  );
+  expect(container.querySelector("a[download]")?.getAttribute("href")).toBe(
+    "/elsewhere/f2"
+  );
+  await act(async () => view()?.click());
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog?.querySelector("img")?.getAttribute("src")).toBe(
+    "/elsewhere/f1"
+  );
+  expect(dialog?.querySelector("a[download]")?.getAttribute("href")).toBe(
+    "/elsewhere/f1"
   );
 });

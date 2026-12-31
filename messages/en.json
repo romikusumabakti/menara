@@ -5629,7 +5629,15 @@
     "approveAll": "Approve all {count}",
     "denyAll": "Deny all {count}",
     "thread": "Messages",
-    "scrollToEnd": "Scroll to the end"
+    "scrollToEnd": "Scroll to the end",
+    "sharedChat": "Shared",
+    "sharedWithMe": "Shared with me",
+    "sharedBy": "Shared by <user>{name}</user> · Copy from <date></date>",
+    "answerUnfinished": "This answer did not finish.",
+    "leaveShare": "Remove from my list",
+    "leaveShareConfirm": "Remove this chat from your list?",
+    "leaveShareDescription": "You give up your access to “<chat>{title}</chat>”. To read it again, it has to be shared with you again.",
+    "leftShare": "Removed from your list."
   },
   "oauthConsent": {
     "title": "Allow {client} to use your {{APP_NAME}} account?",

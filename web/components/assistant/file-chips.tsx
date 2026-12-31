@@ -21,7 +21,7 @@ import {
   useComposerDraft,
 } from "./composer-drafts";
 import { useAssistantErrorText } from "./error-text";
-import { fileUrl } from "./image-attachment";
+import { fileUrl } from "./file-url";
 
 /**
  * Files for the next question, shared by the chat's question box and the

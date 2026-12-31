@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toggledReactions } from "@/web/routes/$locale/_app/-components/project/comment-reactions";
+import { toggledReactions } from "@/components/reactions";
 
 // The optimistic reactions the issue page draws before the server answers:
 // the same shape the server returns after the add or the removal.

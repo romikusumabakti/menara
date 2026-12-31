@@ -7,9 +7,9 @@ import {
 } from "@/components/ui/emoji-picker";
 import { EMOJIBASE_BASE_PATH, emojibaseLocale } from "@/lib/emojibase";
 
-// The emoji picker of the add-reaction popover. Its own module so the issue
-// page loads frimousse only when someone opens the picker; the emoji data
-// itself comes from Menara's own /assets (lib/emojibase.ts).
+// The emoji picker of the add-reaction popover. Its own module so frimousse
+// loads only when someone opens the picker; the emoji data itself comes from
+// Menara's own /assets (lib/emojibase.ts).
 export default function ReactionPicker({
   onSelect,
 }: {
@@ -21,7 +21,7 @@ export default function ReactionPicker({
       className="h-80"
       locale={emojibaseLocale(locale)}
       emojibaseUrl={EMOJIBASE_BASE_PATH}
-      // comment-reactions.tsx sizes the loading placeholder from this.
+      // reactions.tsx sizes the loading placeholder from this.
       columns={8}
       onEmojiSelect={({ emoji }) => onSelect(emoji)}
     >

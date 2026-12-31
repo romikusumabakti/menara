@@ -37,26 +37,39 @@ const placeOf = (element: Element, top: number): Place => ({
 });
 
 /**
- * How far what was recorded has moved. An edit renders new text into the
- * elements that are there, so the same text in the same message counts first;
- * only without any such text, the element that holds another one now.
+ * The element that has the text of a place now. An edit renders new text into
+ * the elements that are there, so it may be another one of the same message.
  */
-function movedBy(
+function sameText({ element, text }: Place): Element | undefined {
+  const isSame = (e: Element) => e.textContent === text;
+  if (isSame(element)) return element;
+  const blocks = element.closest(TEXT)?.querySelectorAll(BLOCKS) ?? [];
+  return [...blocks].find(isSame);
+}
+
+/**
+ * How far what was recorded has moved, and where the places are to be from
+ * now on. The first one whose text is still there tells; only without any,
+ * the element of the first one, whatever it holds now. It keeps its recorded
+ * top, and the others get theirs anew: something may have grown in between,
+ * and the next change may be to the one that told.
+ */
+function follow(
   places: readonly Place[],
   topOf: (element: Element) => number
-): number | null {
-  const present = places.filter(({ element }) => element.isConnected);
-  for (const { element, top, text } of present) {
-    const isSame = (e: Element) => e.textContent === text;
-    const same = isSame(element)
-      ? element
-      : [...(element.closest(TEXT)?.querySelectorAll(BLOCKS) ?? [])].find(
-          isSame
-        );
-    if (same) return topOf(same) - top;
-  }
-  const [first] = present;
-  return first ? topOf(first.element) - first.top : null;
+): { by: number; places: Place[] } | null {
+  const present = places
+    .filter(({ element }) => element.isConnected)
+    .map((place) => ({ place, same: sameText(place) }));
+  const kept = present.find(({ same }) => same) ?? present[0];
+  if (!kept) return null;
+  const by = topOf(kept.same ?? kept.place.element) - kept.place.top;
+  return {
+    by,
+    places: present.map(({ place, same = place.element }) =>
+      placeOf(same, topOf(same) - by)
+    ),
+  };
 }
 
 export function useMessageScroll({
@@ -178,12 +191,14 @@ export function useMessageScroll({
         setTop(viewport, viewport.scrollHeight);
         record(viewport, content);
       } else {
-        const by = movedBy(places, (element) => topIn(viewport, element));
-        // Less is rounding, and would add up.
-        if (by !== null && Math.abs(by) >= 1) {
-          setTop(viewport, viewport.scrollTop + by);
-        }
-        if (by === null) record(viewport, content);
+        const moved = follow(places, (element) => topIn(viewport, element));
+        if (moved) {
+          state.current.places = moved.places;
+          // Less is rounding, and would add up.
+          if (Math.abs(moved.by) >= 1) {
+            setTop(viewport, viewport.scrollTop + moved.by);
+          }
+        } else record(viewport, content);
       }
       // The list may still go to the first missed one. Its new height tells.
       if (!missed) tell();

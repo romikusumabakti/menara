@@ -705,6 +705,26 @@ describe("what is being read stays where it is", () => {
     expect(paragraph("Paragraph 4, changed")).toBeDefined();
     expect(topOf("Paragraph 5")).toBe(before);
   });
+
+  it("when the first one on screen grows and is edited after that", async () => {
+    const chart =
+      "![Chart](/api/issues/attachments/01900000-0000-7000-8000-000000000001)";
+    const long = await openLong(LONG.with(3, `Paragraph 4 ${chart}`));
+    const first = () =>
+      [...container.querySelectorAll("p")]
+        .find((p) => p.textContent?.startsWith("Paragraph 4"))
+        ?.getBoundingClientRect().top;
+    expect(first()).toBe(50);
+    picture = 300;
+    await resize();
+    expect(first()).toBe(50);
+    await edit(
+      long,
+      LONG.with(3, `Paragraph 4, changed ${chart}`).join("\n\n")
+    );
+    expect(container.textContent).toContain("Paragraph 4, changed");
+    expect(first()).toBe(50);
+  });
 });
 
 describe("a message not sent that is taller than the screen", () => {

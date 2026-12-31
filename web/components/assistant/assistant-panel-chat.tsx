@@ -23,6 +23,7 @@ import {
 import { ChatPane } from "./chat-pane";
 import { composerDrafts } from "./composer-drafts";
 import { DraftsSheet } from "./draft-panel";
+import { ShareButton } from "./share-button";
 import { type AssistantChat, useAssistantChat } from "./use-assistant-chat";
 
 const RECENT_CHATS = 10;
@@ -109,6 +110,7 @@ function PanelHeader({ chat }: { chat: AssistantChat }) {
         openId={conversationId}
         onOpen={select}
       />
+      <ShareButton chat={chat} />
       <TooltipHint label={t("openFullPage")}>
         <Button
           variant="ghost"

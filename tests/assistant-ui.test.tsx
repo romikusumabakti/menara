@@ -97,6 +97,10 @@ vi.mock("@/web/api/assistant-shares", () => ({
     queryKey: ["assistant", "listSharedChats"],
     queryFn: () => new Promise(() => {}),
   }),
+  getShareQuery: (id: string) => ({
+    queryKey: ["assistant", "getShare", id],
+    queryFn: () => new Promise(() => {}),
+  }),
   leaveShare: vi.fn(),
   SHARED_CHATS_KEY: ["assistant", "getSharedChat"],
 }));
@@ -3825,6 +3829,20 @@ describe("context picker", () => {
     expect(document.querySelector('[role="menuitem"]')).toBeNull();
   });
 
+  it("the toolbar shares the open chat, not a new one", async () => {
+    const share = () =>
+      document.querySelector(
+        `[aria-label="${enMessages.assistantShare.action}"]`
+      ) ?? undefined;
+    await renderWorkspace();
+    expect(share()).toBeUndefined();
+    await renderWorkspace({ conversationId: CONV_ID }, [
+      userMessage("u1", contextOf("user", null, null)),
+      answer,
+    ]);
+    expect(share()).toBeDefined();
+  });
+
   it("the Usage link stays enabled at the cap", async () => {
     await renderWorkspace({ conversationId: CONV_ID }, [
       userMessage("u1", contextOf("user", null, null)),
@@ -4980,6 +4998,41 @@ describe("context picker", () => {
       expect(document.activeElement).toBe(field);
     });
 
+    it("the ⋯ menu shares a chat after Rename, in the dialog", async () => {
+      const share = enMessages.assistantShare;
+      await renderList();
+      await openMenu("Tagihan");
+      const items = [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ].map((item) => item.textContent?.trim());
+      expect(items).toEqual([
+        t.pinChat,
+        t.renameChat,
+        share.action,
+        t.deleteChat,
+      ]);
+      await act(async () => menuItem(share.action)?.click());
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      await settle();
+      const dialog = document.querySelector('[data-slot="dialog-content"]');
+      expect(dialog?.textContent).toContain(share.title);
+      expect(dialog?.textContent).toContain("Tagihan");
+    });
+
+    it("offers no Share while impersonating", async () => {
+      await renderList();
+      queryClient.setQueryData(ME_QUERY_KEY, (me: object | undefined) => ({
+        ...me,
+        session: { impersonated: true },
+      }));
+      await settle();
+      await openMenu("Tagihan");
+      expect(menuItem(t.renameChat)).toBeDefined();
+      expect(menuItem(enMessages.assistantShare.action)).toBeUndefined();
+    });
+
     it("marks a chat of the caller's that is shared", async () => {
       await renderList();
       await act(async () => {
@@ -5624,6 +5677,9 @@ describe("assistant messages", () => {
     JSON.parse(readFileSync(`messages/${locale}.json`, "utf8")) as {
       assistant: Record<string, string>;
       assistantErrors: Record<string, string>;
+      assistantShare: Record<string, unknown> & {
+        blocked: Record<string, string>;
+      };
       breadcrumbs: Record<string, string>;
       nav: Record<string, string>;
       common: Record<string, string>;
@@ -5638,6 +5694,12 @@ describe("assistant messages", () => {
       );
       expect(Object.keys(m.assistantErrors).sort()).toEqual(
         Object.keys(en.assistantErrors).sort()
+      );
+      expect(Object.keys(m.assistantShare).sort()).toEqual(
+        Object.keys(en.assistantShare).sort()
+      );
+      expect(Object.keys(m.assistantShare.blocked).sort()).toEqual(
+        Object.keys(en.assistantShare.blocked).sort()
       );
       // toolLabels is a nested object, checked by its own test.
       for (const value of Object.values(m.assistant)) {
@@ -5684,6 +5746,8 @@ describe("assistant messages", () => {
       tErrors: en.assistantErrors,
       tCommon: en.common,
       tSuggestions: enMessages.assistant.suggestions,
+      tShare: en.assistantShare,
+      tBlocked: enMessages.assistantShare.blocked,
     };
     const files = [
       ...readdirSync(dir).map((f) => `${dir}/${f}`),
@@ -5695,7 +5759,7 @@ describe("assistant messages", () => {
     for (const file of files) {
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(
-        /\b(t|tAssistant|tErrors|tCommon|tSuggestions)\("([a-zA-Z]+)"/g
+        /\b(t|tAssistant|tErrors|tCommon|tSuggestions|tShare|tBlocked)(?:\.rich)?\(\s*"([a-zA-Z]+)"/g
       )) {
         const [, fn = "", key = ""] = match;
         used++;
@@ -5724,6 +5788,7 @@ describe("wording", () => {
         all.assistant,
         all.assistantSettings,
         all.assistantErrors,
+        all.assistantShare,
         all.homePage?.askRecent,
       ]);
       expect(copy, locale).not.toMatch(banned[locale] as RegExp);

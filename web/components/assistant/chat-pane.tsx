@@ -14,6 +14,7 @@ import {
 } from "./assistant-shortcut";
 import { ChatThread } from "./chat-thread";
 import { Composer } from "./composer";
+import { ShareButton } from "./share-button";
 import { SuggestionChips } from "./suggestion-chips";
 import type { AssistantChat } from "./use-assistant-chat";
 
@@ -106,6 +107,8 @@ export function ChatPane({
             {t("drafts", { count: drafts.count })}
           </Button>
         )}
+        {/* The panel has its own in its header. */}
+        {variant === "page" && <ShareButton chat={chat} />}
         {/* Reachable at the cap too, when it matters most. */}
         <TooltipHint label={t("usageMenu")}>
           <Button

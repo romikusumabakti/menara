@@ -571,6 +571,27 @@ describe("the panel's header", () => {
     expect(panel.conversationId).toBe(C2);
   });
 
+  it("shares the open chat once it has something in it", async () => {
+    const share = messages.assistantShare.action;
+    const named = () =>
+      shown()?.querySelectorAll(`[aria-label="${share}"]`).length;
+    expect(named()).toBe(0);
+    await act(async () => {
+      queryClient.setQueryData(["assistant", "getConversation", [C1]], {
+        ...conversation(C1, "First chat"),
+        messages: [
+          { id: "q", role: "user", content: "Why?", status: "done" },
+          { id: "a", role: "assistant", content: "So.", status: "done" },
+        ].map((m) => ({ ...m, files: [], attachmentIds: [], toolCalls: [] })),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // In the header only, not in the chat's toolbar too.
+    expect(named()).toBe(1);
+    await act(async () => button(t.newChat)?.click());
+    expect(named()).toBe(0);
+  });
+
   it("starts a new chat, links the full page, and closes", async () => {
     expect(button(t.openFullPage)?.getAttribute("href")).toBe(
       `/assistant?c=${C1}`

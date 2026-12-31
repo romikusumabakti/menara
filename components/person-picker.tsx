@@ -1,5 +1,5 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
-import { useMemo } from "react";
+import { type ReactNode, useId, useMemo } from "react";
 import { useTranslations } from "use-intl";
 import {
   CELL_TRIGGER,
@@ -27,6 +27,8 @@ export type Person = {
   email?: string | null;
   status?: { emoji: string | null; text: string | null } | null;
   banned?: boolean;
+  /** Listed but not to be picked, with this under the name (not the email). */
+  disabledReason?: ReactNode;
 };
 
 // UserAvatar's optional email is `string | undefined`, not nullable.
@@ -82,6 +84,7 @@ export function PersonPicker({
 }) {
   const t = useTranslations("personPicker");
   const tp = useTranslations("people");
+  const listId = useId();
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const items = useMemo<(string | null)[]>(
     () => [
@@ -201,6 +204,38 @@ export function PersonPicker({
             }
             const p = byId.get(item);
             if (!p) return null;
+            if (p.disabledReason) {
+              const nameId = `${listId}-${p.id}-name`;
+              const reasonId = `${listId}-${p.id}-reason`;
+              return (
+                <ComboboxItem
+                  key={p.id}
+                  value={p.id}
+                  disabled
+                  aria-labelledby={nameId}
+                  aria-describedby={reasonId}
+                  // Only the person is dimmed: the reason is there to be read.
+                  className="data-disabled:opacity-100"
+                >
+                  <UserAvatar
+                    user={avatarUser(p)}
+                    size="xs"
+                    className="opacity-50"
+                  />
+                  <span className="flex min-w-0 flex-col">
+                    <span id={nameId} className="truncate opacity-50">
+                      {p.name}
+                    </span>
+                    <span
+                      id={reasonId}
+                      className="text-xs text-muted-foreground"
+                    >
+                      {p.disabledReason}
+                    </span>
+                  </span>
+                </ComboboxItem>
+              );
+            }
             return (
               <ComboboxItem key={p.id} value={p.id}>
                 <UserAvatar user={avatarUser(p)} size="xs" />

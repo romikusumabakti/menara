@@ -11,6 +11,7 @@ import {
   PinOff,
   Plus,
   Search,
+  Share2,
   Trash,
   UserRoundMinus,
   Users,
@@ -66,6 +67,7 @@ import {
 } from "@/web/api/assistant-shares";
 import { ApiError } from "@/web/api/client";
 import { useAssistantErrorText } from "./error-text";
+import { LazyShareDialog, useMayShare } from "./share-button";
 
 // The server's limits (TITLE_MAX_CHARS in lib/assistant/conversation-store.ts,
 // SEARCH_QUERY_MAX_CHARS in the route schema).
@@ -87,8 +89,8 @@ const newestFirst = (a: ConversationSummary, b: ConversationSummary) =>
  * The caller's chats (all projects): a search field, then "Pinned" (most
  * recently pinned first) above "Recent" (newest first). A row is one line,
  * the title truncated, with a ⋯ menu to pin or unpin it, rename it (in
- * place: Enter or leaving the field saves, Escape cancels) or delete it
- * (after a confirmation). While a search is typed (debounced, server-side:
+ * place: Enter or leaving the field saves, Escape cancels), share it or delete
+ * it (after a confirmation). While a search is typed (debounced, server-side:
  * title or any message text of the caller's own chats) one flat list of its
  * results, newest first, replaces the sections; Escape clears it. A chat the
  * caller shares has an icon at the end of its row; the ones shared with them
@@ -112,6 +114,8 @@ export function ConversationList({
 }) {
   const t = useTranslations("assistant");
   const tCommon = useTranslations("common");
+  const tShare = useTranslations("assistantShare");
+  const mayShare = useMayShare();
   const { errorText } = useAssistantErrorText();
   const queryClient = useQueryClient();
   const [search, setSearch] = React.useState("");
@@ -159,6 +163,12 @@ export function ConversationList({
   const [deleting, setDeleting] = React.useState<ConversationSummary | null>(
     null
   );
+
+  // Kept after closing, so the dialog fades out as it was.
+  const [sharing, setSharing] = React.useState<ConversationSummary | null>(
+    null
+  );
+  const [shareOpen, setShareOpen] = React.useState(false);
 
   const pin = useMutation({
     mutationFn: (input: { conversationId: string; pinned: boolean }) =>
@@ -241,6 +251,17 @@ export function ConversationList({
           <Pencil />
           {t("renameChat")}
         </DropdownMenuItem>
+        {mayShare && (
+          <DropdownMenuItem
+            onClick={() => {
+              setSharing(c);
+              setShareOpen(true);
+            }}
+          >
+            <Share2 />
+            {tShare("action")}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => setDeleting(c)}>
           <Trash />
@@ -382,6 +403,14 @@ export function ConversationList({
           <SharedWithMe selectedId={selectedSharedId} onLeftOpen={onNew} />
         )}
       </div>
+      {sharing && (
+        <LazyShareDialog
+          conversationId={sharing.id}
+          title={sharing.title}
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+        />
+      )}
       <AlertDialog
         open={deleting !== null}
         onOpenChange={(open) => {

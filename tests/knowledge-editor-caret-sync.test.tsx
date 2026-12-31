@@ -84,9 +84,21 @@ it("Enter splits the line at the clicked place, not at the old caret", async () 
   expect(texts(dom.editor)).toEqual(["Alpha line", "", "Bravo line"]);
 });
 
-it("leaves the selection alone while an input method is composing", async () => {
+it("leaves the selection alone for an input method's key", async () => {
   const dom = await mount("Alpha line\n\nBravo line");
   await moveBrowserCaret(dom, 0, 10);
   await press(dom, { key: "Process", keyCode: 229 });
+  expect(dom.editor.state.selection.from).toBe(1);
+});
+
+it("leaves the selection alone during a composition, whatever the key code", async () => {
+  const dom = await mount("Alpha line\n\nBravo line");
+  await act(async () => {
+    dom.editor.view.focus();
+    dom.dispatchEvent(new CompositionEvent("compositionstart"));
+  });
+  expect(dom.editor.view.composing).toBe(true);
+  await moveBrowserCaret(dom, 0, 10);
+  await press(dom, { key: "a", keyCode: 65 });
   expect(dom.editor.state.selection.from).toBe(1);
 });

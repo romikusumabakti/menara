@@ -14,9 +14,12 @@ type ObservedView = EditorView & {
  * A click moves the caret at once, but ProseMirror learns of it from
  * `selectionchange`, which browsers queue as a task. When the page is busy the
  * next key can be handled first, at the old caret: click the end of a line,
- * press Enter, and the document's first line is split instead. ProseMirror's
- * own keydown handler only flushes a read that is already scheduled, so this
- * one, which runs before it, does the read.
+ * press Enter, and the document's first line is split instead.
+ *
+ * prosemirror-view 1.43.0 and later read the caret on every keydown themselves
+ * (`forceFlush(true)`). package.json holds it at 1.42.9 (`overrides`), whose
+ * keydown handler only flushes a read that is already scheduled, so this
+ * backports that behavior. Delete this file together with the override.
  */
 export const CaretSync = Extension.create({
   name: "knowledgeCaretSync",

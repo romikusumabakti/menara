@@ -17,6 +17,8 @@ import {
   assistantDrafts,
   assistantFiles,
   assistantMessages,
+  assistantShareRecipients,
+  assistantShares,
   assistantToolCalls,
   environments,
   instanceSettings,
@@ -128,6 +130,8 @@ export type ConversationListItem = {
   updatedAt: Date;
   /** When the user pinned it; null when not pinned. */
   pinnedAt: Date | null;
+  /** Someone has a shared copy of it. */
+  shared: boolean;
   /**
    * The name of the project or environment (with its project) the latest
    * question pinned, kept once deleted; null for an automatic one or no
@@ -192,6 +196,16 @@ export async function listConversationsOf(
       title: assistantConversations.title,
       updatedAt: assistantConversations.updatedAt,
       pinnedAt: assistantConversations.pinnedAt,
+      shared: sql<boolean>`${exists(
+        db
+          .select({ one: sql`1` })
+          .from(assistantShares)
+          .innerJoin(
+            assistantShareRecipients,
+            eq(assistantShareRecipients.shareId, assistantShares.id)
+          )
+          .where(eq(assistantShares.conversationId, assistantConversations.id))
+      )}`,
     })
     .from(assistantConversations)
     .where(and(...filters))

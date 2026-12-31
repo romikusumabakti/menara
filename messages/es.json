@@ -5081,7 +5081,7 @@
     "tooManySteps": "El asistente se detuvo tras demasiados pasos. Prueba con una pregunta más concreta.",
     "nothingToRetry": "No hay ninguna respuesta que reintentar.",
     "nothingToEdit": "No hay ninguna pregunta que editar.",
-    "temporaryChat": "Un chat temporal no se puede fijar.",
+    "temporaryChat": "Un chat temporal no se puede fijar ni compartir.",
     "notRatable": "Esta respuesta no se puede valorar.",
     "interrupted": "La respuesta se interrumpió. Envía tu mensaje de nuevo.",
     "stopped": "Detenida",
@@ -5102,7 +5102,10 @@
     "tooManyFiles": "Una pregunta puede llevar como máximo {max} archivos.",
     "fileTooLarge": "Este archivo es demasiado grande. Los archivos de este tipo pueden tener como máximo {limitMb} MB.",
     "fileTypeUnsupported": "No se puede adjuntar este archivo: su tipo no es compatible o su contenido no coincide con su nombre. Adjunta imágenes, PDF, Word, Excel o archivos de texto.",
-    "fileTooComplex": "Este archivo no se puede leer de forma segura: al descomprimirse ocuparía mucho más que su tamaño. Guárdalo de nuevo o adjunta solo la parte que importa."
+    "fileTooComplex": "Este archivo no se puede leer de forma segura: al descomprimirse ocuparía mucho más que su tamaño. Guárdalo de nuevo o adjunta solo la parte que importa.",
+    "nothingToShare": "Todavía no hay nada que compartir en este chat.",
+    "shareRestricted": "Este chat usó acceso a servidores o un inicio de sesión fuerte, así que no se puede compartir.",
+    "shareNotAllowed": "Alguna de las personas elegidas no puede abrir todo el contenido de este chat. Revisa la lista de personas e inténtalo de nuevo."
   },
   "assistant": {
     "copyCode": "Copiar código",

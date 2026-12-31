@@ -6,6 +6,7 @@ import {
   findOwnFile,
   insertUpload,
   removeStoredUpload,
+  type UploadRef,
   type UploadSummary,
 } from "@/lib/assistant/file-store";
 import {
@@ -142,6 +143,13 @@ export async function downloadFile(fileId: string): Promise<Response> {
   if (!uuidSchema.safeParse(fileId).success) notFound();
   const file = await findOwnFile(session.user.id, fileId);
   if (!file) notFound();
+  return fileDownload(file);
+}
+
+/** A stored file as an attachment, once the caller was checked. */
+export async function fileDownload(
+  file: Pick<UploadRef, "id" | "filename" | "mediaType" | "storageKey">
+): Promise<Response> {
   let object: Awaited<ReturnType<typeof getObject>>;
   try {
     object = await getObject(file.storageKey);

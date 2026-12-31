@@ -5081,7 +5081,7 @@
     "tooManySteps": "Asisten berhenti setelah terlalu banyak langkah. Coba pertanyaan yang lebih spesifik.",
     "nothingToRetry": "Tidak ada jawaban untuk diulang.",
     "nothingToEdit": "Tidak ada pertanyaan untuk diedit.",
-    "temporaryChat": "Chat sementara tidak bisa disematkan.",
+    "temporaryChat": "Chat sementara tidak bisa disematkan atau dibagikan.",
     "notRatable": "Jawaban ini tidak bisa dinilai.",
     "interrupted": "Jawaban terputus. Kirim ulang pesan Anda.",
     "stopped": "Dihentikan",
@@ -5102,7 +5102,10 @@
     "tooManyFiles": "Satu pertanyaan bisa membawa paling banyak {max} file.",
     "fileTooLarge": "File ini terlalu besar. File jenis ini paling besar {limitMb} MB.",
     "fileTypeUnsupported": "File ini tidak bisa dilampirkan: jenisnya tidak didukung atau isinya tidak sesuai dengan namanya. Lampirkan gambar, PDF, Word, Excel, atau file teks.",
-    "fileTooComplex": "File ini tidak bisa dibaca dengan aman: isinya akan membengkak jauh melebihi ukurannya. Simpan ulang atau lampirkan hanya bagian yang diperlukan."
+    "fileTooComplex": "File ini tidak bisa dibaca dengan aman: isinya akan membengkak jauh melebihi ukurannya. Simpan ulang atau lampirkan hanya bagian yang diperlukan.",
+    "nothingToShare": "Belum ada yang bisa dibagikan di chat ini.",
+    "shareRestricted": "Chat ini memakai akses server atau sign-in yang kuat, jadi tidak bisa dibagikan.",
+    "shareNotAllowed": "Ada orang yang dipilih tetapi tidak bisa membuka semua isi chat ini. Periksa daftar orangnya lalu coba lagi."
   },
   "assistant": {
     "copyCode": "Salin kode",

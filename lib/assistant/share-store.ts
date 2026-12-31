@@ -1,10 +1,20 @@
-import { and, asc, desc, eq, getColumns, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getColumns,
+  inArray,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   assistantConversations,
   assistantShareFiles,
   assistantShareRecipients,
   assistantShares,
+  users,
 } from "@/lib/db/schema";
 import type { ShareContent, ShareRequirements } from "./share-types";
 
@@ -69,6 +79,42 @@ export async function filesOfShare(shareId: string): Promise<ShareFileRow[]> {
     .from(assistantShareFiles)
     .where(eq(assistantShareFiles.shareId, shareId))
     .orderBy(asc(assistantShareFiles.id));
+}
+
+/** One file of a share, with the share it belongs to. */
+export async function findShareFile(
+  fileId: string
+): Promise<(ShareFileRow & { shareId: string }) | null> {
+  const [row] = await db
+    .select()
+    .from(assistantShareFiles)
+    .where(eq(assistantShareFiles.id, fileId))
+    .limit(1);
+  return row ?? null;
+}
+
+/** How a person is shown where a chat is shared. */
+export type ShareUser = {
+  id: string;
+  name: string;
+  preferredName: string | null;
+  email: string;
+  image: string | null;
+};
+
+/** The users with these ids, or all of them, by name. */
+export async function shareUsers(ids?: string[]): Promise<ShareUser[]> {
+  return db
+    .select({
+      id: users.id,
+      name: users.name,
+      preferredName: users.preferredName,
+      email: users.email,
+      image: users.image,
+    })
+    .from(users)
+    .where(ids && inArray(users.id, ids))
+    .orderBy(asc(users.name), asc(users.id));
 }
 
 /** The user ids a share is for. */
@@ -156,6 +202,25 @@ export async function saveShare(values: {
       shareId,
       added: await addRecipients(tx, shareId, userIds),
     };
+  });
+}
+
+/**
+ * Adds people to a share, whose copy stays. The ones who were not on it yet,
+ * or null (nothing written) when the share is gone.
+ */
+export async function addShareRecipients(
+  shareId: string,
+  userIds: string[]
+): Promise<string[] | null> {
+  return db.transaction(async (tx) => {
+    // Locked, so its last person leaving now cannot take it away.
+    const [share] = await tx
+      .select({ id: assistantShares.id })
+      .from(assistantShares)
+      .where(eq(assistantShares.id, shareId))
+      .for("update");
+    return share ? addRecipients(tx, shareId, userIds) : null;
   });
 }
 

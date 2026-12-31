@@ -273,6 +273,7 @@ describe.skipIf(!enabled)(
           lastContextLabel: "Kestrel Membership",
           lastContextDeleted: false,
           pinnedAt: null,
+          shared: false,
         },
         {
           id: empty,
@@ -281,6 +282,7 @@ describe.skipIf(!enabled)(
           lastContextLabel: null,
           lastContextDeleted: false,
           pinnedAt: null,
+          shared: false,
         },
       ]);
       const detail = await store.loadConversationDetail(conversationId);

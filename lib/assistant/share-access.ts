@@ -3,6 +3,7 @@ import {
   type AccessScope,
   AccessScopeError,
   accessScopeForUser,
+  accessScopesOfActiveUsers,
   can,
   roleOn,
 } from "@/lib/access-scope";
@@ -15,7 +16,7 @@ import {
   type ProjectPermissions,
   projectRoleForOrgRole,
 } from "@/lib/permissions";
-import { findShare, recipientsOfShare } from "./share-store";
+import { findShare, recipientsOfShare, type ShareRow } from "./share-store";
 import type { ShareRequirements } from "./share-types";
 
 /**
@@ -44,7 +45,7 @@ export type ShareTargets = {
 };
 
 export async function loadShareTargets(
-  requirements: ShareRequirements
+  requirements: Pick<ShareRequirements, "projects" | "documents">
 ): Promise<ShareTargets> {
   const [found, documents] = await Promise.all([
     requirements.projects.length === 0
@@ -153,24 +154,54 @@ async function activeScope(userId: string): Promise<AccessScope | null> {
 }
 
 /**
- * Whether the user may open the share now: its owner, or one of its people
- * who meets its requirements, while the owner is active. A share that does
- * not exist answers the same as one that is not theirs.
+ * The share if the user may open it now: its owner, or one of its people who
+ * meets its requirements, while the owner is active. Null for any other, a
+ * share that does not exist included. The row is the one that was checked,
+ * so an update of the copy meanwhile cannot slip in.
  */
+export async function openShare(
+  userId: string,
+  shareId: string
+): Promise<ShareRow | null> {
+  const share = await findShare(shareId);
+  if (!share) return null;
+  const isOwner = share.ownerId === userId;
+  if (!isOwner && !(await recipientsOfShare(shareId)).includes(userId)) {
+    return null;
+  }
+  if (!(await activeScope(share.ownerId))) return null;
+  if (isOwner) return share;
+  const scope = await activeScope(userId);
+  if (!scope) return null;
+  const targets = await loadShareTargets(share.requirements);
+  return shareBlocker(scope, share.requirements, targets) ? null : share;
+}
+
+/** Whether openShare would open it. */
 export async function canOpenShare(
   userId: string,
   shareId: string
 ): Promise<boolean> {
-  const share = await findShare(shareId);
-  if (!share) return false;
-  const isOwner = share.ownerId === userId;
-  if (!isOwner && !(await recipientsOfShare(shareId)).includes(userId)) {
-    return false;
-  }
-  if (!(await activeScope(share.ownerId))) return false;
-  if (isOwner) return true;
-  const scope = await activeScope(userId);
-  if (!scope) return false;
-  const targets = await loadShareTargets(share.requirements);
-  return shareBlocker(scope, share.requirements, targets) === null;
+  return (await openShare(userId, shareId)) !== null;
+}
+
+/**
+ * Those of the shares a recipient has (share-store sharesWithRecipient) that
+ * they may open now, by openShare's rule with one set of queries for all.
+ */
+export async function openableShares<
+  S extends Pick<ShareRow, "ownerId" | "requirements">,
+>(recipientId: string, shares: S[]): Promise<S[]> {
+  if (shares.length === 0) return [];
+  const scopes = await accessScopesOfActiveUsers();
+  const scope = scopes.get(recipientId);
+  if (!scope) return [];
+  const targets = await loadShareTargets({
+    projects: [...new Set(shares.flatMap((s) => s.requirements.projects))],
+    documents: [...new Set(shares.flatMap((s) => s.requirements.documents))],
+  });
+  return shares.filter(
+    ({ ownerId, requirements }) =>
+      scopes.has(ownerId) && shareBlocker(scope, requirements, targets) === null
+  );
 }

@@ -41,6 +41,20 @@ import {
   uploadFile,
   uploadGate,
 } from "@/server/services/assistant-files";
+import {
+  downloadSharedFile,
+  getShare,
+  getShared,
+  leaveShare,
+  listShared,
+  removeShareRecipient,
+  removeShareRecipientInputSchema,
+  shareConversation,
+  shareConversationInputSchema,
+  shareIdInputSchema,
+  stopSharing,
+  updateShare,
+} from "@/server/services/assistant-shares";
 import { openAnswerStream } from "@/server/services/assistant-stream";
 import { json, query } from "@/server/validation";
 
@@ -61,6 +75,27 @@ export const assistantRouter = sessionRouter()
   })
   // A rating is the person's own opinion, never one given in their name.
   .use("/rate-answer", async (_c, next) => {
+    await refuseWhileImpersonating();
+    await next();
+  })
+  // Nor does an admin decide in their name who reads their chats.
+  .use("/share-conversation", async (_c, next) => {
+    await refuseWhileImpersonating();
+    await next();
+  })
+  .use("/remove-share-recipient", async (_c, next) => {
+    await refuseWhileImpersonating();
+    await next();
+  })
+  .use("/update-share", async (_c, next) => {
+    await refuseWhileImpersonating();
+    await next();
+  })
+  .use("/stop-sharing", async (_c, next) => {
+    await refuseWhileImpersonating();
+    await next();
+  })
+  .use("/leave-share", async (_c, next) => {
     await refuseWhileImpersonating();
     await next();
   })
@@ -156,6 +191,38 @@ export const assistantRouter = sessionRouter()
   })
   // The caller's own file of a chat, uploaded or made in it, as a download.
   .get("/files/:id", (c) => downloadFile(c.req.param("id")))
+  // Sharing: a frozen copy of the caller's chat for chosen people.
+  // Its share, whether it can be shared now and who could open it.
+  .get("/get-share", query(conversationIdInputSchema), async (c) =>
+    c.json(await getShare(c.req.valid("query").conversationId))
+  )
+  // The first people make the copy; later ones get that same copy.
+  .post("/share-conversation", json(shareConversationInputSchema), async (c) =>
+    c.json(await shareConversation(c.req.valid("json")))
+  )
+  // `{ stopped: true }` when it was the last person.
+  .post(
+    "/remove-share-recipient",
+    json(removeShareRecipientInputSchema),
+    async (c) => c.json(await removeShareRecipient(c.req.valid("json")))
+  )
+  // Replaces the copy with the chat as it is now.
+  .post("/update-share", json(conversationIdInputSchema), async (c) =>
+    c.json(await updateShare(c.req.valid("json").conversationId))
+  )
+  .post("/stop-sharing", json(conversationIdInputSchema), async (c) =>
+    c.json(await stopSharing(c.req.valid("json").conversationId))
+  )
+  // What others shared with the caller, only what they can open now.
+  .get("/list-shared", async (c) => c.json(await listShared()))
+  // Any id that is not open to the caller is the same 404, as below.
+  .get("/get-shared", query(shareIdInputSchema), async (c) =>
+    c.json(await getShared(c.req.valid("query").shareId))
+  )
+  .post("/leave-share", json(shareIdInputSchema), async (c) =>
+    c.json(await leaveShare(c.req.valid("json").shareId))
+  )
+  .get("/shared-files/:id", (c) => downloadSharedFile(c.req.param("id")))
   // Drafts: saved by the assistant's draft tools, edited by the user, and
   // (Jira drafts) created as an issue on an explicit request.
   // The projects a draft can be filed in, each with its push switch.

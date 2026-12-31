@@ -119,6 +119,7 @@ const BINARY = excluded(
     "POST /api/assistant/upload",
     "DELETE /api/assistant/upload/:id",
     "GET /api/assistant/files/:id",
+    "GET /api/assistant/shared-files/:id",
     "POST /api/knowledge/asset",
     "GET /api/knowledge/asset/:id",
     "GET /api/avatars/:userId/:hash",
@@ -167,6 +168,20 @@ const ASSISTANT_CHAT = excluded(
     "POST /api/assistant/send-message",
     "POST /api/assistant/save-draft",
     "POST /api/assistant/create-jira-issue",
+  ]
+);
+
+const SHARED_CHATS = excluded(
+  "Sharing a chat with people, and the chats shared with the person: only a person decides who reads their chat, and an agent has no use for someone else's.",
+  [
+    "GET /api/assistant/get-share",
+    "GET /api/assistant/list-shared",
+    "GET /api/assistant/get-shared",
+    "POST /api/assistant/share-conversation",
+    "POST /api/assistant/remove-share-recipient",
+    "POST /api/assistant/update-share",
+    "POST /api/assistant/stop-sharing",
+    "POST /api/assistant/leave-share",
   ]
 );
 
@@ -245,6 +260,7 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...SECRET_VALUES,
   ...ARCHIVE_FILES,
   ...ASSISTANT_CHAT,
+  ...SHARED_CHATS,
   ...ANSWER_RATINGS,
   ...UI_PLUMBING,
   ...MILESTONES_COMPAT,

@@ -76,6 +76,20 @@ export function successfulCalls(
   });
 }
 
+/** Inputs that hold a user's id: no step shows them, and a reader gets none. */
+const USER_ID_INPUTS: ReadonlySet<string> = new Set([
+  "userId",
+  "userIds",
+  "ownerId",
+]);
+
+const copyInput = (input: unknown): unknown =>
+  typeof input === "object" && input !== null
+    ? Object.fromEntries(
+        Object.entries(input).filter(([key]) => !USER_ID_INPUTS.has(key))
+      )
+    : input;
+
 function copyToolPart(part: ToolPart): AssistantPart {
   const { toolName, toolCallId } = part;
   const call = { type: "dynamic-tool", toolName, toolCallId } as const;
@@ -84,7 +98,7 @@ function copyToolPart(part: ToolPart): AssistantPart {
     return {
       ...call,
       state: "output-available",
-      input: part.input,
+      input: copyInput(part.input),
       output: { ok: true, meta: copyMeta(meta) },
     };
   }

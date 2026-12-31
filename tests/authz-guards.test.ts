@@ -883,6 +883,38 @@ describe("lookups by client-supplied id check the caller first", () => {
       /requireAssistantGate\(\)[\s\S]*listConversationsOf\(session\.user\.id[,)]/
     );
   });
+  it("a shared chat is its owner's to share, and opens through openShare only", () => {
+    const service = readFileSync("server/services/assistant-shares.ts", "utf8");
+    for (const fn of [
+      "getShare",
+      "shareConversation",
+      "removeShareRecipient",
+      "updateShare",
+      "stopSharing",
+    ]) {
+      expect(body(service, fn), fn).toMatch(
+        /^[^;]*\{\s*const \{[^}]*\} = await ownConversation\(/
+      );
+    }
+    for (const fn of [
+      "listShared",
+      "getShared",
+      "leaveShare",
+      "downloadSharedFile",
+    ]) {
+      expect(body(service, fn), fn).toMatch(
+        /^[^;]*\{\s*const \{ user \} = await requireAssistantGate\(\)/
+      );
+    }
+    expect(body(service, "listShared")).toMatch(/openableShares\(\s*user\.id,/);
+    expect(body(service, "getShared")).toMatch(
+      /openShare\(user\.id, shareId\)[\s\S]*if \(!share\) notFound\(\)/
+    );
+    expect(body(service, "downloadSharedFile")).toMatch(
+      /!\(await openShare\(user\.id, file\.shareId\)\)\) notFound\(\);\s*return fileDownload\(file\)/
+    );
+  });
+
   it("assistant uploads are their uploader's, behind the global gate", () => {
     const service = readFileSync("server/services/assistant-files.ts", "utf8");
     // The gate runs before the body limit reads the request, and again
@@ -905,7 +937,10 @@ describe("lookups by client-supplied id check the caller first", () => {
     // A download is the owner's file, looked up behind the gate, and always
     // an attachment.
     expect(body(service, "downloadFile")).toMatch(
-      /requireAssistantGate\(\)[\s\S]*findOwnFile\(session\.user\.id, fileId\)[\s\S]*if \(!file\) notFound\(\)[\s\S]*getObject\(file\.storageKey\)[\s\S]*attachmentDisposition\(file\.filename\)/
+      /requireAssistantGate\(\)[\s\S]*findOwnFile\(session\.user\.id, fileId\)[\s\S]*if \(!file\) notFound\(\);\s*return fileDownload\(file\)/
+    );
+    expect(body(service, "fileDownload")).toMatch(
+      /getObject\(file\.storageKey\)[\s\S]*attachmentDisposition\(file\.filename\)/
     );
     expect(body(store, "findOwnFile")).toMatch(
       /eq\(assistantFiles\.id, fileId\)[\s\S]*eq\(assistantFiles\.userId, userId\)/

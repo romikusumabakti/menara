@@ -36,6 +36,9 @@ export const ASSISTANT_ERROR_MESSAGE_KEYS = {
   "assistant.file_too_large": "fileTooLarge",
   "assistant.file_type_unsupported": "fileTypeUnsupported",
   "assistant.file_too_complex": "fileTooComplex",
+  "assistant.nothing_to_share": "nothingToShare",
+  "assistant.share_restricted": "shareRestricted",
+  "assistant.share_not_allowed": "shareNotAllowed",
 } as const;
 
 export type AssistantErrorCodeKey = keyof typeof ASSISTANT_ERROR_MESSAGE_KEYS;

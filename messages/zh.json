@@ -5081,7 +5081,7 @@
     "tooManySteps": "助手执行的步骤过多已停止，请尝试更具体的问题。",
     "nothingToRetry": "没有可重试的回答。",
     "nothingToEdit": "没有可编辑的问题。",
-    "temporaryChat": "临时聊天无法置顶。",
+    "temporaryChat": "临时聊天无法置顶或共享。",
     "notRatable": "无法对此回答评分。",
     "interrupted": "回答已中断，请重新发送消息。",
     "stopped": "已停止",
@@ -5102,7 +5102,10 @@
     "tooManyFiles": "每个问题最多可附带 {max} 个文件。",
     "fileTooLarge": "文件过大。此类文件最大为 {limitMb} MB。",
     "fileTypeUnsupported": "无法附加此文件：不支持该类型，或内容与文件名不符。可附加图片、PDF、Word、Excel 或文本文件。",
-    "fileTooComplex": "无法安全读取此文件：解压后的数据会远大于其大小。请重新保存，或只附加需要的部分。"
+    "fileTooComplex": "无法安全读取此文件：解压后的数据会远大于其大小。请重新保存，或只附加需要的部分。",
+    "nothingToShare": "此聊天中还没有可共享的内容。",
+    "shareRestricted": "此聊天使用了服务器访问权限或强登录，因此无法共享。",
+    "shareNotAllowed": "你选择的某些人无法打开此聊天的全部内容。请检查人员列表后重试。"
   },
   "assistant": {
     "copyCode": "复制代码",

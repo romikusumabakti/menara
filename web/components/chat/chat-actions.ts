@@ -41,13 +41,29 @@ async function changing<T>(
   }
 }
 
+/** The last edit of each message that is still being saved. */
+const edits = new Map<string, Promise<void>>();
+
+/** Edits of one message go one after the other: the last one is what stays. */
 export async function editChatMessage(
   client: QueryClient,
   message: ChatMessage,
   body: string
 ): Promise<void> {
-  await changing(client, message, () => editMessage({ id: message.id, body }));
-  await syncMessage(client, message);
+  const { id } = message;
+  const before = edits.get(id);
+  const edit = (async () => {
+    // Whoever asked for the one before hears of its failure.
+    await before?.catch(() => {});
+    await changing(client, message, () => editMessage({ id, body }));
+    await syncMessage(client, message);
+  })();
+  edits.set(id, edit);
+  try {
+    await edit;
+  } finally {
+    if (edits.get(id) === edit) edits.delete(id);
+  }
 }
 
 export async function deleteChatMessage(

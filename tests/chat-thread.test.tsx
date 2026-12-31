@@ -271,14 +271,15 @@ function answer(
 }
 
 /** Requests to a path wait until the returned function lets them through. */
-function holdBack(path: string): () => Promise<void> {
+function holdBack(path: string, count = Infinity): () => Promise<void> {
   const working = globalThis.fetch;
+  let left = count;
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
-    if (input.includes(path)) await held;
+    if (input.includes(path) && left-- > 0) await held;
     return working(input, init);
   });
   return async () => {
@@ -1024,6 +1025,92 @@ describe("a save that takes its time", () => {
     await write(editorBox(), "Three");
     await answerIt();
     expect(editorBox()?.textContent).toBe("Three");
+  });
+
+  it("keeps what was typed since, to be saved with the next Enter", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    const answerIt = holdBack("edit-message");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await write(editorBox(), "Two and more");
+    await answerIt();
+    expect(editorBox()?.textContent).toBe("Two and more");
+    expect(document.activeElement).toBe(editorBox());
+    await press(editorBox(), "Enter");
+    expect(sent("edit-message").map((r) => r.body)).toEqual([
+      "Two",
+      "Two and more",
+    ]);
+    expect(editorBox()).toBeNull();
+  });
+
+  it("compares with the saved text from then on", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    const answerIt = holdBack("edit-message");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await write(editorBox(), "One");
+    await answerIt();
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    expect(sent("edit-message")).toHaveLength(1);
+    expect(editorBox()).toBeNull();
+  });
+
+  it("goes before the next one, which is stored last", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    // Only the first is slow: sent at once, the second would overtake it.
+    const answerIt = holdBack("edit-message", 1);
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await press(editorBox(), "Enter");
+    await write(editorBox(), "One");
+    await press(editorBox(), "Enter");
+    await answerIt();
+    expect(sent("edit-message").map((r) => r.body)).toEqual(["Two", "One"]);
+    expect(own.body).toBe("One");
+    expect(editorBox()).toBeNull();
+  });
+
+  it("goes before one from the same message's next editor", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    const answerIt = holdBack("edit-message", 1);
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await press(editorBox(), "Escape");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Three");
+    await press(editorBox(), "Enter");
+    await answerIt();
+    expect(own.body).toBe("Three");
+    expect(editorBox()).toBeNull();
+  });
+
+  it("does not stop the next one by failing", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    refusals.set("edit-message", () => {
+      refusals.delete("edit-message");
+      return broken();
+    });
+    const answerIt = holdBack("edit-message", 1);
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await write(editorBox(), "Three");
+    await press(editorBox(), "Enter");
+    await answerIt();
+    expect(own.body).toBe("Three");
+    expect(editorBox()).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("does not take the focus from the message box", async () => {

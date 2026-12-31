@@ -13,7 +13,8 @@ import { isBlank, isComposing, MAX_CHARS, refusalText } from "./chat-text";
 /**
  * Edits one's own message in its place. Enter saves (on a touch screen the
  * button does) and Escape leaves it as it was; an unchanged text just closes.
- * When saving fails the text stays, with the reason under it.
+ * When saving fails the text stays, with the reason under it. So does what was
+ * typed while it was being saved.
  */
 export function MessageEditor({
   message,
@@ -30,9 +31,11 @@ export function MessageEditor({
   // A change from another tab does not take away what is being typed.
   const [opened] = React.useState(message.body ?? "");
   const [text, setText] = React.useState(opened);
-  const [isSaving, setIsSaving] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
   const editor = React.useRef<EditorHandle>(null);
+  /** The text as last stored, and as last sent: the same but while saving. */
+  const stored = React.useRef(opened);
+  const wanted = React.useRef(opened);
   // Left while it is being saved: what is open by then is not this one.
   const isOpen = React.useRef(true);
   React.useEffect(() => {
@@ -42,23 +45,34 @@ export function MessageEditor({
     };
   }, []);
 
+  const typed = () => (editor.current?.flush() ?? text).trim();
   const save = async () => {
-    const body = (editor.current?.flush() ?? text).trim();
-    if (isSaving || isBlank(body)) return;
-    if (body === opened) return onClose();
+    const body = typed();
+    if (isBlank(body)) return;
+    if (body === wanted.current) {
+      // Already on its way: it closes the editor when it is stored.
+      if (wanted.current === stored.current) onClose();
+      return;
+    }
     if (body.length > MAX_CHARS) {
       return setFailure(tErrors("chatMessageTooLong"));
     }
-    setIsSaving(true);
+    wanted.current = body;
     setFailure(null);
     try {
       await editChatMessage(client, message, body);
-      if (isOpen.current) onClose();
+      stored.current = body;
+      // Not over a later save, or over what was typed since.
+      if (isOpen.current && wanted.current === body && typed() === body) {
+        onClose();
+      }
     } catch (error) {
+      // A later save has the whole text, and its own answer.
+      if (wanted.current !== body) return;
+      wanted.current = stored.current;
       const words = refusalText(error) ?? t("editFailed");
-      if (!isOpen.current) return void toast.error(words);
-      setFailure(words);
-      setIsSaving(false);
+      if (isOpen.current) setFailure(words);
+      else toast.error(words);
     }
   };
 

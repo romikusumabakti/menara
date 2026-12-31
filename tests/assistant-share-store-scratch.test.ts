@@ -127,6 +127,7 @@ describe.skipIf(!enabled)("shared chats on a real Postgres", () => {
     permissions: [{ deploy: ["run"] }],
     documents: [],
     allProjects: false,
+    goneDocuments: false,
     mayMentionOthers: true,
   };
 

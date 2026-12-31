@@ -26,6 +26,7 @@ const needs = (values: Partial<ShareRequirements> = {}): ShareRequirements => ({
   permissions: [],
   documents: [],
   allProjects: false,
+  goneDocuments: false,
   mayMentionOthers: false,
   ...values,
 });
@@ -150,20 +151,23 @@ describe("shareBlocker", () => {
     }
   });
 
-  it("leaves a document deleted since to who manages the knowledge base", () => {
-    const requirements = needs({ projects: [ACME], documents: [DOC, GONE] });
+  it("leaves a deleted document to who manages the knowledge base", () => {
     const reason = { reason: "permission", permission: "knowledge.manage" };
-    for (const reader of [
-      scopeOf("engineer", [ACME]),
-      scopeOf("infra"),
-      scopeOf("observer"),
+    for (const requirements of [
+      // Deleted after the copy was made, and before.
+      needs({ projects: [ACME], documents: [DOC, GONE] }),
+      needs({ projects: [ACME], documents: [DOC], goneDocuments: true }),
     ]) {
-      expect(shareBlocker(reader, requirements, targets(doc()))).toEqual(
-        reason
-      );
+      for (const reader of [
+        scopeOf("engineer", [ACME]),
+        scopeOf("infra"),
+        scopeOf("observer"),
+      ]) {
+        expect(shareBlocker(reader, requirements, targets())).toEqual(reason);
+      }
+      expect(
+        shareBlocker(scopeOf("admin"), requirements, targets())
+      ).toBeNull();
     }
-    expect(
-      shareBlocker(scopeOf("admin"), requirements, targets(doc()))
-    ).toBeNull();
   });
 });

@@ -126,14 +126,16 @@ export function shareBlocker(
     role: scope.orgRole,
     canManage: canOrg(scope.orgRole, { knowledge: ["manage"] }),
   };
+  // A deleted document may have been limited to some roles.
+  const gone =
+    requirements.goneDocuments ||
+    requirements.documents.some((id) => !documents.has(id));
+  if (gone && !viewer.canManage) {
+    return { reason: "permission", permission: "knowledge.manage" };
+  }
   for (const id of requirements.documents) {
     const document = documents.get(id);
-    if (!document) {
-      // Deleted since: it may have been limited to some roles.
-      if (viewer.canManage) continue;
-      return { reason: "permission", permission: "knowledge.manage" };
-    }
-    if (!canViewDoc(document, viewer)) {
+    if (document && !canViewDoc(document, viewer)) {
       return { reason: "document", title: document.title };
     }
   }

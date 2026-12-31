@@ -38,7 +38,8 @@ import type { StoredSubject } from "./subject";
  * and its successful calls are known to have touched. Keys and slugs can be
  * renamed, so ids are kept. Something named that resolves to nothing now, or
  * protected data that cannot be tied to a project, leaves the chat to people
- * whose role covers every project (`allProjects`).
+ * whose role covers every project (`allProjects`); a document that is gone,
+ * to those who manage the knowledge base (`goneDocuments`).
  */
 
 export type Requirement =
@@ -51,10 +52,11 @@ type Found = string[] | null;
 
 type Question = { mode: AssistantMode; projectId: string | null };
 
-/** Reads of the owner's own settings: nobody else's data is in them. */
-const OWN_SETTINGS: ReadonlySet<string> = new Set([
+/** Reads of the owner's own settings, and a bare count: they name no one. */
+const OWN_READS: ReadonlySet<string> = new Set([
   "get_my_profile",
   "get_notification_preferences",
+  "get_unread_notification_count",
 ]);
 
 /** Names other documents than the one it was asked about. */
@@ -396,15 +398,21 @@ function createRequirements() {
   const projectIds = new Set<string>();
   const documentIds = new Set<string>();
   const permissions = new Map<string, ProjectPermissions>();
-  const flags = { allProjects: false, mayMentionOthers: false };
-  const add = (ids: Set<string>, found: Found) => {
-    if (!found) flags.allProjects = true;
-    for (const id of found ?? []) ids.add(id);
+  const flags = {
+    allProjects: false,
+    goneDocuments: false,
+    mayMentionOthers: false,
   };
   return {
     flags,
-    projects: (found: Found) => add(projectIds, found),
-    documents: (found: Found) => add(documentIds, found),
+    projects: (found: Found) => {
+      if (!found) flags.allProjects = true;
+      for (const id of found ?? []) projectIds.add(id);
+    },
+    documents: (found: Found) => {
+      if (!found) flags.goneDocuments = true;
+      for (const id of found ?? []) documentIds.add(id);
+    },
     permission: (permission: ProjectPermissions) => {
       permissions.set(JSON.stringify(permission), permission);
     },
@@ -489,7 +497,7 @@ async function addCall(
     } else if (
       readsWith(def, call.input) &&
       def.area !== "assistant" &&
-      !OWN_SETTINGS.has(call.tool)
+      !OWN_READS.has(call.tool)
     ) {
       // A read across projects, also when it tells which issues it listed.
       needs.flags.mayMentionOthers = true;

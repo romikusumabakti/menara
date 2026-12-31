@@ -15,6 +15,11 @@ export type ShareRequirements = {
   documents: string[];
   /** Only roles that cover every project. */
   allProjects: boolean;
+  /**
+   * It read a document that was gone when the copy was made: only who
+   * manages the knowledge base, as it may have been limited to some roles.
+   */
+  goneDocuments: boolean;
   /** The warning flag, never a check. */
   mayMentionOthers: boolean;
 };

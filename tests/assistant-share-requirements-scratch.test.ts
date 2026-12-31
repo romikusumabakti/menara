@@ -114,6 +114,7 @@ const NOTHING: ShareRequirements = {
   permissions: [],
   documents: [],
   allProjects: false,
+  goneDocuments: false,
   mayMentionOthers: false,
 };
 
@@ -529,7 +530,11 @@ describe.skipIf(!enabled)(
           { kind: "pipeline", targetId: id, number: 1, label: "" },
           { kind: "serviceLogs", environmentId: id, role: "db", label: "" },
         ] as const) {
-          expect((await labeled(subject)).allProjects, subject.kind).toBe(true);
+          const document = subject.kind === "document";
+          expect(await labeled(subject), subject.kind).toMatchObject({
+            allProjects: !document,
+            goneDocuments: document,
+          });
         }
 
         // A CI log names its service and branch only.
@@ -580,7 +585,7 @@ describe.skipIf(!enabled)(
               )
             )
           )
-        ).toEqual({ ...NOTHING, projects: [acme], allProjects: true });
+        ).toEqual({ ...NOTHING, projects: [acme], goneDocuments: true });
       });
 
       it("warns, and no more, when an Automatic question listed projects", async () => {
@@ -808,12 +813,18 @@ describe.skipIf(!enabled)(
           call("read_knowledge", {}, { docSlugs: ["reused-doc"] }),
         ];
         for (const part of parts) {
+          const document = part === parts.at(-1);
           expect(
             await needs(
               ask(acme, { createdAt: before }),
               message({ parts: [part], createdAt: before })
             )
-          ).toEqual(gone);
+          ).toEqual({
+            ...NOTHING,
+            projects: [acme],
+            allProjects: !document,
+            goneDocuments: document,
+          });
         }
         const { projects, documents, allProjects } = await needs(
           ask(acme),
@@ -885,7 +896,12 @@ describe.skipIf(!enabled)(
         const read = () =>
           rule(owner, { ...chat(messages), id: conversationId });
         expect(await read()).toMatchObject({
-          requirements: { projects: [], documents: [], allProjects: true },
+          requirements: {
+            projects: [],
+            documents: [],
+            allProjects: true,
+            goneDocuments: true,
+          },
         });
 
         const created = (
@@ -921,7 +937,7 @@ describe.skipIf(!enabled)(
         });
       });
 
-      it("warns of notifications and backlinks, not of one's own settings", async () => {
+      it("warns of notifications and backlinks, not of one's own settings or count", async () => {
         expect(
           await needs(ask(acme), answer(call("list_notifications")))
         ).toEqual({ ...NOTHING, projects: [acme], mayMentionOthers: true });
@@ -942,6 +958,7 @@ describe.skipIf(!enabled)(
             answer(
               call("get_my_profile"),
               call("get_notification_preferences"),
+              call("get_unread_notification_count"),
               call("set_my_locale", { locale: "en" })
             )
           )

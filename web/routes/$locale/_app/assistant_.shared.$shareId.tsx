@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { uuidSchema } from "@/lib/validation";
 import { getAllowanceQuery } from "@/web/api/assistant";
@@ -9,6 +10,15 @@ import { SharedChat } from "@/web/components/assistant/shared-chat";
 import { orNotFound } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 import { AssistantPending } from "./-components/assistant-pending";
+
+/** Whether the assistant is there for the caller, by what the server says now. */
+async function isAvailable(queryClient: QueryClient): Promise<boolean> {
+  const [allowance, projects] = await Promise.all([
+    queryClient.query({ ...getAllowanceQuery(), staleTime: 0 }),
+    queryClient.query({ ...listProjectsQuery(), staleTime: 0 }),
+  ]);
+  return allowance.enabled && projects.length > 0;
+}
 
 // `assistant_`: not nested under the Assistant's page. A frozen copy of a chat
 // that a colleague shared with the caller, read only; a 404 for anyone else.
@@ -24,8 +34,14 @@ export const Route = createFileRoute(
       loaderQuery(queryClient, listProjectsQuery()),
       loaderQuery(queryClient, listEnvironmentsQuery()),
     ]);
-    // The page says why the assistant is not there; no share opens then.
-    if (!allowance.enabled || projects.length === 0) return;
+    // The page says why the assistant is not there; no share opens then. What
+    // was cached may be from before it was switched on.
+    if (
+      (!allowance.enabled || projects.length === 0) &&
+      !(await isAvailable(queryClient))
+    ) {
+      return;
+    }
     try {
       await orNotFound(queryClient.query(getSharedChatQuery(shareId)));
     } catch (error) {
@@ -33,12 +49,7 @@ export const Route = createFileRoute(
       const gated =
         error instanceof ApiError &&
         (error.code === "assistant.not_configured" || error.status === 403);
-      if (!gated) throw error;
-      const [now, visible] = await Promise.all([
-        queryClient.query({ ...getAllowanceQuery(), staleTime: 0 }),
-        queryClient.query({ ...listProjectsQuery(), staleTime: 0 }),
-      ]);
-      if (now.enabled && visible.length > 0) throw error;
+      if (!gated || (await isAvailable(queryClient))) throw error;
     }
   },
   pendingComponent: () => <AssistantPending shared />,

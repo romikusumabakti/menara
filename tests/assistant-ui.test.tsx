@@ -98,6 +98,7 @@ vi.mock("@/web/api/assistant-shares", () => ({
     queryFn: () => new Promise(() => {}),
   }),
   leaveShare: vi.fn(),
+  SHARED_CHATS_KEY: ["assistant", "getSharedChat"],
 }));
 vi.mock("@/web/api/assistant-transport", () => ({
   AssistantChatTransport: class {

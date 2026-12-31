@@ -34,9 +34,12 @@ export async function getSharedChat(shareId: string) {
   return parseResponse(routes["get-shared"].$get({ query: { shareId } }));
 }
 
+/** The reads of every shared chat: for an owner's change, by no share id. */
+export const SHARED_CHATS_KEY = ["assistant", "getSharedChat"] as const;
+
 export const getSharedChatQuery = (shareId: string) =>
   queryOptions({
-    queryKey: ["assistant", "getSharedChat", shareId],
+    queryKey: [...SHARED_CHATS_KEY, shareId],
     queryFn: () => getSharedChat(shareId),
   });
 

@@ -61,8 +61,10 @@ import {
   getSharedChatQuery,
   leaveShare,
   listSharedChatsQuery,
+  SHARED_CHATS_KEY,
   type SharedChatItem,
 } from "@/web/api/assistant-shares";
+import { ApiError } from "@/web/api/client";
 import { useAssistantErrorText } from "./error-text";
 
 // The server's limits (TITLE_MAX_CHARS in lib/assistant/conversation-store.ts,
@@ -181,9 +183,13 @@ export function ConversationList({
       queryClient.removeQueries({
         queryKey: getConversationQuery(id).queryKey,
       });
-      await queryClient.invalidateQueries({
-        queryKey: listConversationsQuery().queryKey,
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: listConversationsQuery().queryKey,
+        }),
+        // Its share went with it, and the owner may be looking at that.
+        queryClient.invalidateQueries({ queryKey: SHARED_CHATS_KEY }),
+      ]);
       toast.success(t("chatDeleted"));
     },
     onError: () => toast.error(tCommon("errorGeneric")),
@@ -426,12 +432,21 @@ function SharedWithMe({
   const tCommon = useTranslations("common");
   const { errorText } = useAssistantErrorText();
   const queryClient = useQueryClient();
-  const items = useQuery({
+  const { data, refetch } = useQuery({
     ...listSharedChatsQuery(),
-    // Others change it: a chat just opened from its notification must be here,
-    // one just found gone must not.
+    // Others change it: one just found gone must not be here.
     refetchOnMount: "always",
-  }).data?.items;
+  });
+  const items = data?.items;
+  // A chat just opened from its notification must be here, also when the page
+  // showed another one before and stayed mounted. Joins a read under way.
+  const readIfMissing = React.useEffectEvent(() => {
+    if (selectedId && !items?.some((chat) => chat.id === selectedId)) {
+      void refetch({ cancelRefetch: false });
+    }
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another chat opened is the trigger
+  React.useEffect(() => readIfMissing(), [selectedId]);
   const [leaving, setLeaving] = React.useState<SharedChatItem | null>(null);
   const leave = useMutation({
     mutationFn: (id: string) => leaveShare(id),
@@ -445,8 +460,15 @@ function SharedWithMe({
       });
       toast.success(t("leftShare"));
     },
-    onError: (error) => toast.error(errorText(error)),
-    // A refusal can mean that it was taken back meanwhile.
+    onError: (error, id) => {
+      toast.error(errorText(error));
+      // Taken back meanwhile: the page that shows it is told.
+      if (error instanceof ApiError && error.status === 404) {
+        void queryClient.invalidateQueries({
+          queryKey: getSharedChatQuery(id).queryKey,
+        });
+      }
+    },
     onSettled: () => {
       setLeaving(null);
       return queryClient.invalidateQueries({

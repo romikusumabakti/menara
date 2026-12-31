@@ -518,6 +518,67 @@ describe("the chat list beside it", () => {
     expect(router.state.location.href).toBe(`/en/assistant/shared/${SHARE}`);
   });
 
+  it("reads the list again when it goes to a shared chat that is not in it", async () => {
+    const router = await open();
+    const reads = () =>
+      requests.filter((r) => r === "GET /api/assistant/list-shared").length;
+    const go = async (id: string) => {
+      queryClient.setQueryData(getSharedChatQuery(id).queryKey, {
+        ...copy([answer]),
+        id,
+        title: "Fresh",
+      } as never);
+      await act(async () => {
+        await router.navigate({ href: `/en/assistant/shared/${id}` });
+      });
+      await settle();
+    };
+    expect(reads()).toBe(1);
+    await go(OTHER);
+    expect(reads()).toBe(1);
+    serve(
+      "list-shared",
+      json({
+        items: [
+          {
+            id: CHAT,
+            title: "Just shared",
+            owner: "Sam Roe",
+            sharedAt: "2026-11-16T04:00:00Z",
+          },
+        ],
+      })
+    );
+    await go(CHAT);
+    expect(reads()).toBe(2);
+    expect(sharedRow("Just shared")).toBeDefined();
+  });
+
+  it("a removal of what was taken back meanwhile shows the open page's 404", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await open();
+    serve("leave-share", GONE);
+    serve("get-shared", GONE);
+    serve("list-shared", json({ items: [] }));
+    await remove("Why did the export stop?");
+    await confirmRemove();
+    expect(document.querySelector("[data-not-found]")).not.toBeNull();
+  });
+
+  it("deleting the caller's own chat shows its open copy as gone", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await open();
+    serve("delete-conversation", json({ id: CHAT }));
+    serve("get-shared", GONE);
+    await click(
+      sharedRow("My own chat")?.querySelector(`[aria-label="${t.chatActions}"]`)
+    );
+    await click(byText('[role="menuitem"]', t.deleteChat));
+    await click(byText('[role="alertdialog"] button', t.deleteChat));
+    expect(requests).toContain("POST /api/assistant/delete-conversation");
+    expect(document.querySelector("[data-not-found]")).not.toBeNull();
+  });
+
   it("a refused removal keeps the chat open", async () => {
     const router = await open();
     serve("leave-share", json({ error: "No" }, 500));
@@ -556,11 +617,30 @@ describe("the route's loader", () => {
     expect(isNotFound(error)).toBe(true);
   });
 
+  const PROJECTS = "project-catalog/list-projects";
+
   it("asks for no share while the assistant is off", async () => {
     seed({ enabled: false });
+    serve("allowance", json({ enabled: false }));
+    serve(PROJECTS, json([{ id: "p1" }]));
     await load();
     expect(requests).not.toContain("GET /api/assistant/get-shared");
   });
+
+  it.each([
+    ["switched off", { enabled: false }],
+    ["without a project", { projects: [] }],
+  ])(
+    "asks for the share when the assistant only was %s at the last read",
+    async (_, state) => {
+      seed(state);
+      serve("allowance", json({ enabled: true }));
+      serve(PROJECTS, json([{ id: "p1" }]));
+      serve("get-shared", GONE);
+      const error = await load().catch((e) => e);
+      expect(isNotFound(error)).toBe(true);
+    }
+  );
 
   it.each([
     ["the assistant is off", 503, "assistant.not_configured", false, 1],

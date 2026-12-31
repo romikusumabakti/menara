@@ -215,6 +215,7 @@ describe.skipIf(!chatScratchEnabled)("reading team chat", () => {
         id: root,
         conversationId: channel.id,
         rootId: null,
+        nonce: null,
         author: {
           ...person(a, "Abe"),
           status: { emoji: "🌴", text: "Away", expiresAt: null },

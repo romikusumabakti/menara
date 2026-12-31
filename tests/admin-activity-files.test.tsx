@@ -939,3 +939,17 @@ describe("activity change summaries show values, not raw enums", () => {
     expect(text).toContain("somethingNew: raw-a → raw-b");
   });
 });
+
+describe("activity page shared Assistant chats", () => {
+  it("says who shared, updated and stopped sharing a chat", async () => {
+    const text = await renderEvents([
+      row("1", "assistant.chat_shared", { users: "Dana, Eko" }),
+      row("2", "assistant.share_updated", {}),
+      row("3", "assistant.share_stopped", { users: "Dana, Eko" }),
+    ]);
+    expect(text).toContain("Rina shared an Assistant chat with Dana, Eko");
+    expect(text).toContain("Rina updated a shared Assistant chat");
+    expect(text).toContain("Rina stopped sharing an Assistant chat");
+    expect(text).not.toContain("did something");
+  });
+});

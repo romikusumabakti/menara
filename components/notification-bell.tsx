@@ -6,6 +6,7 @@ import {
   CircleX,
   HardDrive,
   MessageSquare,
+  MessageSquareShare,
   Settings,
   ShieldQuestionMark,
 } from "lucide-react";
@@ -76,7 +77,8 @@ type MessageKey =
   | "server_disk_recovered"
   | "environment_down"
   | "environment_recovered"
-  | "approval_requested";
+  | "approval_requested"
+  | "chat_shared";
 
 function NotificationIcon({ type }: { type: string }) {
   switch (type) {
@@ -97,6 +99,8 @@ function NotificationIcon({ type }: { type: string }) {
       return <MessageSquare className="size-4" />;
     case "approval_requested":
       return <ShieldQuestionMark className="size-4 text-primary" />;
+    case "chat_shared":
+      return <MessageSquareShare className="size-4" />;
     default:
       return <CircleDot className="size-4" />;
   }
@@ -302,7 +306,9 @@ function NotificationItem({
           (n.data as { failing?: HealthCheck[] }).failing ?? [],
           (key, values) => tAll(key as never, values as never)
         )
-      : null;
+      : n.type === "chat_shared"
+        ? String(data.title || tAll("assistant.untitled"))
+        : null;
   const body = (
     <>
       <span className="mt-0.5 shrink-0 text-muted-foreground">

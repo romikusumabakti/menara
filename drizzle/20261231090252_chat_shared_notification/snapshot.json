@@ -1,0 +1,48 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "56a8cdf6-993f-4883-a4a1-018fe19edd56",
+  "prevIds": [
+    "47cb8713-91dd-4d5e-bd1c-f5b6fed71103"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "notification_type"
+      ],
+      "writes": [
+        "s|enum|public.notification_type"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"notification_type\"]",
+      "set": {
+        "values": [
+          "issue_assigned",
+          "run_failed",
+          "issue_mention",
+          "jira_push_failed",
+          "run_succeeded",
+          "issue_commented",
+          "issue_status_changed",
+          "server_disk_low",
+          "server_disk_recovered",
+          "approval_requested",
+          "environment_down",
+          "environment_recovered",
+          "chat_shared"
+        ]
+      }
+    }
+  ]
+}

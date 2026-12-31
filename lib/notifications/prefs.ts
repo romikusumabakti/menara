@@ -13,6 +13,7 @@ export const PUSH_DEFAULTS: Record<NotificationType, boolean> = {
   jira_push_failed: true,
   server_disk_low: true,
   approval_requested: true,
+  chat_shared: true,
   environment_down: true,
   environment_recovered: true,
   run_succeeded: false,

@@ -646,6 +646,13 @@ function message(
         outcome: String(d.outcome),
         reason: String(d.reason),
       });
+    // A copy of a chat shared with people (`users`: their names).
+    case "assistant.chat_shared":
+      return t("assistantChatShared", { actor, users: String(d.users) });
+    case "assistant.share_updated":
+      return t("assistantShareUpdated", { actor });
+    case "assistant.share_stopped":
+      return t("assistantShareStopped", { actor });
     case "variables.revealed":
       return t("variablesRevealed", {
         actor,

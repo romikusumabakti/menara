@@ -204,6 +204,7 @@
     "environment_down": "{environment} no responde",
     "environment_recovered": "{environment} se recuperó",
     "approval_requested": "{channel, select, assistant {El Asistente pide tu aprobación} other {{client} pide tu aprobación}}",
+    "chat_shared": "{actor} compartió un chat contigo",
     "settings": "Ajustes de notificaciones",
     "test_title": "Notificación de prueba",
     "test_body": "Las notificaciones push funcionan en este dispositivo."
@@ -1500,7 +1501,8 @@
         "jira": "Jira",
         "servers": "Servidores",
         "environments": "Entornos",
-        "approvals": "Aprobaciones"
+        "approvals": "Aprobaciones",
+        "assistant": "Asistente"
       },
       "kinds": {
         "issue_assigned": "Me asignan una incidencia",
@@ -1514,7 +1516,8 @@
         "server_disk_recovered": "El disco de un servidor vuelve a la normalidad",
         "environment_down": "Un entorno mío deja de responder",
         "environment_recovered": "Un entorno mío se recupera",
-        "approval_requested": "Un agente pide mi aprobación"
+        "approval_requested": "Un agente pide mi aprobación",
+        "chat_shared": "Chats compartidos"
       },
       "device": {
         "title": "Este dispositivo",
@@ -3384,6 +3387,9 @@
     },
     "assistantConfigured": "{actor} actualizó los ajustes del asistente: {enabled, select, true {activado} other {desactivado}}, {model}, esfuerzo {effort}, límite de {dailyCapUsd, number} USD por usuario al día{keyChanged, select, true {, clave de API cambiada} other {}}{providerChanged, select, true {, proveedor cambiado} other {}}{pricesChanged, select, true {, precios cambiados} other {}}{orgContextChanged, select, true {, contexto de la organización cambiado} other {}}",
     "assistantDatabaseQuery": "{actor} consultó la base de datos de {environment} con el asistente: {sql} — {outcome, select, ok {{rows, plural, one {# fila} other {# filas}}} refused {rechazada ({reason, select, notEnabled {acceso no activado} multiple {más de una sentencia} not_select {no es un SELECT de solo lectura} wrapped_sensitive {columna sensible renombrada o envuelta} limit {LIMIT superior a 100} other {no se pudo analizar}})} other {falló}}",
+    "assistantChatShared": "{actor} compartió un chat del Asistente con {users}",
+    "assistantShareUpdated": "{actor} actualizó un chat compartido del Asistente",
+    "assistantShareStopped": "{actor} dejó de compartir un chat del Asistente",
     "environmentAssistantDbAccess": "{actor} {enabled, select, true {permitió que el asistente consulte la base de datos de {environment} (solo lectura)} other {desactivó el acceso del asistente a la base de datos de {environment}}}",
     "environmentDbClientAccess": "{actor} {enabled, select, true {permitió a ingeniería y QA abrir la base de datos de {environment} en el cliente de base de datos} other {desactivó el acceso del cliente de base de datos a la base de datos de {environment}}}",
     "databaseQueryRun": "{actor} {source, select, grid {aplicó {count, plural, one {# cambio de fila} other {# cambios de fila}}} other {ejecutó {count, plural, one {# sentencia} other {# sentencias}}}} en la base de datos {database} de {environment}{outcome, select, ok {} canceled { (cancelado)} other { (con error)}}: {statements}",

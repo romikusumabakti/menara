@@ -14,6 +14,7 @@ describe("pushEnabled", () => {
         "jira_push_failed",
         "server_disk_low",
         "approval_requested",
+        "chat_shared",
         "environment_down",
         "environment_recovered",
       ].sort()

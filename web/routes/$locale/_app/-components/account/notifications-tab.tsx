@@ -47,6 +47,7 @@ const GROUPS = [
   { key: "servers", kinds: ["server_disk_low", "server_disk_recovered"] },
   { key: "environments", kinds: ["environment_down", "environment_recovered"] },
   { key: "approvals", kinds: ["approval_requested"] },
+  { key: "assistant", kinds: ["chat_shared"] },
 ] as const satisfies readonly {
   key: string;
   kinds: readonly NotificationType[];

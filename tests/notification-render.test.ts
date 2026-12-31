@@ -82,6 +82,7 @@ describe("renderPush", () => {
       description: "Deploy web v1 (manual)",
       fields: "title",
       reason: "conflict",
+      actor: "Rina",
     };
     const types = [
       "issue_assigned",
@@ -95,6 +96,7 @@ describe("renderPush", () => {
       "server_disk_recovered",
       "environment_down",
       "environment_recovered",
+      "chat_shared",
     ] as const;
     for (const locale of ["en", "id", "es", "ar", "zh"]) {
       for (const type of types) {
@@ -149,6 +151,25 @@ describe("renderPush", () => {
       title: "Deploy succeeded · ACME · Staging",
       body: "Deploy web v1 (manual)",
     });
+  });
+});
+
+describe("renderPush of a shared chat", () => {
+  const shared = (title: string) => ({
+    type: "chat_shared" as const,
+    data: { actor: "Rina", title },
+  });
+
+  it("says who shared it, with the chat's title as the body", async () => {
+    expect(await renderPush(shared("Fees of ACME"), "en")).toEqual({
+      title: "Rina shared a chat with you",
+      body: "Fees of ACME",
+    });
+  });
+
+  it("words the title of an untitled chat in the recipient's locale", async () => {
+    expect((await renderPush(shared(""), "en")).body).toBe("New chat");
+    expect((await renderPush(shared(""), "id")).body).toBe("Chat baru");
   });
 });
 

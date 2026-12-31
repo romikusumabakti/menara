@@ -204,6 +204,7 @@
     "environment_down": "{environment} is down",
     "environment_recovered": "{environment} recovered",
     "approval_requested": "{channel, select, assistant {The Assistant asks for your approval} other {{client} asks for your approval}}",
+    "chat_shared": "{actor} shared a chat with you",
     "settings": "Notification settings",
     "test_title": "Test notification",
     "test_body": "Push notifications work on this device."
@@ -1500,7 +1501,8 @@
         "jira": "Jira",
         "servers": "Servers",
         "environments": "Environments",
-        "approvals": "Approvals"
+        "approvals": "Approvals",
+        "assistant": "Assistant"
       },
       "kinds": {
         "issue_assigned": "An issue is assigned to me",
@@ -1514,7 +1516,8 @@
         "server_disk_recovered": "A server's disk is back to normal",
         "environment_down": "An environment I own goes down",
         "environment_recovered": "An environment I own recovers",
-        "approval_requested": "An agent asks for my approval"
+        "approval_requested": "An agent asks for my approval",
+        "chat_shared": "Shared chats"
       },
       "device": {
         "title": "This device",
@@ -3384,6 +3387,9 @@
     },
     "assistantConfigured": "{actor} updated the assistant settings: {enabled, select, true {enabled} other {disabled}}, {model}, effort {effort}, limit {dailyCapUsd, number} USD per user per day{keyChanged, select, true {, API key changed} other {}}{providerChanged, select, true {, provider changed} other {}}{pricesChanged, select, true {, prices changed} other {}}{orgContextChanged, select, true {, organization context changed} other {}}",
     "assistantDatabaseQuery": "{actor} queried the database of {environment} through the Assistant: {sql} — {outcome, select, ok {{rows, plural, one {# row} other {# rows}}} refused {refused ({reason, select, notEnabled {access not enabled} multiple {more than one statement} not_select {not a read-only SELECT} wrapped_sensitive {sensitive column renamed or wrapped} limit {LIMIT above 100} other {could not be parsed}})} other {failed}}",
+    "assistantChatShared": "{actor} shared an Assistant chat with {users}",
+    "assistantShareUpdated": "{actor} updated a shared Assistant chat",
+    "assistantShareStopped": "{actor} stopped sharing an Assistant chat",
     "environmentAssistantDbAccess": "{actor} {enabled, select, true {let the Assistant query the database of {environment} (read-only)} other {turned off the Assistant's access to the database of {environment}}}",
     "environmentDbClientAccess": "{actor} {enabled, select, true {let engineers and QA open the database of {environment} in the DB client} other {turned off DB client access to the database of {environment}}}",
     "databaseQueryRun": "{actor} {source, select, grid {applied {count, plural, one {# row change} other {# row changes}}} other {ran {count, plural, one {# statement} other {# statements}}}} on database {database} of {environment}{outcome, select, ok {} canceled { (canceled)} other { (failed)}}: {statements}",

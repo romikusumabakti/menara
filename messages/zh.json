@@ -204,6 +204,7 @@
     "environment_down": "{environment} 无法访问",
     "environment_recovered": "{environment} 已恢复",
     "approval_requested": "{channel, select, assistant {助手请求你的批准} other {{client} 请求你的批准}}",
+    "chat_shared": "{actor} 与你共享了一个聊天",
     "settings": "通知设置",
     "test_title": "测试通知",
     "test_body": "此设备可以接收推送通知。"
@@ -1500,7 +1501,8 @@
         "jira": "Jira",
         "servers": "服务器",
         "environments": "环境",
-        "approvals": "批准"
+        "approvals": "批准",
+        "assistant": "助手"
       },
       "kinds": {
         "issue_assigned": "有问题分配给我",
@@ -1514,7 +1516,8 @@
         "server_disk_recovered": "服务器磁盘恢复正常",
         "environment_down": "我的环境无法访问",
         "environment_recovered": "我的环境已恢复",
-        "approval_requested": "有智能体请求我的批准"
+        "approval_requested": "有智能体请求我的批准",
+        "chat_shared": "共享的聊天"
       },
       "device": {
         "title": "此设备",
@@ -3384,6 +3387,9 @@
     },
     "assistantConfigured": "{actor} 更新了助手设置：{enabled, select, true {已启用} other {已停用}}，{model}，思考强度 {effort}，每位用户每日上限 {dailyCapUsd, number} USD{keyChanged, select, true {，API 密钥已更改} other {}}{providerChanged, select, true {，提供商已更改} other {}}{pricesChanged, select, true {，价格已更改} other {}}{orgContextChanged, select, true {，组织背景已更改} other {}}",
     "assistantDatabaseQuery": "{actor} 通过助手查询了 {environment} 的数据库：{sql} — {outcome, select, ok {{rows, plural, other {# 行}}} refused {已拒绝（{reason, select, notEnabled {未启用访问} multiple {多于一条语句} not_select {不是只读 SELECT} wrapped_sensitive {敏感列被重命名或包装} limit {LIMIT 超过 100} other {无法解析}}）} other {失败}}",
+    "assistantChatShared": "{actor} 与 {users} 共享了一个助手聊天",
+    "assistantShareUpdated": "{actor} 更新了一个共享的助手聊天",
+    "assistantShareStopped": "{actor} 停止共享一个助手聊天",
     "environmentAssistantDbAccess": "{actor} {enabled, select, true {允许助手查询 {environment} 的数据库（只读）} other {关闭了助手对 {environment} 数据库的访问}}",
     "environmentDbClientAccess": "{actor} {enabled, select, true {允许工程师和 QA 在数据库客户端中打开 {environment} 的数据库} other {关闭了数据库客户端对 {environment} 数据库的访问}}",
     "databaseQueryRun": "{actor} 在 {environment} 的数据库 {database} 上{source, select, grid {应用了 {count, plural, other {# 项行更改}}} other {运行了 {count, plural, other {# 条语句}}}}{outcome, select, ok {} canceled {（已取消）} other {（失败）}}：{statements}",

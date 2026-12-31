@@ -1,4 +1,5 @@
 import { canSeeProject, holdsOrgRole } from "@/lib/access-scope";
+import { canOpenShare } from "@/lib/assistant/share-access";
 import { db } from "@/lib/db";
 import {
   type NewNotification,
@@ -23,10 +24,13 @@ type RunKind = (typeof runKindEnum.enumValues)[number];
 /**
  * Who may receive a row, re-checked when it is written: a project-scoped
  * kind goes only to a user who can still see the project; an org-wide kind
- * (disk) only to a holder of one of the job roles.
+ * (disk) only to a holder of one of the job roles; a shared chat only to
+ * someone who may open it.
  */
 export type NotificationAudience =
-  { projectId: string } | { orgRoles: readonly OrgRole[] };
+  | { projectId: string }
+  | { orgRoles: readonly OrgRole[] }
+  | { shareId: string };
 
 /** How long the bus and the queue may take before a row is left as is. */
 const DELIVERY_WAIT_MS = 3_000;
@@ -49,11 +53,7 @@ export async function createNotification(
   const { audience, ...values } = input;
   let row: Notification | undefined;
   try {
-    const allowed =
-      "projectId" in audience
-        ? await canSeeProject(values.userId, audience.projectId)
-        : await holdsOrgRole(values.userId, audience.orgRoles);
-    if (!allowed) return null;
+    if (!(await mayReceive(values.userId, audience))) return null;
     [row] = await db.insert(notifications).values(values).returning();
   } catch (error) {
     console.error("Failed to create notification:", error);
@@ -66,6 +66,15 @@ export async function createNotification(
     bestEffort("enqueue push", () => enqueueRowPush(id)),
   ]);
   return row;
+}
+
+async function mayReceive(
+  userId: string,
+  audience: NotificationAudience
+): Promise<boolean> {
+  if ("projectId" in audience) return canSeeProject(userId, audience.projectId);
+  if ("shareId" in audience) return canOpenShare(userId, audience.shareId);
+  return holdsOrgRole(userId, audience.orgRoles);
 }
 
 // Valkey commands wait for a reconnect instead of failing

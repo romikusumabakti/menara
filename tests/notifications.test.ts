@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   insertCalls: 0,
   visible: new Set<string>(),
   orgRoles: new Map<string, string>(),
+  openShares: new Set<string>(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -36,6 +37,11 @@ vi.mock("@/lib/access-scope", () => ({
   holdsOrgRole: vi.fn(async (userId: string, roles: readonly string[]) =>
     roles.includes(state.orgRoles.get(userId) ?? "")
   ),
+}));
+
+vi.mock("@/lib/assistant/share-access", () => ({
+  canOpenShare: async (userId: string, shareId: string) =>
+    state.openShares.has(`${userId}:${shareId}`),
 }));
 
 const publishNotification = vi.fn(async (_message: unknown) => {});
@@ -132,6 +138,29 @@ describe("createNotification", () => {
       await createNotification({ ...disk, userId: "admin-1" })
     ).not.toBeNull();
     expect(await createNotification({ ...disk, userId: "user-1" })).toBeNull();
+    expect(inserted).toHaveLength(1);
+  });
+
+  it("tells only those who may open the shared chat", async () => {
+    const shareId = "0197f3a0-1b2c-7def-8000-0000000000b1";
+    state.openShares = new Set([`user-1:${shareId}`]);
+    const shared = {
+      type: "chat_shared" as const,
+      data: { actor: "Rina", title: "Fees of ACME" },
+      href: `/assistant/shared/${shareId}`,
+      audience: { shareId },
+    };
+    // Sees the project and holds a job role, but may not open the chat.
+    expect(await createNotification({ ...shared, userId: "u1" })).toBeNull();
+    expect(
+      await createNotification({ ...shared, userId: "admin-1" })
+    ).toBeNull();
+    expect(inserted).toEqual([]);
+    expect(publishNotification).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+
+    const row = await createNotification({ ...shared, userId: "user-1" });
+    expect(row).toMatchObject({ type: "chat_shared", userId: "user-1" });
     expect(inserted).toHaveLength(1);
   });
 

@@ -64,6 +64,7 @@ const DEFAULTS = {
   issue_status_changed: false,
   server_disk_recovered: false,
   approval_requested: true,
+  chat_shared: true,
   environment_down: true,
   environment_recovered: true,
 };
@@ -198,7 +199,7 @@ describe("NotificationsTab preferences", () => {
     api.prefs = DEFAULTS;
     await render();
     const switches = [...container.querySelectorAll('[role="switch"]')];
-    expect(switches).toHaveLength(12);
+    expect(switches).toHaveLength(13);
     const state = (label: string) => {
       const row = [...container.querySelectorAll("[data-kind]")].find(
         (r) => r.getAttribute("data-kind") === label
@@ -213,7 +214,9 @@ describe("NotificationsTab preferences", () => {
     expect(state("approval_requested")).toBe("true");
     expect(state("environment_down")).toBe("true");
     expect(state("environment_recovered")).toBe("true");
+    expect(state("chat_shared")).toBe("true");
     expect(text()).toContain("Environments");
+    expect(text()).toContain("Shared chats");
   });
 
   it("saves one kind when its switch flips", async () => {

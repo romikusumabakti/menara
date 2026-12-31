@@ -204,6 +204,7 @@
     "environment_down": "{environment} tidak dapat diakses",
     "environment_recovered": "{environment} sudah pulih",
     "approval_requested": "{channel, select, assistant {Asisten meminta persetujuan Anda} other {{client} meminta persetujuan Anda}}",
+    "chat_shared": "{actor} membagikan chat kepada Anda",
     "settings": "Pengaturan notifikasi",
     "test_title": "Notifikasi uji",
     "test_body": "Notifikasi push berfungsi di perangkat ini."
@@ -1500,7 +1501,8 @@
         "jira": "Jira",
         "servers": "Server",
         "environments": "Environment",
-        "approvals": "Persetujuan"
+        "approvals": "Persetujuan",
+        "assistant": "Asisten"
       },
       "kinds": {
         "issue_assigned": "Isu ditugaskan kepada saya",
@@ -1514,7 +1516,8 @@
         "server_disk_recovered": "Disk server kembali normal",
         "environment_down": "Environment milik saya tidak dapat diakses",
         "environment_recovered": "Environment milik saya sudah pulih",
-        "approval_requested": "Agen meminta persetujuan saya"
+        "approval_requested": "Agen meminta persetujuan saya",
+        "chat_shared": "Chat yang dibagikan"
       },
       "device": {
         "title": "Perangkat ini",
@@ -3384,6 +3387,9 @@
     },
     "assistantConfigured": "{actor} memperbarui pengaturan asisten: {enabled, select, true {aktif} other {nonaktif}}, {model}, effort {effort}, batas {dailyCapUsd, number} USD per pengguna per hari{keyChanged, select, true {, API key diubah} other {}}{providerChanged, select, true {, penyedia diubah} other {}}{pricesChanged, select, true {, harga diubah} other {}}{orgContextChanged, select, true {, konteks organisasi diubah} other {}}",
     "assistantDatabaseQuery": "{actor} mengkueri basis data {environment} melalui Asisten: {sql} — {outcome, select, ok {{rows, plural, other {# baris}}} refused {ditolak ({reason, select, notEnabled {akses belum diaktifkan} multiple {lebih dari satu pernyataan} not_select {bukan SELECT baca-saja} wrapped_sensitive {kolom sensitif diganti nama atau dibungkus} limit {LIMIT di atas 100} other {tidak dapat diurai}})} other {gagal}}",
+    "assistantChatShared": "{actor} membagikan chat Asisten kepada {users}",
+    "assistantShareUpdated": "{actor} memperbarui chat Asisten yang dibagikan",
+    "assistantShareStopped": "{actor} berhenti membagikan chat Asisten",
     "environmentAssistantDbAccess": "{actor} {enabled, select, true {mengizinkan Asisten mengkueri basis data {environment} (baca-saja)} other {menonaktifkan akses Asisten ke basis data {environment}}}",
     "environmentDbClientAccess": "{actor} {enabled, select, true {mengizinkan engineer dan QA membuka basis data {environment} di klien DB} other {menonaktifkan akses klien DB ke basis data {environment}}}",
     "databaseQueryRun": "{actor} {source, select, grid {menerapkan {count, plural, other {# perubahan baris}}} other {menjalankan {count, plural, other {# pernyataan}}}} di basis data {database} pada {environment}{outcome, select, ok {} canceled { (dibatalkan)} other { (gagal)}}: {statements}",

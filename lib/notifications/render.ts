@@ -16,8 +16,9 @@ export function pushLocale(stored: string | null | undefined): Locale {
 /**
  * A row's push text in `locale`, from the same `notifications.*` messages
  * the bell renders: a finished run that carries its kind gets the short
- * title and its description as the body; every other row is one sentence. A kind
- * the catalog has no sentence for yet gets the generic "Notifications".
+ * title and its description as the body, a shared chat has its title there;
+ * every other row is one sentence. A kind the catalog has no sentence for yet
+ * gets the generic "Notifications".
  */
 export async function renderPush(
   n: Pick<Notification, "type" | "data">,
@@ -46,6 +47,13 @@ export async function renderPush(
         (n.data as { failing?: HealthCheck[] }).failing ?? [],
         tAll
       ),
+    };
+  }
+  if (n.type === "chat_shared") {
+    const { t: tAll } = await getTranslatorFor(pushLocale(locale));
+    return {
+      title: t(n.type, data),
+      body: String(data.title || tAll("assistant.untitled")),
     };
   }
   return { title: has(n.type) ? t(n.type, data) : t("title"), body: "" };

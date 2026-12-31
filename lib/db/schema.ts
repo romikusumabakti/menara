@@ -2085,6 +2085,7 @@ export const NOTIFICATION_TYPES = [
   "approval_requested",
   "environment_down",
   "environment_recovered",
+  "chat_shared",
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

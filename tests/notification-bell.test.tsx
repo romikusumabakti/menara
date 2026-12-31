@@ -309,6 +309,33 @@ describe("groupNotifications", () => {
     );
   });
 
+  it("shows a shared chat with its title and link", async () => {
+    const popup = await open([
+      n(
+        { actor: "Rina", title: "Fees of ACME" },
+        { type: "chat_shared", href: "/assistant/shared/s1" }
+      ),
+      n(
+        { actor: "Rina", title: "" },
+        { type: "chat_shared", href: "/assistant/shared/s2" }
+      ),
+    ]);
+    const [titled, untitled] = popup.querySelectorAll("li a");
+    expect(titled?.getAttribute("href")).toBe("/assistant/shared/s1");
+    expect(titled?.querySelector("[data-slot=title]")?.textContent).toBe(
+      "Rina shared a chat with you"
+    );
+    expect(titled?.querySelector("[data-slot=detail]")?.textContent).toContain(
+      "Fees of ACME"
+    );
+    expect(titled?.querySelector("svg.lucide-message-square-share")).not.toBe(
+      null
+    );
+    expect(
+      untitled?.querySelector("[data-slot=detail]")?.textContent
+    ).toContain("New chat");
+  });
+
   it("links to the notification settings", async () => {
     const popup = await open([n({ ...RUN, kind: "deploy" })]);
     const link = popup.querySelector("a[href='/account?tab=notifications']");

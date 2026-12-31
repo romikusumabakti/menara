@@ -82,6 +82,7 @@ describe.skipIf(!enabled)("notification schema on Postgres", () => {
       "issue_status_changed",
       "server_disk_low",
       "server_disk_recovered",
+      "chat_shared",
     ];
     for (const kind of kinds) {
       await client`

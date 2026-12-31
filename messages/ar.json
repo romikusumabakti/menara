@@ -204,6 +204,7 @@
     "environment_down": "{environment} لا يستجيب",
     "environment_recovered": "عاد {environment} إلى العمل",
     "approval_requested": "{channel, select, assistant {يطلب المساعد موافقتك} other {يطلب {client} موافقتك}}",
+    "chat_shared": "شارك {actor} دردشة معك",
     "settings": "إعدادات الإشعارات",
     "test_title": "إشعار تجريبي",
     "test_body": "الإشعارات الفورية تعمل على هذا الجهاز."
@@ -1500,7 +1501,8 @@
         "jira": "Jira",
         "servers": "الخوادم",
         "environments": "البيئات",
-        "approvals": "الموافقات"
+        "approvals": "الموافقات",
+        "assistant": "المساعد"
       },
       "kinds": {
         "issue_assigned": "إسناد مشكلة إليّ",
@@ -1514,7 +1516,8 @@
         "server_disk_recovered": "عودة قرص خادم إلى وضعه الطبيعي",
         "environment_down": "توقف بيئة أملكها عن الاستجابة",
         "environment_recovered": "عودة بيئة أملكها إلى العمل",
-        "approval_requested": "وكيل يطلب موافقتي"
+        "approval_requested": "وكيل يطلب موافقتي",
+        "chat_shared": "الدردشات المشتركة"
       },
       "device": {
         "title": "هذا الجهاز",
@@ -3384,6 +3387,9 @@
     },
     "assistantConfigured": "قام {actor} بتحديث إعدادات المساعد: {enabled, select, true {مفعّل} other {معطّل}}، {model}، مستوى الجهد {effort}، الحد {dailyCapUsd, number} USD لكل مستخدم يوميًا{keyChanged, select, true {، تم تغيير مفتاح API} other {}}{providerChanged, select, true {، تم تغيير المزوّد} other {}}{pricesChanged, select, true {، تم تغيير الأسعار} other {}}{orgContextChanged, select, true {، تم تغيير سياق المؤسسة} other {}}",
     "assistantDatabaseQuery": "استعلم {actor} في قاعدة بيانات {environment} عبر المساعد: {sql} — {outcome, select, ok {{rows, plural, zero {لا صفوف} one {صف واحد} two {صفان} few {# صفوف} many {# صفًا} other {# صف}}} refused {مرفوض ({reason, select, notEnabled {الوصول غير مفعّل} multiple {أكثر من عبارة واحدة} not_select {ليس SELECT للقراءة فقط} wrapped_sensitive {عمود حساس أُعيدت تسميته أو غُلّف} limit {LIMIT أكبر من 100} other {تعذّر التحليل}})} other {فشل}}",
+    "assistantChatShared": "شارك {actor} إحدى دردشات المساعد مع {users}",
+    "assistantShareUpdated": "حدّث {actor} إحدى دردشات المساعد المشتركة",
+    "assistantShareStopped": "أوقف {actor} مشاركة إحدى دردشات المساعد",
     "environmentAssistantDbAccess": "{actor} {enabled, select, true {سمح للمساعد بالاستعلام في قاعدة بيانات {environment} (قراءة فقط)} other {أوقف وصول المساعد إلى قاعدة بيانات {environment}}}",
     "environmentDbClientAccess": "{actor} {enabled, select, true {سمح للمهندسين وفريق ضمان الجودة بفتح قاعدة بيانات {environment} في عميل قاعدة البيانات} other {أوقف وصول عميل قاعدة البيانات إلى قاعدة بيانات {environment}}}",
     "databaseQueryRun": "{actor} {source, select, grid {طبّق {count, plural, one {تغييرًا واحدًا على الصفوف} two {تغييرين على الصفوف} few {# تغييرات على الصفوف} many {# تغييرًا على الصفوف} other {# تغيير على الصفوف}}} other {شغّل {count, plural, one {عبارة واحدة} two {عبارتين} few {# عبارات} many {# عبارة} other {# عبارة}}}} على قاعدة البيانات {database} في {environment}{outcome, select, ok {} canceled { (أُلغي)} other { (فشل)}}: {statements}",

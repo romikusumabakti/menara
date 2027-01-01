@@ -416,8 +416,7 @@ test("an issue from General waits for its project, and an observer has none", as
   const create = form.getByRole("button", { name: "Create issue" });
   await expect(create).toBeDisabled();
   await form.locator("button", { hasText: "Project" }).click();
-  await page.keyboard.type(`ACME ${CLOSED}`);
-  await page.keyboard.press("Enter");
+  await page.getByRole("option", { name: CLOSED }).click();
   await expect(create).toBeEnabled();
   await create.click();
   await expect(form).toHaveCount(0);
@@ -555,26 +554,65 @@ test("neither is offered while impersonating", async ({
   }
 });
 
-for (const locale of ["en", "ar"]) {
-  test(`the issue's title row fits a phone in ${locale}`, async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 740 });
-    await page.goto(`/${locale}/${SHARED}/issues/1`);
-    const title = page.locator('[data-slot="issue-main"] header h1');
-    const button = page.locator('[data-slot="issue-main"] header button', {
-      hasText: locale === "en" ? "Discuss in chat" : "ناقش في الدردشة",
+/** With an assistant, and the issue from Jira: every button a header can have. */
+async function withAllButtons(page: Page) {
+  const patch = (path: string, over: (answer: object) => object) =>
+    page.route(`**/api/${path}*`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: over(await response.json()) });
     });
-    await expect(button).toBeVisible();
-    const [words, press] = [
-      await title.boundingBox(),
-      await button.boundingBox(),
-    ];
-    if (!words || !press) throw new Error("no boxes");
-    expect(press.x).toBeGreaterThanOrEqual(0);
-    expect(press.x + press.width).toBeLessThanOrEqual(360);
-    expect(words.width).toBeGreaterThanOrEqual(140);
-    const overflows = await page
-      .locator("#main-content")
-      .evaluate((main) => main.scrollWidth > main.clientWidth);
-    expect(overflows).toBe(false);
+  await patch("assistant/allowance", (answer) => ({
+    ...answer,
+    enabled: true,
+  }));
+  await patch("issues/get-issue-detail", (answer) => ({
+    ...answer,
+    jiraKey: "JIRA-1",
+  }));
+  await patch("integrations/jira/get-jira-link", () => ({
+    connection: { id: "c", name: "Jira", baseUrl: "https://jira.example.com" },
+  }));
+}
+
+for (const [locale, discuss] of [
+  ["en", "Discuss in chat"],
+  ["ar", "ناقش في الدردشة"],
+] as const) {
+  test(`the headers of an issue and a deploy have room for every button in ${locale}`, async ({
+    page,
+  }) => {
+    await withAllButtons(page);
+    for (const path of ["issues/1", `live/history/${runId}`]) {
+      for (const width of [360, 640, 1100]) {
+        await page.setViewportSize({ width, height: 740 });
+        await page.goto(`/${locale}/${SHARED}/${path}`);
+        const title = page.locator("#main-content h1");
+        const button = page.locator("#main-content button", {
+          hasText: discuss,
+        });
+        await expect(button).toBeVisible();
+        const all = button.locator("..").locator(":scope > button, :scope > a");
+        await expect(all).toHaveCount(3);
+        const words = await title.boundingBox();
+        if (!words) throw new Error("no title");
+        expect(words.width).toBeGreaterThanOrEqual(width === 360 ? 70 : 120);
+        for (const one of await all.all()) {
+          const press = await one.boundingBox();
+          if (!press) throw new Error("no button");
+          expect(press.x).toBeGreaterThanOrEqual(0);
+          expect(press.x + press.width).toBeLessThanOrEqual(width);
+          // Beside the title, on the side where a line ends.
+          if (locale === "ar") {
+            expect(press.x + press.width).toBeLessThanOrEqual(words.x);
+          } else {
+            expect(press.x).toBeGreaterThanOrEqual(words.x + words.width);
+          }
+        }
+        const overflows = await page
+          .locator("#main-content")
+          .evaluate((main) => main.scrollWidth > main.clientWidth);
+        expect(overflows).toBe(false);
+      }
+    }
   });
 }

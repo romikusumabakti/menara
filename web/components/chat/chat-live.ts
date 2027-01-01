@@ -8,6 +8,7 @@ import type {
   ChatThreadList,
   ChatThreadPage,
 } from "@/lib/chat/types";
+import { UNREAD_CAP } from "@/lib/chat/unread-cap";
 import { mentionedUsers } from "@/lib/mentions";
 import {
   chatConversationsQuery,
@@ -103,6 +104,18 @@ function stateOf(client: QueryClient): LiveState {
         // Read before the mark was stored: nobody waits for what is read.
         for (const [id, { messageId }] of state.reading) {
           patchRead(client, id, messageId);
+          const replies = repliesBeingRead(client, id, messageId);
+          if (!replies) continue;
+          patchConversation(client, replies.conversationId, ({ count }) => ({
+            count: less(count, replies.count),
+          }));
+        }
+      }
+      if (module === "chat" && kind === "threads") {
+        for (const [id, { messageId }] of state.reading) {
+          const replies = repliesBeingRead(client, id, messageId);
+          if (!replies) continue;
+          patchThread(client, id, ({ unread }) => less(unread, replies.count));
         }
       }
       if (
@@ -229,9 +242,9 @@ const summaryOf = (client: QueryClient, id: string) =>
     .getQueryData(chatConversationsQuery().queryKey)
     ?.find((entry) => entry.id === id);
 
-/** 100 means "more than 99": what remains then is for the server to say. */
+/** What remains of a number at its cap is for the server to say. */
 const less = (count: number, read: number) =>
-  count >= 100 ? count : Math.max(0, count - read);
+  count >= UNREAD_CAP ? count : Math.max(0, count - read);
 
 /** The messages of a channel or thread that are loaded, in any stretch. */
 function loaded(queries: WindowQuery[]) {
@@ -286,6 +299,52 @@ function patchRead(
       count: less(summary.count, counted.length),
     };
   });
+}
+
+/**
+ * The replies of a thread that is being marked read up to this message which
+ * the server may still count as unread, as far as they are loaded; null for a
+ * channel, and while the thread's marker is not known.
+ */
+function repliesBeingRead(
+  client: QueryClient,
+  rootId: string,
+  messageId: string
+): { conversationId: string; count: number } | null {
+  const windows = client.getQueryCache().findAll({
+    queryKey: chatThreadQuery(rootId).queryKey,
+  }) as Query[] as WindowQuery[];
+  const pages = windows.flatMap((query) => query.state.data?.pages ?? []);
+  const conversationId = pages
+    .flatMap((page) => ("root" in page ? page.root : []))
+    .at(0)?.conversationId;
+  if (!conversationId) return null;
+  const summary = summaryOf(client, conversationId);
+  const isDirect = summary?.kind === "direct";
+  const marker = pages
+    .map((page) => ("root" in page ? page.lastReadId : null))
+    .reduce((a, b) => ((a ?? "") > (b ?? "") ? a : b), null);
+  // Everybody in a direct conversation follows from the first reply on: there
+  // was none yet when it was loaded.
+  const from = marker ?? (isDirect ? "" : null);
+  if (from === null) return null;
+  const me = currentUser(client);
+  const people =
+    client.getQueryData(chatPeopleQuery(conversationId).queryKey) ??
+    (me ? [me] : []);
+  const isCounted = (body: string) =>
+    !summary?.muted ||
+    (!isDirect &&
+      mentionedUsers(body, people).some((person) => person.id === me?.id));
+  const { length: count } = loaded(windows).messages.filter(
+    ({ id, author, body }) =>
+      id > from &&
+      id <= messageId &&
+      author?.id !== me?.id &&
+      body !== null &&
+      isCounted(body)
+  );
+  return { conversationId, count };
 }
 
 /** It is read up to this message; the list's own refetch settles the rest. */
@@ -425,6 +484,29 @@ export function showDeleted(
   }
 }
 
+/** Changes the number of unread replies of a thread in the list. */
+function patchThread(
+  client: QueryClient,
+  rootId: string,
+  unread: (entry: ChatThreadList["threads"][number]) => number
+): void {
+  client.setQueryData(
+    chatThreadsQuery().queryKey,
+    (list) =>
+      list && {
+        ...list,
+        pages: list.pages.map((page) => ({
+          ...page,
+          threads: page.threads.map((entry) =>
+            entry.root.id === rootId
+              ? { ...entry, unread: unread(entry) }
+              : entry
+          ),
+        })),
+      }
+  );
+}
+
 /** As `showRead`, for a thread, whose replies count for its conversation. */
 export function showThreadRead(
   client: QueryClient,
@@ -440,25 +522,12 @@ export function showThreadRead(
   const left = messages.filter(
     ({ id, author }) => id > messageId && author?.id !== me?.id
   ).length;
-  const { queryKey } = chatThreadsQuery();
   const entry = client
-    .getQueryData(queryKey)
+    .getQueryData(chatThreadsQuery().queryKey)
     ?.pages.flatMap((page) => page.threads)
     .find((thread) => thread.root.id === rootId);
   if (atEnd && entry && entry.unread > left) {
-    client.setQueryData(
-      queryKey,
-      (list) =>
-        list && {
-          ...list,
-          pages: list.pages.map((page) => ({
-            ...page,
-            threads: page.threads.map((thread) =>
-              thread.root.id === rootId ? { ...thread, unread: left } : thread
-            ),
-          })),
-        }
-    );
+    patchThread(client, rootId, () => left);
     patchConversation(client, entry.conversationId, ({ count }) => ({
       count: less(count, entry.unread - left),
     }));

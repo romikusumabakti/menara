@@ -13,6 +13,7 @@ import type {
   ChatPerson,
 } from "@/lib/chat/types";
 import { chatHref } from "@/lib/nav-path";
+import { chatConversationsQuery, chatThreadsQuery } from "@/web/api/chat";
 import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
 import { applyChatEvent } from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
@@ -1682,5 +1683,84 @@ describe("a message that was not sent", () => {
     expect(box().textContent).toBe("Hello");
     expect(document.activeElement).toBe(box());
     expect(box().editor.state.selection.from).toBe(6);
+  });
+});
+
+describe("in an open thread of a direct conversation that is watched", () => {
+  const DIRECT = uuid(0xd1);
+  const count = () =>
+    client
+      .getQueryData(chatConversationsQuery().queryKey)
+      ?.find(({ id }) => id === DIRECT)?.count;
+  const waiting = () =>
+    client
+      .getQueryData(chatThreadsQuery().queryKey)
+      ?.pages.flatMap((page) => page.threads)
+      .map((thread) => thread.unread);
+  let first: ChatMessage;
+  /** What the server counts there, of this thread and of the rest. */
+  let others: number;
+  const list = () => {
+    conversations = conversations.map((c) =>
+      c.id === DIRECT ? { ...c, count: others + unreadIn(first.id) } : c
+    );
+  };
+  const readLists = () =>
+    act(async () => {
+      list();
+      await client.refetchQueries({
+        queryKey: chatConversationsQuery().queryKey,
+      });
+      await client.fetchInfiniteQuery({ ...chatThreadsQuery(), staleTime: 0 });
+    });
+  /** The lists are read after the reply came, before it is marked read. */
+  const receive = async () => {
+    const answered = reply(first);
+    if (!follows.has(first.id)) follows.set(first.id, first.id);
+    await event(answered);
+    await readLists();
+  };
+
+  beforeEach(() => {
+    others = 0;
+    conversations.push({
+      ...(conversations[0] as ChatConversationSummary),
+      id: DIRECT,
+      kind: "direct",
+      people: [BOB],
+    });
+    first = store({ conversationId: DIRECT, author: me });
+  });
+  const openIt = () => open(chatHref(DIRECT, { threadId: first.id }));
+  const reply = (to: ChatMessage) =>
+    store({ conversationId: DIRECT, rootId: to.id, author: BOB });
+
+  it.each([
+    ["the first reply", 0],
+    ["a later one", 2],
+  ])("shows no number for %s while it is being read", async (_, before) => {
+    for (let i = 0; i < before; i++) {
+      follows.set(first.id, reply(first).id);
+    }
+    others = 3;
+    list();
+    await openIt();
+    const answerIt = holdBack("mark-thread-read");
+    await receive();
+    expect(count()).toBe(3);
+    expect(waiting()).toEqual([0]);
+    await answerIt();
+    await readLists();
+    expect(count()).toBe(3);
+  });
+
+  it("shows it when marking it read fails", async () => {
+    await openIt();
+    refusals.set("mark-thread-read", broken);
+    await receive();
+    await tick(400);
+    list();
+    await tick(5000);
+    expect(count()).toBe(1);
   });
 });

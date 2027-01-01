@@ -1414,6 +1414,9 @@ export const deployments = pgTable(
     // the server may run this tag, even when the deployment later fails.
     scriptStartedAt: timestamp("script_started_at"),
     finishedAt: timestamp("finished_at"),
+    // Set once team chat is done with the result: its message is stored, in
+    // the same transaction, or there is none to post (lib/chat/deploy-messages).
+    chatPostedAt: timestamp("chat_posted_at"),
   },
   (t) => [
     index("deployments_target_created_idx").on(
@@ -1427,6 +1430,10 @@ export const deployments = pgTable(
     uniqueIndex("deployments_one_running_per_env_idx")
       .on(t.environmentId)
       .where(sql`${t.status} = 'running'`),
+    // The results of the last hour that chat may have missed, every minute.
+    index("deployments_chat_unposted_idx")
+      .on(t.finishedAt)
+      .where(sql`${t.chatPostedAt} is null`),
   ]
 );
 
@@ -4586,7 +4593,11 @@ export const chatMembers = pgTable(
 
 // A message, or a reply when `root_id` is set (one level: a root's own
 // `root_id` is null). A deleted message with replies keeps its row, without
-// its text. The author goes null with the account, and the message stays.
+// its text. The author goes null with the account, and the message stays. One
+// that Menara posts itself has no author either: `system` says what it is about
+// and is worded for each reader, and `body` is what an app version shows that
+// does not know it. `deployment_id` is no foreign key: the message outlives
+// the deployment, and keeps its id when it is deleted.
 export const chatMessages = pgTable(
   "chat_messages",
   {
@@ -4611,10 +4622,17 @@ export const chatMessages = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
     editedAt: timestamp("edited_at"),
     deletedAt: timestamp("deleted_at"),
+    deploymentId: uuid("deployment_id"),
+    // Read it with parseChatSystem (lib/chat/system).
+    system: jsonb("system").$type<unknown>(),
   },
   (t) => [
     // Also serves the author's set null on delete via the leading column.
     uniqueIndex("chat_messages_author_nonce_key").on(t.authorId, t.nonce),
+    // One message per deploy. Partial: nearly every message has none.
+    uniqueIndex("chat_messages_deployment_key")
+      .on(t.deploymentId)
+      .where(sql`${t.deploymentId} is not null`),
     // A page of a channel, and a page of a thread.
     index("chat_messages_conversation_roots_idx")
       .on(t.conversationId, t.id)

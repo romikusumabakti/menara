@@ -31,16 +31,19 @@ const {
 } = await import("@/lib/deploy/repository");
 
 describe("failStaleRunningDeployments", () => {
-  it("fails the stale rows and returns their run ids", async () => {
+  it("fails the stale rows and returns them", async () => {
     const set = vi.fn(() => ({
       where: () => ({
-        returning: async () => [{ runId: "r1" }, { runId: "r2" }],
+        returning: async () => [
+          { id: "d1", runId: "r1" },
+          { id: "d2", runId: "r2" },
+        ],
       }),
     }));
     update.mockReturnValueOnce({ set });
     await expect(failStaleRunningDeployments(25 * 60_000)).resolves.toEqual([
-      "r1",
-      "r2",
+      { id: "d1", runId: "r1" },
+      { id: "d2", runId: "r2" },
     ]);
     expect(set).toHaveBeenCalledWith(
       expect.objectContaining({ status: "failed" })

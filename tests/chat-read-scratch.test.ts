@@ -221,6 +221,7 @@ describe.skipIf(!chatScratchEnabled)("reading team chat", () => {
           ...person(a, "Abe"),
           status: { emoji: "🌴", text: "Away", expiresAt: null },
         },
+        system: null,
         body: "Plan",
         createdAt: iso(times?.at),
         editedAt: null,

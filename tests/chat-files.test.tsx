@@ -191,6 +191,7 @@ function store(over: Partial<ChatMessage> = {}): ChatMessage {
     rootId: null,
     nonce: null,
     author: BOB,
+    system: null,
     body: `text ${id.slice(-4)}`,
     files: [],
     createdAt: new Date(NOON + stored.length * 60_000).toISOString(),

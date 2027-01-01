@@ -1285,12 +1285,12 @@ export async function heartbeatDeployment(id: string): Promise<boolean> {
 /**
  * Fails running deployments whose heartbeat stopped more than `olderThanMs`
  * ago (the worker died mid-deploy and nothing will finish them), so they stop
- * blocking their environment. Returns the run ids of the rows it failed.
+ * blocking their environment. Returns the rows it failed.
  */
 export async function failStaleRunningDeployments(
   olderThanMs: number
-): Promise<string[]> {
-  const rows = await db
+): Promise<{ id: string; runId: string | null }[]> {
+  return db
     .update(deployments)
     .set({ status: "failed", finishedAt: sql`now()` })
     .where(
@@ -1299,9 +1299,7 @@ export async function failStaleRunningDeployments(
         sql`coalesce(${deployments.heartbeatAt}, ${deployments.startedAt}) < now() - ${olderThanMs} * interval '1 millisecond'`
       )
     )
-    .returning({ runId: deployments.runId });
-  // A running deployment always has its run; only held ones have none.
-  return rows.flatMap((r) => (r.runId ? [r.runId] : []));
+    .returning({ id: deployments.id, runId: deployments.runId });
 }
 
 export async function upsertTarget(

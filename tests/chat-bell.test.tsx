@@ -102,6 +102,7 @@ function store(over: Partial<ChatMessage> = {}): ChatMessage {
     rootId: null,
     nonce: null,
     author: DANA,
+    system: null,
     body: "a secret text",
     createdAt: new Date(NOON).toISOString(),
     editedAt: null,

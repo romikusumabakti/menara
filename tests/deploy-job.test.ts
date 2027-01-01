@@ -45,6 +45,11 @@ const repo = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/deploy/repository", () => repo);
 
+// The message in the project's chat has its own suite
+// (chat-deploy-messages-scratch.test.ts).
+const chat = vi.hoisted(() => ({ postDeployResult: vi.fn() }));
+vi.mock("@/lib/chat/deploy-messages", () => chat);
+
 const apps = vi.hoisted(() => ({ getComponent: vi.fn() }));
 vi.mock("@/lib/apps", () => apps);
 
@@ -82,7 +87,8 @@ vi.mock("@/lib/disk/estimates", () => ({
   DEPLOY_NEEDED_BYTES: 2 * 1024 ** 3,
   dockerRootDir: async () => "/var/lib/docker",
 }));
-vi.mock("@/lib/disk/prune", () => ({ pruneUnusedImages: async () => {} }));
+const disk = vi.hoisted(() => ({ pruneUnusedImages: vi.fn() }));
+vi.mock("@/lib/disk/prune", () => disk);
 
 // The stored variables are faked; the per-dir inputs (managedEnvFileInputs)
 // run for real against the faked repositories, as in the preview.
@@ -126,6 +132,7 @@ function outputLines(): string[] {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  chat.postDeployResult.mockReset();
   vi.stubEnv("DEPLOY_REGISTRY", "192.168.10.113:5000");
   repo.getTarget.mockResolvedValue(target);
   apps.getComponent.mockResolvedValue({
@@ -212,7 +219,9 @@ describe("handleDeploy", () => {
 
   it("busy environment sweeps stale running deployments before waiting", async () => {
     repo.claimDeployment.mockResolvedValue("busy");
-    repo.failStaleRunningDeployments.mockResolvedValue([BACKUP_RUN_ID]);
+    repo.failStaleRunningDeployments.mockResolvedValue([
+      { id: "stale", runId: BACKUP_RUN_ID },
+    ]);
 
     await handleDeploy(payload);
 
@@ -232,6 +241,7 @@ describe("handleDeploy", () => {
       expect.anything()
     );
     expect(queue.enqueue).toHaveBeenCalledTimes(1);
+    expect(chat.postDeployResult.mock.calls).toEqual([["stale"]]);
   });
 
   it("a failing stale sweep still re-enqueues the busy deployment", async () => {
@@ -429,6 +439,80 @@ describe("handleDeploy", () => {
     );
     expect(progress.failRun).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalled();
+  });
+
+  describe("the message in the project's chat", () => {
+    const fail = () =>
+      ssh.executeRemoteCommand.mockRejectedValue(
+        new RemoteCommandError(1, "", "boom")
+      );
+    beforeEach(() => {
+      progress.completeRun.mockResolvedValue(undefined);
+    });
+
+    it("is posted once the result is stored, before the prune and the run", async () => {
+      await handleDeploy(payload);
+      expect(chat.postDeployResult.mock.calls).toEqual([[DEPLOYMENT_ID]]);
+      const [posted = 0] = chat.postDeployResult.mock.invocationCallOrder;
+      const [stored = 0] = repo.finishDeployment.mock.invocationCallOrder;
+      const [pruned = 0] = disk.pruneUnusedImages.mock.invocationCallOrder;
+      const [completed = 0] = progress.completeRun.mock.invocationCallOrder;
+      expect(posted).toBeGreaterThan(stored);
+      expect(posted).toBeLessThan(pruned);
+      expect(pruned).toBeLessThan(completed);
+    });
+
+    it("is posted for a failure", async () => {
+      fail();
+      await handleDeploy(payload);
+      expect(chat.postDeployResult.mock.calls).toEqual([[DEPLOYMENT_ID]]);
+    });
+
+    it.each([
+      ["never settles", () => new Promise<void>(() => {})],
+      ["rejects", () => Promise.reject(new Error("chat down"))],
+      [
+        "throws",
+        () => {
+          throw new Error("chat down");
+        },
+      ],
+    ])("changes nothing for the deploy when it %s", async (_, post) => {
+      silenceErrors();
+      chat.postDeployResult.mockImplementation(post);
+      await expect(handleDeploy(payload)).resolves.toEqual({
+        status: "success",
+      });
+      expect(repo.finishDeployment).toHaveBeenCalledTimes(1);
+      expect(disk.pruneUnusedImages).toHaveBeenCalledTimes(1);
+      expect(progress.completeRun).toHaveBeenCalledTimes(1);
+
+      fail();
+      await expect(handleDeploy(payload)).resolves.toEqual({
+        status: "failed",
+      });
+      expect(progress.failRun).toHaveBeenCalledTimes(1);
+    });
+
+    it("is not posted for a result that somebody else stored, or none", async () => {
+      silenceErrors();
+      repo.finishDeployment.mockResolvedValue(false);
+      await handleDeploy(payload);
+      fail();
+      await handleDeploy(payload);
+      repo.finishDeployment.mockRejectedValue(new Error("db down"));
+      await handleDeploy(payload);
+      expect(chat.postDeployResult).not.toHaveBeenCalled();
+    });
+
+    it.each(["held", "canceled", "superseded", "busy", "finished"] as const)(
+      "is not posted for a deploy found %s",
+      async (claim) => {
+        repo.claimDeployment.mockResolvedValue(claim);
+        await handleDeploy(payload);
+        expect(chat.postDeployResult).not.toHaveBeenCalled();
+      }
+    );
   });
 
   it("a deploy the stale sweep already failed is not reported as success", async () => {

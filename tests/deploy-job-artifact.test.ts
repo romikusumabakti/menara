@@ -53,6 +53,12 @@ const repo = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/deploy/repository", () => repo);
 
+// The message in the project's chat has its own suite
+// (chat-deploy-messages-scratch.test.ts).
+vi.mock("@/lib/chat/deploy-messages", () => ({
+  postDeployResult: async () => {},
+}));
+
 const apps = vi.hoisted(() => ({ getComponent: vi.fn() }));
 vi.mock("@/lib/apps", () => apps);
 

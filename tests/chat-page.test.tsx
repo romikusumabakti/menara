@@ -75,6 +75,7 @@ function store(over: Partial<ChatMessage> & { minute?: number } = {}) {
     rootId: null,
     nonce: null,
     author: ALICE,
+    system: null,
     body: `text ${id.slice(-4)}`,
     createdAt: new Date(NOON + minute * 60_000).toISOString(),
     editedAt: null,

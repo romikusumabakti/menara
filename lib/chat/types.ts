@@ -39,6 +39,30 @@ export type ChatFile = {
   height: number | null;
 };
 
+/**
+ * What a message that Menara posts itself is about: names and ids as they
+ * were then, worded in the reader's language by the browser.
+ */
+export type ChatSystem = {
+  /** A deploy of one component that finished. */
+  type: "deploy";
+  result: "success" | "failed";
+  rollback: boolean;
+  environment: string;
+  component: string;
+  version: string;
+  /**
+   * Who started it, or whose commit did: their present name while the account
+   * exists. `userId` is null for a name from the forge. Null when nobody is
+   * known to have.
+   */
+  startedBy: { userId: string | null; name: string } | null;
+  /** Its run's page is `/<projectKey>/<envSlug>/history/<runId>`. */
+  projectKey: string;
+  envSlug: string;
+  runId: string;
+};
+
 export type ChatMessage = {
   id: string;
   conversationId: string;
@@ -49,8 +73,14 @@ export type ChatMessage = {
    * messages of others.
    */
   nonce: string | null;
-  /** Null once the account is deleted. */
+  /** Null once the account is deleted, and on a message with `system`. */
   author: ChatPerson | null;
+  /**
+   * Set on a message by Menara itself. Look at it before `author`. A tab may
+   * be newer or older than the server: without it, or with a `type` it does
+   * not know, it shows `body`.
+   */
+  system: ChatSystem | null;
   /** Null when deleted; empty only for a message with files. */
   body: string | null;
   /** In the order they were sent; none when deleted. */

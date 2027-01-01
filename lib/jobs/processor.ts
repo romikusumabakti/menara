@@ -13,6 +13,7 @@ import {
   parseBackupListing,
 } from "@/lib/backup-listing";
 import { upsertBackupRecord } from "@/lib/backups/metadata";
+import { postMissedDeployResults } from "@/lib/chat/deploy-messages";
 import { sweepChatFiles } from "@/lib/chat/files";
 import { sweepChatNotices } from "@/lib/chat/notices";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
@@ -2339,7 +2340,13 @@ export async function processJob(job: Job): Promise<unknown> {
       return pruneEnvironmentArchives();
     case "deploy/lock-sweep":
       parseJobPayload(name, raw);
-      return sweepExpiredLocks();
+      try {
+        return await sweepExpiredLocks();
+      } finally {
+        // It shares the job for its clock only, and must not keep its slot
+        // from a deploy.
+        void postMissedDeployResults(new Date());
+      }
     case "disk.check":
       parseJobPayload(name, raw);
       return runDiskCheck();

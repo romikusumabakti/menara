@@ -1,4 +1,5 @@
 import { getComponent } from "@/lib/apps";
+import { postDeployResult } from "@/lib/chat/deploy-messages";
 import { runtimeConfigFile } from "@/lib/ci/build-spec";
 import type { DeployTarget } from "@/lib/db/schema";
 import {
@@ -221,6 +222,7 @@ async function recordClaimedDeployment(
     );
     return { status: "failed" };
   }
+  tellChat(deploymentId);
   // The deployment is final and the environment free again. Unused images
   // older than a week go (lib/disk/prune.ts). Best effort:
   // its output or failure only reaches the run log.
@@ -256,9 +258,9 @@ async function failClaimedDeployment(
   line: string = message,
   cause?: unknown
 ): Promise<void> {
-  await bestEffort("fail the deployment", () =>
-    finishDeployment(deploymentId, "failed")
-  );
+  await bestEffort("fail the deployment", async () => {
+    if (await finishDeployment(deploymentId, "failed")) tellChat(deploymentId);
+  });
   await bestEffort("append to the run", () => appendRunOutput(runId, line));
   // A full disk is stored with its code; any other error as its message.
   await bestEffort("fail the run", async () =>
@@ -267,16 +269,31 @@ async function failClaimedDeployment(
 }
 
 /**
+ * Posts a result this worker has just stored in the project's chat. Nothing
+ * of a deploy waits for it or learns how it went.
+ */
+function tellChat(deploymentId: string): void {
+  void bestEffort("post the result in chat", () =>
+    postDeployResult(deploymentId)
+  );
+}
+
+/**
  * Fails deployments left `running` by a dead worker, and their runs. Called on
  * worker start and whenever a deploy finds its environment busy.
  */
 export async function failStaleDeployments(): Promise<void> {
-  const runIds = await failStaleRunningDeployments(STALE_RUNNING_DEPLOY_MS);
+  const failed = await failStaleRunningDeployments(STALE_RUNNING_DEPLOY_MS);
+  for (const { id } of failed) tellChat(id);
   const minutes = Math.round(STALE_RUNNING_DEPLOY_MS / 60_000);
   const message = `Marked failed: no progress for over ${minutes} minutes (worker restart?)`;
-  for (const id of runIds) {
-    await bestEffort("append to the run", () => appendRunOutput(id, message));
-    await bestEffort("fail the run", () => failRun(id, message));
+  for (const { runId } of failed) {
+    // A running deployment always has its run; only held ones have none.
+    if (!runId) continue;
+    await bestEffort("append to the run", () =>
+      appendRunOutput(runId, message)
+    );
+    await bestEffort("fail the run", () => failRun(runId, message));
   }
 }
 

@@ -35,12 +35,14 @@ import {
   NOTHING_READ,
   unreadSince,
 } from "@/lib/chat/marker";
+import { parseChatSystem } from "@/lib/chat/system";
 import type {
   ChatConversationKind,
   ChatConversationSummary,
   ChatMessage,
   ChatMessagePage,
   ChatPerson,
+  ChatSystem,
   ReactionSummary,
 } from "@/lib/chat/types";
 import { UNREAD_CAP } from "@/lib/chat/unread-cap";
@@ -57,9 +59,11 @@ import {
   chatReactions,
   chatReadPositions,
   chatThreadFollows,
+  deployments,
   projects,
   users,
 } from "@/lib/db/schema";
+import { getBranding } from "@/lib/instance-branding";
 import { activeStatus } from "@/lib/user-display";
 
 // Message ids are uuidv7 in the order the messages were stored, so an id is
@@ -597,7 +601,8 @@ async function repliesTo(
 /**
  * The rows as the viewer sees them, in the same order. The caller has checked
  * that the viewer may open their conversations. A deleted message has no text,
- * files and reactions here, whatever is still stored of it.
+ * files and reactions here, whatever is still stored of it. Who started a
+ * deploy has their present name, like an author.
  */
 export async function toChatMessages(
   rows: readonly ChatMessageRow[],
@@ -607,11 +612,18 @@ export async function toChatMessages(
   const live = rows.filter((row) => !row.deletedAt).map((row) => row.id);
   const roots = rows.filter((row) => !row.rootId).map((row) => row.id);
   const threads = [...new Set(rows.map((row) => row.rootId ?? row.id))];
-  const authors = [
-    ...new Set(rows.flatMap((row) => (row.authorId ? [row.authorId] : []))),
-  ];
+  const systems = new Map(
+    rows.flatMap((row) => {
+      const system = row.deletedAt ? null : parseChatSystem(row.system);
+      return system ? [[row.id, system]] : [];
+    })
+  );
+  const named = new Set([
+    ...rows.map((row) => row.authorId),
+    ...[...systems.values()].map((system) => system.startedBy?.userId ?? null),
+  ]);
   const [people, files, reactions, replies, follows] = await Promise.all([
-    listChatPeople(authors),
+    listChatPeople([...named].filter((id) => id !== null)),
     filesOn(live),
     reactionsOn(live, viewerId),
     repliesTo(roots),
@@ -627,12 +639,20 @@ export async function toChatMessages(
   ]);
   const personById = new Map(people.map((person) => [person.id, person]));
   const followed = new Set(follows.map((row) => row.rootId));
+  const systemOf = (id: string): ChatSystem | null => {
+    const system = systems.get(id);
+    const userId = system?.startedBy?.userId;
+    const starter = userId ? personById.get(userId) : undefined;
+    if (!(system && starter)) return system ?? null;
+    return { ...system, startedBy: { userId: starter.id, name: starter.name } };
+  };
   return rows.map((row) => ({
     id: row.id,
     conversationId: row.conversationId,
     rootId: row.rootId,
     nonce: row.authorId === viewerId ? row.nonce : null,
     author: (row.authorId && personById.get(row.authorId)) || null,
+    system: systemOf(row.id),
     body: row.deletedAt ? null : row.body,
     files: files.get(row.id) ?? [],
     createdAt: row.createdAt.toISOString(),
@@ -1142,6 +1162,75 @@ export async function insertMessage(
   });
 }
 
+/**
+ * Stores the message about a finished deploy in the project's channel, which
+ * is made if it has none, and marks the deploy as posted; null when that was
+ * done before, or the project or deploy is gone. `followerId` follows its
+ * thread.
+ *
+ * It waits for the project, the conversation and the account like a send, but
+ * a few seconds at most, and holds the deployment only after that and without
+ * waiting for it. So nothing that changes deployments ever waits for chat, and
+ * of two at once the second finds the mark. The project comes first because
+ * deleting one locks it, then its deployments, then its conversation.
+ */
+export async function insertDeployMessage(message: {
+  deploymentId: string;
+  projectId: string;
+  body: string;
+  system: ChatSystem;
+  followerId: string | null;
+}): Promise<ChatMessageRow | null> {
+  const { deploymentId, projectId, body, system, followerId } = message;
+  return db.transaction(async (tx) => {
+    // Not lock_timeout: a queue of waiters starts that one anew each time.
+    await tx.execute(sql`set local statement_timeout = '5s'`);
+    const [project] = await tx
+      .select({ id: projects.id })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .for("key share");
+    if (!project) return null;
+    const conversationId = await ensureProjectConversation(tx, projectId);
+    if (!(await lockConversation(tx, conversationId))) return null;
+    const followers = await lockUsers(tx, [followerId]);
+    const isUnposted = and(
+      eq(deployments.id, deploymentId),
+      isNull(deployments.chatPostedAt)
+    );
+    // Locked only by what deletes it, which may be undone: the next minute's
+    // look finds it again then.
+    const [deployment] = await tx
+      .select({ id: deployments.id })
+      .from(deployments)
+      .where(isUnposted)
+      .for("no key update", { skipLocked: true });
+    if (!deployment) return null;
+    const [row] = await tx
+      .insert(chatMessages)
+      .values({
+        conversationId,
+        body,
+        // No browser sent it.
+        nonce: sql`uuidv7()`,
+        deploymentId,
+        system,
+        createdAt: sql`clock_timestamp()`,
+      })
+      .onConflictDoNothing({
+        target: chatMessages.deploymentId,
+        where: isNotNull(chatMessages.deploymentId),
+      })
+      .returning();
+    if (row) await followThread(tx, row.id, [...followers], row.id);
+    await tx
+      .update(deployments)
+      .set({ chatPostedAt: sql`now()` })
+      .where(eq(deployments.id, deploymentId));
+    return row ?? null;
+  });
+}
+
 /** The message as it is once its conversation is locked. */
 async function lockedMessage(
   tx: DbTransaction,
@@ -1216,8 +1305,8 @@ export async function updateMessage(
 }
 
 /**
- * Deletes the message. One with replies keeps its row, without text, files,
- * mentions and reactions (`removed` false); it goes with its last reply
+ * Deletes the message. One with replies keeps its row, without text, `system`,
+ * files, mentions and reactions (`removed` false); it goes with its last reply
  * (`withRoot`). `deadFiles` are left for clearFiles, after the commit.
  * `activity` is recorded with it or, when that fails, neither happens.
  */
@@ -1254,7 +1343,7 @@ export async function removeMessage(
     if (!rootId && (await hasReplies(id))) {
       await tx
         .update(chatMessages)
-        .set({ body: "", deletedAt: new Date() })
+        .set({ body: "", system: null, deletedAt: new Date() })
         .where(eq(chatMessages.id, id));
       await tx.delete(chatMentions).where(eq(chatMentions.messageId, id));
       await tx.delete(chatReactions).where(eq(chatReactions.messageId, id));
@@ -1280,10 +1369,14 @@ export async function messageNames(
   message: ChatMessageRow,
   conversation: ChatConversation
 ): Promise<{ author?: string; project?: string; key?: string }> {
-  const { authorId } = message;
+  const { authorId, system } = message;
   const { projectId } = conversation;
   const [[author], [project]] = await Promise.all([
-    authorId ? listChatPeople([authorId]) : [],
+    system
+      ? getBranding().then(({ name }) => [{ name }])
+      : authorId
+        ? listChatPeople([authorId])
+        : [],
     projectId
       ? db
           .select({ name: projects.name, key: projects.key })

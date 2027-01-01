@@ -248,7 +248,7 @@ async function notifyRunOutcome(
  * The Menara user whose email is an auto-deploy's `triggeredBy` (a commit
  * author's email; a forge login matches nobody), compared case-insensitively.
  */
-async function userIdByEmail(
+export async function userIdByEmail(
   triggeredBy: string | null
 ): Promise<string | null> {
   if (!triggeredBy?.includes("@")) return null;

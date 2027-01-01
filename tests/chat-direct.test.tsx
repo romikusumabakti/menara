@@ -120,6 +120,7 @@ function store(over: Partial<ChatMessage> = {}) {
     rootId: null,
     nonce: null,
     author: ALICE,
+    system: null,
     body: `text ${id.slice(-4)}`,
     createdAt: "2027-01-04T11:00:00.000Z",
     editedAt: null,

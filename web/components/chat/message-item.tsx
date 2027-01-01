@@ -1,4 +1,4 @@
-import { Clock, MessageSquare, User } from "lucide-react";
+import { Clock, MessageSquare, User, X } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { RowContextMenu } from "@/components/ui/row-context-menu";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
@@ -107,8 +108,8 @@ export const MessageItem = React.memo(function MessageItem({
 
 /**
  * A message on its way or not sent. One that waits for its files can be
- * canceled. A failed one offers to send it again
- * when that can help, else to take its text back into the box.
+ * canceled. A failed one offers to send it again when that can help, else to
+ * take its text back into the box.
  */
 export function PendingItem({
   nonce,
@@ -151,36 +152,38 @@ export function PendingItem({
           </span>
         )
       }
-      footer={
-        onCancel ? (
+      // Beside it, so that the message is as high while it can be canceled.
+      menu={
+        onCancel && (
           <CancelButton onClick={onCancel} onFocusLost={onFocusLost} />
-        ) : (
-          failure && (
-            // Stays in view under a text taller than the screen.
-            <div className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 bg-background py-1">
-              <p role="alert" className="text-xs text-destructive">
-                {failure.code === "chatFileInvalid"
-                  ? t("filesExpired")
-                  : (failure.message ?? t("sendFailed"))}
-              </p>
-              <div className="flex gap-1">
-                {failure.canRetry ? (
-                  <Button variant="outline" size="xs" onClick={onRetry}>
-                    {t("retry")}
-                  </Button>
-                ) : (
-                  onEdit && (
-                    <Button variant="outline" size="xs" onClick={onEdit}>
-                      {t("editUnsent")}
-                    </Button>
-                  )
-                )}
-                <Button variant="ghost" size="xs" onClick={onDiscard}>
-                  {t("discard")}
+        )
+      }
+      footer={
+        failure && (
+          // Stays in view under a text taller than the screen.
+          <div className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 bg-background py-1">
+            <p role="alert" className="text-xs text-destructive">
+              {failure.code === "chatFileInvalid"
+                ? t("filesExpired")
+                : (failure.message ?? t("sendFailed"))}
+            </p>
+            <div className="flex gap-1">
+              {failure.canRetry ? (
+                <Button variant="outline" size="xs" onClick={onRetry}>
+                  {t("retry")}
                 </Button>
-              </div>
+              ) : (
+                onEdit && (
+                  <Button variant="outline" size="xs" onClick={onEdit}>
+                    {t("editUnsent")}
+                  </Button>
+                )
+              )}
+              <Button variant="ghost" size="xs" onClick={onDiscard}>
+                {t("discard")}
+              </Button>
             </div>
-          )
+          </div>
         )
       }
     >
@@ -215,15 +218,18 @@ function CancelButton({
     };
   }, [lost]);
   return (
-    <Button
-      ref={button}
-      variant="outline"
-      size="xs"
-      className="self-start"
-      onClick={onClick}
-    >
-      {t("cancel")}
-    </Button>
+    <TooltipHint label={t("cancel")}>
+      <Button
+        ref={button}
+        variant="ghost"
+        size="icon-xs"
+        aria-label={t("cancel")}
+        className="-my-0.5 shrink-0 text-muted-foreground"
+        onClick={onClick}
+      >
+        <X />
+      </Button>
+    </TooltipHint>
   );
 }
 

@@ -478,6 +478,17 @@ beforeEach(() => {
     }
   );
   vi.stubGlobal("XMLHttpRequest", Upload);
+  // Every picture is as large as the server says (fileOf).
+  vi.stubGlobal(
+    "Image",
+    class extends EventTarget {
+      naturalWidth = 1200;
+      naturalHeight = 800;
+      set src(_: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event("load")));
+      }
+    }
+  );
   let made = 0;
   vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
     const url = `blob:preview-${++made}`;
@@ -1094,6 +1105,29 @@ describe("sending files", () => {
     expect(sent("send-message")).toMatchObject([
       { body: "look", fileIds: [file.id] },
     ]);
+  });
+
+  it("takes no more room for a file on its way than for a stored one", async () => {
+    await open();
+    await attach([pdf(), png()]);
+    await enter();
+    const row = () => unsent()[0]?.querySelector("li") as HTMLElement;
+    const picture = () => unsent()[0]?.querySelectorAll("li")[1] as HTMLElement;
+    // The same row and the same space, with how far it is on top.
+    expect(row().querySelector('[data-slot="attachment"]')).toBeNull();
+    expect(
+      row().querySelector('[role="progressbar"]')?.getAttribute("aria-label")
+    ).toBe("Uploading notes.pdf");
+    const space = picture().getAttribute("style");
+    expect(space).toContain("1200 / 800");
+    await uploadOf("notes.pdf").done();
+    expect(row().querySelector('[role="progressbar"]')).toBeNull();
+    expect(picture().getAttribute("style")).toBe(space);
+    expect(
+      picture()
+        .querySelector('[role="progressbar"]')
+        ?.getAttribute("aria-label")
+    ).toBe("Uploading shot.png");
   });
 
   it("cancels one whose files wait for their turn", async () => {

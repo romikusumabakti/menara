@@ -1,19 +1,21 @@
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { FileChip } from "@/components/files/file-chip";
-import { FileLink } from "@/components/files/file-link";
+import { FileLink, FileOnItsWay } from "@/components/files/file-link";
 import {
   DIALOG_IMAGE,
   ImageDialogContent,
 } from "@/components/files/image-dialog";
 import { AttachmentTrigger } from "@/components/ui/attachment";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
 import { TooltipHint } from "@/components/ui/tooltip";
 import type { ChatFile } from "@/lib/chat/types";
 import { isInlineImageMime } from "@/lib/inline-image";
 import { cn } from "@/lib/utils";
 import { chatFilePreviewUrl, chatFileUrl } from "@/web/api/chat";
 import {
+  type Dimensions,
   type UnsentFile,
   type UploadFailure,
   useMessageFiles,
@@ -108,7 +110,8 @@ export function MessageFiles({ files }: { files: readonly ChatFile[] }) {
 
 /**
  * The files of a message on its way or not sent: each as it will be in the
- * stored one, from the moment it is uploaded.
+ * stored one once it is uploaded, and as large from the start. Only one that
+ * failed is shown as in the box, with the reason.
  */
 export function UnsentFiles({ nonce }: { nonce: string }) {
   const files = useMessageFiles(nonce);
@@ -123,13 +126,48 @@ export function UnsentFiles({ nonce }: { nonce: string }) {
             isAlone={files.length === 1}
             isUnsent
           />
-        ) : (
+        ) : unsent.failure ? (
           <li key={unsent.key} data-file={unsent.key} className={ITEM}>
             <UnsentChip unsent={unsent} />
           </li>
+        ) : (
+          <ItemOnItsWay
+            key={unsent.key}
+            unsent={unsent}
+            isAlone={files.length === 1}
+          />
         )
       )}
     </FileList>
+  );
+}
+
+function ItemOnItsWay({
+  unsent: { key, file, progress, dimensions },
+  isAlone,
+}: {
+  unsent: UnsentFile;
+  isAlone: boolean;
+}) {
+  const t = useTranslations("files");
+  if (!isInlineImageMime(file.type)) {
+    return (
+      <li data-file={key} className={ITEM}>
+        <FileOnItsWay name={file.name} bytes={file.size} progress={progress} />
+      </li>
+    );
+  }
+  return (
+    <PictureSpace id={key} dimensions={dimensions} isAlone={isAlone}>
+      <div className="absolute inset-0 flex flex-col justify-center gap-1.5 overflow-hidden px-2 text-xs text-muted-foreground">
+        <bdi className="truncate text-center">{file.name}</bdi>
+        <Progress
+          value={Math.round(progress * 100)}
+          aria-label={t("uploading", { name: file.name })}
+          className="*:bg-background"
+        />
+      </div>
+    </PictureSpace>
   );
 }
 
@@ -168,7 +206,42 @@ function FileItem({
 }
 
 /** Of an image whose own size is not known. */
-const UNKNOWN_SIZE = { width: 320, height: 240 };
+const UNKNOWN_SIZE: Dimensions = { width: 320, height: 240 };
+
+const dimensionsOf = ({ width, height }: ChatFile): Dimensions =>
+  width && height ? { width, height } : UNKNOWN_SIZE;
+
+/** The space of an image in the message, whatever is in it. */
+function PictureSpace({
+  id,
+  dimensions,
+  isAlone,
+  children,
+}: {
+  id: string;
+  dimensions: Dimensions | null;
+  isAlone: boolean;
+  children: React.ReactNode;
+}) {
+  const { width, height } = dimensions ?? UNKNOWN_SIZE;
+  const [maxWidth, maxHeight] = isAlone ? [24, 20] : [15, 11];
+  const widest = (maxHeight * width) / height;
+  return (
+    <li
+      data-file={id}
+      className={cn(
+        ITEM,
+        "relative min-h-10 min-w-10 overflow-hidden rounded-lg border bg-muted"
+      )}
+      style={{
+        aspectRatio: `${width} / ${height}`,
+        width: `min(${width}px, ${maxWidth}rem, ${widest.toFixed(3)}rem)`,
+      }}
+    >
+      {children}
+    </li>
+  );
+}
 
 /**
  * An image in the message, which opens it large. Its space is taken before it
@@ -194,24 +267,9 @@ function Picture({
   const [ownAtFirst] = React.useState(own);
   const waits = isUnsent && own === undefined;
   const src = (isUnsent ? own : ownAtFirst) ?? preview;
-  const { width, height } =
-    file.width && file.height
-      ? { width: file.width, height: file.height }
-      : UNKNOWN_SIZE;
-  const ratio = width / height;
-  const [maxWidth, maxHeight] = isAlone ? [24, 20] : [15, 11];
+  const dimensions = dimensionsOf(file);
   return (
-    <li
-      data-file={id}
-      className={cn(
-        ITEM,
-        "relative min-h-10 min-w-10 overflow-hidden rounded-lg border bg-muted"
-      )}
-      style={{
-        aspectRatio: `${width} / ${height}`,
-        width: `min(${width}px, ${maxWidth}rem, ${(maxHeight * ratio).toFixed(3)}rem)`,
-      }}
-    >
+    <PictureSpace id={id} dimensions={dimensions} isAlone={isAlone}>
       <Dialog>
         {!waits && (
           // `loading` before `src`, or Firefox starts the download anyway.
@@ -247,12 +305,11 @@ function Picture({
             // By its address: one's own may be given up by now.
             preview={preview}
             name={name}
-            width={width}
-            height={height}
+            {...dimensions}
           />
         </ImageDialogContent>
       </Dialog>
-    </li>
+    </PictureSpace>
   );
 }
 

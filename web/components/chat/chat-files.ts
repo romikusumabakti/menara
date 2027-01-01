@@ -32,6 +32,8 @@ export type UploadFailure = {
   canRetry: boolean;
 };
 
+export type Dimensions = { width: number; height: number };
+
 export type UnsentFile = {
   key: string;
   file: File;
@@ -39,6 +41,8 @@ export type UnsentFile = {
   status: "waiting" | "uploading" | "ready" | "failed";
   /** 0..1 while uploading. */
   progress: number;
+  /** Of an image, as soon as the browser read it; the server tells it too. */
+  dimensions: Dimensions | null;
   /** As the server has it, once it is `ready`. */
   stored: ChatFile | null;
   /** Set when failed. */
@@ -88,6 +92,25 @@ function failureOf(error: unknown): UploadFailure {
     params,
     canRetry: ![403, 404, 413].includes(status),
   };
+}
+
+/** Null for what the browser cannot show. */
+async function readDimensions(file: File): Promise<Dimensions | null> {
+  const url = URL.createObjectURL(file);
+  try {
+    // Not drawn, so only its head is decoded.
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.addEventListener("load", resolve);
+      image.addEventListener("error", reject);
+      image.src = url;
+    });
+    return { width: image.naturalWidth, height: image.naturalHeight };
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 type ChatFiles = ReturnType<typeof createFiles>;
@@ -272,6 +295,7 @@ function createFiles(client: QueryClient) {
           file,
           status: isTooLarge ? "failed" : "waiting",
           progress: 0,
+          dimensions: null,
           stored: null,
           failure: isTooLarge
             ? {
@@ -287,6 +311,12 @@ function createFiles(client: QueryClient) {
         ...added,
       ]);
       emit();
+      for (const { key, file } of added.filter(isBusy)) {
+        if (!isInlineImageMime(file.type)) continue;
+        void readDimensions(file).then(
+          (dimensions) => dimensions && patch(key, { dimensions })
+        );
+      }
       queue.push(...added.filter(isBusy).map((f) => f.key));
       startNext();
     },

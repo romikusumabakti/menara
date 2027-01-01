@@ -56,10 +56,15 @@ export function MessageEditor({
     };
   }, []);
 
-  const typed = () => (editor.current?.flush() ?? text).trim();
+  // They stay, and are enough for a message.
+  const hasFiles = message.files.length > 0;
+  const typed = () => {
+    const now = (editor.current?.flush() ?? text).trim();
+    return isBlank(now) ? "" : now;
+  };
   const save = async () => {
     const body = typed();
-    if (isBlank(body)) return;
+    if (!(body || hasFiles)) return;
     if (body === wanted.current) {
       // Already on its way: it closes the editor when it is stored.
       if (wanted.current === stored.current) onClose();
@@ -129,7 +134,11 @@ export function MessageEditor({
         <Button size="xs" variant="ghost" onClick={onClose}>
           {tCommon("cancel")}
         </Button>
-        <Button size="xs" onClick={() => void save()} disabled={isBlank(text)}>
+        <Button
+          size="xs"
+          onClick={() => void save()}
+          disabled={isBlank(text) && !hasFiles}
+        >
           {tCommon("save")}
         </Button>
       </div>

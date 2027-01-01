@@ -282,7 +282,8 @@ async function setVisibility(state: DocumentVisibilityState) {
   });
 }
 
-const PARAGRAPH = "[data-chat-text] p:not([class*=text-])";
+const PARAGRAPH =
+  "[data-chat-text] p:not([class*=text-]), [data-chat-text] [data-file]";
 
 /** 100px a paragraph, more for a picture that is in. */
 const heightOf = (paragraph?: Element) =>
@@ -822,6 +823,33 @@ describe("what is being read stays where it is", () => {
     picture = 300;
     await resize();
     expect(topOf("Paragraph 4")).toBe(before);
+  });
+
+  it("when a picture of a message cannot be loaded and becomes a row", async () => {
+    const pictures = [1, 2, 3].map((n) => ({
+      id: uuid(0xf1 + n),
+      name: `shot-${n}.png`,
+      contentType: "image/png",
+      size: 100,
+      width: 400,
+      height: 300,
+    }));
+    store();
+    store({ body: "", files: pictures });
+    for (let i = 0; i < 9; i++) store();
+    await open();
+    // The second one is the first on screen to its full height.
+    await scrollTo(2 * ROW - 10);
+    const shown = () =>
+      container.querySelector(`[data-file="${pictures[1]?.id}"]`);
+    const before = shown()?.getBoundingClientRect().top;
+    expect(before).toBe(10);
+    await act(async () => {
+      shown()?.querySelector("img")?.dispatchEvent(new Event("error"));
+    });
+    await resize();
+    expect(shown()?.querySelector("a")).not.toBeNull();
+    expect(shown()?.getBoundingClientRect().top).toBe(before);
   });
 
   it("when an edit adds to the start of the message", async () => {

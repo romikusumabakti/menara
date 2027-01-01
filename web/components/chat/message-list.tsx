@@ -9,6 +9,7 @@ import type { ChatMessage, ChatPerson } from "@/lib/chat/types";
 import { markdownToPlainText } from "@/lib/knowledge-text";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
+import { useFilesText } from "./message-files";
 import { MessageItem, PendingItem } from "./message-item";
 import type { ChatWindow } from "./use-chat-window";
 import { useMessageScroll } from "./use-message-scroll";
@@ -437,6 +438,7 @@ function PendingRows({
   return pending.map((message, index) => (
     <li key={message.nonce}>
       <PendingItem
+        nonce={message.nonce}
         body={message.body}
         author={author}
         startsGroup={index === 0 && !continuesLast}
@@ -506,6 +508,7 @@ function Arrivals({
 }: Pick<ChatWindow, "messages" | "hasNewer">) {
   const t = useTranslations("chat");
   const tPeople = useTranslations("people");
+  const filesText = React.useEffectEvent(useFilesText());
   const myId = useMe()?.user.id;
   const [said, setSaid] = React.useState({ count: 0, text: "" });
   const known = React.useRef({ id: messages.at(-1)?.id ?? "", hasNewer });
@@ -519,15 +522,17 @@ function Arrivals({
     );
     const [first] = came;
     if (!first) return;
+    const words = [
+      markdownToPlainText(first.body ?? "").slice(0, ANNOUNCED_CHARS),
+      filesText(first.files),
+    ].filter(Boolean);
+    const [only = "", files] = words;
     const text =
       came.length > 1
         ? t("arrivedMany", { count: came.length })
         : t("arrived", {
             name: first.author?.name ?? tPeople("deletedUser"),
-            text: markdownToPlainText(first.body ?? "").slice(
-              0,
-              ANNOUNCED_CHARS
-            ),
+            text: files ? t("textAndFiles", { text: only, files }) : only,
           });
     setSaid(({ count }) => ({ count: count + 1, text }));
   }, [messages, hasNewer, myId, t, tPeople]);

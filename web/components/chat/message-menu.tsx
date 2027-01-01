@@ -116,7 +116,7 @@ export function MessageMenu({
         <LinkIcon />
         {t("copyMessageLink")}
       </DropdownMenuItem>
-      {body !== null && (
+      {body && (
         <DropdownMenuItem onClick={() => copy(body, tCommon("copied"))}>
           <Copy />
           {t("copyText")}

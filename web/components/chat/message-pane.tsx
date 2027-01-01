@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
+import { DropOverlay, useFileDrop } from "@/components/files/file-drop";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,6 +18,7 @@ import { useMe } from "@/web/api/session";
 import { deleteChatMessage } from "./chat-actions";
 import { ChatComposer, type ChatComposerHandle } from "./chat-composer";
 import { useChatDraft } from "./chat-drafts";
+import { useBoxFiles } from "./chat-files";
 import { refusalText } from "./chat-text";
 import {
   type MessageActions,
@@ -111,7 +113,10 @@ export function MessagePane({
     : isAlone
       ? tErrors("chatNoOneLeft")
       : closed;
-  const { pending, retry, discard } = useSendMessage(conversationId, rootId);
+  const { pending, retry, discard, takeBack } = useSendMessage(
+    conversationId,
+    rootId
+  );
   const draft = useChatDraft(conversationId, rootId);
   const pane = React.useRef<HTMLDivElement>(null);
   const list = React.useRef<MessageListHandle>(null);
@@ -133,6 +138,14 @@ export function MessagePane({
     focus,
     focusMessage,
   ]);
+
+  const files = useBoxFiles(conversationId, rootId);
+  // On the whole pane: beside the box the browser would leave the page for
+  // the file.
+  const drop = useFileDrop((list) => {
+    files.add(list);
+    focus();
+  }, notice !== null);
 
   // The box can go while somebody writes in it.
   const isClosed = notice !== null;
@@ -216,8 +229,10 @@ export function MessagePane({
       <div
         ref={pane}
         tabIndex={-1}
-        className="flex min-h-0 flex-1 flex-col outline-none"
+        className="relative flex min-h-0 flex-1 flex-col outline-none"
+        {...drop.dropProps}
       >
+        <DropOverlay show={drop.dragging} />
         <MessageList
           key={opening.count}
           ref={list}
@@ -240,8 +255,8 @@ export function MessagePane({
             edit:
               notice === null
                 ? (message) => {
-                    draft.restore(message.body);
-                    discard(message.nonce);
+                    if (message.body) draft.restore(message.body);
+                    takeBack(message.nonce);
                     // To type in it, on a touch screen too. Once the text is
                     // there: the caret goes after it.
                     requestAnimationFrame(() => box.current?.focus());

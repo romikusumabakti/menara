@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
 import { MessageActionsContext } from "./message-actions";
 import { MessageEditor } from "./message-editor";
+import { MessageFiles, UnsentFiles } from "./message-files";
 import { MessageMenu, useAfterMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
 import type { SendFailure } from "./use-send-message";
@@ -36,7 +37,8 @@ const TIME = {
 
 /**
  * One message: its author and time when it starts a group, else the text
- * alone under the one before; then its reactions and the way into its thread.
+ * alone under the one before; then its files, its reactions and the way into
+ * its thread.
  * Right-click and the ⋯ button open its menu. Memoized: a new message must not
  * render the markdown of all the others again.
  */
@@ -84,6 +86,7 @@ export const MessageItem = React.memo(function MessageItem({
       ) : (
         <MessageBody message={message} />
       )}
+      {!message.deleted && <MessageFiles files={message.files} />}
       {!message.deleted && (
         <MessageReactions
           message={message}
@@ -104,6 +107,7 @@ export const MessageItem = React.memo(function MessageItem({
  * when that can help, else to take its text back into the box.
  */
 export function PendingItem({
+  nonce,
   body,
   author,
   startsGroup,
@@ -112,6 +116,7 @@ export function PendingItem({
   onDiscard,
   onEdit,
 }: {
+  nonce: string;
   body: string;
   author: ChatPerson | null;
   startsGroup: boolean;
@@ -140,7 +145,9 @@ export function PendingItem({
           // Stays in view under a text taller than the screen.
           <div className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 bg-background py-1">
             <p role="alert" className="text-xs text-destructive">
-              {failure.message ?? t("sendFailed")}
+              {failure.code === "chatFileInvalid"
+                ? t("filesExpired")
+                : (failure.message ?? t("sendFailed"))}
             </p>
             <div className="flex gap-1">
               {failure.canRetry ? (
@@ -162,12 +169,15 @@ export function PendingItem({
         )
       }
     >
-      <Markdown
-        content={body}
-        mode="static"
-        lineBreaks
-        className="text-sm text-muted-foreground"
-      />
+      {body && (
+        <Markdown
+          content={body}
+          mode="static"
+          lineBreaks
+          className="text-sm text-muted-foreground"
+        />
+      )}
+      <UnsentFiles nonce={nonce} />
     </MessageFrame>
   );
 }
@@ -346,12 +356,14 @@ function MessageBody({ message }: { message: ChatMessage }) {
   }
   return (
     <>
-      <Markdown
-        content={message.body}
-        mode="static"
-        lineBreaks
-        className="text-sm"
-      />
+      {message.body && (
+        <Markdown
+          content={message.body}
+          mode="static"
+          lineBreaks
+          className="text-sm"
+        />
+      )}
       {message.editedAt && (
         <p
           title={format.dateTime(new Date(message.editedAt), DATE_TIME)}

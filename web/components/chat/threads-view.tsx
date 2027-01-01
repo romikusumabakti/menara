@@ -19,6 +19,7 @@ import { markdownToPlainText } from "@/lib/knowledge-text";
 import { chatHref } from "@/lib/nav-path";
 import { chatConversationsQuery, chatThreadsQuery } from "@/web/api/chat";
 import { sumUnread, useConversationName } from "./conversation-names";
+import { useFilesText } from "./message-files";
 import { MessagesSkeleton } from "./message-list";
 import { PaneHeader } from "./pane-header";
 
@@ -107,6 +108,7 @@ function ThreadRow({
   const tPeople = useTranslations("people");
   const ago = useTimeAgoText();
   const nameOf = useConversationName();
+  const filesText = useFilesText();
   const conversation = useSuspenseQuery(chatConversationsQuery()).data.find(
     (c) => c.id === conversationId
   );
@@ -146,7 +148,8 @@ function ThreadRow({
           // author, not at the far side.
           <span className="flex text-sm">
             <span dir="auto" className="line-clamp-2 min-w-0 break-words">
-              {markdownToPlainText(root.body).slice(0, EXCERPT_CHARS)}
+              {markdownToPlainText(root.body).slice(0, EXCERPT_CHARS) ||
+                filesText(root.files)}
             </span>
           </span>
         )}

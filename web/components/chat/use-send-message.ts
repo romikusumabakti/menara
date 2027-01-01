@@ -7,6 +7,7 @@ import * as React from "react";
 import type { ChatMessage, ChatMessagePage } from "@/lib/chat/types";
 import { chatThreadsQuery, sendMessage } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
+import { boxPlace, filesOf, messagePlace } from "./chat-files";
 import {
   currentUser,
   forgetConversation,
@@ -33,7 +34,7 @@ export type SendFailure = {
   message: string | null;
 };
 
-/** A message on its way: shown below the stored ones. */
+/** A message on its way: shown below the stored ones. Its files: chat-files. */
 export type PendingMessage = {
   nonce: string;
   body: string;
@@ -52,6 +53,7 @@ type Outbox = {
   listeners: Set<() => void>;
   /** Per place, the last send: one after the other keeps their order. */
   queues: Map<string, Promise<void>>;
+  files: ReturnType<typeof filesOf>;
 };
 
 const outboxes = new WeakMap<QueryClient, Outbox>();
@@ -63,6 +65,7 @@ function outboxOf(client: QueryClient): Outbox {
     entries: [],
     listeners: new Set(),
     queues: new Map(),
+    files: filesOf(client),
   };
   outboxes.set(client, outbox);
   // A stored message replaces its pending copy whichever way it arrives: the
@@ -99,8 +102,17 @@ function write(
   ) {
     return;
   }
+  const gone = outbox.entries.filter(
+    ({ message: { nonce } }) => !next.some((e) => e.message.nonce === nonce)
+  );
   outbox.entries = next;
   for (const listener of outbox.listeners) notify(listener);
+  // After whoever shows them has been told.
+  notify(() => {
+    for (const { message } of gone) {
+      outbox.files.release(messagePlace(message.nonce));
+    }
+  });
 }
 
 function patch(
@@ -125,7 +137,11 @@ function failureOf(error: unknown): SendFailure {
   }
   return {
     canRetry:
-      error.status === 401 || error.status === 429 || error.status >= 500,
+      error.status === 401 ||
+      error.status === 429 ||
+      error.status >= 500 ||
+      // The browser still has the files, and uploads them again.
+      error.code === "chatFileInvalid",
     code: error.code ?? null,
     message: refusalText(error),
   };
@@ -144,12 +160,18 @@ function enqueue(client: QueryClient, nonce: string): void {
   });
 }
 
-/** Sends it. Resolves with the server's answer, not once it is shown. */
+/**
+ * Sends it once its files are uploaded. Resolves with the server's answer, not
+ * once it is shown.
+ */
 async function post(
   client: QueryClient,
   outbox: Outbox,
   { conversationId, rootId, userId, message: { nonce, body } }: Entry
 ): Promise<void> {
+  const { files } = outbox;
+  const place = messagePlace(nonce);
+  await files.settled(place);
   // Shown as stored already.
   if (!outbox.entries.some((e) => e.message.nonce === nonce)) return;
   // Signed out meanwhile: nothing is sent for them in another session. It
@@ -159,19 +181,30 @@ async function post(
     patch(outbox, nonce, { state: "failed", failure });
     return;
   }
+  const failed = files.read(place).flatMap((file) => file.failure ?? []);
+  if (failed.length > 0) {
+    const canRetry = failed.every((failure) => failure.canRetry);
+    const failure = { canRetry, code: null, message: null };
+    patch(outbox, nonce, { state: "failed", failure });
+    return;
+  }
+  const fileIds = files.read(place).flatMap(({ stored }) => stored?.id ?? []);
   try {
     const stored = await sendMessage({
       conversationId,
       ...(rootId ? { rootId } : {}),
       body,
       nonce,
+      ...(fileIds.length > 0 ? { fileIds } : {}),
     });
     const isTheirs = currentUserId(client) === userId;
     void (isTheirs ? showStored(client, stored) : Promise.resolve()).then(() =>
       drop(outbox, nonce)
     );
   } catch (error) {
-    patch(outbox, nonce, { state: "failed", failure: failureOf(error) });
+    const failure = failureOf(error);
+    if (failure.code === "chatFileInvalid") files.expire(place);
+    patch(outbox, nonce, { state: "failed", failure });
     learnFromRefusal(client, error);
     if (isNotFound(error)) {
       // Not theirs to open any more: the open pages find out the same way.
@@ -198,11 +231,13 @@ async function showStored(
 }
 
 /**
- * Forgets every unsent text: for a deliberate sign-out, since the computer
+ * Forgets every unsent text and file: for a deliberate sign-out, since the computer
  * may be shared. A session that ran out keeps them, for the same person.
  */
 export function forgetUnsent(client: QueryClient): void {
-  write(outboxOf(client), () => []);
+  const outbox = outboxOf(client);
+  write(outbox, () => []);
+  outbox.files.forget();
 }
 
 const NONE: PendingMessage[] = [];
@@ -210,7 +245,8 @@ const NONE: PendingMessage[] = [];
 /**
  * Sends messages to a channel, or to a thread in it with `rootId`. `pending`
  * holds this place's messages that are not stored yet, oldest first; a stored
- * one leaves it in the same render as it appears among the messages.
+ * one leaves it in the same render as it appears among the messages. What is
+ * sent takes the files of the place's box along.
  */
 export function useSendMessage(conversationId: string, rootId?: string) {
   const client = useQueryClient();
@@ -240,6 +276,8 @@ export function useSendMessage(conversationId: string, rootId?: string) {
     (body: string) => {
       const nonce = crypto.randomUUID();
       const user = currentUserId(client);
+      const box = boxPlace({ userId: user, conversationId }, rootId ?? null);
+      outbox.files.move(box, messagePlace(nonce));
       write(outbox, (all) => [
         ...all,
         {
@@ -257,6 +295,7 @@ export function useSendMessage(conversationId: string, rootId?: string) {
     (nonce: string) => {
       const entry = outbox.entries.find((e) => e.message.nonce === nonce);
       if (entry?.message.state !== "failed") return;
+      outbox.files.retry(messagePlace(nonce));
       patch(outbox, nonce, { state: "sending", failure: null });
       enqueue(client, nonce);
     },
@@ -264,13 +303,25 @@ export function useSendMessage(conversationId: string, rootId?: string) {
   );
   const discard = React.useCallback(
     (nonce: string) => {
-      write(outbox, (all) =>
-        all.filter(
-          ({ message }) => message.nonce !== nonce || message.state !== "failed"
-        )
-      );
+      const entry = outbox.entries.find((e) => e.message.nonce === nonce);
+      if (entry?.message.state !== "failed") return;
+      // Before it is released as a stored one's.
+      outbox.files.drop(messagePlace(nonce));
+      drop(outbox, nonce);
     },
     [outbox]
   );
-  return { send, pending, retry, discard };
+  /** Takes a failed one apart: its files go back into the box. */
+  const takeBack = React.useCallback(
+    (nonce: string) => {
+      const box = boxPlace(
+        { userId: currentUserId(client), conversationId },
+        rootId ?? null
+      );
+      outbox.files.move(messagePlace(nonce), box);
+      drop(outbox, nonce);
+    },
+    [client, outbox, conversationId, rootId]
+  );
+  return { send, pending, retry, discard, takeBack };
 }

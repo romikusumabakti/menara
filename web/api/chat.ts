@@ -7,11 +7,13 @@ import {
 } from "@tanstack/react-query";
 import { parseResponse } from "hono/client";
 import type {
+  ChatFile,
   ChatMessage,
   ChatMessagePage,
   ChatThreadPage,
 } from "@/lib/chat/types";
 import { ApiError, api, NO_REFETCH, type PostJson } from "@/web/api/client";
+import { postWithProgress } from "@/web/api/upload";
 
 // Team chat. Every call returns plain data, so a refusal rejects with an
 // ApiError (rule 2 of web/api/client.ts's error contract). Every write is
@@ -213,6 +215,43 @@ export async function sendMessage(
 ): Promise<ChatMessage> {
   return parseResponse(
     routes["send-message"].$post({ json: input }, writing())
+  );
+}
+
+/** Where a file is downloaded; whoever may open its message may. */
+export const chatFileUrl = (id: string) => `/api/chat-files/${id}`;
+
+/** Its image as it is shown in a message, at most 1600 pixels wide. */
+export const chatFilePreviewUrl = (id: string) =>
+  `${chatFileUrl(id)}?preview=1`;
+
+/**
+ * Stores a file for a message that is being written in the conversation; it is
+ * sent by its id. Rejects as `postWithProgress` does.
+ */
+export function uploadChatFile(
+  conversationId: string,
+  file: File,
+  options: { onProgress: (fraction: number) => void; signal: AbortSignal }
+): Promise<ChatFile> {
+  return postWithProgress(
+    `/api/chat-files?${new URLSearchParams({ conversationId })}`,
+    file,
+    {
+      ...options,
+      headers: {
+        "Content-Type": file.type || "application/octet-stream",
+        // Half a character cannot be encoded.
+        "X-File-Name": encodeURIComponent(file.name.toWellFormed()),
+      },
+    }
+  );
+}
+
+/** Removes one's own file that no message carries yet. */
+export async function deleteChatFile(id: string) {
+  return parseResponse(
+    api.api["chat-files"][":id"].$delete({ param: { id } }, writing())
   );
 }
 

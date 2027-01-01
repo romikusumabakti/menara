@@ -83,6 +83,7 @@
         "lowlight": "^3.3.0",
         "lucide-react": "^1.94.0",
         "mammoth": "1.13.1",
+        "mdast-util-from-markdown": "^2.1.0",
         "mssql": "12.8.9",
         "mysql2": "3.27.0",
         "postgres": "^4.3.0",

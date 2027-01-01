@@ -4,7 +4,8 @@ import { absoluteHref, messageAddress } from "@/lib/nav-path";
 import { useMe } from "@/web/api/session";
 import { useIssueDialog } from "@/web/routes/$locale/_app/-components/home/home-issue-dialog";
 import { useConversationName } from "./conversation-names";
-import { escapeText, issueDraft } from "./issue-draft";
+import { issueDraft } from "./issue-draft";
+import { escapeText } from "./markdown-edits";
 import { systemOf, useSystemWords } from "./system-message";
 
 /**

@@ -234,7 +234,7 @@ test("a group of three, which is read-only once the others are deactivated", asy
   });
 });
 
-test("the bell counts up live, is empty once it is read in another tab, and stays so while muted", async ({
+test("the bell counts up live, is empty once it is read in another browser, and stays so while muted", async ({
   browser,
 }) => {
   // Without the rows of other conversations with Dana.
@@ -252,21 +252,23 @@ test("the bell counts up live, is empty once it is read in another tab, and stay
       await expect(from(DANA)).toContainText(`${DANA}: 2 new messages`);
       await expect(from(DANA)).not.toContainText("Second");
 
-      const tab = await his.context().newPage();
-      await open(tab, place);
-      await expect(storedIn(messagesWith(tab, DANA), "Second")).toBeVisible();
-      await expect(from(DANA)).toHaveCount(0);
+      await as(browser, eli, async (device) => {
+        await open(device, place);
+        await expect(
+          storedIn(messagesWith(device, DANA), "Second")
+        ).toBeVisible();
+        await expect(from(DANA)).toHaveCount(0);
 
-      const row = conversations(tab)
-        .getByRole("listitem")
-        .filter({
-          has: tab.locator(`a[href*="${place.id}"]`),
-        });
-      await row.hover();
-      await row.getByRole("button", { name: "Conversation actions" }).click();
-      await tab.getByRole("menuitem", { name: "Mute" }).click();
-      await expect(row).toContainText("Muted");
-      await tab.close();
+        const row = conversations(device)
+          .getByRole("listitem")
+          .filter({
+            has: device.locator(`a[href*="${place.id}"]`),
+          });
+        await row.hover();
+        await row.getByRole("button", { name: "Conversation actions" }).click();
+        await device.getByRole("menuitem", { name: "Mute" }).click();
+        await expect(row).toContainText("Muted");
+      });
       await send(hers, place, "Third");
       // Finn's comes after it: when that is there, Dana's would be as well.
       await as(browser, finn, async (other) => {

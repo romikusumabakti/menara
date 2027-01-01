@@ -2,8 +2,8 @@ import {
   type AccessScope,
   accessScopesOfActiveUsers,
 } from "@/lib/access-scope";
-import type { ChatConversation, ChatMessageRow } from "@/lib/db/schema";
-import { audienceIn } from "./access";
+import type { ChatMessageRow } from "@/lib/db/schema";
+import { audienceIn, type OpenConversation } from "./access";
 import { publishChatEvent } from "./bus";
 import { chatEventsLost } from "./lost-events";
 import { threadFollowers } from "./store";
@@ -11,7 +11,10 @@ import type { ChatEvent } from "./types";
 
 /** A stored change to a message, for everybody who may open it. */
 type MessageChange = {
-  conversation: Pick<ChatConversation, "id" | "kind" | "projectId">;
+  conversation: Pick<
+    OpenConversation,
+    "id" | "kind" | "projectId" | "memberIds"
+  >;
   message: Pick<ChatMessageRow, "id" | "rootId">;
   change: "created" | "message" | "removed";
   /**
@@ -36,9 +39,9 @@ const ROUND_LIMIT_MS = 10_000;
 function slim(item: ChatAnnouncement): ChatAnnouncement {
   if (!("message" in item)) return item;
   const { conversation, message, change, affects } = item;
-  const { id, kind, projectId } = conversation;
+  const { id, kind, projectId, memberIds } = conversation;
   return {
-    conversation: { id, kind, projectId },
+    conversation: { id, kind, projectId, memberIds },
     message: { id: message.id, rootId: message.rootId },
     change,
     affects,
@@ -104,6 +107,7 @@ export function createChatAnnouncer(deps: {
           messageId,
           change,
           affectsUnread,
+          ...(conversation.kind === "direct" && { direct: true }),
         });
       }
     }

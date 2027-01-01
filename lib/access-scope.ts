@@ -54,6 +54,13 @@ export type AccessScope = {
    * server/services/database-actor reads its approval or grant instead).
    */
   strongSignIn?: boolean;
+  /**
+   * The request's session is an administrator acting as the user. Like
+   * strongSignIn set only by accessScopeFromSession: undefined means there is
+   * no session, as for an agent. Direct conversations of team chat open only
+   * to `false` (lib/chat/access), so never test it with `!`.
+   */
+  isActingAs?: boolean;
 };
 
 export type ProjectAccess = {
@@ -147,19 +154,20 @@ export const getProjectAccess = requestCache(
 );
 
 /**
- * The signed-in caller's scope, with the strength of their sign-in; a 401
- * without a session.
+ * The signed-in caller's scope, with the strength of their sign-in and whether
+ * it is somebody else acting as them; a 401 without a session.
  */
 export async function accessScopeFromSession(): Promise<AccessScope> {
   const session = await requireSession();
   return {
     ...scopeFromAccess(session.user, await getProjectAccess()),
     strongSignIn: isStrongSignIn(session.session.signInMethod),
+    isActingAs: Boolean(session.session.impersonatedBy),
   };
 }
 
 /** A ban without an expiry, or one that has not expired yet, is in force. */
-function isBanned(user: {
+export function isBanned(user: {
   banned: boolean | null;
   banExpires: Date | null;
 }): boolean {

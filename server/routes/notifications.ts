@@ -84,7 +84,7 @@ export const notificationsRouter = sessionRouter()
    * holds one Valkey subscriber for all streams.
    */
   .get("/stream", async (c) => {
-    const { user } = await requireSession();
+    const { user, session } = await requireSession();
     return eventStream(c, async (stream) => {
       let off = () => {};
       const channel = eventChannel(stream, {
@@ -93,11 +93,13 @@ export const notificationsRouter = sessionRouter()
         onClose: () => off(),
       });
       channel.write(": connected\n\n");
-      off = notificationHub.subscribe(user.id, (event) =>
-        event.type === "chat"
-          ? channel.send("chat", event.event)
-          : channel.send(event.type, {})
-      );
+      off = notificationHub.subscribe(user.id, (event) => {
+        if (event.type !== "chat") channel.send(event.type, {});
+        // No direct conversation exists for an administrator acting as them.
+        else if (!(event.event.direct && session.impersonatedBy)) {
+          channel.send("chat", event.event);
+        }
+      });
       if (channel.closed) off();
       await channel.done;
     });

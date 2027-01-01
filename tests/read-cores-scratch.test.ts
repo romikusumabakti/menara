@@ -277,8 +277,8 @@ describe.skipIf(!enabled)("read cores match their session wrappers", () => {
     for (const person of people) {
       session.user = { id: person.id, role: person.role ?? "qa" };
       const scope = await accessScopeForUser(person.id);
-      // The session scope adds the sign-in strength (UI only).
-      expect({ ...scope, strongSignIn: true }).toEqual(
+      // The session scope adds what only a session has (UI only).
+      expect({ ...scope, strongSignIn: true, isActingAs: false }).toEqual(
         await accessScopeFromSession()
       );
 

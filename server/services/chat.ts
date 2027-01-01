@@ -5,8 +5,9 @@ import {
 } from "@/lib/access-scope";
 import { requireSession } from "@/lib/auth-session";
 import {
+  audienceIn,
   conversationAudience,
-  mayOpen,
+  type OpenConversation,
   openConversation,
   openMessage,
 } from "@/lib/chat/access";
@@ -14,9 +15,12 @@ import { announceChat } from "@/lib/chat/announce";
 import {
   deleteReaction,
   ensureConversations,
+  findOrStartDirect,
   findSentMessage,
   insertMessage,
   insertReaction,
+  isAnyActive,
+  listActivePeople,
   listChatPeople,
   listFollowedThreads,
   listOpenConversations,
@@ -42,7 +46,7 @@ import type {
   ChatThreadPage,
   ReactionSummary,
 } from "@/lib/chat/types";
-import type { ChatConversation, ChatMessageRow } from "@/lib/db/schema";
+import type { ChatMessageRow } from "@/lib/db/schema";
 import { normalizeEmoji } from "@/lib/emoji";
 import { mentionedUsers } from "@/lib/mentions";
 import { consumeMinuteQuota } from "@/lib/rate-limit";
@@ -208,17 +212,35 @@ export async function listPeopleFor(
   return listChatPeople(await conversationAudience(conversation));
 }
 
+export async function listCandidates(): Promise<ChatPerson[]> {
+  return listCandidatesFor(await accessScopeFromSession());
+}
+
+/**
+ * Whom the person can start a direct conversation with: everybody else with
+ * an active account, for staff too. Only what chat shows of a person.
+ */
+export async function listCandidatesFor(
+  scope: AccessScope
+): Promise<ChatPerson[]> {
+  return listActivePeople(scope.userId);
+}
+
 // Writes. What a refusal says is decided in this order: a conversation that
-// is closed to the person (404), an administrator acting as them, the input.
+// is closed to the person (404), an administrator acting as them, a direct
+// conversation nobody else is left in, the input.
 
 const REFUSALS = {
   chatImpersonation: 403,
+  chatNoOneLeft: 403,
   chatNotAuthor: 403,
   chatMessageDeleted: 409,
   chatRootDeleted: 409,
   chatMessageEmpty: 400,
   chatMessageTooLong: 400,
+  chatPersonUnavailable: 400,
   chatRateLimited: 429,
+  chatStartRateLimited: 429,
   invalidEmoji: 400,
 } as const;
 
@@ -242,6 +264,56 @@ async function refuseWhileActingAs(open: () => Promise<unknown>) {
   throw await refusal("chatImpersonation");
 }
 
+/**
+ * A direct conversation is read-only while the others are all deactivated or
+ * deleted. That holds for its messages and reactions; one's own read markers
+ * and mute go on.
+ */
+async function refuseWhenAlone(
+  scope: AccessScope,
+  { kind, memberIds }: OpenConversation
+) {
+  if (kind !== "direct") return;
+  const others = memberIds.filter((id) => id !== scope.userId);
+  if (!(await isAnyActive(others))) throw await refusal("chatNoOneLeft");
+}
+
+const STARTS_PER_MINUTE = 20;
+
+export async function startDirect(
+  userIds: readonly string[]
+): Promise<{ id: string }> {
+  const scope = await accessScopeFromSession();
+  // There is no conversation to open first.
+  await refuseWhileActingAs(async () => {});
+  return startDirectFor(scope, userIds);
+}
+
+/**
+ * The direct conversation of the person and these others, started when they
+ * have none. Oneself, an unknown and a deactivated person are refused alike:
+ * none of them is a candidate. Nobody hears of it before its first message.
+ */
+export async function startDirectFor(
+  scope: AccessScope,
+  userIds: readonly string[]
+): Promise<{ id: string }> {
+  const others = new Set(userIds.map((id) => id.toLowerCase()));
+  if (others.has(scope.userId)) throw await refusal("chatPersonUnavailable");
+  const quota = await consumeMinuteQuota(
+    `chat:start-direct:${scope.userId}`,
+    STARTS_PER_MINUTE
+  );
+  if (!quota.ok) {
+    throw await refusal("chatStartRateLimited", {
+      retryAfterSeconds: quota.retryAfterSeconds,
+    });
+  }
+  const direct = await findOrStartDirect(others.add(scope.userId));
+  if (direct === "unavailable") throw await refusal("chatPersonUnavailable");
+  return direct;
+}
+
 const MAX_MESSAGE_LENGTH = 20_000;
 
 /** The text as it is stored. */
@@ -261,25 +333,23 @@ async function messageBody(raw: string): Promise<string> {
  */
 async function mentionsIn(
   body: string,
-  conversation: ChatConversation,
+  conversation: OpenConversation,
   authorId: string
 ): Promise<string[]> {
   if (!body.includes("@")) return [];
   const scopes = await accessScopesOfActiveUsers();
   const people = await listChatPeople([...scopes.keys()]);
+  const audience = new Set(audienceIn(scopes, conversation));
   return mentionedUsers(body, people)
     .map((person) => person.id)
-    .filter((id) => {
-      const scope = scopes.get(id);
-      return id !== authorId && scope && mayOpen(scope, conversation);
-    });
+    .filter((id) => id !== authorId && audience.has(id));
 }
 
 /** Tells the person's other tabs that they read or muted something. */
 function announceOwn(
   userId: string,
   change: "read" | "muted",
-  conversationId: string,
+  { id: conversationId, kind }: OpenConversation,
   rootId: string | null = null
 ): void {
   announceChat({
@@ -290,6 +360,7 @@ function announceOwn(
       messageId: null,
       change,
       affectsUnread: true,
+      ...(kind === "direct" && { direct: true }),
     },
   });
 }
@@ -324,6 +395,7 @@ export async function sendMessageFor(
   // A retry of what is stored already is no new message: no quota, no checks.
   const earlier = await findSentMessage(authorId, nonce);
   if (earlier) return asSent(scope, conversation, earlier);
+  await refuseWhenAlone(scope, conversation);
   const body = await messageBody(raw);
   const quota = await consumeMinuteQuota(
     `chat:send:${authorId}`,
@@ -335,7 +407,14 @@ export async function sendMessageFor(
     });
   }
   const stored = await insertMessage(
-    { conversationId: conversation.id, authorId, body, nonce, replyTo: rootId },
+    {
+      conversationId: conversation.id,
+      memberIds: conversation.memberIds,
+      authorId,
+      body,
+      nonce,
+      replyTo: rootId,
+    },
     await mentionsIn(body, conversation, authorId)
   );
   if (stored === "gone") notFound();
@@ -359,7 +438,7 @@ export async function sendMessageFor(
 /** The answer to a send into `conversation` whose nonce is on this row. */
 async function asSent(
   scope: AccessScope,
-  conversation: ChatConversation,
+  conversation: OpenConversation,
   stored: ChatMessageRow
 ): Promise<ChatMessage> {
   // Sent elsewhere before: only if that place is still open.
@@ -394,6 +473,7 @@ export async function editMessageFor(
   raw: string
 ): Promise<ChatMessage> {
   const { message, conversation } = await openMessage(scope, id);
+  await refuseWhenAlone(scope, conversation);
   if (message.authorId !== scope.userId) throw await refusal("chatNotAuthor");
   if (message.deletedAt) throw await refusal("chatMessageDeleted");
   const body = await messageBody(raw);
@@ -435,6 +515,7 @@ export async function deleteMessageFor(
   id: string
 ): Promise<{ removed: boolean }> {
   const { message, conversation } = await openMessage(scope, id);
+  await refuseWhenAlone(scope, conversation);
   const own = message.authorId === scope.userId;
   const moderates = scope.orgRole === "admin" && conversation.kind !== "direct";
   if (!(own || moderates)) throw await refusal("chatNotAuthor");
@@ -484,6 +565,7 @@ export async function addReactionFor(
   emoji: string
 ): Promise<ReactionSummary[]> {
   const { message, conversation } = await openMessage(scope, id);
+  await refuseWhenAlone(scope, conversation);
   const stored = normalizeEmoji(emoji);
   if (stored === null) throw await refusal("invalidEmoji");
   const result = await insertReaction(message.id, scope.userId, stored);
@@ -509,6 +591,7 @@ export async function removeReactionFor(
   emoji: string
 ): Promise<ReactionSummary[]> {
   const { message, conversation } = await openMessage(scope, id);
+  await refuseWhenAlone(scope, conversation);
   const stored = normalizeEmoji(emoji);
   if (stored === null) throw await refusal("invalidEmoji");
   const result = await deleteReaction(message.id, scope.userId, stored);
@@ -517,7 +600,7 @@ export async function removeReactionFor(
 }
 
 function announceReaction(
-  conversation: ChatConversation,
+  conversation: OpenConversation,
   message: ChatMessageRow
 ): void {
   announceChat({ conversation, message, change: "message", affects: "nobody" });
@@ -540,9 +623,9 @@ export async function markReadFor(
 ): Promise<{ success: true }> {
   const conversation = await openConversation(scope, conversationId);
   const { userId } = scope;
-  const result = await moveReadMarker(conversation.id, userId, messageId);
+  const result = await moveReadMarker(conversation, userId, messageId);
   if (result === "gone") notFound();
-  if (result === "changed") announceOwn(userId, "read", conversation.id);
+  if (result === "changed") announceOwn(userId, "read", conversation);
   return { success: true };
 }
 
@@ -560,13 +643,17 @@ export async function markThreadReadFor(
   rootId: string,
   messageId: string
 ): Promise<{ success: true }> {
-  const { message: root } = await openMessage(scope, rootId);
+  const { message: root, conversation } = await openMessage(scope, rootId);
   if (root.rootId) notFound();
   const { userId } = scope;
-  const result = await moveThreadMarker(root, userId, messageId);
+  const result = await moveThreadMarker(
+    root,
+    conversation.kind,
+    userId,
+    messageId
+  );
   if (result === "gone") notFound();
-  if (result === "changed")
-    announceOwn(userId, "read", root.conversationId, root.id);
+  if (result === "changed") announceOwn(userId, "read", conversation, root.id);
   return { success: true };
 }
 
@@ -588,6 +675,6 @@ export async function setMutedFor(
   const { userId } = scope;
   const result = await storeMuted(conversation.id, userId, muted);
   if (result === "gone") notFound();
-  if (result === "changed") announceOwn(userId, "muted", conversation.id);
+  if (result === "changed") announceOwn(userId, "muted", conversation);
   return { success: true };
 }

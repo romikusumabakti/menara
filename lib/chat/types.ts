@@ -66,17 +66,32 @@ export type ChatThreadPage = ChatMessagePage & {
 
 export type ChatConversationSummary = {
   id: string;
-  kind: "general" | "project";
+  kind: ChatConversationKind;
   project: { id: string; key: string; name: string } | null;
+  /**
+   * The other members of a direct conversation by name, deactivated ones
+   * included; empty for the other kinds.
+   */
+  people: ChatPerson[];
+  /** How many members of a direct conversation had their account deleted. */
+  deletedCount: number;
+  /** Why nobody can write here; null when they can. */
+  readOnly: "noOneLeft" | null;
   muted: boolean;
-  /** Somebody else wrote in the channel after the marker; false when muted. */
+  /** Somebody else wrote in it after the marker; false when muted. */
   unread: boolean;
   /**
-   * Unread mentions, plus unread replies in followed threads unless muted.
+   * Unread mentions, plus unread replies in followed threads unless muted. In
+   * a direct conversation unread messages and replies, and 0 when muted.
    * Counting stops at 100, which means "more than 99".
    */
   count: number;
+  /**
+   * Null when the viewer never read it: in a channel the last 7 days are
+   * unread then, in a direct conversation everything (lib/chat/marker).
+   */
   lastReadId: string | null;
+  /** The newest message of the conversation itself, replies left out. */
   lastMessageAt: string | null;
 };
 
@@ -84,7 +99,8 @@ export type ChatThreadSummary = {
   root: ChatMessage;
   conversationId: string;
   /**
-   * Unread replies; only those that mention the viewer when muted. Counting
+   * Unread replies; when muted only those that mention the viewer, and in a
+   * direct conversation none. Counting
    * stops at 100, which means "more than 99".
    */
   unread: number;
@@ -123,4 +139,9 @@ export type ChatEvent = {
    * marked earlier replies of others read.
    */
   affectsUnread: boolean;
+  /**
+   * Set for a direct conversation. The stream of an administrator acting as
+   * a member leaves those events out.
+   */
+  direct?: true;
 };

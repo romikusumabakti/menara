@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_DIRECT_OTHERS } from "@/lib/chat/direct";
 import { MAX_EMOJI_INPUT_LENGTH } from "@/lib/emoji";
 import { uuidSchema } from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
@@ -9,6 +10,7 @@ import {
   getMessage,
   getMessages,
   getThread,
+  listCandidates,
   listConversations,
   listPeople,
   listThreads,
@@ -17,6 +19,7 @@ import {
   removeReaction,
   sendMessage,
   setMuted,
+  startDirect,
 } from "@/server/services/chat";
 import { json, query } from "@/server/validation";
 
@@ -73,6 +76,14 @@ export const chatRouter = sessionRouter()
     "/list-people",
     query(z.object({ conversationId: uuidSchema })),
     async (c) => c.json(await listPeople(c.req.valid("query").conversationId))
+  )
+  .get("/list-candidates", async (c) => c.json(await listCandidates()))
+  .post(
+    "/start-direct",
+    json(
+      z.object({ userIds: z.array(uuidSchema).min(1).max(MAX_DIRECT_OTHERS) })
+    ),
+    async (c) => c.json(await startDirect(c.req.valid("json").userIds))
   )
   .post(
     "/send-message",

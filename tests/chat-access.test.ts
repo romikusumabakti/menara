@@ -19,6 +19,7 @@ describe.skipIf(!chatScratchEnabled)("chat reads by role", () => {
   let chat: ChatScratch;
   const people = {} as Record<OrgRole, string>;
   let author: string;
+  let partner: string;
 
   type Target = { id: string; root: string; reply: string };
   let general: Target;
@@ -50,6 +51,7 @@ describe.skipIf(!chatScratchEnabled)("chat reads by role", () => {
     chat = await createChatScratch();
     for (const role of ORG_ROLES) people[role] = await chat.addUser(role, role);
     author = await chat.addUser("admin", "author");
+    partner = await chat.addUser("staff", "partner");
     // Everyone is a member, staff included: a leftover row gives them nothing.
     const members = Object.values(people);
     general = await fill(await chat.generalId());
@@ -58,9 +60,7 @@ describe.skipIf(!chatScratchEnabled)("chat reads by role", () => {
     const deleted = await chat.addChannel("GONE", members);
     gone = await fill(deleted.id);
     await chat.sql`delete from projects where id = ${deleted.project}`;
-    const [row] = await chat.sql`insert into chat_conversations (kind)
-      values ('direct') returning id`;
-    direct = await fill(row?.id);
+    direct = await fill(await chat.addDirect([author, partner]));
     // Everyone follows every thread there is.
     for (const target of [general, mine, other, direct]) {
       for (const user of members) await chat.follow(target.root, user);
@@ -101,7 +101,7 @@ describe.skipIf(!chatScratchEnabled)("chat reads by role", () => {
       if (!openTargets.includes(target)) await expectClosed(user, target);
     }
     await expectClosed(user, gone);
-    // Closed to everyone until direct conversations have members.
+    // Somebody else's, whatever the role, even with a follow left over.
     await expectClosed(user, direct);
 
     // The two lists hold exactly the same conversations.
@@ -133,23 +133,60 @@ describe.skipIf(!chatScratchEnabled)("chat reads by role", () => {
       }
       return body.map((p: { name: string }) => p.name);
     };
-    expect(await names(general)).toEqual([...ORG_ROLES, "author"].sort());
+    expect(await names(general)).toEqual(
+      [...ORG_ROLES, "author", "partner"].sort()
+    );
     expect(await names(mine)).toEqual(
       [...ORG_ROLES.filter((r) => r !== "staff"), "author"].sort()
     );
     expect(await names(other)).toEqual(
       ["admin", "author", "infra", "observer"].sort()
     );
-    const [row] = await chat.sql`select * from chat_conversations
-      where id = ${direct.id}`;
     expect(
-      await conversationAudience({
-        id: row?.id,
-        kind: "direct",
-        projectId: null,
-        createdAt: new Date(),
-      })
-    ).toEqual([]);
+      (
+        await conversationAudience({
+          kind: "direct",
+          projectId: null,
+          memberIds: [author, partner],
+        })
+      ).sort()
+    ).toEqual([author, partner].sort());
+  });
+
+  it("opens a direct conversation to its members, and to nobody acting as one", async () => {
+    await expectOpen(author, direct);
+    await expectOpen(partner, direct);
+    const cookie = await chat.signIn(partner, people.admin);
+    for (const path of reads(direct)) {
+      const answer = await chat.app.request(`/api/chat/${path}`, {
+        headers: { cookie },
+      });
+      expect(
+        { status: answer.status, body: await answer.json() },
+        path
+      ).toEqual(NOT_FOUND);
+    }
+    for (const path of ["list-conversations", "list-threads"]) {
+      const answer = await chat.app.request(`/api/chat/${path}`, {
+        headers: { cookie },
+      });
+      expect(JSON.stringify(await answer.json()), path).not.toContain(
+        direct.id
+      );
+    }
+  });
+
+  it("closes a direct conversation to an agent's scope, a member's too", async () => {
+    const { accessScopeForUser } = await import("@/lib/access-scope");
+    const { openConversation } = await import("@/lib/chat/access");
+    const { listConversationsFor } = await import("@/server/services/chat");
+    const scope = await accessScopeForUser(author);
+    await expect(openConversation(scope, direct.id)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect((await listConversationsFor(scope)).map((c) => c.id)).not.toContain(
+      direct.id
+    );
   });
 
   it("applies a role or membership change to the next request", async () => {
@@ -186,10 +223,13 @@ describe.skipIf(!chatScratchEnabled)("chat reads by role", () => {
     );
     expect(body.map((p: { id: string }) => p.id)).not.toContain(user);
     const { conversationAudience } = await import("@/lib/chat/access");
-    const [row] = await chat.sql`select id, kind, project_id as "projectId",
-      created_at as "createdAt" from chat_conversations
-      where id = ${general.id}`;
-    expect(await conversationAudience(row as never)).not.toContain(user);
+    expect(
+      await conversationAudience({
+        kind: "general",
+        projectId: null,
+        memberIds: [],
+      })
+    ).not.toContain(user);
   });
 
   it("lets an administrator acting as someone read what that person reads", async () => {

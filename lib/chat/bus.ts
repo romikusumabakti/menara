@@ -18,6 +18,7 @@ const busMessageSchema = z.object({
     messageId: z.string().nullable(),
     change: z.enum(["created", "message", "removed", "read", "muted"]),
     affectsUnread: z.boolean(),
+    direct: z.literal(true).optional(),
   }) satisfies z.ZodType<ChatEvent>,
 });
 export type ChatBusMessage = z.infer<typeof busMessageSchema>;

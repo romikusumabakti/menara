@@ -155,6 +155,19 @@ export async function createChatScratch() {
     return { project, id };
   };
 
+  /** A direct conversation between these people, as starting one stores it. */
+  const addDirect = async (members: string[]): Promise<string> => {
+    const id = first(
+      await sql`insert into chat_conversations (kind, people_key)
+        values ('direct', ${[...members].sort().join(",")}) returning id`
+    ).id as string;
+    for (const user of members) {
+      await sql`insert into chat_members (conversation_id, user_id)
+        values (${id}, ${user})`;
+    }
+    return id;
+  };
+
   const generalId = async (): Promise<string> =>
     first(await sql`select id from chat_conversations where kind = 'general'`)
       .id;
@@ -226,6 +239,7 @@ export async function createChatScratch() {
     addUser,
     addProject,
     addChannel,
+    addDirect,
     generalId,
     addMessage,
     setRead,

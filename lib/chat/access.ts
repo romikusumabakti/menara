@@ -1,4 +1,5 @@
-import { and, eq, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 import {
   type AccessScope,
   accessScopesOfActiveUsers,
@@ -10,6 +11,7 @@ import {
   type ChatConversation,
   type ChatMessageRow,
   chatConversations,
+  chatMembers,
   chatMessages,
 } from "@/lib/db/schema";
 import { uuidSchema } from "@/lib/validation";
@@ -22,43 +24,113 @@ import { notFound } from "@/server/errors";
 // answers the same 404 as one that does not exist.
 
 /**
- * The rule: General is everybody's, a project's conversation belongs to those
- * who can see the project. Direct conversations have no members yet, so they
- * are closed to everyone, as is any kind added later.
+ * A conversation with what the rule needs. `memberIds` are the members of a
+ * direct one whose account still exists, deactivated ones included; they
+ * never grow. Empty for the other kinds.
  */
-export function mayOpen(
+export type OpenConversation = ChatConversation & {
+  memberIds: readonly string[];
+};
+
+/** What the rule looks at. */
+export type ConversationAccess = Pick<
+  OpenConversation,
+  "kind" | "projectId" | "memberIds"
+>;
+
+/**
+ * Whose a conversation is: General is everybody's, a project's belongs to
+ * those who can see the project, a direct one to its members whatever anybody
+ * else's role is. Any kind added later is nobody's.
+ */
+function belongsTo(
   scope: AccessScope,
-  conversation: Pick<ChatConversation, "kind" | "projectId">
+  { kind, projectId, memberIds }: ConversationAccess
 ): boolean {
-  if (conversation.kind === "general") return true;
-  if (conversation.kind === "project") {
-    return roleOn(scope, conversation.projectId) !== null;
-  }
+  if (kind === "general") return true;
+  if (kind === "project") return roleOn(scope, projectId) !== null;
+  if (kind === "direct") return memberIds.includes(scope.userId);
   return false;
 }
 
-/** mayOpen as a condition on `chat_conversations`. */
+/**
+ * Direct conversations open only in a member's own session: not to an
+ * administrator acting as them, nor to an agent, whose scope has no session.
+ */
+const opensDirect = (scope: AccessScope) => scope.isActingAs === false;
+
+/** The rule for one request: what belongs to the person, in their session. */
+export function mayOpen(
+  scope: AccessScope,
+  conversation: ConversationAccess
+): boolean {
+  if (conversation.kind === "direct" && !opensDirect(scope)) return false;
+  return belongsTo(scope, conversation);
+}
+
+/** The direct conversations mayOpen opens, as a condition; null for none. */
+export function openDirectFilter(scope: AccessScope): SQL | null {
+  if (!opensDirect(scope)) return null;
+  const mine = db
+    .select({ id: chatMembers.conversationId })
+    .from(chatMembers)
+    .where(eq(chatMembers.userId, scope.userId));
+  return sql`(${chatConversations.kind} = 'direct' and ${inArray(chatConversations.id, mine)})`;
+}
+
+/**
+ * mayOpen as a condition on `chat_conversations`. With direct conversations it
+ * is a union and no `or`: Postgres takes an `or` with a subquery for half the
+ * table, and compiles the then costly-looking list for longer than it runs.
+ */
 export function openConversationsFilter(scope: AccessScope): SQL | undefined {
-  return or(
+  const channels = or(
     eq(chatConversations.kind, "general"),
     and(
       eq(chatConversations.kind, "project"),
       scopedProjectFilter(scope, chatConversations.projectId)
     )
   );
+  const direct = openDirectFilter(scope);
+  if (!direct) return channels;
+  return inArray(
+    chatConversations.id,
+    unionAll(
+      db
+        .select({ id: chatConversations.id })
+        .from(chatConversations)
+        .where(channels),
+      db
+        .select({ id: chatConversations.id })
+        .from(chatConversations)
+        .where(direct)
+    )
+  );
+}
+
+async function withMembers(
+  conversation: ChatConversation
+): Promise<OpenConversation> {
+  if (conversation.kind !== "direct") return { ...conversation, memberIds: [] };
+  const members = await db
+    .select({ userId: chatMembers.userId })
+    .from(chatMembers)
+    .where(eq(chatMembers.conversationId, conversation.id));
+  return { ...conversation, memberIds: members.map((m) => m.userId) };
 }
 
 /** The conversation, or a 404 when it is missing or closed to the scope. */
 export async function openConversation(
   scope: AccessScope,
   conversationId: string
-): Promise<ChatConversation> {
+): Promise<OpenConversation> {
   if (!uuidSchema.safeParse(conversationId).success) notFound();
-  const [conversation] = await db
+  const [found] = await db
     .select()
     .from(chatConversations)
     .where(eq(chatConversations.id, conversationId))
     .limit(1);
+  const conversation = found && (await withMembers(found));
   if (!(conversation && mayOpen(scope, conversation))) notFound();
   return conversation;
 }
@@ -70,7 +142,7 @@ export async function openConversation(
 export async function openMessage(
   scope: AccessScope,
   messageId: string
-): Promise<{ message: ChatMessageRow; conversation: ChatConversation }> {
+): Promise<{ message: ChatMessageRow; conversation: OpenConversation }> {
   if (!uuidSchema.safeParse(messageId).success) notFound();
   const [row] = await db
     .select({ message: chatMessages, conversation: chatConversations })
@@ -81,23 +153,27 @@ export async function openMessage(
     )
     .where(eq(chatMessages.id, messageId))
     .limit(1);
-  if (!(row && mayOpen(scope, row.conversation))) notFound();
-  return row;
+  const conversation = row && (await withMembers(row.conversation));
+  if (!(conversation && mayOpen(scope, conversation))) notFound();
+  return { message: row.message, conversation };
 }
 
-/** The active users who may open the conversation right now. */
+/** The active users whose conversation it is right now. */
 export async function conversationAudience(
-  conversation: ChatConversation
+  conversation: ConversationAccess
 ): Promise<string[]> {
   return audienceIn(await accessScopesOfActiveUsers(), conversation);
 }
 
-/** conversationAudience, among scopes that were read already. */
+/**
+ * conversationAudience, among the scopes of the active users that were read
+ * already (accessScopesOfActiveUsers).
+ */
 export function audienceIn(
   scopes: ReadonlyMap<string, AccessScope>,
-  conversation: Pick<ChatConversation, "kind" | "projectId">
+  conversation: ConversationAccess
 ): string[] {
   return [...scopes.values()]
-    .filter((scope) => mayOpen(scope, conversation))
+    .filter((scope) => belongsTo(scope, conversation))
     .map((scope) => scope.userId);
 }

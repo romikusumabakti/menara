@@ -44,7 +44,7 @@ function setup(users: string[]) {
 }
 
 const about = (id: string, rootId: string | null = null): ChatAnnouncement => ({
-  conversation: { id: "c1", kind: "general", projectId: null },
+  conversation: { id: "c1", kind: "general", projectId: null, memberIds: [] },
   message: { id, rootId },
   change: "message",
   affects: { exceptAuthor: null },

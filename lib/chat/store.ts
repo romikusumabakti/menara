@@ -14,15 +14,22 @@ import {
   lt,
   lte,
   max,
+  ne,
+  not,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { AccessScope } from "@/lib/access-scope";
-import { openConversationsFilter } from "@/lib/chat/access";
-import { defaultReadMarker } from "@/lib/chat/marker";
+import { type AccessScope, isBanned } from "@/lib/access-scope";
+import { openConversationsFilter, openDirectFilter } from "@/lib/chat/access";
+import {
+  defaultReadMarker,
+  NOTHING_READ,
+  unreadSince,
+} from "@/lib/chat/marker";
 import type {
+  ChatConversationKind,
   ChatConversationSummary,
   ChatMessage,
   ChatMessagePage,
@@ -37,6 +44,7 @@ import {
   type ChatConversation,
   type ChatMessageRow,
   chatConversations,
+  chatMembers,
   chatMentions,
   chatMessages,
   chatReactions,
@@ -96,6 +104,61 @@ export async function ensureConversations(
     on conflict do nothing`);
 }
 
+/** The id of each account among these that is active, locked like lockUsers. */
+async function lockActiveUsers(
+  tx: DbTransaction,
+  userIds: readonly string[]
+): Promise<string[]> {
+  const rows = await tx
+    .select({
+      id: users.id,
+      banned: users.banned,
+      banExpires: users.banExpires,
+    })
+    .from(users)
+    .where(inArray(users.id, [...userIds]))
+    .orderBy(users.id)
+    .for("key share");
+  return rows.filter((row) => !isBanned(row)).map((row) => row.id);
+}
+
+/**
+ * The one direct conversation of exactly these people, made when there is
+ * none; "unavailable" when one of them has no active account. Started at the
+ * same moment, the later insert waits for the earlier and finds it. One with
+ * a member whose account was deleted since keeps their id in its key, so
+ * nobody finds it again.
+ */
+export async function findOrStartDirect(
+  userIds: ReadonlySet<string>
+): Promise<{ id: string } | "unavailable"> {
+  return db.transaction(async (tx) => {
+    const members = await lockActiveUsers(tx, [...userIds]);
+    if (members.length !== userIds.size) return "unavailable";
+    const peopleKey = members.sort().join(",");
+    const [started] = await tx
+      .insert(chatConversations)
+      .values({ kind: "direct", peopleKey })
+      .onConflictDoNothing({ target: chatConversations.peopleKey })
+      .returning({ id: chatConversations.id });
+    if (!started) {
+      return one(
+        await tx
+          .select({ id: chatConversations.id })
+          .from(chatConversations)
+          .where(eq(chatConversations.peopleKey, peopleKey)),
+        "conversation"
+      );
+    }
+    await tx
+      .insert(chatMembers)
+      .values(
+        members.map((userId) => ({ conversationId: started.id, userId }))
+      );
+    return started;
+  });
+}
+
 // The default marker is a parameter of the queries on purpose: `uuidv7(...)`
 // inside one is volatile, so Postgres would not use it to narrow an index scan.
 
@@ -109,9 +172,22 @@ const positionOf = (viewerId: string) =>
     eq(chatReadPositions.userId, viewerId)
   );
 
+const isDirect = eq(chatConversations.kind, "direct");
+
+/**
+ * How far the viewer has read the conversation (`chat_conversations` with its
+ * `chat_read_positions`), for an index scan after it. `marker` is the default
+ * of a channel; unreadSince is the same in one conversation.
+ */
+const readUpTo = (marker: string) =>
+  sql`coalesce(${chatReadPositions.lastReadId}, case when ${isDirect} then ${NOTHING_READ}::uuid else ${marker}::uuid end)`;
+
 const reply = alias(chatMessages, "reply");
 
-/** The unread replies of a followed thread (`chat_thread_follows`). */
+/**
+ * The unread replies of a followed thread (`chat_thread_follows`). Every
+ * follow this app stores has a marker; the default is for one without.
+ */
 const isUnreadReply = (viewerId: string, marker: string) =>
   and(
     eq(reply.rootId, chatThreadFollows.rootId),
@@ -120,10 +196,13 @@ const isUnreadReply = (viewerId: string, marker: string) =>
     byOthers(reply.authorId, viewerId)
   );
 
+const isNotMuted = sql`${chatReadPositions.muted} is not true`;
+
 /**
- * Per followed thread (a lateral join on `chat_thread_follows` and
- * `chat_read_positions`): the unread replies up to the cap, in a muted
- * conversation only those that mention the viewer.
+ * Per followed thread (a lateral join on `chat_thread_follows`,
+ * `chat_conversations` and `chat_read_positions`): the unread replies up to
+ * the cap. In a muted channel only those that mention the viewer, in a muted
+ * direct conversation none.
  */
 function unreadRepliesOf(viewerId: string, marker: string) {
   const found = db
@@ -133,17 +212,20 @@ function unreadRepliesOf(viewerId: string, marker: string) {
       and(
         isUnreadReply(viewerId, marker),
         or(
-          sql`${chatReadPositions.muted} is not true`,
-          exists(
-            db
-              .select({ one: sql`1` })
-              .from(chatMentions)
-              .where(
-                and(
-                  eq(chatMentions.messageId, reply.id),
-                  eq(chatMentions.userId, viewerId)
+          isNotMuted,
+          and(
+            not(isDirect),
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(chatMentions)
+                .where(
+                  and(
+                    eq(chatMentions.messageId, reply.id),
+                    eq(chatMentions.userId, viewerId)
+                  )
                 )
-              )
+            )
           )
         )
       )
@@ -156,10 +238,58 @@ function unreadRepliesOf(viewerId: string, marker: string) {
     .as("unread_replies");
 }
 
+/** The other members of the viewer's direct conversations, by name. */
+async function othersInDirect(
+  viewerId: string
+): Promise<Map<string, { person: ChatPerson; isActive: boolean }[]>> {
+  const mine = alias(chatMembers, "mine");
+  const rows = await db
+    .select({
+      conversationId: chatMembers.conversationId,
+      person: personColumns,
+      banned: users.banned,
+      banExpires: users.banExpires,
+    })
+    .from(mine)
+    .innerJoin(
+      chatMembers,
+      and(
+        eq(chatMembers.conversationId, mine.conversationId),
+        ne(chatMembers.userId, mine.userId)
+      )
+    )
+    .innerJoin(users, eq(users.id, chatMembers.userId))
+    .where(eq(mine.userId, viewerId))
+    .orderBy(sql`lower(${users.name})`, users.id);
+  const others = new Map<string, { person: ChatPerson; isActive: boolean }[]>();
+  for (const row of rows) {
+    const people = others.get(row.conversationId) ?? [];
+    others.set(row.conversationId, people);
+    people.push({ person: toPerson(row.person), isActive: !isBanned(row) });
+  }
+  return others;
+}
+
+/** Who a direct conversation is with; nobody for the other kinds. */
+function directDetails(
+  peopleKey: string | null,
+  others: { person: ChatPerson; isActive: boolean }[] = []
+): Pick<ChatConversationSummary, "people" | "deletedCount" | "readOnly"> {
+  if (peopleKey === null)
+    return { people: [], deletedCount: 0, readOnly: null };
+  return {
+    people: others.map((other) => other.person),
+    // The key still names everybody it was started with, the viewer included.
+    deletedCount: peopleKey.split(",").length - 1 - others.length,
+    readOnly: others.some((other) => other.isActive) ? null : "noOneLeft",
+  };
+}
+
 /**
  * Every existing conversation the scope may open with its unread state,
- * General first, then by project name. Two queries, whatever the number of
- * conversations.
+ * General first, then by project name, then the direct ones, the newest
+ * first. A direct one is listed once it has a message. Four queries,
+ * whatever the number of conversations.
  */
 export async function listOpenConversations(
   scope: AccessScope
@@ -168,14 +298,20 @@ export async function listOpenConversations(
   const marker = defaultReadMarker();
   const isRoot = and(
     eq(chatMessages.conversationId, chatConversations.id),
-    isNull(chatMessages.rootId),
-    isNull(chatMessages.deletedAt)
+    isNull(chatMessages.rootId)
   );
-  const afterMarker = sql`${chatMessages.id} > coalesce(${chatReadPositions.lastReadId}, ${marker}::uuid)`;
+  const isUnreadRoot = and(
+    isRoot,
+    isNull(chatMessages.deletedAt),
+    sql`${chatMessages.id} > ${readUpTo(marker)}`,
+    byOthers(chatMessages.authorId, viewerId)
+  );
   const newest = db
     .select({ createdAt: chatMessages.createdAt })
     .from(chatMessages)
-    .where(isRoot)
+    // A deleted message that is still there has replies: a direct
+    // conversation is not empty then, and must stay in the list.
+    .where(and(isRoot, or(isDirect, isNull(chatMessages.deletedAt))))
     .orderBy(desc(chatMessages.id))
     .limit(1)
     .as("newest");
@@ -185,9 +321,10 @@ export async function listOpenConversations(
     .innerJoin(chatMessages, eq(chatMessages.id, chatMentions.messageId))
     .where(
       and(
+        not(isDirect),
         eq(chatMentions.userId, viewerId),
         eq(chatMentions.conversationId, chatConversations.id),
-        sql`${chatMentions.messageId} > coalesce(${chatReadPositions.lastReadId}, ${marker}::uuid)`,
+        sql`${chatMentions.messageId} > ${readUpTo(marker)}`,
         isNull(chatMessages.rootId),
         isNull(chatMessages.deletedAt),
         byOthers(chatMessages.authorId, viewerId)
@@ -199,6 +336,17 @@ export async function listOpenConversations(
     .select({ mentions: count().as("mentions") })
     .from(foundMentions)
     .as("unread_mentions");
+  // Every message of a direct conversation is for the viewer, like a mention.
+  const foundDirect = db
+    .select({ one: sql`1`.as("one") })
+    .from(chatMessages)
+    .where(and(isNotMuted, isUnreadRoot))
+    .limit(UNREAD_CAP)
+    .as("found_direct");
+  const unreadDirect = db
+    .select({ messages: count().as("messages") })
+    .from(foundDirect)
+    .as("unread_direct");
   // Read threads, most of them, end at this one probe. A reply is in its
   // root's conversation, so the root itself is not needed.
   const fresh = db
@@ -209,27 +357,19 @@ export async function listOpenConversations(
     .as("fresh");
   const unreadReplies = unreadRepliesOf(viewerId, marker);
 
-  const [rows, replies] = await Promise.all([
+  const [rows, direct, replies, others] = await Promise.all([
     db
       .select({
         id: chatConversations.id,
         kind: chatConversations.kind,
+        peopleKey: chatConversations.peopleKey,
         project: { id: projects.id, key: projects.key, name: projects.name },
         muted: chatReadPositions.muted,
         lastReadId: chatReadPositions.lastReadId,
         lastMessageAt: newest.createdAt,
         mentions: unreadMentions.mentions,
         unread: sql<boolean>`${exists(
-          db
-            .select({ one: sql`1` })
-            .from(chatMessages)
-            .where(
-              and(
-                isRoot,
-                afterMarker,
-                byOthers(chatMessages.authorId, viewerId)
-              )
-            )
+          db.select({ one: sql`1` }).from(chatMessages).where(isUnreadRoot)
         )}`,
       })
       .from(chatConversations)
@@ -237,12 +377,24 @@ export async function listOpenConversations(
       .leftJoin(chatReadPositions, positionOf(viewerId))
       .leftJoinLateral(newest, sql`true`)
       .crossJoinLateral(unreadMentions)
-      .where(openConversationsFilter(scope))
+      .where(
+        and(
+          openConversationsFilter(scope),
+          or(not(isDirect), isNotNull(newest.createdAt))
+        )
+      )
       .orderBy(
         desc(eq(chatConversations.kind, "general")),
         sql`lower(${projects.name})`,
-        projects.key
+        projects.key,
+        desc(newest.createdAt)
       ),
+    db
+      .select({ id: chatConversations.id, count: unreadDirect.messages })
+      .from(chatConversations)
+      .leftJoin(chatReadPositions, positionOf(viewerId))
+      .crossJoinLateral(unreadDirect)
+      .where(openDirectFilter(scope) ?? sql`false`),
     db
       .select({
         conversationId: chatConversations.id,
@@ -263,26 +415,28 @@ export async function listOpenConversations(
         )
       )
       .groupBy(chatConversations.id),
+    othersInDirect(viewerId),
   ]);
+  const messagesIn = new Map(direct.map((d) => [d.id, d.count]));
   const repliesIn = new Map(replies.map((r) => [r.conversationId, r.count]));
-  return rows.flatMap((row) => {
-    if (row.kind === "direct") return [];
+  return rows.map((row) => {
     const muted = row.muted ?? false;
-    return [
-      {
-        id: row.id,
-        kind: row.kind,
-        project: row.project,
-        muted,
-        unread: row.unread && !muted,
-        count: Math.min(
-          UNREAD_CAP,
-          row.mentions + (repliesIn.get(row.id) ?? 0)
-        ),
-        lastReadId: row.lastReadId,
-        lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
-      },
-    ];
+    return {
+      id: row.id,
+      kind: row.kind,
+      project: row.project,
+      ...directDetails(row.peopleKey, others.get(row.id)),
+      muted,
+      unread: row.unread && !muted,
+      count: Math.min(
+        UNREAD_CAP,
+        row.mentions +
+          (messagesIn.get(row.id) ?? 0) +
+          (repliesIn.get(row.id) ?? 0)
+      ),
+      lastReadId: row.lastReadId,
+      lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
+    };
   });
 }
 
@@ -325,6 +479,33 @@ export async function listChatPeople(
     .where(inArray(users.id, [...userIds]))
     .orderBy(sql`lower(${users.name})`, users.id);
   return rows.map(toPerson);
+}
+
+/** Everybody with an active account but this person, by name. */
+export async function listActivePeople(
+  exceptId: string
+): Promise<ChatPerson[]> {
+  const rows = await db
+    .select({
+      ...personColumns,
+      banned: users.banned,
+      banExpires: users.banExpires,
+    })
+    .from(users)
+    .where(ne(users.id, exceptId))
+    .orderBy(sql`lower(${users.name})`, users.id);
+  return rows.filter((row) => !isBanned(row)).map(toPerson);
+}
+
+/** Whether one of these accounts is active. */
+export async function isAnyActive(
+  userIds: readonly string[]
+): Promise<boolean> {
+  const rows = await db
+    .select({ banned: users.banned, banExpires: users.banExpires })
+    .from(users)
+    .where(inArray(users.id, [...userIds]));
+  return rows.some((row) => !isBanned(row));
 }
 
 /** The reactions on these messages, each emoji in the order it first came. */
@@ -692,7 +873,9 @@ export async function listFollowedThreads(
 // Deleting an account locks its row, then every message of the account (the
 // author goes null). So a write locks the accounts it involves before it
 // touches a message or a row that points to one; the other order deadlocks.
-// The whole order is: conversation, accounts, messages.
+// The whole order is: conversation, accounts, messages. Starting a direct
+// conversation locks accounts first, which is no exception: it waits for no
+// conversation but one that is being started too, by who has the accounts.
 
 /**
  * Locks the conversation until the transaction ends; false when it is gone.
@@ -811,6 +994,8 @@ export async function findSentMessage(
 /**
  * Stores a message, or a reply when `replyTo` is set, and answers its row.
  * `replyTo` may be a reply itself; the new one goes under the same root. The
+ * `memberIds`: in a direct conversation its members, who all follow every
+ * thread from its first reply on; empty in a channel. The
  * author's earlier message with this nonce is answered instead (`isNew`
  * false), whatever this one says; it may be in another conversation.
  * `readOthers`: it is a reply that marked earlier ones of others read for its
@@ -819,6 +1004,7 @@ export async function findSentMessage(
 export async function insertMessage(
   message: {
     conversationId: string;
+    memberIds: readonly string[];
     authorId: string;
     body: string;
     nonce: string;
@@ -830,7 +1016,7 @@ export async function insertMessage(
   | "gone"
   | "rootDeleted"
 > {
-  const { conversationId, authorId, body, nonce, replyTo } = message;
+  const { conversationId, memberIds, authorId, body, nonce, replyTo } = message;
   return db.transaction(async (tx) => {
     if (!(await lockConversation(tx, conversationId))) return "gone";
     const stored = () =>
@@ -840,7 +1026,7 @@ export async function insertMessage(
 
     let root: ChatMessageRow | undefined;
     // Who follows the thread by its first message: its author and those it
-    // mentions, being part of the thread like any reply.
+    // mentions, being part of the thread like any reply, or all members.
     let ofRoot: (string | null)[] = [];
     if (replyTo) {
       const target = tx
@@ -862,7 +1048,7 @@ export async function insertMessage(
         .select({ userId: chatMentions.userId })
         .from(chatMentions)
         .where(eq(chatMentions.messageId, root.id));
-      ofRoot = [root.authorId, ...inRoot.map((m) => m.userId)];
+      ofRoot = [root.authorId, ...inRoot.map((m) => m.userId), ...memberIds];
     }
     const people = await lockUsers(tx, [authorId, ...ofRoot, ...mentioned]);
     if (!people.delete(authorId)) return "gone";
@@ -1132,16 +1318,16 @@ const newestUpTo = (
     .limit(1)
     .as("newest");
 
-/** Where a marker stands now: without one, the last 7 days are unread. */
-const markerOr7Days = (marker: AnyColumn) =>
-  sql`coalesce(${marker}, ${defaultReadMarker()}::uuid)`;
+/** Where a marker stands now: without one, at the default of this kind. */
+const markerOrDefault = (marker: AnyColumn, kind: ChatConversationKind) =>
+  sql`coalesce(${marker}, ${unreadSince(kind)}::uuid)`;
 
 /** What a change to one's own read state did; "gone" is the conversation. */
 type OwnStateChange = "gone" | "changed" | "unchanged";
 
 /** Marks the conversation read up to the message; never moves back. */
 export async function moveReadMarker(
-  conversationId: string,
+  { id: conversationId, kind }: Pick<ChatConversation, "id" | "kind">,
   userId: string,
   messageId: string
 ): Promise<OwnStateChange> {
@@ -1160,7 +1346,7 @@ export async function moveReadMarker(
     const position = alias(chatReadPositions, "position");
     const [marker] = await tx
       .select({
-        id: sql<string>`greatest(${newest.id}, ${markerOr7Days(position.lastReadId)})`,
+        id: sql<string>`greatest(${newest.id}, ${markerOrDefault(position.lastReadId, kind)})`,
       })
       .from(newest)
       .leftJoin(
@@ -1193,6 +1379,7 @@ export async function moveReadMarker(
  */
 export async function moveThreadMarker(
   root: ChatMessageRow,
+  kind: ChatConversationKind,
   userId: string,
   messageId: string
 ): Promise<OwnStateChange> {
@@ -1201,7 +1388,7 @@ export async function moveThreadMarker(
       return "gone";
     }
     const newest = newestUpTo(tx, eq(chatMessages.rootId, root.id), messageId);
-    const current = markerOr7Days(chatThreadFollows.lastReadId);
+    const current = markerOrDefault(chatThreadFollows.lastReadId, kind);
     const moved = await tx
       .update(chatThreadFollows)
       .set({ lastReadId: sql`greatest(${newest.id}, ${current})` })

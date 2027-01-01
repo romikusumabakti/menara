@@ -2,11 +2,28 @@ import { useTranslations } from "use-intl";
 import type { ChatConversationSummary } from "@/lib/chat/types";
 import { UNREAD_CAP } from "@/lib/chat/unread-cap";
 
-/** General in the reader's language; a channel has its project's name. */
+/**
+ * General in the reader's language; a channel has its project's name, a
+ * direct conversation those of its other members.
+ */
 export function useConversationName() {
   const t = useTranslations("chat");
-  return ({ project }: Pick<ChatConversationSummary, "project">): string =>
-    project?.name ?? t("general");
+  const tPeople = useTranslations("people");
+  return ({
+    kind,
+    project,
+    people,
+    deletedCount,
+  }: Pick<
+    ChatConversationSummary,
+    "kind" | "project" | "people" | "deletedCount"
+  >): string => {
+    if (kind !== "direct") return project?.name ?? t("general");
+    return [
+      ...people.map((person) => person.name),
+      ...Array.from({ length: deletedCount }, () => tPeople("deletedUser")),
+    ].join(", ");
+  };
 }
 
 const hasUnread = ({ unread, count }: ChatConversationSummary) =>

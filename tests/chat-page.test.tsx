@@ -92,6 +92,9 @@ const conversation = (
   id: GENERAL,
   kind: "general",
   project: null,
+  people: [],
+  deletedCount: 0,
+  readOnly: null,
   muted: false,
   unread: false,
   count: 0,
@@ -436,6 +439,38 @@ describe("conversation list", () => {
     expect(row).toContain("99+More than 99 mentions and replies waiting");
   });
 
+  it("names a direct one after its other members, never General", async () => {
+    const person = (id: string, name: string) => ({
+      id,
+      name,
+      image: null,
+      status: null,
+    });
+    conversations = [
+      conversation(),
+      conversation({
+        id: "d1",
+        kind: "direct",
+        people: [person("u8", "Dana"), person("u9", "Eka")],
+        deletedCount: 1,
+      }),
+    ];
+    await open(null);
+    expect(names()).toEqual(["General", "Dana, Eka, Deleted user"]);
+  });
+
+  it("opens a direct one without a marker at its very first message", async () => {
+    // Older than the 7 days a channel looks back.
+    const first = store();
+    store();
+    conversations = [conversation({ kind: "direct", unread: true, count: 2 })];
+    await open();
+    expect(
+      container.querySelector<HTMLElement>("[data-first-unread]")?.dataset
+        .messageId
+    ).toBe(first.id);
+  });
+
   it("does not move the open one when it is read", async () => {
     conversations = [conversation(), acme({ unread: true })];
     await open(ACME);
@@ -657,6 +692,13 @@ describe("messages", () => {
     expect(container.textContent).toContain(
       "Everyone who can see ACME Portal can read and write here."
     );
+  });
+
+  it("calls one that is not in the list empty, and nobody's audience", async () => {
+    conversations = [];
+    await open();
+    expect(container.textContent).toContain("No messages yet");
+    expect(container.textContent).not.toContain("Everyone");
   });
 
   it("shows a deleted one that has replies, and their number", async () => {

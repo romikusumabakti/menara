@@ -67,9 +67,7 @@ describe.skipIf(!chatScratchEnabled)("who may write in team chat", () => {
     outsider = await chat.addUser();
     open = await fill((await chat.addChannel("ACME", [author, member])).id);
     general = await fill(await chat.generalId());
-    const [row] = await chat.sql`insert into chat_conversations (kind)
-      values ('direct') returning id`;
-    direct = await fill(row?.id);
+    direct = await fill(await chat.addDirect([author, member]));
   }, 120_000);
   afterAll(async () => {
     setRateLimitConnectionForTests(undefined);
@@ -100,6 +98,11 @@ describe.skipIf(!chatScratchEnabled)("who may write in team chat", () => {
       expect(await chat.post(impersonated, path, input), path).toEqual(
         NOT_FOUND
       );
+    }
+    // Nobody writes, reads or mutes in a direct one as somebody else.
+    const asMember = { cookie: await chat.signIn(author, admin) };
+    for (const [path, input] of writes(direct)) {
+      expect(await chat.post(asMember, path, input), path).toEqual(NOT_FOUND);
     }
     expect(await stored()).toEqual(before);
   });

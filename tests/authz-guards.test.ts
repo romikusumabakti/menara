@@ -203,6 +203,15 @@ const SCOPE_CORES: Record<
       check: /await openConversation\(scope, conversationId\)/,
       wrapper: "listPeople",
     },
+    // Everybody with an account may be written to; only what chat shows.
+    listCandidatesFor: {
+      check: /listActivePeople\(scope\.userId\)/,
+      wrapper: "listCandidates",
+    },
+    startDirectFor: {
+      check: /findOrStartDirect\(others\.add\(scope\.userId\)\)/,
+      wrapper: "startDirect",
+    },
     sendMessageFor: {
       check: /await openConversation\(scope, conversationId\)/,
       wrapper: "sendMessage",

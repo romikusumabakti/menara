@@ -112,6 +112,10 @@ describe("the hub", () => {
     expect(cb).not.toHaveBeenCalled();
     conn.deliver("chat", { userIds: ["ua"], event: { ...event, body: "x" } });
     expect(cb.mock.calls).toEqual([[{ type: "chat", event }]]);
+    cb.mockClear();
+    const direct = { ...event, direct: true };
+    conn.deliver("chat", { userIds: ["ua"], event: direct });
+    expect(cb.mock.calls).toEqual([[{ type: "chat", event: direct }]]);
     for (const change of ["created", "removed", "read", "muted"]) {
       cb.mockClear();
       conn.deliver("chat", { userIds: ["ua"], event: { ...event, change } });
@@ -431,6 +435,86 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
       messageId: last.id,
     });
     expect(await announced()).toEqual([[[dana], { ...read, rootId: root.id }]]);
+  });
+
+  it("tells only the members of a direct conversation, and marks it as one", async () => {
+    const [ada, staff] = [await chat.addUser("admin"), await chat.addUser()];
+    const place = { conversationId: await chat.addDirect([dana, ada, staff]) };
+    const direct = { ...place, direct: true as const };
+    const members = ids(dana, ada, staff);
+    const write = async (user: string, body: string, rest = {}) =>
+      ok(user, "send-message", { ...input(body, rest), ...place });
+
+    const root = await write(dana, "Hello");
+    expect(
+      heard(await announced(), {
+        ...direct,
+        messageId: root.id,
+        change: "created",
+      })
+    ).toEqual({ unread: ids(ada, staff), only: [dana] });
+    // Everybody follows, also who never wrote.
+    const reply = await write(ada, "Reply", { rootId: root.id });
+    expect(
+      heard(await announced(), {
+        ...direct,
+        messageId: reply.id,
+        rootId: root.id,
+        change: "created",
+      })
+    ).toEqual({ unread: ids(dana, staff), only: [ada] });
+    await ok(staff, "add-reaction", { id: root.id, emoji: "👍" });
+    expect(
+      heard(await announced(), {
+        ...direct,
+        messageId: root.id,
+        change: "message",
+      }).only
+    ).toEqual(members);
+    await ok(staff, "mark-read", { ...place, messageId: root.id });
+    await ok(staff, "set-muted", { ...place, muted: true });
+    expect(
+      (await announced()).map(([to, e]) => [to, e.change, e.direct])
+    ).toEqual([
+      [[staff], "read", true],
+      [[staff], "muted", true],
+    ]);
+    // Somebody deactivated hears nothing more.
+    await chat.sql`update users set banned = true where id = ${staff}`;
+    await write(dana, "Hello");
+    expect((await announced()).flatMap(([to]) => to).sort()).toEqual(
+      ids(dana, ada)
+    );
+    // Starting one tells nobody.
+    await ok(dana, "start-direct", { userIds: [finn] });
+    expect(await announced()).toEqual([]);
+  });
+
+  it("leaves direct conversations out of an impersonated stream", async () => {
+    const conn = fakeConnection();
+    valkey.connect.mockReturnValue(conn);
+    const open = async (impersonatedBy: string | null) => {
+      const response = await chat.app.request("/api/notifications/stream", {
+        headers: { cookie: await chat.signIn(eka, impersonatedBy) },
+      });
+      return (response.body as ReadableStream<Uint8Array>).getReader();
+    };
+    const readers = [await open(admin), await open(null)];
+    await vi.waitFor(() => expect(conn.subscribe).toHaveBeenCalled());
+    const direct = { ...event, conversationId: "secret", direct: true };
+    conn.deliver("chat", { userIds: [eka], event: direct });
+    conn.deliver("chat", { userIds: [eka], event });
+    const texts = [];
+    for (const reader of readers) {
+      let text = "";
+      const decoder = new TextDecoder();
+      while (!text.includes('"c1"')) {
+        text += decoder.decode((await reader.read()).value);
+      }
+      texts.push(text);
+      await reader.cancel();
+    }
+    expect(texts.map((text) => text.includes("secret"))).toEqual([false, true]);
   });
 
   it("says nothing about a refused write", async () => {

@@ -16,7 +16,7 @@ import {
   WorkspaceLayout,
 } from "@/components/workspace-layout";
 import { Link, useRouter } from "@/i18n/navigation";
-import { defaultReadMarker } from "@/lib/chat/marker";
+import { unreadSince } from "@/lib/chat/marker";
 import type { ChatConversationSummary } from "@/lib/chat/types";
 import { CHAT_THREADS, chatHref } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
@@ -186,7 +186,7 @@ function readMarkerOf(
   conversation: ChatConversationSummary | undefined
 ): string | null {
   if (!(conversation?.unread || conversation?.muted)) return null;
-  return conversation.lastReadId ?? defaultReadMarker();
+  return conversation.lastReadId ?? unreadSince(conversation.kind);
 }
 
 function ConversationPane({
@@ -327,11 +327,14 @@ function NothingYet({
           <MessagesSquare />
         </EmptyMedia>
         <EmptyTitle>{t("empty")}</EmptyTitle>
-        <EmptyDescription>
-          {conversation?.project
-            ? t("emptyProject", { project: conversation.project.name })
-            : t("emptyGeneral")}
-        </EmptyDescription>
+        {conversation?.project && (
+          <EmptyDescription>
+            {t("emptyProject", { project: conversation.project.name })}
+          </EmptyDescription>
+        )}
+        {conversation?.kind === "general" && (
+          <EmptyDescription>{t("emptyGeneral")}</EmptyDescription>
+        )}
       </EmptyHeader>
     </Empty>
   );

@@ -984,9 +984,13 @@ export async function listIssueDiscussions(
 // conversation but one that is being started too, by who has the accounts.
 //
 // Issues are in no order: deleting a project locks its issues and its
-// conversation, either one first. So a write never waits for an issue, but
-// passes over one that is being deleted (setIssueLinks), or has the project
-// before all of it (keepProject).
+// conversation, either one first. So setting links never waits for an issue,
+// but passes over one that is being deleted (setIssueLinks). Deleting a message
+// does wait, in the cascade to its links, for whoever is deleting an issue it
+// names. For its own project it has the project first (keepProject). What
+// remains is accepted: issues deleted in bulk or with another project, while a
+// message that names two or more of them is deleted, may each hold a link the
+// other wants. Postgres then ends one of the two, and nothing is half done.
 
 /**
  * Locks the conversation until the transaction ends; false when it is gone.
@@ -1450,9 +1454,9 @@ export async function updateMessage(
 
 /**
  * Deletes the message. One with replies keeps its row, without text, `system`,
- * files, mentions, issues and reactions (`removed` false); it goes with its last reply
- * (`withRoot`). `deadFiles` are left for clearFiles, after the commit.
- * `activity` is recorded with it or, when that fails, neither happens.
+ * files, mentions, issues and reactions (`removed` false); it goes with its
+ * last reply (`withRoot`). `deadFiles` are left for clearFiles, after the
+ * commit. `activity` is recorded with it or, when that fails, neither happens.
  */
 export async function removeMessage(
   message: ChatMessageRow,

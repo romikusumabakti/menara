@@ -9,6 +9,7 @@ import type {
   ChatIssueDiscussion,
   ChatIssueDiscussions,
 } from "@/lib/chat/types";
+import { chatDiscussionsQuery } from "@/web/api/chat";
 import { IssueDiscussions } from "@/web/components/chat/issue-discussions";
 import { MessageCards } from "@/web/components/chat/message-cards";
 import arabic from "../messages/ar.json";
@@ -39,10 +40,13 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const show = async (node: React.ReactNode, messages = english) => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+const newClient = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const show = async (
+  node: React.ReactNode,
+  messages = english,
+  client = newClient()
+) => {
   await act(async () =>
     root.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -189,5 +193,35 @@ describe("discussed in chat", () => {
     await show(<IssueDiscussions issueId="i1" />);
     expect(fetched).toHaveBeenCalled();
     expect(container.innerHTML).toBe("");
+  });
+
+  it("changes nothing while a comment is scrolled to", async () => {
+    let n = 1;
+    serve(() => ({ discussions: [discussion(n)], next: null }));
+    const client = newClient();
+    await show(<IssueDiscussions issueId="i1" />, english, client);
+    n = 2;
+    await show(<IssueDiscussions issueId="i1" hold />, english, client);
+    await act(async () => {
+      await client.invalidateQueries();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(container.textContent).toContain("text 1");
+    await show(<IssueDiscussions issueId="i1" />, english, client);
+    expect(container.textContent).toContain("text 2");
+  });
+
+  it("does not ask again for what the page has read, or failed to", async () => {
+    for (const status of [200, 500]) {
+      const fetched = serve(() =>
+        Response.json({ discussions: [], next: null }, { status })
+      );
+      const client = newClient();
+      await client.infiniteQuery(chatDiscussionsQuery("i1")).catch(() => {});
+      await client.invalidateQueries({ refetchType: "none" });
+      await show(<IssueDiscussions issueId="i1" />, english, client);
+      expect(fetched).toHaveBeenCalledTimes(1);
+      await act(async () => root.render(null));
+    }
   });
 });

@@ -88,7 +88,7 @@ export type ChatCard =
       href: string;
     };
 
-/** `superseded`: a newer one took its place before it began. */
+/** `superseded`: a newer one took its place, or a part's, before it began. */
 export type ChatDeployResult =
   "queued" | "running" | "success" | "failed" | "canceled" | "superseded";
 

@@ -1,4 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import * as React from "react";
 import { useTranslations } from "use-intl";
 import { useTimeAgoText } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
@@ -12,14 +13,28 @@ import { useConversationName } from "./conversation-names";
 
 /**
  * "Discussed in chat" on an issue: the messages that name it in the channels
- * the user may open, newest first. Absent without any, and while they are not
- * there: the issue never waits for chat.
+ * the user may open, newest first. Absent without any, and when they cannot be
+ * read. The issue's loader has read them, or failed to, before this is drawn;
+ * drawing it asks for nothing, which would change it late.
  */
-export function IssueDiscussions({ issueId }: { issueId: string }) {
+export function IssueDiscussions({
+  issueId,
+  hold = false,
+}: {
+  issueId: string;
+  /** Shows no change for now: a comment below is being scrolled to. */
+  hold?: boolean;
+}) {
   const t = useTranslations("chat");
   const { data, hasNextPage, fetchNextPage, isFetchingNextPage } =
-    useInfiniteQuery(chatDiscussionsQuery(issueId));
-  const discussions = data?.pages.flatMap((page) => page.discussions);
+    useInfiniteQuery({
+      ...chatDiscussionsQuery(issueId),
+      refetchOnMount: false,
+      retryOnMount: false,
+    });
+  const [shown, setShown] = React.useState(data);
+  if (!hold && shown !== data) setShown(data);
+  const discussions = shown?.pages.flatMap((page) => page.discussions);
   if (!discussions?.length) return null;
   return (
     <section

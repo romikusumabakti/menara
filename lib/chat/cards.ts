@@ -66,7 +66,8 @@ async function issuesByKey(scope: AccessScope, keys: ReadonlySet<string>) {
 
 /**
  * How the run stands. One that was stopped before it began is stored as
- * failed, and one that a newer deploy overtook has a run that succeeded.
+ * failed. One that a newer deploy overtook has a run that succeeded, but not
+ * all of it ran: that is no success here.
  */
 function resultOf(
   parts: readonly Pick<Deployment, "status" | "startedAt">[]
@@ -78,7 +79,7 @@ function resultOf(
   const failed = are("failed");
   if (failed.some((part) => part.startedAt)) return "failed";
   if (failed.length > 0) return "canceled";
-  return are("success").length > 0 ? "success" : "superseded";
+  return are("superseded").length > 0 ? "superseded" : "success";
 }
 
 /** The deploys among these runs that the scope may see. */

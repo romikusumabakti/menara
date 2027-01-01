@@ -268,6 +268,16 @@ describe.skipIf(!chatScratchEnabled)("work in chat", () => {
       ]);
     });
 
+    it("claim no success for a run of which a part was overtaken", async () => {
+      const { run } = await addRun(shared.project, {
+        components: ["acme-frontend", "acme-backend"],
+      });
+      await sql`update deployments set status = 'superseded', started_at = null
+        where id = (select id from deployments where run_id = ${run} limit 1)`;
+      const sent = await send(dana, shared.id, `[x](/A1/b/history/${run})`);
+      expect(sent.cards).toMatchObject([{ result: "superseded" }]);
+    });
+
     it("lead to where a run is now, and leave out one that is no deploy", async () => {
       const { run, environment } = await addRun(shared.project);
       const { id } = await send(

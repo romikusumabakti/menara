@@ -45,8 +45,8 @@ const TIME = {
 
 /**
  * One message: its author and time when it starts a group, else the text
- * alone under the one before; then its cards, its files, its reactions and the way into
- * its thread.
+ * alone under the one before; then its cards, its files, its reactions and
+ * the way into its thread.
  * Right-click and the ⋯ button open its menu. Memoized: a new message must not
  * render the markdown of all the others again.
  */

@@ -106,6 +106,7 @@ export const chatThreadsQuery = () =>
 /**
  * The channel messages that name the issue, newest first. Live events do not
  * say which issue a message names, so it is read again like any other page.
+ * The issue's loader waits for it, so a failure is not tried again.
  */
 export const chatDiscussionsQuery = (issueId: string) =>
   infiniteQueryOptions({
@@ -119,6 +120,7 @@ export const chatDiscussionsQuery = (issueId: string) =>
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next,
+    retry: false,
   });
 
 /** Who may open the conversation, for the mention list. */

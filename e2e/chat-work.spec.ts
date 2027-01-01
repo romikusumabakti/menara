@@ -239,20 +239,8 @@ test("an issue lists the channel messages that name it", async ({
     expect(reply.ok(), await reply.text()).toBe(true);
   });
 
-  // Chat may take its time; the issue does not.
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => {
-    answer = resolve;
-  });
-  await page.route("**/api/chat/list-issue-discussions?*", async (route) => {
-    await held;
-    await route.continue();
-  });
   await page.goto(`/en/${SHARED}/issues/1`);
-  await expect(page.getByText("No comments yet")).toBeVisible();
   const discussed = page.getByRole("region", { name: "Discussed in chat" });
-  await expect(discussed).toHaveCount(0);
-  answer();
   const newest = discussed.getByRole("link").first();
   await expect(newest).toContainText(`I take ${SHARED}-1`);
   await expect(newest).toContainText(DANA);
@@ -264,4 +252,64 @@ test("an issue lists the channel messages that name it", async ({
     "I take"
   );
   await expect(reply).toBeInViewport();
+});
+
+test("a link to a comment ends at it, below what was said in chat", async ({
+  page,
+}) => {
+  const { id: issueId } = only(
+    await sql<{ id: string }[]>`
+      insert into issues (project_id, number, title, status, type)
+      select id, 2, 'Totals are off', 'in_progress', 'bug'
+      from projects where key = ${SHARED} returning id`
+  );
+  await sql`
+    insert into issue_comments (issue_id, body, created_at)
+    select ${issueId}, 'Comment ' || n, now() + n * interval '1 second'
+    from generate_series(1, 30) n`;
+  const { id: commentId } = only(
+    await sql<{ id: string }[]>`
+      select id from issue_comments
+      where issue_id = ${issueId} and body = 'Comment 15'`
+  );
+  for (let n = 1; n <= 10; n++) {
+    await send(page, channel, `${SHARED}-2 again, ${n}`);
+  }
+  // Slower than the rest of the issue, and there before the scroll is over.
+  await page.route("**/api/chat/list-issue-discussions?*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await route.continue();
+  });
+
+  await page.goto(`/en/${SHARED}/issues/2?comment=${commentId}`);
+  const comment = page.locator(`#comment-${commentId}`);
+  await expect(comment).toBeFocused();
+  await expect(
+    page.getByRole("region", { name: "Discussed in chat" }).getByRole("link")
+  ).toHaveCount(10);
+  // Once nothing moves any more, it is where centering it puts it.
+  await page.waitForTimeout(1500);
+  await expect(comment).toBeInViewport({ ratio: 1 });
+  const off = await comment.evaluate((element) => {
+    const { top } = element.getBoundingClientRect();
+    element.scrollIntoView({ block: "center", behavior: "instant" });
+    return Math.abs(element.getBoundingClientRect().top - top);
+  });
+  expect(off).toBeLessThan(STILL_PX);
+});
+
+test("an issue opens when chat fails", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/chat/list-issue-discussions?*", (route) => {
+    asked++;
+    return route.fulfill({ status: 500, json: { error: "down" } });
+  });
+  await page.goto(`/en/${SHARED}/issues/1`);
+  await expect(page.getByText("No comments yet")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Discussed in chat" })
+  ).toHaveCount(0);
+  // Nor is it asked again once the issue is there: it would come late.
+  await page.waitForTimeout(1500);
+  expect(asked).toBe(1);
 });

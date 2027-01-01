@@ -542,7 +542,10 @@ function IssueDetailView({
   React.useEffect(() => {
     if (!highlightedId) return;
     const el = document.getElementById(commentDomId(highlightedId));
-    el?.scrollIntoView?.({ block: "center", behavior: scrollBehavior() });
+    // A smooth scroll waits while the tab is hidden, and the page may change
+    // as soon as it is shown.
+    const behavior = document.hidden ? "auto" : scrollBehavior();
+    el?.scrollIntoView?.({ block: "center", behavior });
     el?.focus({ preventScroll: true });
     const timer = setTimeout(() => setHighlightedId(null), 2500);
     return () => clearTimeout(timer);
@@ -1138,7 +1141,10 @@ function IssueDetailView({
             </div>
           ) : null}
 
-          <IssueDiscussions issueId={issue.id} />
+          <IssueDiscussions
+            issueId={issue.id}
+            hold={revealId !== null || highlightedId !== null}
+          />
 
           {/* Comments */}
           <div

@@ -30,8 +30,9 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
 const updateIssue = vi.fn();
 const addComment = vi.fn();
 // It reads its own data (tests/chat-cards.test.tsx).
+const discussions = vi.fn((_: { hold?: boolean }) => null);
 vi.mock("@/web/components/chat/issue-discussions", () => ({
-  IssueDiscussions: () => null,
+  IssueDiscussions: (props: { hold?: boolean }) => discussions(props),
 }));
 vi.mock("@/web/api/issues", () => ({
   updateIssue: (...args: unknown[]) => updateIssue(...args),
@@ -1245,5 +1246,55 @@ describe("attachments", () => {
     );
     expect(document.querySelector('[aria-label="Download"]')).toBeNull();
     expect(document.querySelector('button[aria-label="Preview"]')).toBeNull();
+  });
+});
+
+describe("a link to a comment", () => {
+  const COMMENT_ID = "00000000-0000-4000-8000-0000000000aa";
+  const comment = {
+    id: COMMENT_ID,
+    issueId: ISSUE_ID,
+    parentId: null,
+    authorId: OTHER,
+    author: { id: OTHER, name: "Bea Example", image: null },
+    body: "Total is wrong",
+    createdAt: T0,
+    jiraCommentId: null,
+    origin: "menara",
+    reactions: [],
+  };
+  const held = () => discussions.mock.lastCall?.[0].hold;
+
+  it("holds the discussions above it until it is there", async () => {
+    await mount({ issue: issueFixture({ comments: [comment] }) });
+    expect(held()).toBe(false);
+    await mount({
+      issue: issueFixture({ comments: [comment] }),
+      focusCommentId: COMMENT_ID,
+    });
+    expect(held()).toBe(true);
+    await vi.waitFor(() => expect(held()).toBe(false), { timeout: 4000 });
+  });
+
+  it("is at it at once in a tab nobody sees: scrolling waits there", async () => {
+    const scroll = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {});
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      await mount({
+        issue: issueFixture({ comments: [comment] }),
+        focusCommentId: COMMENT_ID,
+      });
+      await vi.waitFor(() =>
+        expect(scroll).toHaveBeenCalledWith({
+          block: "center",
+          behavior: "auto",
+        })
+      );
+    } finally {
+      scroll.mockRestore();
+      hidden.mockRestore();
+    }
   });
 });

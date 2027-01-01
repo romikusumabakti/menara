@@ -3,6 +3,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { Skeleton } from "@/components/ui/skeleton";
 import { issueKey } from "@/lib/issue-key";
 import { canProject } from "@/lib/permissions";
+import { chatDiscussionsQuery } from "@/web/api/chat";
 import { listIssueAttachmentsQuery } from "@/web/api/issue-attachments";
 import {
   getIssueDetailQuery,
@@ -61,6 +62,9 @@ export const Route = createFileRoute(
       loaderQuery(queryClient, listIssueTestRunsQuery(issue.id)),
       loaderQuery(queryClient, getJiraLinkQuery(issue.project.id)),
       loaderQuery(queryClient, getMyProjectAccessQuery()),
+      // Fresh and before the page is drawn: coming later, it would push down
+      // the comment a permalink scrolls to. The issue opens without it.
+      queryClient.infiniteQuery(chatDiscussionsQuery(issue.id)).catch(() => {}),
     ]);
   },
   pendingComponent: IssuePending,

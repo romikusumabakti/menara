@@ -17,6 +17,9 @@ import { ME_QUERY_KEY } from "@/web/query-client";
 
 type Reaction = IssueDetail["comments"][number]["reactions"][number];
 
+/** A click, and who made it. */
+type Toggle = { emoji: string; add: boolean; userId: string | undefined };
+
 /** The issue detail entries' cache key prefix (getIssueDetailQuery). */
 const DETAIL_KEY = ["issues", "getIssueDetail"] as const;
 
@@ -41,6 +44,11 @@ export function CommentReactions({
   const queryClient = useQueryClient();
   const [open, setOpen] = React.useState(false);
 
+  /** The signed-in user, as the app shell cached it (never suspends here). */
+  const me = () =>
+    queryClient.getQueryData<Awaited<ReturnType<typeof getMe>>>(ME_QUERY_KEY)
+      ?.user;
+
   const writeReactions = React.useCallback(
     (next: (current: Reaction[]) => Reaction[]) =>
       queryClient.setQueriesData<IssueDetail | null>(
@@ -64,36 +72,43 @@ export function CommentReactions({
     // One comment's toggles run one after another, in click order: a quick
     // second click on a pill must not reach the server before the first.
     scope: { id: `reactions-${commentId}` },
-    mutationFn: ({ emoji, add }: { emoji: string; add: boolean }) =>
-      (add ? addCommentReaction : removeCommentReaction)({ commentId, emoji }),
+    mutationFn: async ({ emoji, add, userId }: Toggle) => {
+      // Signed out while it waited: not sent in another session.
+      if (me()?.id !== userId) throw new Error("Signed out");
+      return (add ? addCommentReaction : removeCommentReaction)({
+        commentId,
+        emoji,
+      });
+    },
     onMutate: async ({ emoji, add }) => {
       await queryClient.cancelQueries({ queryKey: DETAIL_KEY });
       const before = queryClient.getQueriesData<IssueDetail | null>({
         queryKey: DETAIL_KEY,
       });
-      // The signed-in user, as the app shell cached it (never suspends here).
-      const me =
-        queryClient.getQueryData<Awaited<ReturnType<typeof getMe>>>(
-          ME_QUERY_KEY
-        );
       writeReactions((current) =>
-        toggledReactions(current, emoji, add, me?.user.name ?? "")
+        toggledReactions(current, emoji, add, me()?.name ?? "")
       );
       return { before };
     },
-    onError: (_error, _vars, result) => {
+    // Whoever signed in since sees nothing of it.
+    onError: (_error, { userId }, result) => {
+      if (me()?.id !== userId) return;
       for (const [key, data] of result?.before ?? []) {
         queryClient.setQueryData(key, data);
       }
       toast.error(t("reactionFailed"));
     },
-    onSuccess: (answer) => writeReactions(() => answer.reactions),
+    onSuccess: (answer, { userId }) => {
+      if (me()?.id === userId) writeReactions(() => answer.reactions);
+    },
   });
+  const react = (emoji: string, add: boolean) =>
+    toggle.mutate({ emoji, add, userId: me()?.id });
 
   function pick(emoji: string) {
     setOpen(false);
     const mine = reactions.some((r) => r.emoji === emoji && r.mine);
-    if (!mine) toggle.mutate({ emoji, add: true });
+    if (!mine) react(emoji, true);
   }
 
   return (
@@ -103,10 +118,7 @@ export function CommentReactions({
       data-slot="comment-reactions"
       className="mt-2 flex flex-wrap items-center gap-1"
     >
-      <ReactionPills
-        reactions={reactions}
-        onToggle={(emoji, add) => toggle.mutate({ emoji, add })}
-      />
+      <ReactionPills reactions={reactions} onToggle={react} />
       <AddReaction open={open} onOpenChange={setOpen} onPick={pick} />
     </div>
   );

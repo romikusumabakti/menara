@@ -19,6 +19,7 @@ import {
   markRead,
   markThreadRead,
   removeReaction,
+  searchChat,
   sendMessage,
   setMuted,
   startDirect,
@@ -86,6 +87,19 @@ export const chatRouter = sessionRouter()
       const { issueId, before } = c.req.valid("query");
       return c.json(await listDiscussions(issueId, before));
     }
+  )
+  // Too little or too much to search for is the service's coded refusal.
+  .get(
+    "/search",
+    query(
+      z.object({
+        q: z.string(),
+        conversationId: uuidSchema.optional(),
+        authorId: uuidSchema.optional(),
+        before: cursor,
+      })
+    ),
+    async (c) => c.json(await searchChat(c.req.valid("query")))
   )
   .get("/list-candidates", async (c) => c.json(await listCandidates()))
   .post(

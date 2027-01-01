@@ -1,0 +1,151 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "4b704fc6-ee6f-4419-801c-1961e4950d15",
+  "prevIds": [
+    "8231e63b-e8d2-44c7-82ad-bc55603044ea"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_files",
+        "chat_files_name_trgm_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_files_name_trgm_idx",
+        "n|idx|public.chat_files_name_trgm_idx",
+        "e|idx|public.chat_files_name_trgm_idx",
+        "n|rel|public.chat_files_name_trgm_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_files",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_messages",
+        "chat_messages_conversation_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_messages_conversation_idx",
+        "n|idx|public.chat_messages_conversation_idx",
+        "e|idx|public.chat_messages_conversation_idx",
+        "n|rel|public.chat_messages_conversation_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_messages",
+        "n|sch|public",
+        "n|col|public.chat_messages.conversation_id",
+        "n|col|public.chat_messages.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_messages",
+        "chat_messages_body_trgm_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_messages_body_trgm_idx",
+        "n|idx|public.chat_messages_body_trgm_idx",
+        "e|idx|public.chat_messages_body_trgm_idx",
+        "n|rel|public.chat_messages_body_trgm_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_messages",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_files",
+        "name": "chat_files_name_trgm_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "lower(\"name\" collate \"pg_c_utf8\") gin_trgm_ops",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "gin",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_messages",
+        "name": "chat_messages_conversation_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "conversation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_messages",
+        "name": "chat_messages_body_trgm_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "lower(\"body\" collate \"pg_c_utf8\") gin_trgm_ops",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"deleted_at\" is null",
+        "with": "",
+        "method": "gin",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

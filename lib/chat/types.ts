@@ -226,6 +226,43 @@ export type ChatIssueDiscussions = {
   next: string | null;
 };
 
+/** A message a search found. */
+export type ChatSearchHit = {
+  messageId: string;
+  /** The thread it is in; null for a message in the conversation itself. */
+  rootId: string | null;
+  conversation: Pick<
+    ChatConversationSummary,
+    "id" | "kind" | "project" | "people" | "deletedCount"
+  >;
+  /** Null once the account is deleted, and when `isSystem`. */
+  author: ChatPerson | null;
+  /** As in ChatMessage: by Menara itself, and what it says. */
+  isSystem: boolean;
+  system: ChatSystem | null;
+  createdAt: string;
+  /**
+   * Plain text around the first word that is in it, or its beginning: a word
+   * may be in an address or a file's name only. Empty for files without text.
+   */
+  excerpt: string;
+  /** The first file whose name has all the words. */
+  fileName: string | null;
+};
+
+export type ChatSearchResult = {
+  /** Newest first. */
+  items: ChatSearchHit[];
+  /** The next page's `before`; null on the last page. */
+  next: string | null;
+  /**
+   * No word was long enough for the whole history: only the newest 100,000
+   * messages were searched, of the conversations the person may open, or of
+   * the one asked for.
+   */
+  newestOnly: boolean;
+};
+
 /**
  * What waits for a person in one conversation or thread, as the bell shows it.
  * Counted by the rules of the sidebar; one with nothing unread is not listed.

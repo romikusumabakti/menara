@@ -25,6 +25,13 @@ import {
   tellBells,
 } from "@/lib/chat/notices";
 import {
+  MAX_SEARCH_LENGTH,
+  MAX_SEARCH_WORDS,
+  type SearchFilter,
+  searchMessages,
+  searchWords,
+} from "@/lib/chat/search";
+import {
   deleteReaction,
   ensureConversations,
   findOrStartDirect,
@@ -56,6 +63,7 @@ import type {
   ChatMessage,
   ChatMessagePage,
   ChatPerson,
+  ChatSearchResult,
   ChatThreadList,
   ChatThreadPage,
   ReactionSummary,
@@ -245,6 +253,47 @@ export async function listDiscussionsFor(
   return listIssueDiscussions(scope, issueId, before, DISCUSSIONS_PER_PAGE);
 }
 
+const SEARCHES_PER_MINUTE = 60;
+
+export type ChatSearchInput = { q: string } & SearchFilter;
+
+export async function searchChat(
+  input: ChatSearchInput
+): Promise<ChatSearchResult> {
+  return searchChatFor(await accessScopeFromSession(), input);
+}
+
+/**
+ * The messages with all the words of `q`, in their text or in the name of one
+ * of their files, in the conversations the scope may open.
+ */
+export async function searchChatFor(
+  scope: AccessScope,
+  { q, ...filter }: ChatSearchInput
+): Promise<ChatSearchResult> {
+  if (filter.conversationId) {
+    await openConversation(scope, filter.conversationId);
+  }
+  const words = searchWords(q);
+  if (words === "tooShort") throw await refusal("chatSearchTooShort");
+  if (words === "tooLong") {
+    throw await refusal("chatSearchTooLong", {
+      characters: MAX_SEARCH_LENGTH,
+      words: MAX_SEARCH_WORDS,
+    });
+  }
+  const quota = await consumeMinuteQuota(
+    `chat:search:${scope.userId}`,
+    SEARCHES_PER_MINUTE
+  );
+  if (!quota.ok) {
+    throw await refusal("chatSearchRateLimited", {
+      retryAfterSeconds: quota.retryAfterSeconds,
+    });
+  }
+  return searchMessages(scope, words, filter);
+}
+
 export async function listCandidates(): Promise<ChatPerson[]> {
   return listCandidatesFor(await accessScopeFromSession());
 }
@@ -278,6 +327,9 @@ const REFUSALS = {
   attachmentUploadFailed: 502,
   attachmentUnavailable: 502,
   chatRateLimited: 429,
+  chatSearchRateLimited: 429,
+  chatSearchTooLong: 400,
+  chatSearchTooShort: 400,
   chatStartRateLimited: 429,
   chatTooManyUploads: 429,
   chatUploadRateLimited: 429,

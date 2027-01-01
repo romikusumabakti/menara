@@ -2,6 +2,7 @@ import {
   type InferInsertModel,
   type InferSelectModel,
   type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import {
@@ -4527,6 +4528,14 @@ export const agentApprovals = pgTable(
 
 export type AgentApproval = typeof agentApprovals.$inferSelect;
 
+/**
+ * A text without case, for the search of team chat and its indexes, which must
+ * have the same expression. Postgres' own rules for case answer as the database
+ * locale does, and take less than half the time of it or of `ilike`.
+ */
+export const lowered = (text: SQLWrapper) =>
+  sql`lower(${text} collate "pg_c_utf8")`;
+
 // Team chat: one conversation for everybody (`general`), one per project, and
 // direct ones between a few people. Who may open a channel is the project's
 // own rule, asked on every request and never stored here.
@@ -4640,6 +4649,12 @@ export const chatMessages = pgTable(
     index("chat_messages_root_replies_idx")
       .on(t.rootId, t.id)
       .where(sql`${t.rootId} is not null`),
+    // For the search (lib/chat/search): the newest messages of a conversation,
+    // replies included, and the texts by their runs of three letters.
+    index("chat_messages_conversation_idx").on(t.conversationId, t.id),
+    index("chat_messages_body_trgm_idx")
+      .using("gin", sql`${lowered(t.body)} gin_trgm_ops`)
+      .where(sql`${t.deletedAt} is null`),
   ]
 );
 
@@ -4796,6 +4811,10 @@ export const chatFiles = pgTable(
     index("chat_files_conversation_idx").on(t.conversationId),
     index("chat_files_message_idx").on(t.messageId),
     index("chat_files_uploader_idx").on(t.uploaderId),
+    index("chat_files_name_trgm_idx").using(
+      "gin",
+      sql`${lowered(t.name)} gin_trgm_ops`
+    ),
   ]
 );
 

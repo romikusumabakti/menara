@@ -467,7 +467,7 @@ export async function listOpenConversations(
   });
 }
 
-const personColumns = {
+export const personColumns = {
   id: users.id,
   name: users.name,
   image: users.image,
@@ -476,7 +476,7 @@ const personColumns = {
   statusExpiresAt: users.statusExpiresAt,
 };
 
-function toPerson(row: {
+export function toPerson(row: {
   id: string;
   name: string;
   image: string | null;
@@ -609,10 +609,25 @@ async function repliesTo(
 }
 
 /**
+ * What a message by Menara says, for the reader: who started it has their
+ * present name, like an author, and its run the present link.
+ */
+export function asRead(
+  { runId, ...said }: StoredChatSystem,
+  personById: ReadonlyMap<string, ChatPerson>,
+  runs: ReadonlyMap<string, string>
+): ChatSystem {
+  const href = runs.get(runId) ?? null;
+  const userId = said.startedBy?.userId;
+  if (!userId) return { ...said, href };
+  const name = personById.get(userId)?.name ?? null;
+  return { ...said, startedBy: { userId, name }, href };
+}
+
+/**
  * The rows as the viewer sees them, in the same order. The caller has checked
  * that the viewer may open their conversations. A deleted message has no text,
- * files, cards and reactions here, whatever is still stored of it. Who started a
- * deploy has their present name, like an author, and its run the present link.
+ * files, cards and reactions here, whatever is still stored of it.
  */
 export async function toChatMessages(
   rows: readonly ChatMessageRow[],
@@ -656,13 +671,7 @@ export async function toChatMessages(
   const followed = new Set(follows.map((row) => row.rootId));
   const systemOf = (id: string): ChatSystem | null => {
     const system = systems.get(id);
-    if (!system) return null;
-    const { runId, ...said } = system;
-    const href = links.runs.get(runId) ?? null;
-    const userId = said.startedBy?.userId;
-    if (!userId) return { ...said, href };
-    const name = personById.get(userId)?.name ?? null;
-    return { ...said, startedBy: { userId, name }, href };
+    return system ? asRead(system, personById, links.runs) : null;
   };
   return rows.map((row) => ({
     id: row.id,

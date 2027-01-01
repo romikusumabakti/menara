@@ -98,9 +98,9 @@ function ChoosePeople({
     onOpen: onStarted,
     onError: setFailure,
   });
-  // Closed while it was on its way: nobody waits for it any more.
+  // Closed or gone while it was on its way: nobody waits for it any more.
   React.useEffect(() => {
-    if (!open) cancel();
+    if (open) return cancel;
   }, [open, cancel]);
 
   const isRead = data !== undefined;

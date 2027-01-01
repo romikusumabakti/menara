@@ -279,7 +279,7 @@ function hold(path: string, answer: unknown) {
   refuse[path] = () => held.promise;
   return () =>
     act(async () => {
-      held.resolve(Response.json(answer));
+      held.resolve(answer instanceof Response ? answer : Response.json(answer));
       await vi.advanceTimersByTimeAsync(500);
     });
 }
@@ -1001,6 +1001,41 @@ describe("somebody's avatar in chat", () => {
       expect(push).not.toHaveBeenCalled();
     }
   );
+
+  it("answers also when the message it was asked at is gone by then", async () => {
+    const asked = store({ conversationId: GENERAL });
+    await open(GENERAL);
+    const answer = hold("start-direct", { id: DIRECT });
+    await click(menuOf("Alice Example"));
+    await click(named(t.messagePerson));
+    stored = [];
+    await event({
+      conversationId: GENERAL,
+      messageId: asked.id,
+      change: "removed",
+    });
+    expect(menuOf("Alice Example")).toBeUndefined();
+    await answer();
+    expect(push).toHaveBeenCalledExactlyOnceWith(`/chat?c=${DIRECT}`);
+  });
+
+  it("says why it could not also when that message is gone by then", async () => {
+    const asked = store({ conversationId: GENERAL });
+    const said = vi.spyOn(toast, "error");
+    await open(GENERAL);
+    const answer = hold("start-direct", failing());
+    await click(menuOf("Alice Example"));
+    await click(named(t.messagePerson));
+    stored = [];
+    await event({
+      conversationId: GENERAL,
+      messageId: asked.id,
+      change: "removed",
+    });
+    await answer();
+    expect(said).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+  });
 
   it("does not in one's conversation with them alone, threads included", async () => {
     const first = store();

@@ -176,6 +176,28 @@ async function choose(message: Locator, item: string) {
   await message.page().getByRole("menuitem", { name: item }).click();
 }
 
+/** The message as stored; its pending copy does not count. */
+const storedIn = (list: Locator, text: string) =>
+  list.locator("[data-message]").filter({ hasText: text });
+
+/** Sends the failed message again; the id it is stored with, once it shows. */
+async function retry(page: Page, list: Locator, text: string) {
+  const answered = page.waitForResponse("**/api/chat/send-message");
+  await list.getByRole("button", { name: "Retry" }).click();
+  const answer = await answered;
+  expect(answer.ok(), await answer.text()).toBe(true);
+  await expect(storedIn(list, text)).toBeVisible();
+  await expect(list.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  return ((await answer.json()) as { id: string }).id;
+}
+
+/** The ids of all that is stored in the channel. */
+async function idsIn({ id }: Channel): Promise<string[]> {
+  const rows = await sql<{ id: string }[]>`
+    select id from chat_messages where conversation_id = ${id} order by id`;
+  return rows.map((row) => row.id);
+}
+
 /** The distance from the top of the list to the top of the element. */
 async function topIn(list: Locator, element: Locator): Promise<number> {
   const [outer, inner] = [
@@ -301,12 +323,20 @@ test("a message reaches the other person and marks the channel until it is read"
     on conflict (conversation_id, user_id) do update set muted = true`;
   await open(page, channel);
   await as(browser, dana, async (hers) => {
-    const stream = hers.waitForResponse("**/api/notifications/stream");
+    const connection = gate();
+    await hers.route("**/api/notifications/stream", async (route) => {
+      await connection.opened;
+      await route.continue();
+    });
     await hers.goto("/en");
-    await stream;
     const chat = hers.getByRole("link", { name: "Chat", exact: true });
     const mark = hers.getByRole("img", { name: "New messages" });
     await expect(chat).toBeVisible();
+    // Once connected the page reads its lists again. From then on only the
+    // live event can bring the mark.
+    const caughtUp = hers.waitForResponse("**/api/chat/list-conversations");
+    connection.open();
+    await (await caughtUp).finished();
     await expect(mark).toHaveCount(0);
 
     await write(box(page, channel), "Can we deploy at noon?");
@@ -328,17 +358,42 @@ test("a message reaches the other person and marks the channel until it is read"
   });
 });
 
-// The stored message takes the place of the pending copy, whether the answer to
-// the request brings it or the live event.
-for (const first of ["answer", "event"] as const) {
-  test(`a sent message shows once at all times, the ${first} first`, async ({
-    page,
-  }) => {
+// The stored message takes the place of the pending copy, whichever brings it:
+// the answer to the request or the live event. The other one changes nothing.
+for (const order of [
+  "by the answer alone",
+  "the answer first, then the event",
+  "the event first, then the answer",
+] as const) {
+  test(`a sent message shows once at all times, ${order}`, async ({ page }) => {
     const channel = await addChannel();
     const answer = gate();
-    if (first === "answer") {
+    if (order === "by the answer alone") {
       await page.route("**/api/notifications/stream", (route) => route.abort());
       await page.goto(`/en${chatHref(channel.id)}`);
+    } else if (order === "the answer first, then the event") {
+      await page.addInitScript(() => {
+        let isHeld = true;
+        const released = new Promise<void>((resolve) => {
+          window.addEventListener("e2e-release", () => {
+            isHeld = false;
+            resolve();
+          });
+        });
+        window.EventSource = class extends EventSource {
+          constructor(url: string | URL) {
+            super(url);
+            this.addEventListener("chat", async (event) => {
+              if (!isHeld) return;
+              event.stopImmediatePropagation();
+              await released;
+              const { data } = event as MessageEvent<string>;
+              this.dispatchEvent(new MessageEvent("chat", { data }));
+            });
+          }
+        };
+      });
+      await open(page, channel);
     } else {
       await page.route("**/api/chat/send-message", async (route) => {
         const response = await route.fetch();
@@ -361,14 +416,19 @@ for (const first of ["answer", "event"] as const) {
     });
     const answered = page.waitForResponse("**/api/chat/send-message");
     await write(box(page, channel), "Only once");
-    const stored = list
-      .locator("[data-message]")
-      .filter({ hasText: "Only once" });
-    await expect(stored).toBeVisible();
+    await expect(storedIn(list, "Only once")).toBeVisible();
     answer.open();
-    await answered;
+    await (await answered).finished();
+    if (order === "the answer first, then the event") {
+      const read = page.waitForResponse("**/api/chat/get-message?*");
+      await page.evaluate(() => window.dispatchEvent(new Event("e2e-release")));
+      await (await read).finished();
+    }
+    // The next one is sent only after the page has dealt with that answer.
+    await write(box(page, channel), "And another");
+    await expect(storedIn(list, "And another")).toBeVisible();
     await expect(messageIn(list, "Only once")).toHaveCount(1);
-    await expect(stored).toBeVisible();
+    await expect(storedIn(list, "Only once")).toBeVisible();
     const seen = await counts.jsonValue();
     const shown = seen.slice(seen.findIndex((count) => count > 0));
     expect(new Set(shown)).toEqual(new Set([1]));
@@ -481,9 +541,9 @@ test("a message written offline waits, and Retry sends it once", async ({
   await write(box(page, channel), "Written on the train");
   await expect(list.getByRole("alert")).toHaveText("Not sent.");
   await context.setOffline(false);
-  await list.getByRole("button", { name: "Retry" }).click();
-  await expect(list.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  const id = await retry(page, list, "Written on the train");
   await expect(messageIn(list, "Written on the train")).toHaveCount(1);
+  expect(await idsIn(channel)).toEqual([id]);
   await page.reload();
   await expect(messageIn(list, "Written on the train")).toHaveCount(1);
 });
@@ -505,8 +565,12 @@ test("a message stored without an answer is not sent twice by Retry", async ({
   );
   const list = messagesIn(page, channel);
   await write(box(page, channel), "Stored the first time");
-  await list.getByRole("button", { name: "Retry" }).click();
-  await expect(list.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(list.getByRole("alert")).toHaveText("Not sent.");
+  const first = await idsIn(channel);
+  expect(first).toHaveLength(1);
+  const id = await retry(page, list, "Stored the first time");
+  expect([id]).toEqual(first);
+  expect(await idsIn(channel)).toEqual(first);
   await page.reload();
   await expect(messageIn(list, "Stored the first time")).toHaveCount(1);
 });
@@ -533,7 +597,7 @@ test("somebody removed from the project finds the open channel closed", async ({
     expect(refused.status()).toBe(404);
     // The page finds out at its next read, a return to the tab for one.
     await hers.evaluate(() =>
-      document.dispatchEvent(new Event("visibilitychange"))
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }))
     );
     await expect(
       hers.getByRole("heading", { name: /not found/i })
@@ -576,6 +640,7 @@ test("ten arrivals leave a reader further up where they are", async ({
 
 test("older pages load without a jump, also at the very top", async ({
   page,
+  browser,
 }) => {
   const channel = await addChannel();
   // Pictures far up make room for themselves only once they are there.
@@ -611,12 +676,20 @@ test("older pages load without a jump, also at the very top", async ({
     const reading = messageIn(list, new RegExp(`Line ${shown}$`));
     await expect(reading).toBeInViewport();
     const place = await follow(reading);
+    // Somebody writes while the page loads: it shows along with the page.
+    const meanwhile = `Written at ${top}`;
+    const told = page.waitForResponse("**/api/chat/list-conversations");
+    await as(browser, dana, async (hers) => {
+      await send(hers, channel, meanwhile);
+    });
+    await told;
     answer.open();
     const image = messageIn(list, `Line ${pictured}`).getByRole("img", {
       name: "Chart",
     });
     await request(image);
     await hasArrived(image);
+    await expect(storedIn(list, meanwhile)).toBeAttached();
     expect(await place.stop()).toBeLessThan(STILL_PX);
   }
 });
@@ -675,6 +748,18 @@ test("a reader inside a long message stays there when its picture loads", async 
   expect(await place.stop()).toBeLessThan(STILL_PX);
 });
 
+/** The list stands at the first of the 150 missed, and marks only what shows. */
+async function expectFirstMissed(list: Locator, marks: string[]) {
+  const first = list.locator("[data-first-unread]");
+  await expect(first).toContainText("New", { timeout: 15_000 });
+  await expect(messageIn(first, /Missed 1$/)).toBeInViewport();
+  expect(await topIn(list, first)).toBeLessThan(100);
+  // What is on screen is marked, and nothing below it.
+  const shown = await lastOnScreen(list);
+  await expect.poll(() => marks.at(-1)).toBe(shown);
+  await expect(messageIn(list, /Missed 150$/)).toHaveCount(0);
+}
+
 test("after a dropped connection the list stops at the first missed message", async ({
   page,
 }) => {
@@ -706,15 +791,41 @@ test("after a dropped connection the list stops at the first missed message", as
   // More than one request brings.
   await store(channel, numbered("Missed", 150), { minutesAgo: 0 });
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expectFirstMissed(list, marks);
+});
 
-  const first = list.locator("[data-first-unread]");
-  await expect(first).toContainText("New");
-  await expect(messageIn(first, /Missed 1$/)).toBeInViewport();
-  expect(await topIn(list, first)).toBeLessThan(100);
-  // What is on screen is marked, and nothing below it.
-  const shown = await lastOnScreen(list);
-  await expect.poll(() => marks.at(-1)).toBe(shown);
-  await expect(messageIn(list, /Missed 150$/)).toHaveCount(0);
+test("after a stream that ended, which the browser reopens, likewise", async ({
+  page,
+}) => {
+  const channel = await addChannel();
+  const ids = await store(channel, numbered("Line", 30));
+  await readTo(channel, ids.at(-1));
+  const marks = watchMarks(page);
+  const ending = gate();
+  const reopening = gate();
+  let connections = 0;
+  await page.route("**/api/notifications/stream", async (route) => {
+    connections += 1;
+    if (connections === 1) {
+      await ending.opened;
+      await route.fulfill({ contentType: "text/event-stream", body: "" });
+    } else {
+      await reopening.opened;
+      await route.continue();
+    }
+  });
+  await page.goto(`/en${chatHref(channel.id)}`);
+  const list = messagesIn(page, channel);
+  await expect(messageIn(list, "Line 30")).toBeInViewport();
+
+  // The first connection has the page read the channel again as well.
+  const caughtUp = page.waitForResponse("**/api/chat/get-messages?*");
+  ending.open();
+  await (await caughtUp).finished();
+  await store(channel, numbered("Missed", 150), { minutesAgo: 0 });
+  reopening.open();
+  await expectFirstMissed(list, marks);
+  expect(connections).toBe(2);
 });
 
 test("what came while the tab was hidden gets the New line", async ({
@@ -734,7 +845,7 @@ test("what came while the tab was hidden gets the New line", async ({
         configurable: true,
         get: () => value,
       });
-      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
     }, state);
   await turn("hidden");
   await as(browser, dana, async (hers) => {
@@ -783,6 +894,9 @@ test("a phone shows one pane at a time, and reads nothing behind a thread", asyn
   const first = list.locator("[data-first-unread]");
   await expect(messageIn(first, "Line 21")).toBeInViewport();
   expect(await topIn(list, first)).toBeLessThan(100);
+  // The first mark is for what is on screen now.
+  const shown = await lastOnScreen(list);
+  await expect.poll(() => marks[0]).toBe(shown);
 
   await page.getByRole("button", { name: "Back to conversations" }).click();
   await expect(list).toBeHidden();

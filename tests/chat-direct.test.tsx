@@ -185,6 +185,8 @@ function answer(path: string, query: URLSearchParams, json: unknown): unknown {
       return { id: DIRECT };
     case "delete-message":
       return { removed: true };
+    case "/api/home/issue-projects":
+      return [];
     default:
       return { success: true };
   }

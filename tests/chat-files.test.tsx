@@ -279,6 +279,8 @@ function answer(
         editedAt: new Date(NOON).toISOString(),
       });
       return target ?? null;
+    case "/api/home/issue-projects":
+      return [];
     default:
       return { success: true };
   }

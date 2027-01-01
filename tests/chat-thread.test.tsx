@@ -94,6 +94,8 @@ let conversations: ChatConversationSummary[];
 /** The followed threads: how far each is read. */
 let follows: Map<string, string | null>;
 let requests: { path: string; json: Record<string, unknown> }[];
+/** Where the person may create issues. */
+let writable: { id: string; name: string; key: string }[];
 /** Paths that are refused, and how. */
 let refusals: Map<string, () => Response>;
 let container: HTMLDivElement;
@@ -275,6 +277,14 @@ function answer(
           : c
       );
       return { success: true };
+    case "/api/home/issue-projects":
+      return writable;
+    case "/api/knowledge/tree":
+      return [];
+    case "/api/issues/create-issue":
+      return { success: true, data: { id: uuid(0xe1) } };
+    case "/api/issues/get-issue-form-options":
+      return { environments: [], users: [], labels: [], parents: [] };
     default:
       return { success: true };
   }
@@ -503,6 +513,7 @@ beforeEach(() => {
   follows = new Map();
   requests = [];
   refusals = new Map();
+  writable = [];
   me = person(`viewer-${nextUser++}`, "Mia Example");
   conversations = [
     {
@@ -1072,6 +1083,239 @@ describe("the message menu", () => {
         threadId: first.id,
         messageId: answered.id,
       })}`,
+    ]);
+  });
+});
+
+describe("an issue from a message", () => {
+  const CREATE = messages.issues.create;
+  const PORTAL = { id: "p1", name: "ACME Portal", key: "ACME" };
+  const BETA = { id: "p2", name: "BETA Portal", key: "BETA" };
+  const DIRECT = uuid(0xc1);
+  const channelOf = (
+    over: Partial<ChatConversationSummary>
+  ): ChatConversationSummary => ({
+    ...(conversations[0] as ChatConversationSummary),
+    ...over,
+  });
+  const link = (message: ChatMessage) =>
+    `[Message in chat](${window.location.origin}/en${chatHref(
+      message.conversationId,
+      { threadId: message.rootId, messageId: message.id }
+    )})`;
+  const dialog = () =>
+    document.querySelector<HTMLElement>('[role="dialog"]') as HTMLElement;
+  const title = () =>
+    dialog().querySelector<HTMLTextAreaElement>(
+      `textarea[aria-label="${messages.issues.titleLabel}"]`
+    ) as HTMLTextAreaElement;
+  const description = () =>
+    dialog().querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
+  const type = (value: string) =>
+    act(async () => {
+      const field = title();
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set?.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const created = () => sent("/api/issues/create-issue").map((j) => j.data);
+  const offered = async (message: ChatMessage, within?: ParentNode) => {
+    await rightClick(messageOf(message.id, within) as HTMLElement);
+    const all = items();
+    await press(document.activeElement as Element, "Escape");
+    return all.includes(CREATE);
+  };
+
+  beforeEach(() => {
+    conversations = [
+      ...conversations,
+      channelOf({ id: ACME, kind: "project", project: PORTAL }),
+      channelOf({ id: DIRECT, kind: "direct", people: [BOB] }),
+    ];
+    writable = [PORTAL, BETA];
+  });
+
+  it("is offered in a project's channel to who may create one there", async () => {
+    const message = store({ conversationId: ACME });
+    await open(chatHref(ACME));
+    expect(await offered(message)).toBe(true);
+    writable = [BETA];
+    await act(() => client.invalidateQueries());
+    await tick(100);
+    expect(await offered(message)).toBe(false);
+  });
+
+  it("is offered in General to who may create one anywhere", async () => {
+    const message = store();
+    await openChannel();
+    expect(await offered(message)).toBe(true);
+    writable = [];
+    await act(() => client.invalidateQueries());
+    await tick(100);
+    expect(await offered(message)).toBe(false);
+  });
+
+  it("is not offered in a direct conversation, for a deleted message or while impersonating", async () => {
+    const direct = store({ conversationId: DIRECT });
+    await open(chatHref(DIRECT));
+    expect(await offered(direct)).toBe(false);
+    const deleted = store({ deleted: true, body: null });
+    reply(deleted);
+    const message = store();
+    await openChannel();
+    expect(await offered(deleted)).toBe(false);
+    expect(await offered(message)).toBe(true);
+    await act(async () => signIn({ impersonated: true, orgRole: "admin" }));
+    expect(await offered(message)).toBe(false);
+  });
+
+  it("starts with the message's words and a link to it, in the channel's project", async () => {
+    const message = store({
+      conversationId: ACME,
+      body: "**Import** fails\n\n[@Bob Example](/people/01900000-0000-7000-8000-000000000b0b) saw it.",
+    });
+    await open(chatHref(ACME));
+    await choose(message.id, CREATE);
+    expect(title().value).toBe("Import fails");
+    expect(description().textContent).toBe(
+      "Import failsBob Example saw it.Message in chat"
+    );
+    expect(created()).toEqual([]);
+    await click(named(CREATE, dialog()));
+    expect(created()).toMatchObject([
+      {
+        projectId: PORTAL.id,
+        title: "Import fails",
+        description: `**Import** fails\n\nBob Example saw it.\n\n${link(message)}`,
+      },
+    ]);
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(messageOf(message.id));
+    expect(sent("send-message")).toEqual([]);
+  });
+
+  it("links to a reply in its thread, and leaves files where they are", async () => {
+    const first = store({ conversationId: ACME });
+    const file = {
+      id: uuid(0xf1),
+      name: "report.pdf",
+      contentType: "application/pdf",
+      size: 10,
+      width: null,
+      height: null,
+    };
+    const answered = reply(first, {
+      conversationId: ACME,
+      body: "",
+      files: [file],
+    });
+    await open(chatHref(ACME, { threadId: first.id }));
+    await choose(answered.id, CREATE, pane() as HTMLElement);
+    expect(title().value).toBe("report.pdf");
+    await click(named(CREATE, dialog()));
+    expect(created()).toMatchObject([
+      { title: "report.pdf", description: link(answered) },
+    ]);
+  });
+
+  it("creates nothing on cancel", async () => {
+    const message = store({ conversationId: ACME });
+    await open(chatHref(ACME));
+    await choose(message.id, CREATE);
+    await press(title(), "Escape");
+    expect(dialog()).toBeNull();
+    expect(created()).toEqual([]);
+    // Where the focus goes: e2e/chat-work.spec.ts.
+  });
+
+  it("leaves the project to the person in General", async () => {
+    const message = store();
+    await openChannel();
+    await choose(message.id, CREATE);
+    expect((named(CREATE, dialog()) as HTMLButtonElement).disabled).toBe(true);
+    expect(sent("/api/issues/get-issue-form-options")).toEqual([]);
+    await click(
+      [...dialog().querySelectorAll("button")].find((b) =>
+        b.textContent?.includes(messages.issues.project)
+      )
+    );
+    await click(
+      [...document.querySelectorAll('[role="option"]')].find((o) =>
+        o.textContent?.includes(BETA.name)
+      )
+    );
+    await click(named(CREATE, dialog()));
+    expect(created()).toMatchObject([{ projectId: BETA.id }]);
+  });
+
+  it("is in the only project there is, in General too", async () => {
+    writable = [BETA];
+    const message = store();
+    await openChannel();
+    await choose(message.id, CREATE);
+    await click(named(CREATE, dialog()));
+    expect(created()).toMatchObject([{ projectId: BETA.id }]);
+  });
+
+  it("keeps what is typed when something happens in the channel", async () => {
+    const message = store({ conversationId: ACME });
+    await open(chatHref(ACME));
+    await choose(message.id, CREATE);
+    await type("My own words");
+    store({ conversationId: ACME, author: BOB });
+    await event(message);
+    writable = [PORTAL, BETA, { id: "p3", name: "New", key: "NEW" }];
+    await act(() => client.invalidateQueries());
+    await tick(100);
+    expect(title().value).toBe("My own words");
+    stored = stored.filter((m) => m !== message);
+    await event(message, "removed");
+    expect(title().value).toBe("My own words");
+  });
+
+  it("has the words of a message by Menara, and a link to its run", async () => {
+    language = { locale: "id", messages: branded(indonesian) };
+    const message = store({
+      conversationId: ACME,
+      author: null,
+      isSystem: true,
+      body: "Production · acme-backend · v1.2_3",
+      system: {
+        type: "deploy",
+        result: "failed",
+        rollback: false,
+        environment: "Production",
+        component: "acme-backend",
+        version: "v1.2_3",
+        startedBy: null,
+        projectKey: "ACME",
+        envSlug: "live",
+        runId: uuid(0xd1),
+      },
+    });
+    await open(chatHref(ACME));
+    await click(
+      named(indonesian.chat.messageActions, messageOf(message.id) as Element)
+    );
+    await click(named(indonesian.issues.create));
+    const words =
+      "Deploy gagal: Production · acme-backend · v1.2_3. Dimulai otomatis.";
+    expect(dialog().querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
+      words
+    );
+    await click(named(indonesian.issues.create, dialog()));
+    const at = `${window.location.origin}/id`;
+    expect(created()).toMatchObject([
+      {
+        title: words,
+        description: [
+          words.replace("_", "\\_"),
+          `[Lihat eksekusi](${at}/ACME/live/history/${uuid(0xd1)})`,
+          `[Pesan di chat](${at}${chatHref(ACME, { messageId: message.id })})`,
+        ].join("\n\n"),
+      },
     ]);
   });
 });

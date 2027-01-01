@@ -177,6 +177,8 @@ function answer(path: string, query: URLSearchParams, json: unknown): unknown {
       >;
       return store({ ...sent, author: me });
     }
+    case "/api/home/issue-projects":
+      return [];
     default:
       return { success: true };
   }

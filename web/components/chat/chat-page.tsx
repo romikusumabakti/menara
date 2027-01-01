@@ -30,8 +30,10 @@ import {
   chatMessagesQuery,
   chatUnlistedQuery,
 } from "@/web/api/chat";
+import { type IssueProject, listIssueProjectsQuery } from "@/web/api/home";
 import { useMe } from "@/web/api/session";
 import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
+import { HomeIssueDialogProvider } from "@/web/routes/$locale/_app/-components/home/home-issue-dialog";
 import { markChatRead } from "./chat-actions";
 import { setReading } from "./chat-live";
 import { ConversationList } from "./conversation-list";
@@ -154,6 +156,8 @@ function useOpenConversation(id: string | null): OpenConversation | null {
   return { status: "pending" };
 }
 
+const NO_PROJECTS: IssueProject[] = [];
+
 /** The open conversation's name before the app's in the tab, while it is. */
 function useTabTitle(name: string | undefined) {
   React.useEffect(() => {
@@ -193,6 +197,10 @@ export function ChatPage({
 
   const channelPane = React.useRef<MessagePaneHandle>(null);
   const threadPane = React.useRef<MessagePaneHandle>(null);
+  // Nothing waits for it: until it is there, no message offers an issue.
+  const issueProjects =
+    useQuery({ ...listIssueProjectsQuery(), retryOnMount: false }).data ??
+    NO_PROJECTS;
   const openThread = useStable((id: string) => {
     if (id === threadId) threadPane.current?.focus();
     else router.push(chatHref(conversationId, { threadId: id }));
@@ -214,77 +222,79 @@ export function ChatPage({
   }, [threadId]);
 
   return (
-    <WorkspaceLayout
-      pane={aside ? "aside" : conversationId ? "main" : "sidebar"}
-      sidebar={
-        <div
-          className={cn(
-            "min-h-0 flex-1 overflow-y-auto",
-            WORKSPACE_SIDEBAR_PADDING
-          )}
-        >
-          <ConversationList selectedId={conversationId} onOpen={openDirect} />
-        </div>
-      }
-      aside={
-        aside && (
-          <ThreadPane
-            key={`${threadId}/${messageId ?? ""}/${reopened.thread}`}
-            ref={threadPane}
-            conversationId={conversation.id}
-            conversation={conversation}
+    <HomeIssueDialogProvider projects={issueProjects} defaultTarget={null}>
+      <WorkspaceLayout
+        pane={aside ? "aside" : conversationId ? "main" : "sidebar"}
+        sidebar={
+          <div
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto",
+              WORKSPACE_SIDEBAR_PADDING
+            )}
+          >
+            <ConversationList selectedId={conversationId} onOpen={openDirect} />
+          </div>
+        }
+        aside={
+          aside && (
+            <ThreadPane
+              key={`${threadId}/${messageId ?? ""}/${reopened.thread}`}
+              ref={threadPane}
+              conversationId={conversation.id}
+              conversation={conversation}
+              name={name}
+              rootId={aside}
+              messageId={messageId}
+            />
+          )
+        }
+      >
+        {opened?.status === "pending" ? (
+          // Its name, and whether it is private, first.
+          <>
+            <PaneHeader>
+              <Skeleton className="h-4 w-40" />
+            </PaneHeader>
+            <MessagesSkeleton label={t("title")} />
+          </>
+        ) : opened?.status === "failed" ? (
+          <>
+            <PaneHeader>
+              <h1 className="text-sm font-semibold">{t("title")}</h1>
+            </PaneHeader>
+            <LoadError onRetry={opened.retry} />
+          </>
+        ) : opened?.status === "closed" ? (
+          <ConversationNotFound />
+        ) : opened ? (
+          <ConversationPane
+            key={`${channel.count}/${reopened.channel}`}
+            ref={channelPane}
+            conversation={opened.conversation}
+            isListed={opened.isListed}
             name={name}
-            rootId={aside}
-            messageId={messageId}
+            messageId={channel.at}
+            // The thread's own box takes it then.
+            autoFocus={!threadId}
+            openThread={openThread}
           />
-        )
-      }
-    >
-      {opened?.status === "pending" ? (
-        // Its name, and whether it is private, first.
-        <>
-          <PaneHeader>
-            <Skeleton className="h-4 w-40" />
-          </PaneHeader>
-          <MessagesSkeleton label={t("title")} />
-        </>
-      ) : opened?.status === "failed" ? (
-        <>
-          <PaneHeader>
-            <h1 className="text-sm font-semibold">{t("title")}</h1>
-          </PaneHeader>
-          <LoadError onRetry={opened.retry} />
-        </>
-      ) : opened?.status === "closed" ? (
-        <ConversationNotFound />
-      ) : opened ? (
-        <ConversationPane
-          key={`${channel.count}/${reopened.channel}`}
-          ref={channelPane}
-          conversation={opened.conversation}
-          isListed={opened.isListed}
-          name={name}
-          messageId={channel.at}
-          // The thread's own box takes it then.
-          autoFocus={!threadId}
-          openThread={openThread}
-        />
-      ) : conversationId ? (
-        <ThreadsView />
-      ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <MessagesSquare />
-            </EmptyMedia>
-            <EmptyTitle>
-              <h1>{t("title")}</h1>
-            </EmptyTitle>
-            <EmptyDescription>{t("chooseConversation")}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
-    </WorkspaceLayout>
+        ) : conversationId ? (
+          <ThreadsView />
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <MessagesSquare />
+              </EmptyMedia>
+              <EmptyTitle>
+                <h1>{t("title")}</h1>
+              </EmptyTitle>
+              <EmptyDescription>{t("chooseConversation")}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+      </WorkspaceLayout>
+    </HomeIssueDialogProvider>
   );
 }
 

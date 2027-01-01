@@ -7,14 +7,20 @@ import type { IssueProject } from "@/web/api/home";
 
 export type IssuePrefill = {
   projectId?: string;
+  /** Leaves the project to the person, unless there is only one. */
+  askProject?: boolean;
+  /** Takes the focus once it closes, where what opened it is gone. */
+  returnFocus?: () => void;
   environmentId?: string | null;
 } & IssueDefaults;
 
 type DialogState = {
   open: boolean;
+  /** Empty until one is picked. */
   projectId: string;
   environmentId: string | null;
   defaults: IssueDefaults;
+  returnFocus?: () => void;
 };
 
 type IssueDialogApi = {
@@ -56,8 +62,11 @@ export function HomeIssueDialogProvider({
         prefill.projectId && writable.has(prefill.projectId)
           ? prefill.projectId
           : null;
-      const pid = requested ?? defaultTarget?.projectId ?? projects[0]?.id;
-      if (!pid) return;
+      const first = projects[0]?.id;
+      if (!first) return;
+      const isAsked = prefill.askProject && projects.length > 1;
+      const pid =
+        requested ?? (isAsked ? "" : (defaultTarget?.projectId ?? first));
       // Only an explicit context (a failed run's environment) names one: the
       // last-opened environment says nothing about what this issue is about.
       const environmentId = requested ? (prefill.environmentId ?? null) : null;
@@ -70,6 +79,7 @@ export function HomeIssueDialogProvider({
           description: prefill.description,
           type: prefill.type,
         },
+        returnFocus: prefill.returnFocus,
       });
     },
     [writable, defaultTarget, projects]
@@ -96,6 +106,7 @@ export function HomeIssueDialogProvider({
           projectId={state.projectId}
           defaultEnvironmentId={state.environmentId ?? ""}
           defaults={state.defaults}
+          returnFocus={state.returnFocus}
           // The pickers follow the project; what no longer fits it is
           // dropped by the dialog, the rest of the properties stay.
           projectChoice={{

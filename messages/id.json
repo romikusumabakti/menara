@@ -6731,6 +6731,7 @@
     "deployText": "{result}: {what}. {starter}.",
     "viewRun": "Lihat eksekusi",
     "messageCards": "Isu dan deploy di pesan ini",
-    "discussedInChat": "Dibahas di chat"
+    "discussedInChat": "Dibahas di chat",
+    "messageInChat": "Pesan di chat"
   }
 }

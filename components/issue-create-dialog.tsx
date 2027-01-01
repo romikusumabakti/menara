@@ -74,16 +74,20 @@ export function IssueCreateDialog({
   defaultEnvironmentId,
   defaults,
   projectChoice,
+  returnFocus,
   onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Empty to have it picked first, with `projectChoice`. */
   projectId: string;
   /** For parent references (`KEY-12`); taken from `projectChoice` there. */
   projectKey?: string;
   defaultEnvironmentId: string;
   defaults?: IssueDefaults;
   projectChoice?: ProjectChoice;
+  /** Takes the focus once it closes; else it goes back to what had it. */
+  returnFocus?: () => void;
   /** After each create. Closing is the dialog's own (unless Create more). */
   onCreated?: () => void;
 }) {
@@ -129,6 +133,13 @@ export function IssueCreateDialog({
         // focusing a field would open the virtual keyboard over the form.
         initialFocus={(openType) =>
           openType === "touch" ? true : titleRef.current
+        }
+        finalFocus={
+          returnFocus &&
+          (() => {
+            returnFocus();
+            return false;
+          })
         }
         className={cn(
           "flex flex-col gap-0 p-0 sm:max-w-2xl",
@@ -212,7 +223,10 @@ function IssueCreateForm({
   const [labelIds, setLabelIds] = React.useState<string[]>([]);
   const [saving, setSaving] = React.useState(false);
 
-  const options = useQuery(getIssueFormOptionsQuery(projectId));
+  const options = useQuery({
+    ...getIssueFormOptionsQuery(projectId),
+    enabled: projectId !== "",
+  });
   const loadFailed = options.isError;
   React.useEffect(() => {
     if (loadFailed) toast.error(t("optionsLoadFailed"));

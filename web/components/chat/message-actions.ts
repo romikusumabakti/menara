@@ -23,6 +23,8 @@ export type MessageActions = {
    * already. Null in a thread: there is only one level.
    */
   openThread: ((rootId: string) => void) | null;
+  /** Opens the issue form with the message; null where that is not offered. */
+  createIssue: ((message: ChatMessage) => void) | null;
   edit: (message: ChatMessage) => void;
   /** The pane, as the store of unsaved edits names it (chat-drafts). */
   editPane: string;
@@ -56,6 +58,7 @@ export const MessageActionsContext = React.createContext<MessageActions>({
   canDelete: "none",
   directWith: null,
   openThread: null,
+  createIssue: null,
   edit: () => {},
   editPane: "",
   closeEditor: () => {},

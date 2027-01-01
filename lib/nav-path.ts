@@ -184,6 +184,10 @@ export const SECTION_PERMS = {
   variables: { variable: ["read"] },
 } satisfies Record<string, ProjectPermissions>;
 
+/** A page's whole address, to be read outside the app too. Browser only. */
+export const absoluteHref = (locale: string, href: string): string =>
+  `${window.location.origin}/${locale}${href}`;
+
 /** Stands for the list of followed threads where a conversation id would. */
 export const CHAT_THREADS = "threads";
 

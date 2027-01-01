@@ -2,6 +2,7 @@ import {
   Copy,
   Ellipsis,
   FaceSlightlySmilingPlus,
+  FilePlusCorner,
   Link as LinkIcon,
   MessageSquareReply,
   Pencil,
@@ -20,7 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { RowContextMenuItems } from "@/components/ui/row-context-menu";
 import type { ChatMessage } from "@/lib/chat/types";
-import { chatHref } from "@/lib/nav-path";
+import { absoluteHref, chatHref } from "@/lib/nav-path";
 import { useMe } from "@/web/api/session";
 import { MessageActionsContext } from "./message-actions";
 import { systemOf, useSystemWords } from "./system-message";
@@ -82,7 +83,7 @@ export function MessageMenu({
   const canDelete =
     body !== null &&
     (actions.canDelete === "any" || (actions.canDelete === "own" && isOwn));
-  const { openThread } = actions;
+  const { openThread, createIssue } = actions;
   const system = systemOf(message);
   const text = system ? textOf(system) : body;
 
@@ -94,13 +95,14 @@ export function MessageMenu({
       toast.error(tCommon("copyFailed"));
     }
   };
-  const copyLink = () => {
-    const path = chatHref(conversationId, { threadId: rootId, messageId: id });
-    return copy(
-      `${window.location.origin}/${locale}${path}`,
+  const copyLink = () =>
+    copy(
+      absoluteHref(
+        locale,
+        chatHref(conversationId, { threadId: rootId, messageId: id })
+      ),
       tCommon("linkCopied")
     );
-  };
 
   const items = (
     <>
@@ -124,6 +126,12 @@ export function MessageMenu({
         <DropdownMenuItem onClick={() => copy(text, tCommon("copied"))}>
           <Copy />
           {t("copyText")}
+        </DropdownMenuItem>
+      )}
+      {createIssue && body !== null && (
+        <DropdownMenuItem onClick={after.run(() => createIssue(message))}>
+          <FilePlusCorner />
+          {tIssues("create")}
         </DropdownMenuItem>
       )}
       {canChange && isOwn && !isEditing && (

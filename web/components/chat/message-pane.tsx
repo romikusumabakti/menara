@@ -20,13 +20,18 @@ import { ChatComposer, type ChatComposerHandle } from "./chat-composer";
 import { useChatDraft, useChatEdit } from "./chat-drafts";
 import { useFileBox } from "./chat-files";
 import { isBlank, refusalText } from "./chat-text";
-import { type MessageActions, MessageActionsContext } from "./message-actions";
+import {
+  type MessageActions,
+  MessageActionsContext,
+  useStable,
+} from "./message-actions";
 import {
   MessageList,
   type MessageListHandle,
   type OpenAt,
 } from "./message-list";
 import type { ChatWindow } from "./use-chat-window";
+import { useCreateIssue } from "./use-create-issue";
 import { type PendingMessage, useSendMessage } from "./use-send-message";
 
 export type MessagePaneHandle = {
@@ -146,6 +151,12 @@ export function MessagePane({
     focusMessage,
   ]);
 
+  const openIssueForm = useCreateIssue(conversation, focusMessage);
+  const canCreateIssue = openIssueForm !== null;
+  const createIssue = useStable((message: ChatMessage) =>
+    openIssueForm?.(message)
+  );
+
   const files = useFileBox(conversationId, rootId);
   // On the whole pane: beside the box the browser would leave the page for
   // the file.
@@ -200,6 +211,7 @@ export function MessagePane({
       canDelete,
       directWith,
       openThread,
+      createIssue: canCreateIssue ? createIssue : null,
       closeEditor,
     }),
     [
@@ -210,6 +222,8 @@ export function MessagePane({
       canDelete,
       directWith,
       openThread,
+      canCreateIssue,
+      createIssue,
       closeEditor,
     ]
   );

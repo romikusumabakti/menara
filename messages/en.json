@@ -6731,6 +6731,7 @@
     "deployText": "{result}: {what}. {starter}.",
     "viewRun": "View run",
     "messageCards": "Issues and deploys in this message",
-    "discussedInChat": "Discussed in chat"
+    "discussedInChat": "Discussed in chat",
+    "messageInChat": "Message in chat"
   }
 }

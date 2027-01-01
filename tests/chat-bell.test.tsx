@@ -232,6 +232,8 @@ function answer(
       }
       for (const row of others) row.readAt = new Date(NOON).toISOString();
       return { success: true };
+    case "home/issue-projects":
+      return [];
     default:
       return { success: true };
   }

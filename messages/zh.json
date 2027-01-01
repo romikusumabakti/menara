@@ -6731,6 +6731,7 @@
     "deployText": "{result}：{what}。{starter}。",
     "viewRun": "查看运行",
     "messageCards": "此消息中的问题和部署",
-    "discussedInChat": "聊天中的讨论"
+    "discussedInChat": "聊天中的讨论",
+    "messageInChat": "聊天中的消息"
   }
 }

@@ -477,6 +477,33 @@ test("the result of a deploy is by Menara, links to its run, and is discussed in
   await expect(messageIn(list, "Message deleted")).toContainText("Menara");
 });
 
+test("messages made to break the page are plain text, and the others stay", async ({
+  page,
+}) => {
+  const channel = await addChannel();
+  const crafted = [
+    `Note[^a]\n\n[^a]: ${"- ".repeat(1000)}deep`,
+    // Nothing looks at these marks beforehand: the renderer gives up.
+    `${"*a ".repeat(3000)}${" a*".repeat(3000)}`,
+  ];
+  for (const body of ["**Before**", ...crafted, "**After**"]) {
+    await sql`
+      insert into chat_messages (conversation_id, body, nonce)
+      values (${channel.id}, ${body}, gen_random_uuid())`;
+  }
+  await open(page, channel);
+  const list = messagesIn(page, channel);
+  await expect(list.getByRole("article")).toHaveCount(4);
+  for (const text of ["Before", "After"]) {
+    await expect(messageIn(list, text).locator("strong")).toHaveText(text);
+  }
+  const broken = messageIn(list, "[^a]: - - -");
+  await expect(broken).toBeVisible();
+  await expect(broken.getByRole("listitem")).toHaveCount(0);
+  await write(box(page, channel), "Still here");
+  await expect(messageIn(list, "Still here")).toBeVisible();
+});
+
 test("an edit, a reaction and a deletion show for the other person", async ({
   page,
   browser,

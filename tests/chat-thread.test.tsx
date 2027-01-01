@@ -57,6 +57,20 @@ vi.mock("@/i18n/navigation", () => ({
     />
   ),
 }));
+/** A text on which the renderer gives up. */
+const UNSHOWABLE = "**unshowable**";
+vi.mock("@/components/markdown", async (original) => {
+  const real = await original<typeof import("@/components/markdown")>();
+  return {
+    ...real,
+    Markdown: (props: React.ComponentProps<typeof real.Markdown>) => {
+      if (props.content.includes("**unshowable**")) {
+        throw new RangeError("Maximum call stack size exceeded");
+      }
+      return <real.Markdown {...props} />;
+    },
+  };
+});
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
@@ -1100,6 +1114,38 @@ it("shows a message nested beyond reason as it was written", async () => {
   const shown = messageOf(message.id) as HTMLElement;
   expect(shown.querySelector("blockquote, li")).toBeNull();
   expect(shown.textContent).toContain(body);
+});
+
+it("shows a message that cannot be rendered as plain text, alone", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const before = store({ body: "**Before**" });
+  const body = `Secret ${UNSHOWABLE}\nsecond line`;
+  const broken = store({ body });
+  reply(broken, { body: "**An answer**" });
+  const after = store({ body: "**After**" });
+  await open(chatHref(GENERAL, { threadId: broken.id }));
+  for (const within of [container, pane() as HTMLElement]) {
+    const shown = messageOf(broken.id, within) as HTMLElement;
+    expect(shown.textContent).toContain(body);
+    expect(shown.querySelector("[data-markdown]")).toBeNull();
+  }
+  expect(pane()?.textContent).toContain("An answer");
+  for (const message of [before, after]) {
+    expect(
+      messageOf(message.id)?.querySelector("[data-markdown]")
+    ).not.toBeNull();
+  }
+  expect(logged).toHaveBeenCalled();
+  expect(logged.mock.calls.flat().map(String).join()).toContain("RangeError");
+  expect(logged.mock.calls.flat().map(String).join()).not.toContain("Secret");
+
+  // An edit is rendered anew.
+  stored = stored.map((m) =>
+    m.id === broken.id ? { ...m, body: "**Repaired**" } : m
+  );
+  await event(broken);
+  const shown = messageOf(broken.id) as HTMLElement;
+  expect(shown.querySelector("[data-markdown]")?.textContent).toBe("Repaired");
 });
 
 describe("an issue from a message", () => {

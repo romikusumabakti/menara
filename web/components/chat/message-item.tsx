@@ -1,3 +1,4 @@
+import { CatchBoundary } from "@tanstack/react-router";
 import { Clock, MessageSquare, User, X } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -417,7 +418,10 @@ function MessageTime({ at }: { at: string }) {
   );
 }
 
-/** What somebody wrote; one nested too deep to be shown well, as it is. */
+/**
+ * What somebody wrote; as it is when it is nested too deep to be shown well,
+ * or the renderer gives up on it. React logs that error, without the text.
+ */
 function MessageText({
   body,
   className,
@@ -425,23 +429,24 @@ function MessageText({
   body: string;
   className?: string;
 }) {
-  if (isTooNested(body)) {
-    return (
-      <p
-        dir="auto"
-        className={cn("text-sm wrap-anywhere whitespace-pre-wrap", className)}
-      >
-        {body}
-      </p>
-    );
-  }
+  const plain = (
+    <p
+      dir="auto"
+      className={cn("text-sm wrap-anywhere whitespace-pre-wrap", className)}
+    >
+      {body}
+    </p>
+  );
+  if (isTooNested(body)) return plain;
   return (
-    <Markdown
-      content={body}
-      mode="static"
-      lineBreaks
-      className={cn("text-sm", className)}
-    />
+    <CatchBoundary getResetKey={() => body} errorComponent={() => plain}>
+      <Markdown
+        content={body}
+        mode="static"
+        lineBreaks
+        className={cn("text-sm", className)}
+      />
+    </CatchBoundary>
   );
 }
 

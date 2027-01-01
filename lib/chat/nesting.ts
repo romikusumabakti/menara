@@ -1,27 +1,53 @@
-/** The marks at the beginning of a line that open lists and quotes. */
-const MARKS = /^(?:[ \t]|>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$))+/gm;
+/**
+ * What opens lists, quotes and footnotes at the beginning of a line, and the
+ * space between.
+ */
+const MARKS =
+  /^(?:[ \t]|>|\[\^(?:\\.|[^\]\s\\])+\]:|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$))+/;
+const MARK = />|\[\^(?:\\.|[^\]\s\\])+\]:|[-*+]|\d+[.)]/g;
+/** A line across, maybe in a quote: no list. */
+const RULE = /^([ \t>]*)([-*])(?:[ \t]*\2){2,}[ \t]*$/;
+const FENCE = /^(?:`{3,}(?!.*`)|~{3,})/;
 
-const MARK = />|[-*+]|\d+[.)]/g;
-
-/** On one line, with what the lines above it opened. */
 const MAX_LEVELS = 50;
 /** In all of the text, without the first mark of each line. */
-const MAX_INNER_MARKS = 800;
+const MAX_INNER_MARKS = 3_000;
 
 /**
- * Whether a Markdown text has lists and quotes in each other so deep, or so
- * many, that a browser takes seconds for it or never ends. It is meant as
- * plain text then.
+ * Whether a Markdown text has lists, quotes and footnotes in each other so
+ * deep, or so many, that a browser gives up on it or hangs. It is meant as
+ * plain text then. It does not know all of Markdown: what gets past it may
+ * still throw, or take seconds.
  */
 export function isTooNested(markdown: string): boolean {
   let inner = 0;
-  for (const [found] of markdown.matchAll(MARKS)) {
-    // The space before plain words opens nothing.
-    const marks = found.trimEnd();
-    inner += Math.max(0, (marks.match(MARK)?.length ?? 0) - 1);
-    // A level takes at least two columns, `>` also only one.
-    const columns = marks.replaceAll("\t", "    ").replaceAll(">", "> ");
-    if (columns.length > MAX_LEVELS * 2 || inner > MAX_INNER_MARKS) return true;
+  /** The columns of the lists and footnotes that a line may be in. */
+  let open: number[] = [];
+  let fence = "";
+  for (const source of markdown.split("\n")) {
+    if (fence) {
+      const end = source.replace(/^[ \t>]+/, "").trimEnd();
+      if (end.startsWith(fence) && !end.replaceAll(fence.charAt(0), "")) {
+        fence = "";
+      }
+      continue;
+    }
+    const line = source.replace(RULE, "$1").replaceAll("\t", "    ");
+    const prefix = MARKS.exec(line)?.[0] ?? "";
+    fence = FENCE.exec(line.slice(prefix.length))?.[0] ?? "";
+    const marks = [...prefix.matchAll(MARK)];
+    const columns = marks.flatMap(({ 0: mark, index }) =>
+      mark === ">" ? [] : index
+    );
+    const [first] = columns;
+    if (first !== undefined) {
+      open = [...open.filter((column) => column < first), ...columns];
+    }
+    const quotes = marks.length - columns.length;
+    inner += Math.max(0, marks.length - 1);
+    if (open.length + quotes > MAX_LEVELS || inner > MAX_INNER_MARKS) {
+      return true;
+    }
   }
   return false;
 }

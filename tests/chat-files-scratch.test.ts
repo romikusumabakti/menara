@@ -44,6 +44,7 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
   let chat: ChatScratch;
   let storage: FakeStorage;
   let sweep: () => Promise<number>;
+  let limits: { idleMs: number; storeMs: number };
   let admin: string;
   let dana: string;
   let eka: string;
@@ -56,6 +57,7 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
     storage = startFakeStorage();
     chat = await createChatScratch();
     sweep = (await import("@/lib/chat/files")).sweepChatFiles;
+    limits = (await import("@/server/services/chat-files")).UPLOAD_LIMITS;
   }, 120_000);
   afterAll(async () => {
     await chat?.drop();
@@ -76,6 +78,7 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     setRateLimitConnectionForTests(undefined);
+    Object.assign(limits, { idleMs: 60_000, storeMs: 120_000 });
     storage.before = async () => undefined;
     await chat.sql`delete from chat_files`;
     storage.objects.clear();
@@ -197,6 +200,24 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
       },
     };
   };
+  /** An upload as it is on the wire, with ten of a hundred bytes. */
+  const cutOff = (cookie: string) =>
+    [
+      `POST /api/chat-files?conversationId=${channel} HTTP/1.1`,
+      "Host: localhost",
+      `Cookie: ${cookie}`,
+      `Origin: ${ORIGIN}`,
+      "Content-Type: application/zip",
+      "Content-Length: 100",
+      "",
+      "0123456789",
+    ].join("\r\n");
+  const serve = () =>
+    Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (incoming) => chat.app.fetch(incoming),
+    });
   const statuses = (answers: { status: number }[]) =>
     answers.map((answer) => answer.status).sort();
   const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
@@ -312,6 +333,100 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
         },
       });
       expect(names).toEqual([expect.stringContaining(`chat:upload:${dana}:`)]);
+    });
+
+    it("does not count an upload toward the minute that finds no place", async () => {
+      let counted = 0;
+      const chain = {
+        incrby: () => {
+          counted += 1;
+          return chain;
+        },
+        expire: () => chain,
+        exec: async (): Promise<[null, number][]> => [[null, counted]],
+      };
+      setRateLimitConnectionForTests({ multi: () => chain });
+      const uploading = await held(dana, channel, 6);
+      for (let i = 0; i < 3; i++) {
+        expect((await post(dana, channel)).status).toBe(429);
+      }
+      expect(counted).toBe(6);
+      await uploading.go();
+      // Refused for the minute, it keeps no place either.
+      counted = 60;
+      for (let i = 0; i < 7; i++) {
+        expect(await post(dana, channel)).toMatchObject({
+          body: { code: "chatUploadRateLimited" },
+        });
+      }
+    });
+
+    it("gives up a storage that does not answer, and leaves the file to the sweep", async () => {
+      quiet();
+      limits.storeMs = 300;
+      const stuck = Promise.withResolvers<void>();
+      storage.before = async (method) => {
+        if (method === "PUT") await stuck.promise;
+        return undefined;
+      };
+      const answers = await Promise.all(
+        Array.from({ length: 6 }, () => post(dana, channel))
+      );
+      expect(answers).toMatchObject(
+        Array(6).fill({ status: 502, body: { code: "attachmentUploadFailed" } })
+      );
+      // It may still store them: each row stays until its object is gone.
+      const left = await rows();
+      expect(left).toMatchObject(Array(6).fill({ conversation_id: null }));
+      stuck.resolve();
+      await vi.waitFor(() => expect(storage.objects.size).toBe(6));
+      expect(await rows()).toHaveLength(6);
+      expect(await sweep()).toBe(6);
+      await empty();
+      const uploading = await held(dana, channel, 6);
+      expect(statuses(await uploading.go())).toEqual(Array(6).fill(200));
+    });
+
+    it("gives up a body that stands still, not one that is slow", async () => {
+      limits.idleMs = 300;
+      const body = (chunks: number, everyMs: number, ends: boolean) => {
+        let sent = 0;
+        return new ReadableStream({
+          async pull(controller) {
+            if (sent === chunks) {
+              if (ends) return controller.close();
+              return new Promise(() => {});
+            }
+            if (sent > 0) await Bun.sleep(everyMs);
+            sent += 1;
+            controller.enqueue(new TextEncoder().encode("0123456789"));
+          },
+        });
+      };
+      const slow = await upload(dana, channel, { body: body(8, 100, true) });
+      expect(slow.size).toBe(80);
+      const answers = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          post(dana, channel, { body: body(1, 0, false) })
+        )
+      );
+      expect(statuses(answers)).toEqual(Array(6).fill(400));
+      // As from a browser that is still connected.
+      const server = serve();
+      const socket = connect(server.port ?? 0, "127.0.0.1");
+      try {
+        const answer = new Promise<string>((resolve) => {
+          socket.once("data", (data) => resolve(String(data)));
+        });
+        socket.write(cutOff(await cookieOf(dana)));
+        expect(await answer).toMatch(/^HTTP\/1.1 400 /);
+      } finally {
+        socket.destroy();
+        await server.stop(true);
+      }
+      expect(await rows()).toHaveLength(1);
+      const uploading = await held(dana, channel, 6);
+      expect(statuses(await uploading.go())).toEqual(Array(6).fill(200));
     });
 
     it("asks for the session and the access again once the body is there", async () => {
@@ -459,11 +574,7 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
     });
 
     it("leaves nothing of an upload that is cut off or canceled", async () => {
-      const server = Bun.serve({
-        port: 0,
-        hostname: "127.0.0.1",
-        fetch: (incoming) => chat.app.fetch(incoming),
-      });
+      const server = serve();
       try {
         const cookie = await cookieOf(dana);
         // Cut off: ten of a hundred bytes, as often as one may at once.
@@ -471,18 +582,7 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
           connect(server.port ?? 0, "127.0.0.1")
         );
         for (const socket of sockets) {
-          socket.write(
-            [
-              `POST /api/chat-files?conversationId=${channel} HTTP/1.1`,
-              "Host: localhost",
-              `Cookie: ${cookie}`,
-              `Origin: ${ORIGIN}`,
-              "Content-Type: application/zip",
-              "Content-Length: 100",
-              "",
-              "0123456789",
-            ].join("\r\n")
-          );
+          socket.write(cutOff(cookie));
         }
         await Bun.sleep(500);
         expect((await post(dana, channel)).status).toBe(429);

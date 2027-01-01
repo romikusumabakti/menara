@@ -33,11 +33,15 @@ function getClient(): S3Client {
 
 const bucket = () => requireEnv("S3_BUCKET");
 
-/** Store an object. `key` is caller-generated (a uuid path) — never user input. */
+/**
+ * Store an object. `key` is caller-generated (a uuid path) — never user input.
+ * Given up through `signal`, the object may still be stored.
+ */
 export async function putObject(
   key: string,
   body: Buffer,
-  contentType: string
+  contentType: string,
+  signal?: AbortSignal
 ): Promise<void> {
   await getClient().send(
     new PutObjectCommand({
@@ -45,7 +49,8 @@ export async function putObject(
       Key: key,
       Body: body,
       ContentType: contentType,
-    })
+    }),
+    { abortSignal: signal }
   );
 }
 

@@ -11,7 +11,7 @@ import {
   openConversation,
   openFile,
 } from "@/lib/chat/access";
-import { MAX_MESSAGE_FILES } from "@/lib/chat/file-limits";
+import { MAX_CHAT_FILE_BYTES, MAX_MESSAGE_FILES } from "@/lib/chat/file-limits";
 import {
   chatFileKey,
   clearFiles,
@@ -51,6 +51,13 @@ export const MAX_UNSENT_FILES = MAX_MESSAGE_FILES * 3;
 
 const UPLOADS_PER_MINUTE = 60;
 
+/**
+ * How long an upload keeps its place without getting anywhere: while no more
+ * of its body comes, as long as the browser waits for that, and for the
+ * storage to take it. Changed by tests only.
+ */
+export const UPLOAD_LIMITS = { idleMs: 60_000, storeMs: 120_000 };
+
 /** Files of one person in memory at once, each up to MAX_CHAT_FILE_BYTES. */
 const MAX_UPLOADS_AT_ONCE = 6;
 const uploadsOf = new Map<string, number>();
@@ -83,26 +90,72 @@ export async function receiveUpload(
   if ((await countUnsentFiles(userId)) >= MAX_UNSENT_FILES) {
     throw await tooManyFiles();
   }
-  const quota = await consumeMinuteQuota(
-    `chat:upload:${userId}`,
-    UPLOADS_PER_MINUTE
-  );
-  if (!quota.ok) {
-    throw await refusal("chatUploadRateLimited", {
-      retryAfterSeconds: quota.retryAfterSeconds,
-    });
-  }
   const running = uploadsOf.get(userId) ?? 0;
   if (running >= MAX_UPLOADS_AT_ONCE) {
     throw await refusal("chatTooManyUploads", { max: MAX_UPLOADS_AT_ONCE });
   }
   uploadsOf.set(userId, running + 1);
   try {
+    const quota = await consumeMinuteQuota(
+      `chat:upload:${userId}`,
+      UPLOADS_PER_MINUTE
+    );
+    if (!quota.ok) {
+      throw await refusal("chatUploadRateLimited", {
+        retryAfterSeconds: quota.retryAfterSeconds,
+      });
+    }
     await receive();
   } finally {
     const left = (uploadsOf.get(userId) ?? 1) - 1;
     if (left > 0) uploadsOf.set(userId, left);
     else uploadsOf.delete(userId);
+  }
+}
+
+const fileTooLarge = () => refusal("attachmentTooLarge");
+
+/**
+ * The body of an upload, read no further than the limit. One that ends early,
+ * or brings nothing for a while, is refused: nobody else would end it.
+ */
+export async function readUpload(request: Request): Promise<Buffer> {
+  const header = request.headers.get("Content-Length");
+  const announced = header === null ? null : Number(header);
+  if (announced !== null && announced > MAX_CHAT_FILE_BYTES) {
+    throw await fileTooLarge();
+  }
+  const reader = request.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  /** Null when the connection ended or stands still. */
+  const next = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const idle = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), UPLOAD_LIMITS.idleMs);
+    });
+    try {
+      const read = reader?.read() ?? { done: true, value: undefined };
+      return await Promise.race([read, idle]);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  for (;;) {
+    const chunk = await next();
+    if (chunk?.value) {
+      chunks.push(chunk.value);
+      size += chunk.value.byteLength;
+      if (size <= MAX_CHAT_FILE_BYTES) continue;
+    } else if (chunk?.done && (announced === null || announced === size)) {
+      return Buffer.concat(chunks);
+    }
+    // Not waited for: what stands still may not end either.
+    void reader?.cancel().catch(() => {});
+    if (size > MAX_CHAT_FILE_BYTES) throw await fileTooLarge();
+    badRequest("Incomplete upload");
   }
 }
 
@@ -118,8 +171,6 @@ async function currentScope(): Promise<AccessScope> {
     isActingAs: Boolean(session.session.impersonatedBy),
   };
 }
-
-export const fileTooLarge = () => refusal("attachmentTooLarge");
 
 // What ends a line or turns the writing direction, to pass a name off as
 // another ("gpj.exe" read backwards). Every script and emoji stays.
@@ -189,14 +240,18 @@ export async function uploadFile(
     await discardFile(row.id);
     void clearFiles([row.id]);
   };
+  const deadline = AbortSignal.timeout(UPLOAD_LIMITS.storeMs);
   try {
-    await putObject(chatFileKey(row.id), bytes, contentType);
+    await putObject(chatFileKey(row.id), bytes, contentType, deadline);
   } catch (error) {
     console.error(
       "[chat] upload to storage failed:",
       error instanceof Error ? error.name : "unknown error"
     );
-    await giveUp();
+    // Given up while it may still be stored, the row stays for the sweep: an
+    // object that comes after its deletion would have none.
+    if (deadline.aborted) await discardFile(row.id);
+    else await giveUp();
     throw await refusal("attachmentUploadFailed");
   }
   // The conversation may have gone meanwhile, and the sweep may have removed

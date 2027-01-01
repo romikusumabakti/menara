@@ -1,14 +1,11 @@
-import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { MAX_CHAT_FILE_BYTES } from "@/lib/chat/file-limits";
 import { uuidSchema } from "@/lib/validation";
-import { badRequest } from "@/server/errors";
 import { sessionRouter } from "@/server/router";
 import {
   decodeFileName,
   deleteFile,
-  fileTooLarge,
   readFile,
+  readUpload,
   receiveUpload,
   uploadFile,
 } from "@/server/services/chat-files";
@@ -24,30 +21,18 @@ export const chatFilesRouter = sessionRouter()
   .post(
     "/",
     query(z.object({ conversationId: uuidSchema })),
-    // Before the limit, which reads a body of unknown length to count it.
     (c, next) => receiveUpload(c.req.valid("query").conversationId, next),
-    bodyLimit({
-      maxSize: MAX_CHAT_FILE_BYTES,
-      onError: async () => {
-        throw await fileTooLarge();
-      },
-    }),
     async (c) => {
       const { signal } = c.req.raw;
       const name = decodeFileName(c.req.header("X-File-Name"));
-      const body = await c.req.arrayBuffer().catch(() => null);
-      const announced = c.req.header("Content-Length");
-      // The connection ended before the file did.
-      if (!body || (announced && Number(announced) !== body.byteLength)) {
-        badRequest("Incomplete upload");
-      }
+      const bytes = await readUpload(c.req.raw);
       return c.json(
         await uploadFile(
           c.req.valid("query").conversationId,
           {
             name,
             contentType: c.req.header("Content-Type") ?? "",
-            bytes: Buffer.from(body),
+            bytes,
           },
           () => signal.aborted
         )

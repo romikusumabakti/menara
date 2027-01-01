@@ -413,6 +413,72 @@ test("a thread reply reaches who follows it, and nobody else", async ({
   });
 });
 
+test("the result of a deploy is by Menara, links to its run, and is discussed in a thread", async ({
+  page,
+}) => {
+  const channel = await addChannel();
+  const { id: environmentId } = only(
+    await sql<{ id: string }[]>`
+      insert into environments (project_id, name, slug, kind)
+      values (${channel.projectId}, 'Production', 'live', 'prod')
+      returning id`
+  );
+  const { id: runId } = only(
+    await sql<{ id: string }[]>`
+      insert into runs
+        (environment_id, description, kind, status, run_at, completed_at)
+      values (${environmentId}, 'Deploy acme-backend v1.2.3', 'deploy',
+        'failed', now(), now())
+      returning id`
+  );
+  const system = {
+    type: "deploy",
+    result: "failed",
+    rollback: false,
+    environment: "Production",
+    component: "acme-backend",
+    version: "v1.2.3",
+    startedBy: { userId: dana.id, name: DANA },
+    projectKey: `C${RUN}${channel.name.slice(-2)}`,
+    envSlug: "live",
+    runId,
+  };
+  await sql`
+    insert into chat_messages
+      (conversation_id, body, nonce, deployment_id, system)
+    values (${channel.id}, 'Production · acme-backend · v1.2.3',
+      gen_random_uuid(), ${randomUUID()}, ${sql.json(system)})`;
+
+  await open(page, channel);
+  const list = messagesIn(page, channel);
+  const message = messageIn(list, "Deploy failed");
+  await expect(message).toContainText("Menara");
+  await expect(message).toContainText("Production · acme-backend · v1.2.3");
+  await expect(message).toContainText(`Started by ${DANA}`);
+  await expect(message).not.toContainText("Deleted user");
+
+  await choose(message, "Reply in thread");
+  await write(thread(page).getByRole("textbox"), "Looking into it");
+  await expect(message.getByText(/^1 reply/)).toBeVisible();
+
+  await message.getByRole("link", { name: "View run" }).click();
+  await expect(page).toHaveURL(new RegExp(`/live/history/${runId}$`));
+  await page.goBack();
+
+  // Arabic: mirrored, and worded in it.
+  await page.goto(`/ar${chatHref(channel.id)}`);
+  await expect(page.getByRole("article").first()).toContainText("فشل النشر");
+
+  await open(page, channel);
+  await choose(message, "Delete");
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect(message).toHaveCount(0);
+  await expect(messageIn(list, "Message deleted")).toBeVisible();
+});
+
 test("an edit, a reaction and a deletion show for the other person", async ({
   page,
   browser,

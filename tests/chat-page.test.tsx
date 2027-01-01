@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyBranding } from "@/i18n/branding";
 import type {
   ChatConversationSummary,
   ChatEvent,
@@ -13,13 +14,20 @@ import type {
   ChatPerson,
 } from "@/lib/chat/types";
 import { chatConversationsQuery } from "@/web/api/chat";
+import { bootstrapQuery } from "@/web/api/session";
 import { ChatComposer } from "@/web/components/chat/chat-composer";
 import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
 import { applyChatEvent, catchUpChat } from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
 import { openAtUnread } from "@/web/components/chat/open-at-unread";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
-import messages from "../messages/en.json";
+import rawMessages from "../messages/en.json";
+
+const messages = applyBranding(rawMessages, {
+  appName: "Menara",
+  companyName: null,
+  allowedEmailDomain: "example.com",
+});
 
 // The page over a small server behind fetch and a simple layout: every row is
 // 100px high in a viewport of 500px. What a real browser does with it is
@@ -610,6 +618,33 @@ describe("messages", () => {
     expect(live()?.textContent).toBe(first?.textContent);
     expect(live()?.children).toHaveLength(1);
     expect(live()?.firstElementChild).not.toBe(first);
+  });
+
+  it("announces the result of a deploy in words", async () => {
+    client.setQueryData(bootstrapQuery().queryKey, { logo: null } as never);
+    store();
+    await open();
+    await arrive({
+      author: null,
+      body: "Live · acme-backend · v1.2.3",
+      system: {
+        type: "deploy",
+        result: "success",
+        rollback: true,
+        environment: "Live",
+        component: "acme-backend",
+        version: "v1.2.3",
+        startedBy: null,
+        projectKey: "ACME",
+        envSlug: "live",
+        runId: uuid(1),
+      },
+    });
+    expect(
+      container.querySelector('[aria-live="polite"].sr-only')?.textContent
+    ).toBe(
+      "Menara: Rollback succeeded: Live · acme-backend · v1.2.3. Started automatically."
+    );
   });
 
   it("does not call a loaded page new", async () => {

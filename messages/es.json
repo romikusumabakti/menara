@@ -6720,6 +6720,14 @@
     "tooManyFiles": "{max, plural, one {Un mensaje puede llevar como máximo # archivo.} other {Un mensaje puede llevar como máximo # archivos.}}",
     "uploadFailed": "No se pudo subir este archivo.",
     "failedFiles": "Algunos archivos no se subieron. Reinténtalo o quítalos primero.",
-    "filesExpired": "Un archivo esperó demasiado para enviarse. Al reintentar se sube de nuevo."
+    "filesExpired": "Un archivo esperó demasiado para enviarse. Al reintentar se sube de nuevo.",
+    "deployDone": "Despliegue correcto",
+    "deployFailed": "Despliegue fallido",
+    "rollbackDone": "Reversión correcta",
+    "rollbackFailed": "Reversión fallida",
+    "startedBy": "Iniciado por {name}",
+    "startedAutomatically": "Iniciado automáticamente",
+    "deployText": "{result}: {what}. {starter}.",
+    "viewRun": "Ver ejecución"
   }
 }

@@ -5,12 +5,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import type { ChatMessage, ChatPerson } from "@/lib/chat/types";
+import type { ChatMessage, ChatPerson, ChatSystem } from "@/lib/chat/types";
 import { markdownToPlainText } from "@/lib/knowledge-text";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
 import { useFilesText } from "./message-files";
 import { MessageItem, PendingItem } from "./message-item";
+import { systemOf, useSystemWords } from "./system-message";
 import type { ChatWindow } from "./use-chat-window";
 import { useMessageScroll } from "./use-message-scroll";
 import type { PendingMessage } from "./use-send-message";
@@ -521,6 +522,11 @@ function Arrivals({
   const t = useTranslations("chat");
   const tPeople = useTranslations("people");
   const filesText = React.useEffectEvent(useFilesText());
+  const words = useSystemWords();
+  const systemWords = React.useEffectEvent((system: ChatSystem) => ({
+    name: words.name(),
+    text: words.textOf(system),
+  }));
   const myId = useMe()?.user.id;
   const [said, setSaid] = React.useState({ count: 0, text: "" });
   const known = React.useRef({ id: messages.at(-1)?.id ?? "", hasNewer });
@@ -534,18 +540,23 @@ function Arrivals({
     );
     const [first] = came;
     if (!first) return;
-    const words = [
+    const [only = "", files] = [
       markdownToPlainText(first.body ?? "").slice(0, ANNOUNCED_CHARS),
       filesText(first.files),
     ].filter(Boolean);
-    const [only = "", files] = words;
+    const system = systemOf(first);
     const text =
       came.length > 1
         ? t("arrivedMany", { count: came.length })
-        : t("arrived", {
-            name: first.author?.name ?? tPeople("deletedUser"),
-            text: files ? t("textAndFiles", { text: only, files }) : only,
-          });
+        : t(
+            "arrived",
+            system
+              ? systemWords(system)
+              : {
+                  name: first.author?.name ?? tPeople("deletedUser"),
+                  text: files ? t("textAndFiles", { text: only, files }) : only,
+                }
+          );
     setSaid(({ count }) => ({ count: count + 1, text }));
   }, [messages, hasNewer, myId, t, tPeople]);
   return (

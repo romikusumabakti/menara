@@ -27,6 +27,12 @@ import { MessageEditor } from "./message-editor";
 import { MessageFiles, UnsentFiles } from "./message-files";
 import { MessageMenu, useAfterMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
+import {
+  SystemAvatar,
+  SystemBody,
+  systemOf,
+  useSystemWords,
+} from "./system-message";
 import type { SendFailure } from "./use-send-message";
 import { useStartDirect } from "./use-start-direct";
 
@@ -67,6 +73,7 @@ export const MessageItem = React.memo(function MessageItem({
     <MessageFrame
       id={message.id}
       author={message.author}
+      isSystem={systemOf(message) !== null}
       startsGroup={startsGroup}
       highlighted={highlighted}
       time={<MessageTime at={message.createdAt} />}
@@ -236,6 +243,7 @@ function CancelButton({
 function MessageFrame({
   id,
   author,
+  isSystem = false,
   startsGroup,
   time,
   highlighted = false,
@@ -247,6 +255,8 @@ function MessageFrame({
   /** Of a stored message: what takes the focus back (message-list). */
   id?: string;
   author: ChatPerson | null;
+  /** By Menara itself, which has no `author`. */
+  isSystem?: boolean;
   startsGroup: boolean;
   time: React.ReactNode;
   highlighted?: boolean;
@@ -257,6 +267,7 @@ function MessageFrame({
   children: React.ReactNode;
 }) {
   const t = useTranslations("people");
+  const { name: systemName } = useSystemWords();
   return (
     <RowContextMenu
       onOpenChangeComplete={onMenuOpenChangeComplete}
@@ -274,7 +285,9 @@ function MessageFrame({
     >
       <div className="flex w-10 shrink-0 justify-center">
         {startsGroup ? (
-          author ? (
+          isSystem ? (
+            <SystemAvatar />
+          ) : author ? (
             <AuthorAvatar author={author} hasMenu={id !== undefined} />
           ) : (
             <span
@@ -293,11 +306,19 @@ function MessageFrame({
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {startsGroup ? (
           <div className="flex min-w-0 items-baseline gap-2">
-            <AuthorName author={author} />
+            {isSystem ? (
+              <bdi className="min-w-0 truncate text-sm font-semibold">
+                {systemName()}
+              </bdi>
+            ) : (
+              <AuthorName author={author} />
+            )}
             {time}
           </div>
         ) : (
-          <span className="sr-only">{author?.name ?? t("deletedUser")}</span>
+          <span className="sr-only">
+            {isSystem ? systemName() : (author?.name ?? t("deletedUser"))}
+          </span>
         )}
         <div data-chat-text className="flex min-w-0 flex-col gap-1">
           {children}
@@ -408,6 +429,8 @@ function MessageBody({ message }: { message: ChatMessage }) {
       <p className="text-sm text-muted-foreground italic">{t("deleted")}</p>
     );
   }
+  const system = systemOf(message);
+  if (system) return <SystemBody system={system} />;
   return (
     <>
       {message.body && (

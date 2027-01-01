@@ -6720,6 +6720,14 @@
     "tooManyFiles": "{max, plural, one {A message can carry at most # file.} other {A message can carry at most # files.}}",
     "uploadFailed": "Couldn't upload this file.",
     "failedFiles": "Some files didn't upload. Retry or remove them first.",
-    "filesExpired": "A file was kept too long to be sent. Retry uploads it again."
+    "filesExpired": "A file was kept too long to be sent. Retry uploads it again.",
+    "deployDone": "Deploy succeeded",
+    "deployFailed": "Deploy failed",
+    "rollbackDone": "Rollback succeeded",
+    "rollbackFailed": "Rollback failed",
+    "startedBy": "Started by {name}",
+    "startedAutomatically": "Started automatically",
+    "deployText": "{result}: {what}. {starter}.",
+    "viewRun": "View run"
   }
 }

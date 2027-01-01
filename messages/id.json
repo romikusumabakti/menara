@@ -6720,6 +6720,14 @@
     "tooManyFiles": "{max, plural, other {Satu pesan maksimal # file.}}",
     "uploadFailed": "File ini gagal diunggah.",
     "failedFiles": "Ada file yang gagal diunggah. Coba lagi atau hapus dulu.",
-    "filesExpired": "Ada file yang terlalu lama disimpan. Coba lagi untuk mengunggahnya ulang."
+    "filesExpired": "Ada file yang terlalu lama disimpan. Coba lagi untuk mengunggahnya ulang.",
+    "deployDone": "Deploy berhasil",
+    "deployFailed": "Deploy gagal",
+    "rollbackDone": "Rollback berhasil",
+    "rollbackFailed": "Rollback gagal",
+    "startedBy": "Dimulai oleh {name}",
+    "startedAutomatically": "Dimulai otomatis",
+    "deployText": "{result}: {what}. {starter}.",
+    "viewRun": "Lihat eksekusi"
   }
 }

@@ -7,19 +7,23 @@ import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyBranding } from "@/i18n/branding";
 import type {
   ChatConversationSummary,
   ChatMessage,
   ChatPerson,
+  ChatSystem,
 } from "@/lib/chat/types";
 import { chatHref } from "@/lib/nav-path";
 import { chatConversationsQuery, chatThreadsQuery } from "@/web/api/chat";
+import { bootstrapQuery } from "@/web/api/session";
 import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
 import { applyChatEvent, catchUpChat } from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
 import { openAtUnread } from "@/web/components/chat/open-at-unread";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
 import messages from "../messages/en.json";
+import indonesian from "../messages/id.json";
 
 // Threads, reactions, the message menu, editing, deleting and mute, over a
 // small server behind fetch. Every row is on screen: where lists scroll to is
@@ -343,11 +347,20 @@ function Page() {
   );
 }
 
+const branded = (catalog: typeof messages) =>
+  applyBranding(catalog, {
+    appName: "Menara",
+    companyName: null,
+    allowedEmailDomain: "example.com",
+  });
+/** The language of the page. */
+let language: { locale: string; messages: typeof messages };
+
 async function open(href: string) {
   router.href = href;
   await act(async () => {
     root.render(
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <IntlProvider {...language} timeZone="UTC">
         <QueryClientProvider client={client}>
           <React.Suspense>
             <Page />
@@ -480,6 +493,7 @@ async function event(
 }
 
 beforeEach(() => {
+  language = { locale: "en", messages: branded(messages) };
   vi.useFakeTimers({ now: NOON + 60 * 60_000 });
   localStorage.clear();
   forgetChatDrafts();
@@ -827,6 +841,129 @@ describe("Threads", () => {
     await tick(5000);
     await openThreads();
     expect(main().querySelectorAll("li a")).toHaveLength(1);
+  });
+});
+
+describe("the result of a deploy", () => {
+  const RUN = "01900000-0000-7000-8000-00000000d001";
+  const deploy = (over: Partial<ChatSystem> = {}): Partial<ChatMessage> => ({
+    author: null,
+    body: "Production · acme-backend · v1.2.3",
+    system: {
+      type: "deploy",
+      result: "failed",
+      rollback: false,
+      environment: "Production",
+      component: "acme-backend",
+      version: "v1.2.3",
+      startedBy: { userId: ALICE.id, name: "Alice Example" },
+      projectKey: "ACME",
+      envSlug: "live",
+      runId: RUN,
+      ...over,
+    },
+  });
+  beforeEach(() => {
+    client.setQueryData(bootstrapQuery().queryKey, {
+      appName: "Menara",
+      logo: null,
+    } as never);
+  });
+
+  it("is by Menara, in words and with a link to its run", async () => {
+    const message = store(deploy());
+    await openChannel();
+    const shown = messageOf(message.id) as HTMLElement;
+    expect(shown.textContent).toContain("Menara");
+    expect(shown.textContent).not.toContain("Deleted user");
+    expect(shown.textContent).toContain("Deploy failed");
+    expect(shown.textContent).toContain("Production · acme-backend · v1.2.3");
+    expect(shown.textContent).toContain("Started by Alice Example");
+    expect(shown.querySelector(".brand-logo")).not.toBeNull();
+    expect(named("View run", shown)?.getAttribute("href")).toBe(
+      `/ACME/live/history/${RUN}`
+    );
+  });
+
+  it.each([
+    [{ result: "success" }, "Deploy succeeded"],
+    [{ result: "success", rollback: true }, "Rollback succeeded"],
+    [{ result: "failed", rollback: true }, "Rollback failed"],
+    [{ startedBy: null }, "Started automatically"],
+    [{ startedBy: { userId: null, name: "octo" } }, "Started by octo"],
+  ] as const)("says what %j is", async (over, words) => {
+    const message = store(deploy(over));
+    await openChannel();
+    expect(messageOf(message.id)?.textContent).toContain(words);
+  });
+
+  it("is worded in the reader's language", async () => {
+    language = { locale: "id", messages: branded(indonesian) };
+    const message = store(deploy());
+    await openChannel();
+    const shown = messageOf(message.id)?.textContent;
+    expect(shown).toContain("Deploy gagal");
+    expect(shown).toContain("Dimulai oleh Alice Example");
+  });
+
+  it("starts anew each time, also right after another", async () => {
+    store(deploy());
+    const second = store(deploy());
+    await openChannel();
+    expect(messageOf(second.id)?.querySelector(".brand-logo")).not.toBeNull();
+  });
+
+  it("copies its words, and is for nobody to edit", async () => {
+    const copied: string[] = [];
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(
+      async (text) => void copied.push(text)
+    );
+    const message = store(deploy());
+    signIn({ orgRole: "admin" });
+    await openChannel();
+    await rightClick(messageOf(message.id) as HTMLElement);
+    expect(items()).toEqual([
+      t.writeReply,
+      messages.issues.addReaction,
+      t.copyMessageLink,
+      t.copyText,
+      t.delete,
+    ]);
+    await click(named(t.copyText));
+    expect(copied).toEqual([
+      "Deploy failed: Production · acme-backend · v1.2.3. Started by Alice Example.",
+    ]);
+  });
+
+  it("is the same in Threads and in its thread", async () => {
+    const message = store(deploy());
+    reply(message);
+    follows.set(message.id, null);
+    await open(chatHref("threads"));
+    const row = main().querySelector("li a");
+    expect(row?.textContent).toContain("Menara");
+    expect(row?.textContent).toContain(
+      "Deploy failed: Production · acme-backend · v1.2.3."
+    );
+    await openThread(message.id);
+    expect(messageOf(message.id, pane() as HTMLElement)?.textContent).toContain(
+      "Deploy failed"
+    );
+  });
+
+  it("shows the body when it is of a type this tab does not know", async () => {
+    const message = store({
+      ...deploy(),
+      system: { type: "backup" } as unknown as ChatSystem,
+    });
+    // What a server from before sends.
+    const older = store({ ...deploy(), system: undefined as never });
+    await openChannel();
+    for (const { id } of [message, older]) {
+      const shown = messageOf(id)?.textContent;
+      expect(shown).toContain("Production · acme-backend · v1.2.3");
+      expect(shown).not.toContain("Deploy failed");
+    }
   });
 });
 

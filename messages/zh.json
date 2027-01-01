@@ -6720,6 +6720,14 @@
     "tooManyFiles": "{max, plural, other {一条消息最多可附带 # 个文件。}}",
     "uploadFailed": "无法上传此文件。",
     "failedFiles": "有些文件未上传。请先重试或移除。",
-    "filesExpired": "有文件保留过久，无法发送。重试会重新上传。"
+    "filesExpired": "有文件保留过久，无法发送。重试会重新上传。",
+    "deployDone": "部署成功",
+    "deployFailed": "部署失败",
+    "rollbackDone": "回滚成功",
+    "rollbackFailed": "回滚失败",
+    "startedBy": "由 {name} 启动",
+    "startedAutomatically": "自动启动",
+    "deployText": "{result}：{what}。{starter}。",
+    "viewRun": "查看运行"
   }
 }

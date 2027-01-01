@@ -22,6 +22,7 @@ import { sumUnread, useConversationName } from "./conversation-names";
 import { useFilesText } from "./message-files";
 import { MessagesSkeleton } from "./message-list";
 import { PaneHeader } from "./pane-header";
+import { SystemAvatar, systemOf, useSystemWords } from "./system-message";
 
 /** As much of a message as two lines can show. */
 const EXCERPT_CHARS = 300;
@@ -113,12 +114,16 @@ function ThreadRow({
     (c) => c.id === conversationId
   );
   const count = root.replies?.count ?? 0;
+  const system = systemOf(root);
+  const { name: systemName, textOf } = useSystemWords();
   return (
     <Link
       href={chatHref(conversationId, { threadId: root.id })}
       className="flex gap-3 rounded-lg px-2 py-2 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      {root.author ? (
+      {system ? (
+        <SystemAvatar />
+      ) : root.author ? (
         <UserAvatar user={root.author} size="md" className="mt-0.5" />
       ) : (
         <span
@@ -131,7 +136,9 @@ function ThreadRow({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2 text-sm">
           <bdi className="truncate font-semibold">
-            {root.author?.name ?? tPeople("deletedUser")}
+            {system
+              ? systemName()
+              : (root.author?.name ?? tPeople("deletedUser"))}
           </bdi>
           {conversation && (
             <span className="flex min-w-0 flex-1 text-xs text-muted-foreground">
@@ -148,8 +155,10 @@ function ThreadRow({
           // author, not at the far side.
           <span className="flex text-sm">
             <span dir="auto" className="line-clamp-2 min-w-0 break-words">
-              {markdownToPlainText(root.body).slice(0, EXCERPT_CHARS) ||
-                filesText(root.files)}
+              {system
+                ? textOf(system)
+                : markdownToPlainText(root.body).slice(0, EXCERPT_CHARS) ||
+                  filesText(root.files)}
             </span>
           </span>
         )}

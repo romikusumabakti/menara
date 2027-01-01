@@ -23,6 +23,7 @@ import type { ChatMessage } from "@/lib/chat/types";
 import { chatHref } from "@/lib/nav-path";
 import { useMe } from "@/web/api/session";
 import { MessageActionsContext } from "./message-actions";
+import { systemOf, useSystemWords } from "./system-message";
 
 /**
  * Runs what a menu item asks for once its menu has closed: an editor, picker
@@ -74,6 +75,7 @@ export function MessageMenu({
   const locale = useLocale();
   const me = useMe();
   const actions = React.use(MessageActionsContext);
+  const { textOf } = useSystemWords();
   const { id, conversationId, rootId, body } = message;
   const canChange = actions.canWrite && body !== null;
   const isOwn = message.author !== null && message.author.id === me?.user.id;
@@ -81,6 +83,8 @@ export function MessageMenu({
     body !== null &&
     (actions.canDelete === "any" || (actions.canDelete === "own" && isOwn));
   const { openThread } = actions;
+  const system = systemOf(message);
+  const text = system ? textOf(system) : body;
 
   const copy = async (text: string, done: string) => {
     try {
@@ -116,8 +120,8 @@ export function MessageMenu({
         <LinkIcon />
         {t("copyMessageLink")}
       </DropdownMenuItem>
-      {body && (
-        <DropdownMenuItem onClick={() => copy(body, tCommon("copied"))}>
+      {text && (
+        <DropdownMenuItem onClick={() => copy(text, tCommon("copied"))}>
           <Copy />
           {t("copyText")}
         </DropdownMenuItem>

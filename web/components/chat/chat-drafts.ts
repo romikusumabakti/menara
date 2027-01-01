@@ -14,22 +14,34 @@ const draftKey = (userId: string, conversationId: string, rootId?: string) =>
 const drafts = new Map<string, string>();
 const listeners = new Set<() => void>();
 
+/** Those whose text was written in this tab, not only read by it. */
+const written = new Set<string>();
+
+/** Null when storage is blocked: the draft lives as long as the tab. */
+function readStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return null;
+  }
+}
+
 function read(key: string): string {
   const known = drafts.get(key);
   if (known !== undefined) return known;
-  let stored = "";
-  try {
-    stored = localStorage.getItem(key) ?? "";
-  } catch {
-    // Storage blocked: the draft lives as long as the tab.
-  }
+  const stored = readStored(key) ?? "";
   drafts.set(key, stored);
   return stored;
 }
 
 function write(key: string, text: string): void {
-  if (read(key) === text) return;
+  if (read(key) !== text) put(key, text);
+}
+
+function put(key: string, text: string): void {
   drafts.set(key, text);
+  if (text) written.add(key);
+  else written.delete(key);
   try {
     if (text) localStorage.setItem(key, text);
     else localStorage.removeItem(key);
@@ -37,6 +49,19 @@ function write(key: string, text: string): void {
     // As above.
   }
   for (const listener of listeners) listener();
+}
+
+/**
+ * The draft with what another tab stored since: that one alone when nothing
+ * was written here, both when they differ.
+ */
+function readNewest(key: string): string {
+  const mine = read(key);
+  const stored = readStored(key);
+  if (stored === null) return mine;
+  if (!written.has(key) || stored.includes(mine)) return stored;
+  if (isBlank(stored) || mine.includes(stored)) return mine;
+  return `${mine}\n\n${stored}`;
 }
 
 /** The open editor of a sent message, in the pane of a channel or thread. */
@@ -136,6 +161,7 @@ export function useChatEdit(conversationId: string, rootId?: string) {
 /** Forgets every draft and edit: at sign-out, since the computer may be shared. */
 export function forgetChatDrafts(): void {
   drafts.clear();
+  written.clear();
   edits.clear();
   editTexts.clear();
   try {
@@ -166,17 +192,20 @@ export function appendToDraft(
   link: string
 ): void {
   const key = draftKey(userId, conversationId);
-  const now = read(key);
+  const now = readNewest(key);
   // Not the beginning of a longer address: issue 1 is not issue 12.
   const isThere = now
     .split(link)
     .slice(1)
     .some((after) => !/^(?:[\w/-]|[?#]\w)/.test(after));
-  if (isThere) return;
+  if (isThere) {
+    put(key, now);
+    return;
+  }
   // The space keeps what is typed next out of the link. An ordinary one is
   // lost at the end of a text.
   const added = `${link}\u00a0`;
-  write(key, isBlank(now) ? added : `${now}\n\n${added}`);
+  put(key, isBlank(now) ? added : `${now}\n\n${added}`);
 }
 
 /** The draft of a channel, or of a thread in it with `rootId`. */

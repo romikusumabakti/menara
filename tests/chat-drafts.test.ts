@@ -1,9 +1,14 @@
 // @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appendToDraft,
   forgetChatDrafts,
+  useChatDraft,
 } from "@/web/components/chat/chat-drafts";
+
+vi.mock("@/web/api/session", () => ({ useMe: () => ({ user: { id: "me" } }) }));
 
 // A link that is added to the draft of a channel.
 
@@ -13,12 +18,31 @@ const ISSUE = "https://menara.test/en/ACME/issues/1";
 const ADDED = `${ISSUE}\u00a0`;
 const add = (link = ISSUE) => appendToDraft("me", "c1", link);
 const draft = () => localStorage.getItem(KEY);
+let box: ReturnType<typeof useChatDraft> | undefined;
+function Box() {
+  box = useChatDraft("c1");
+  return null;
+}
+let root: ReturnType<typeof createRoot> | undefined;
+/** The box of the channel in this tab. */
+function openBox() {
+  root = createRoot(document.createElement("div"));
+  act(() => root?.render(createElement(Box)));
+  return {
+    text: () => box?.text,
+    type: (text: string) => act(() => box?.setText(text)),
+  };
+}
 
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   forgetChatDrafts();
   localStorage.clear();
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  act(() => root?.unmount());
+  vi.restoreAllMocks();
+});
 
 describe("a link added to a draft", () => {
   it("is the draft when there is none", () => {
@@ -64,7 +88,64 @@ describe("a link added to a draft", () => {
     };
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
-    expect(add).not.toThrow();
+    const box = openBox();
+    act(() => add());
+    expect(box.text()).toBe(ADDED);
+    box.type("Mine");
+    act(() => add());
+    expect(box.text()).toBe(`Mine\n\n${ADDED}`);
+  });
+
+  describe("beside another tab", () => {
+    const elsewhere = (text: string) =>
+      text ? localStorage.setItem(KEY, text) : localStorage.removeItem(KEY);
+
+    it.each(["", "Old"])("goes below its newer draft after %j", (before) => {
+      elsewhere(before);
+      const box = openBox();
+      expect(box.text()).toBe(before);
+      elsewhere("Theirs");
+      act(() => add());
+      expect(box.text()).toBe(`Theirs\n\n${ADDED}`);
+      expect(draft()).toBe(box.text());
+    });
+
+    it("is alone when the other tab has sent the draft", () => {
+      elsewhere("Old");
+      const box = openBox();
+      elsewhere("");
+      act(() => add());
+      expect(box.text()).toBe(ADDED);
+    });
+
+    it("goes below both texts when they differ", () => {
+      const box = openBox();
+      box.type("Mine");
+      elsewhere("Theirs");
+      act(() => add());
+      expect(box.text()).toBe(`Mine\n\nTheirs\n\n${ADDED}`);
+      expect(draft()).toBe(box.text());
+    });
+
+    it.each([
+      ["Mine", "Mine and more", "Mine and more"],
+      ["Mine and more", "Mine", "Mine and more"],
+      ["Mine", "", "Mine"],
+    ])("keeps %j once beside %j", (mine, theirs, kept) => {
+      const box = openBox();
+      box.type(mine);
+      elsewhere(theirs);
+      act(() => add());
+      expect(box.text()).toBe(`${kept}\n\n${ADDED}`);
+      expect(draft()).toBe(box.text());
+    });
+
+    it("shows the other tab's draft when the link is in it", () => {
+      const box = openBox();
+      elsewhere(`See ${ISSUE}.`);
+      act(() => add());
+      expect(box.text()).toBe(`See ${ISSUE}.`);
+    });
   });
 
   it("is in the channel's own draft, not in a thread's or another person's", () => {

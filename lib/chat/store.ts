@@ -24,6 +24,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { isBanned } from "@/lib/access";
 import type { AccessScope } from "@/lib/access-scope";
 import { openConversationsFilter, openDirectFilter } from "@/lib/chat/access";
+import { cardsOn } from "@/lib/chat/cards";
 import {
   attachFiles,
   detachFiles,
@@ -53,6 +54,7 @@ import {
   type ChatConversation,
   type ChatMessageRow,
   chatConversations,
+  chatIssueLinks,
   chatMembers,
   chatMentions,
   chatMessages,
@@ -60,6 +62,7 @@ import {
   chatReadPositions,
   chatThreadFollows,
   deployments,
+  issues,
   projects,
   users,
 } from "@/lib/db/schema";
@@ -601,14 +604,15 @@ async function repliesTo(
 /**
  * The rows as the viewer sees them, in the same order. The caller has checked
  * that the viewer may open their conversations. A deleted message has no text,
- * files and reactions here, whatever is still stored of it. Who started a
+ * files, cards and reactions here, whatever is still stored of it. Who started a
  * deploy has their present name, like an author.
  */
 export async function toChatMessages(
   rows: readonly ChatMessageRow[],
-  viewerId: string
+  scope: AccessScope
 ): Promise<ChatMessage[]> {
   if (rows.length === 0) return [];
+  const viewerId = scope.userId;
   const live = rows.filter((row) => !row.deletedAt).map((row) => row.id);
   const roots = rows.filter((row) => !row.rootId).map((row) => row.id);
   const threads = [...new Set(rows.map((row) => row.rootId ?? row.id))];
@@ -622,21 +626,24 @@ export async function toChatMessages(
     ...rows.map((row) => row.authorId),
     ...[...systems.values()].map((system) => system.startedBy?.userId ?? null),
   ]);
-  const [people, files, reactions, replies, follows] = await Promise.all([
-    listChatPeople([...named].filter((id) => id !== null)),
-    filesOn(live),
-    reactionsOn(live, viewerId),
-    repliesTo(roots),
-    db
-      .select({ rootId: chatThreadFollows.rootId })
-      .from(chatThreadFollows)
-      .where(
-        and(
-          eq(chatThreadFollows.userId, viewerId),
-          inArray(chatThreadFollows.rootId, threads)
-        )
-      ),
-  ]);
+  const [people, files, cards, reactions, replies, follows] = await Promise.all(
+    [
+      listChatPeople([...named].filter((id) => id !== null)),
+      filesOn(live),
+      cardsOn(rows, scope),
+      reactionsOn(live, viewerId),
+      repliesTo(roots),
+      db
+        .select({ rootId: chatThreadFollows.rootId })
+        .from(chatThreadFollows)
+        .where(
+          and(
+            eq(chatThreadFollows.userId, viewerId),
+            inArray(chatThreadFollows.rootId, threads)
+          )
+        ),
+    ]
+  );
   const personById = new Map(people.map((person) => [person.id, person]));
   const followed = new Set(follows.map((row) => row.rootId));
   const systemOf = (id: string): ChatSystem | null => {
@@ -656,6 +663,7 @@ export async function toChatMessages(
     system: systemOf(row.id),
     body: row.deletedAt ? null : row.body,
     files: files.get(row.id) ?? [],
+    cards: cards.get(row.id) ?? [],
     createdAt: row.createdAt.toISOString(),
     editedAt: row.editedAt?.toISOString() ?? null,
     deleted: row.deletedAt !== null,
@@ -746,7 +754,7 @@ export async function readMessages(
   conversation: ChatConversation,
   cursor: PageCursor,
   limit: number,
-  viewerId: string
+  scope: AccessScope
 ): Promise<ChatMessagePage> {
   let { around } = cursor;
   if (around) {
@@ -784,7 +792,7 @@ export async function readMessages(
     { ...cursor, around },
     limit
   );
-  return { messages: await toChatMessages(rows, viewerId), ...more };
+  return { messages: await toChatMessages(rows, scope), ...more };
 }
 
 /** A page of a thread's replies, as rows. */
@@ -912,6 +920,11 @@ export async function listFollowedThreads(
 // The whole order is: conversation, accounts, messages, files. Starting a direct
 // conversation locks accounts first, which is no exception: it waits for no
 // conversation but one that is being started too, by who has the accounts.
+//
+// Issues are in no order: deleting a project locks its issues and its
+// conversation, either one first. So a write never waits for an issue, but
+// passes over one that is being deleted (setIssueLinks), or has the project
+// before all of it (keepProject).
 
 /**
  * Locks the conversation until the transaction ends; false when it is gone.
@@ -928,6 +941,27 @@ async function lockConversation(
     .where(eq(chatConversations.id, conversationId))
     .for(strength);
   return rows.length > 0;
+}
+
+/**
+ * Waits for the conversation's project if it is being deleted, and keeps it
+ * until the transaction ends; before lockConversation. For a write that waits
+ * for links to issues: deleting the project may hold those, and wants the
+ * conversation next.
+ */
+async function keepProject(
+  tx: DbTransaction,
+  conversationId: string
+): Promise<void> {
+  const ofConversation = tx
+    .select({ id: chatConversations.projectId })
+    .from(chatConversations)
+    .where(eq(chatConversations.id, conversationId));
+  await tx
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.id, sql`(${ofConversation})`))
+    .for("key share");
 }
 
 /**
@@ -962,6 +996,45 @@ async function insertMentions(
       userIds.map((userId) => ({ conversationId, messageId: id, userId }))
     )
     .onConflictDoNothing();
+}
+
+/**
+ * Makes these the issues the message names. Every issue involved is locked
+ * before its link is touched, like deleting one does, and one that somebody
+ * else is deleting is passed over: its links go with it.
+ */
+async function setIssueLinks(
+  tx: DbTransaction,
+  messageId: string,
+  issueIds: readonly string[]
+): Promise<void> {
+  const ofMessage = eq(chatIssueLinks.messageId, messageId);
+  const stored = await tx
+    .select({ issueId: chatIssueLinks.issueId })
+    .from(chatIssueLinks)
+    .where(ofMessage);
+  const linked = new Set(stored.map((link) => link.issueId));
+  const wanted = new Set(issueIds);
+  const changed = [...linked.symmetricDifference(wanted)];
+  if (changed.length === 0) return;
+  const rows = await tx
+    .select({ id: issues.id })
+    .from(issues)
+    .where(inArray(issues.id, changed))
+    .for("key share", { skipLocked: true });
+  const locked = new Set(rows.map((row) => row.id));
+  const stale = [...locked.intersection(linked)];
+  const fresh = [...locked.difference(linked)];
+  if (stale.length > 0) {
+    await tx
+      .delete(chatIssueLinks)
+      .where(and(ofMessage, inArray(chatIssueLinks.issueId, stale)));
+  }
+  if (fresh.length > 0) {
+    await tx
+      .insert(chatIssueLinks)
+      .values(fresh.map((issueId) => ({ messageId, issueId })));
+  }
 }
 
 /** The thread's newest reply, or its newest before the given one. */
@@ -1040,6 +1113,8 @@ export async function findSentMessage(
  * `fileIds`: the author's unsent files in this conversation, in order. The
  * message is stored with all of them or, when one is not ("badFile"), not at
  * all.
+ * `issueIds`: the issues it names and its author may see; none in a direct
+ * conversation.
  */
 export async function insertMessage(
   message: {
@@ -1050,6 +1125,7 @@ export async function insertMessage(
     nonce: string;
     replyTo?: string;
     fileIds?: readonly string[];
+    issueIds?: readonly string[];
   },
   mentioned: readonly string[]
 ): Promise<
@@ -1064,7 +1140,7 @@ export async function insertMessage(
   | "badFile"
 > {
   const { conversationId, memberIds, authorId, body, nonce, replyTo } = message;
-  const fileIds = message.fileIds ?? [];
+  const { fileIds = [], issueIds = [] } = message;
   return db.transaction(async (tx) => {
     if (!(await lockConversation(tx, conversationId))) return "gone";
     const stored = () =>
@@ -1128,6 +1204,7 @@ export async function insertMessage(
     if (!row) return { row: one(await stored(), "message"), ...asBefore };
 
     await attachFiles(tx, row.id, fileIds);
+    if (issueIds.length > 0) await setIssueLinks(tx, row.id, issueIds);
     await insertMentions(
       tx,
       row,
@@ -1248,13 +1325,15 @@ async function lockedMessage(
 }
 
 /**
- * Changes the text and the mentions; the same text changes nothing
+ * Changes the text, the mentions and the issues it names (`issueIds`, as in
+ * insertMessage); the same text changes nothing
  * (`changed` false).
  */
 export async function updateMessage(
   message: ChatMessageRow,
   body: string,
-  mentioned: readonly string[]
+  mentioned: readonly string[],
+  issueIds: readonly string[]
 ): Promise<
   | {
       row: ChatMessageRow;
@@ -1283,6 +1362,7 @@ export async function updateMessage(
         .returning(),
       "message"
     );
+    await setIssueLinks(tx, id, issueIds);
     const removed = await tx
       .delete(chatMentions)
       .where(eq(chatMentions.messageId, id))
@@ -1308,7 +1388,7 @@ export async function updateMessage(
 
 /**
  * Deletes the message. One with replies keeps its row, without text, `system`,
- * files, mentions and reactions (`removed` false); it goes with its last reply
+ * files, mentions, issues and reactions (`removed` false); it goes with its last reply
  * (`withRoot`). `deadFiles` are left for clearFiles, after the commit.
  * `activity` is recorded with it or, when that fails, neither happens.
  */
@@ -1321,6 +1401,8 @@ export async function removeMessage(
   | "deleted"
 > {
   return db.transaction(async (tx) => {
+    // Its links go with it, also one that setIssueLinks passed over.
+    await keepProject(tx, message.conversationId);
     const current = await lockedMessage(tx, message);
     if (typeof current === "string") return current;
     const { id, rootId, authorId } = current;
@@ -1334,6 +1416,7 @@ export async function removeMessage(
     await lockUsers(tx, [authorId, root?.authorId ?? null]);
     if (activity) await tx.insert(activityLog).values(activity);
     const deadFiles = await detachFiles(tx, [id]);
+    await setIssueLinks(tx, id, []);
     const hasReplies = async (root: string) => {
       const found = await tx
         .select({ id: reply.id })

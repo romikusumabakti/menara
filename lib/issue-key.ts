@@ -4,6 +4,9 @@
 /** The key as a regex source, without anchors or flags. */
 export const ISSUE_KEY_SOURCE = "[A-Z][A-Z0-9]+-[1-9][0-9]*";
 
+/** One in running text: not part of a longer word, path or key. */
+export const ISSUE_KEY_IN_TEXT = `(?<![A-Za-z0-9_\\-/])${ISSUE_KEY_SOURCE}(?![A-Za-z0-9_\\-])`;
+
 const EXACT = new RegExp(`^${ISSUE_KEY_SOURCE}$`);
 
 // issues.number is a Postgres integer: a larger number names no issue.

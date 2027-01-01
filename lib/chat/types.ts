@@ -1,4 +1,5 @@
 import type { ChatNoticeType } from "@/lib/db/schema";
+import type { IssueCard } from "@/lib/types";
 import type { ReactionSummary } from "@/server/services/issues";
 
 // Team chat types shared by the server and the browser.
@@ -64,6 +65,33 @@ export type ChatSystem = {
   runId: string;
 };
 
+/**
+ * What a message links to, as the reader may see it right now: an issue, or a
+ * deploy run with its components.
+ */
+export type ChatCard =
+  | {
+      kind: "issue";
+      /** The one key to show (lib/issue-key#issueKey). */
+      key: string;
+      title: string;
+      status: IssueCard["status"];
+      type: IssueCard["type"];
+      href: string;
+    }
+  | {
+      kind: "deploy";
+      environment: string;
+      version: string;
+      component: string[];
+      result: ChatDeployResult;
+      href: string;
+    };
+
+/** `superseded`: a newer one took its place before it began. */
+export type ChatDeployResult =
+  "queued" | "running" | "success" | "failed" | "canceled" | "superseded";
+
 export type ChatMessage = {
   id: string;
   conversationId: string;
@@ -88,6 +116,12 @@ export type ChatMessage = {
   body: string | null;
   /** In the order they were sent; none when deleted. */
   files: ChatFile[];
+  /**
+   * For the first three issues and deploys in the text, less those the reader
+   * may not see or that do not exist: nothing tells the two apart. None for a
+   * message by Menara itself. Missing from an older server.
+   */
+  cards: ChatCard[];
   createdAt: string;
   editedAt: string | null;
   deleted: boolean;

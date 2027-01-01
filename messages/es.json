@@ -410,6 +410,7 @@
       "running": "En curso",
       "success": "Correcto",
       "failed": "Fallido",
+      "canceled": "Cancelado",
       "superseded": "Reemplazado",
       "held": "Retenido"
     },
@@ -6728,6 +6729,7 @@
     "startedBy": "Iniciado por {name}",
     "startedAutomatically": "Iniciado automáticamente",
     "deployText": "{result}: {what}. {starter}.",
-    "viewRun": "Ver ejecución"
+    "viewRun": "Ver ejecución",
+    "messageCards": "Incidencias y despliegues de este mensaje"
   }
 }

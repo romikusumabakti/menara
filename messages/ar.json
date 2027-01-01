@@ -410,6 +410,7 @@
       "running": "قيد التشغيل",
       "success": "ناجح",
       "failed": "فشل",
+      "canceled": "أُلغي",
       "superseded": "مُستبدَل",
       "held": "معلّق"
     },
@@ -6728,6 +6729,7 @@
     "startedBy": "بدأه {name}",
     "startedAutomatically": "بدأ تلقائيًا",
     "deployText": "{result}: {what}. {starter}.",
-    "viewRun": "عرض التشغيل"
+    "viewRun": "عرض التشغيل",
+    "messageCards": "المشكلات وعمليات النشر في هذه الرسالة"
   }
 }

@@ -4729,6 +4729,33 @@ export const chatMentions = pgTable(
   ]
 );
 
+// Which issues a channel message names, for "Discussed in chat" on the issue;
+// written with the message and its edits (lib/chat/store), never for a direct
+// conversation. Only issues its author could see then, and a deleted message
+// that stays for its replies has none.
+export const chatIssueLinks = pgTable(
+  "chat_issue_links",
+  {
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => chatMessages.id, {
+        name: "chat_issue_links_message_id_fk",
+        onDelete: "cascade",
+      }),
+    issueId: uuid("issue_id")
+      .notNull()
+      .references(() => issues.id, {
+        name: "chat_issue_links_issue_id_fk",
+        onDelete: "cascade",
+      }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.issueId] }),
+    // An issue's messages, newest first, and the cascade of its delete.
+    index("chat_issue_links_issue_message_idx").on(t.issueId, t.messageId),
+  ]
+);
+
 // A file of a message, stored as `chat-files/<id>` (lib/chat/files). The row is
 // the only record of its object, so nothing takes it along: what deletes a
 // message, conversation or project only empties its columns. A row without a

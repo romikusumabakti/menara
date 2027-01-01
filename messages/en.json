@@ -410,6 +410,7 @@
       "running": "Running",
       "success": "Success",
       "failed": "Failed",
+      "canceled": "Canceled",
       "superseded": "Superseded",
       "held": "Held"
     },
@@ -6728,6 +6729,7 @@
     "startedBy": "Started by {name}",
     "startedAutomatically": "Started automatically",
     "deployText": "{result}: {what}. {starter}.",
-    "viewRun": "View run"
+    "viewRun": "View run",
+    "messageCards": "Issues and deploys in this message"
   }
 }

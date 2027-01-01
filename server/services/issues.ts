@@ -2619,7 +2619,7 @@ export async function bulkSetStatusFor(
             sql`${issues.status} is distinct from ${parsed.data}`
           )
         )
-        .for("update");
+        .for("no key update");
       await tx
         .update(issues)
         .set({ status: parsed.data, updatedAt: new Date() })
@@ -2713,7 +2713,7 @@ export async function bulkSetAssigneeFor(
         .select({ id: issues.id, assigneeId: issues.assigneeId })
         .from(issues)
         .where(distinct)
-        .for("update");
+        .for("no key update");
       const rows = await tx
         .update(issues)
         .set({ assigneeId, updatedAt: new Date() })

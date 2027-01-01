@@ -1,4 +1,8 @@
-import { ISSUE_KEY_SOURCE, parseIssueKey } from "@/lib/issue-key";
+import {
+  ISSUE_KEY_IN_TEXT,
+  ISSUE_KEY_SOURCE,
+  parseIssueKey,
+} from "@/lib/issue-key";
 
 // A remark plugin: issue keys written in text ("see ACME-12") of a known
 // project become links to
@@ -16,11 +20,7 @@ type MdNode = {
   children?: MdNode[];
 };
 
-// Not part of a longer word, path or key on either side.
-const KEY_IN_TEXT = new RegExp(
-  `(?<![A-Za-z0-9_\\-/])${ISSUE_KEY_SOURCE}(?![A-Za-z0-9_\\-])`,
-  "g"
-);
+const KEY_IN_TEXT = new RegExp(ISSUE_KEY_IN_TEXT, "g");
 
 const SKIP = new Set(["link", "linkReference", "definition"]);
 

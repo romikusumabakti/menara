@@ -23,6 +23,7 @@ import { hasProjects } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
 import { MessageActionsContext, useStable } from "./message-actions";
+import { MessageCards } from "./message-cards";
 import { MessageEditor } from "./message-editor";
 import { MessageFiles, UnsentFiles } from "./message-files";
 import { MessageMenu, useAfterMenu } from "./message-menu";
@@ -44,7 +45,7 @@ const TIME = {
 
 /**
  * One message: its author and time when it starts a group, else the text
- * alone under the one before; then its files, its reactions and the way into
+ * alone under the one before; then its cards, its files, its reactions and the way into
  * its thread.
  * Right-click and the ⋯ button open its menu. Memoized: a new message must not
  * render the markdown of all the others again.
@@ -97,6 +98,7 @@ export const MessageItem = React.memo(function MessageItem({
       ) : (
         <MessageBody message={message} />
       )}
+      {!message.deleted && <MessageCards cards={message.cards} />}
       {!message.deleted && <MessageFiles files={message.files} />}
       {!message.deleted && (
         <MessageReactions

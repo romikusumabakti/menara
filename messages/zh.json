@@ -410,6 +410,7 @@
       "running": "运行中",
       "success": "成功",
       "failed": "失败",
+      "canceled": "已取消",
       "superseded": "已被取代",
       "held": "暂缓"
     },
@@ -6728,6 +6729,7 @@
     "startedBy": "由 {name} 启动",
     "startedAutomatically": "自动启动",
     "deployText": "{result}：{what}。{starter}。",
-    "viewRun": "查看运行"
+    "viewRun": "查看运行",
+    "messageCards": "此消息中的问题和部署"
   }
 }

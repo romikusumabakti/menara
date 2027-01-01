@@ -14,6 +14,7 @@ import {
 } from "@/lib/chat/access";
 import { announceChat } from "@/lib/chat/announce";
 import { publishBellChange } from "@/lib/chat/bus";
+import { issueIdsIn } from "@/lib/chat/cards";
 import { clearFiles, filesOn } from "@/lib/chat/files";
 import {
   bellChange,
@@ -111,7 +112,7 @@ export async function getMessagesFor(
   limit: number
 ): Promise<ChatMessagePage> {
   const conversation = await openConversation(scope, conversationId);
-  return readMessages(conversation, cursor, limit, scope.userId);
+  return readMessages(conversation, cursor, limit, scope);
 }
 
 /** A deleted message is kept only for its replies; without any it is gone. */
@@ -128,7 +129,7 @@ export async function getMessageFor(
   id: string
 ): Promise<ChatMessage> {
   const { message: row } = await openMessage(scope, id);
-  const [message] = await toChatMessages([row], scope.userId);
+  const [message] = await toChatMessages([row], scope);
   if (!message || isGone(message)) notFound();
   return message;
 }
@@ -154,10 +155,7 @@ export async function getThreadFor(
     readReplies(row, cursor, limit),
     threadMarker(row.id, scope.userId),
   ]);
-  const [root, ...messages] = await toChatMessages(
-    [row, ...rows],
-    scope.userId
-  );
+  const [root, ...messages] = await toChatMessages([row, ...rows], scope);
   if (!root || isGone(root)) notFound();
   return { root, messages, ...more, lastReadId };
 }
@@ -176,7 +174,7 @@ export async function listThreadsFor(
   const page = found.slice(0, THREADS_PER_PAGE);
   const roots = await toChatMessages(
     page.map((thread) => thread.root),
-    scope.userId
+    scope
   );
   const last = page.at(-1);
   return {
@@ -362,6 +360,18 @@ async function mentionsIn(
     .filter((id) => id !== authorId && audience.has(id));
 }
 
+/**
+ * The issues the text names, for their "Discussed in chat". Only those the
+ * author may see: nobody puts a message on an issue that is closed to them.
+ */
+async function issuesIn(
+  body: string,
+  { kind }: OpenConversation,
+  scope: AccessScope
+): Promise<string[]> {
+  return kind === "direct" ? [] : issueIdsIn(body, scope);
+}
+
 /** Tells the person's other tabs that they read or muted something. */
 function announceOwn(
   userId: string,
@@ -433,7 +443,10 @@ export async function sendMessageFor(
   await refuseWhenAlone(scope, conversation);
   const body = await messageBody(raw, fileIds.length > 0);
   await takeFromQuota("send", authorId);
-  const mentioned = await mentionsIn(body, conversation, authorId);
+  const [mentioned, issueIds] = await Promise.all([
+    mentionsIn(body, conversation, authorId),
+    issuesIn(body, conversation, scope),
+  ]);
   const stored = await insertMessage(
     {
       conversationId: conversation.id,
@@ -443,6 +456,7 @@ export async function sendMessageFor(
       nonce,
       replyTo: rootId,
       fileIds: [...new Set(fileIds.map((id) => id.toLowerCase()))],
+      issueIds,
     },
     mentioned
   );
@@ -492,7 +506,7 @@ async function asSeenBy(
   scope: AccessScope,
   row: ChatMessageRow
 ): Promise<ChatMessage> {
-  const [message] = await toChatMessages([row], scope.userId);
+  const [message] = await toChatMessages([row], scope);
   if (!message) notFound();
   return message;
 }
@@ -519,11 +533,11 @@ export async function editMessageFor(
   const hasFiles = (await filesOn([message.id])).size > 0;
   const body = await messageBody(raw, hasFiles);
   await takeFromQuota("edit", scope.userId);
-  const stored = await updateMessage(
-    message,
-    body,
-    await mentionsIn(body, conversation, scope.userId)
-  );
+  const [mentioned, issueIds] = await Promise.all([
+    mentionsIn(body, conversation, scope.userId),
+    issuesIn(body, conversation, scope),
+  ]);
+  const stored = await updateMessage(message, body, mentioned, issueIds);
   if (stored === "gone") notFound();
   if (stored === "deleted") throw await refusal("chatMessageDeleted");
   const { row, changed, added, dropped } = stored;

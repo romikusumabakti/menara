@@ -109,6 +109,7 @@ function store(over: Partial<ChatMessage> = {}): ChatMessage {
     author: ALICE,
     system: null,
     isSystem: false,
+    cards: [],
     body: `text ${id.slice(-4)}`,
     createdAt: new Date(NOON + stored.length * 60_000).toISOString(),
     editedAt: null,

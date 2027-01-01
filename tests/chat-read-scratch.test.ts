@@ -223,6 +223,7 @@ describe.skipIf(!chatScratchEnabled)("reading team chat", () => {
         },
         system: null,
         isSystem: false,
+        cards: [],
         body: "Plan",
         createdAt: iso(times?.at),
         editedAt: null,

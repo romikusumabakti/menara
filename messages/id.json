@@ -410,6 +410,7 @@
       "running": "Berjalan",
       "success": "Sukses",
       "failed": "Gagal",
+      "canceled": "Dibatalkan",
       "superseded": "Digantikan",
       "held": "Tertahan"
     },
@@ -6728,6 +6729,7 @@
     "startedBy": "Dimulai oleh {name}",
     "startedAutomatically": "Dimulai otomatis",
     "deployText": "{result}: {what}. {starter}.",
-    "viewRun": "Lihat eksekusi"
+    "viewRun": "Lihat eksekusi",
+    "messageCards": "Isu dan deploy di pesan ini"
   }
 }

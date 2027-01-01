@@ -1093,6 +1093,15 @@ describe("the message menu", () => {
   });
 });
 
+it("shows a message nested beyond reason as it was written", async () => {
+  const body = `${"> - ".repeat(4_000)}deep\nsecond line`;
+  const message = store({ body });
+  await openChannel();
+  const shown = messageOf(message.id) as HTMLElement;
+  expect(shown.querySelector("blockquote, li")).toBeNull();
+  expect(shown.textContent).toContain(body);
+});
+
 describe("an issue from a message", () => {
   const CREATE = messages.issues.create;
   const PORTAL = { id: "p1", name: "ACME Portal", key: "ACME" };

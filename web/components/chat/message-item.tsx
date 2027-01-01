@@ -16,6 +16,7 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
+import { isTooNested } from "@/lib/chat/nesting";
 import type { ChatMessage, ChatPerson } from "@/lib/chat/types";
 import { DATE_TIME } from "@/lib/format-date";
 import { chatHref } from "@/lib/nav-path";
@@ -196,14 +197,7 @@ export function PendingItem({
         )
       }
     >
-      {body && (
-        <Markdown
-          content={body}
-          mode="static"
-          lineBreaks
-          className="text-sm text-muted-foreground"
-        />
-      )}
+      {body && <MessageText body={body} className="text-muted-foreground" />}
       <UnsentFiles nonce={nonce} />
     </MessageFrame>
   );
@@ -423,6 +417,34 @@ function MessageTime({ at }: { at: string }) {
   );
 }
 
+/** What somebody wrote; one nested too deep to be shown well, as it is. */
+function MessageText({
+  body,
+  className,
+}: {
+  body: string;
+  className?: string;
+}) {
+  if (isTooNested(body)) {
+    return (
+      <p
+        dir="auto"
+        className={cn("text-sm wrap-anywhere whitespace-pre-wrap", className)}
+      >
+        {body}
+      </p>
+    );
+  }
+  return (
+    <Markdown
+      content={body}
+      mode="static"
+      lineBreaks
+      className={cn("text-sm", className)}
+    />
+  );
+}
+
 function MessageBody({ message }: { message: ChatMessage }) {
   const t = useTranslations("chat");
   const format = useFormatter();
@@ -435,14 +457,7 @@ function MessageBody({ message }: { message: ChatMessage }) {
   if (system) return <SystemBody system={system} />;
   return (
     <>
-      {message.body && (
-        <Markdown
-          content={message.body}
-          mode="static"
-          lineBreaks
-          className="text-sm"
-        />
-      )}
+      {message.body && <MessageText body={message.body} />}
       {message.editedAt && (
         <p
           title={format.dateTime(new Date(message.editedAt), DATE_TIME)}

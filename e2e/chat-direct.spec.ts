@@ -222,7 +222,7 @@ test("a group of three, which is read-only once the others are deactivated", asy
         await route.continue();
       });
       await sql`update users set banned = true where id = ${finn.id}`;
-      // An open page finds out from the refusal.
+      // An open page finds out without a reload, from the refusal or the list.
       await write(box(hers, names), "Anybody?");
       lists.open();
       await expect(

@@ -151,9 +151,10 @@ uploaded in the object storage and its backups. Whoever can read those can read
 them all. Don't send credentials in chat.
 
 A file opens for those who can open its conversation, and only through the app,
-never by a link to the storage. It is always a download, served with `nosniff`
-and a sandboxing Content-Security-Policy; only the previews of pictures show in
-place, drawn anew by imgproxy. Files are not scanned for malware.
+never by a link to the storage. It is always served as a download, with
+`nosniff` and a sandboxing Content-Security-Policy. In a message, pictures show
+as previews drawn anew by imgproxy; opening one shows the original, as an image
+only. Files are not scanned for malware.
 
 ## Audit trail
 

@@ -440,15 +440,21 @@ export async function filesUnder(dir: string): Promise<string[]> {
  */
 export const RELEASES_PREFIX = "releases/";
 
-/** Mirrors the Garage bucket (minus release files) into `garageDir`; returns its totals. */
+/**
+ * Mirrors the Garage bucket (minus release files) into `garageDir`; returns
+ * its totals. An object deleted since the listing is left out: people go on
+ * working during a backup.
+ */
 async function mirrorGarage(
   garage: ObjectStore | null,
-  garageDir: string
+  garageDir: string,
+  log: BackupDeps["log"]
 ): Promise<{ objects: number; bytes: number }> {
   await mkdir(garageDir, { recursive: true });
   if (!garage) return { objects: 0, bytes: 0 };
   let objects = 0;
   let bytes = 0;
+  let gone = 0;
   for (const { key, size } of await garage.list("")) {
     // A zero-byte "folder/" marker holds no data.
     if (key.endsWith("/") && size === 0) continue;
@@ -460,8 +466,17 @@ async function mirrorGarage(
       throw new BackupError("backupGarageFailed", "unsafe object key");
     }
     await mkdir(dirname(target), { recursive: true });
-    bytes += await garage.download(key, target);
-    objects += 1;
+    try {
+      bytes += await garage.download(key, target);
+      objects += 1;
+    } catch (error) {
+      // By name: a missing bucket is a 404 as well.
+      if (!(error instanceof Error && error.name === "NoSuchKey")) throw error;
+      gone += 1;
+    }
+  }
+  if (gone > 0) {
+    log(`backup: left out ${gone} object(s) deleted while it ran`);
   }
   return { objects, bytes };
 }
@@ -740,7 +755,7 @@ async function backUp(
       deps.dumpDatabase(join(dir, DATABASE_FILE))
     );
     const garage = await step("backupGarageFailed", () =>
-      mirrorGarage(deps.garage, join(dir, GARAGE_DIR))
+      mirrorGarage(deps.garage, join(dir, GARAGE_DIR), log)
     );
     const manifest: BackupManifest = {
       format: 1,

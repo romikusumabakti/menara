@@ -534,6 +534,43 @@ describe("runInstanceBackup", () => {
     });
   });
 
+  it("leaves out an object deleted since the listing, and says how many", async () => {
+    const { download } = garage.store;
+    garage.store.download = async (key, filePath) => {
+      if (key !== "attachments/a.png") return download(key, filePath);
+      throw Object.assign(new Error("gone"), {
+        name: "NoSuchKey",
+        $metadata: { httpStatusCode: 404 },
+      });
+    };
+    const lines: string[] = [];
+    const result = await runInstanceBackup(
+      "manual",
+      deps({ log: (line) => lines.push(line) })
+    );
+    expect(result).toMatchObject({ status: "succeeded" });
+    const dir = join(root, result.localObjectKey ?? "");
+    expect(await filesUnder(join(dir, "garage"))).toEqual(["issues/b/c.txt"]);
+    const manifest = parseManifest(
+      await readFile(join(dir, "manifest.json"), "utf8")
+    );
+    expect(manifest.garage).toEqual({ objects: 1, bytes: 4 });
+    expect(lines).toEqual([expect.stringMatching(/left out 1 object/)]);
+  });
+
+  it("still fails when it is the bucket that is gone", async () => {
+    garage.store.download = async () => {
+      throw Object.assign(new Error("gone"), {
+        name: "NoSuchBucket",
+        $metadata: { httpStatusCode: 404 },
+      });
+    };
+    expect(await runInstanceBackup("manual", deps())).toMatchObject({
+      status: "failed",
+      errorCode: "backupGarageFailed",
+    });
+  });
+
   it("refuses a Garage key that leaves the backup folder", async () => {
     garage = memoryStore({ "../escape": "x" });
     const result = await runInstanceBackup("manual", deps());

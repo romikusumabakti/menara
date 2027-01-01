@@ -17,14 +17,10 @@ import type { ChatConversationSummary, ChatMessage } from "@/lib/chat/types";
 import { useMe } from "@/web/api/session";
 import { deleteChatMessage } from "./chat-actions";
 import { ChatComposer, type ChatComposerHandle } from "./chat-composer";
-import { useChatDraft } from "./chat-drafts";
+import { useChatDraft, useChatEdit } from "./chat-drafts";
 import { useFileBox } from "./chat-files";
 import { isBlank, refusalText } from "./chat-text";
-import {
-  type MessageActions,
-  MessageActionsContext,
-  useStable,
-} from "./message-actions";
+import { type MessageActions, MessageActionsContext } from "./message-actions";
 import {
   MessageList,
   type MessageListHandle,
@@ -43,6 +39,17 @@ export type MessagePaneHandle = {
 /** Nothing has the focus: what had it is gone. */
 const isFocusLost = () =>
   !document.activeElement || document.activeElement === document.body;
+
+/** Whether the message would be there, if there still was one. */
+function isLoadedPast(loaded: ChatWindow, messageId: string): boolean {
+  const { messages, hasOlder, hasNewer, isPending, isFetching } = loaded;
+  const [first, last] = [messages[0], messages.at(-1)];
+  return (
+    !(isPending || isFetching) &&
+    (!hasOlder || (first !== undefined && first.id < messageId)) &&
+    (!hasNewer || (last !== undefined && last.id > messageId))
+  );
+}
 
 /**
  * The messages of a channel, or of a thread in it with `rootId`, the box
@@ -157,22 +164,23 @@ export function MessagePane({
     wasClosed.current = isClosed;
   }, [isClosed, focus]);
 
-  const [editing, setEditing] = React.useState<{
-    id: string;
-    fromBox: boolean;
-  } | null>(null);
+  const {
+    pane: editPane,
+    edit: editing,
+    start: startEdit,
+    leave: leaveEdit,
+    close: closeEditor,
+  } = useChatEdit(conversationId, rootId);
+  // Open from before: the list goes where it was asked to, not to it.
+  const [restored] = React.useState(editing);
   const [deleting, setDeleting] = React.useState<{
     message: ChatMessage;
     /** False while the dialog fades out. */
     isOpen: boolean;
   } | null>(null);
   const [actions] = React.useState(() => ({
-    edit: ({ id }: ChatMessage) => setEditing({ id, fromBox: false }),
     remove: (message: ChatMessage) => setDeleting({ message, isOpen: true }),
   }));
-  const closeEditor = useStable((messageId: string) => {
-    if (editing?.id === messageId) setEditing(null);
-  });
   // Right when the editor is gone, and a focus in it with it. One that is
   // elsewhere by now stays there.
   const wasEditing = React.useRef(editing);
@@ -181,18 +189,29 @@ export function MessagePane({
     wasEditing.current = editing;
     if (editing || !left || !isFocusLost()) return;
     if (left.fromBox) focus();
-    else focusMessage(left.id);
+    else focusMessage(left.messageId);
   }, [editing, focus, focusMessage]);
   const context = React.useMemo(
     () => ({
       ...actions,
+      edit: ({ id }: ChatMessage) => startEdit(id, false),
+      editPane,
       canWrite,
       canDelete,
       directWith,
       openThread,
       closeEditor,
     }),
-    [actions, canWrite, canDelete, directWith, openThread, closeEditor]
+    [
+      actions,
+      startEdit,
+      editPane,
+      canWrite,
+      canDelete,
+      directWith,
+      openThread,
+      closeEditor,
+    ]
   );
 
   const editable = (message?: ChatMessage | null) =>
@@ -200,19 +219,28 @@ export function MessagePane({
   const editLast = () => {
     const last = loaded.hasNewer ? null : loaded.messages.findLast(editable);
     if (!last) return false;
-    setEditing({ id: last.id, fromBox: true });
+    startEdit(last.id, true);
     return true;
   };
   React.useEffect(() => {
-    if (editing?.fromBox) list.current?.reveal(editing.id);
-  }, [editing]);
-  // Deleted meanwhile, no longer loaded, or not to be changed any more.
-  const isEditing =
+    if (editing?.fromBox && editing !== restored) {
+      list.current?.reveal(editing.messageId);
+    }
+  }, [editing, restored]);
+  // Deleted meanwhile, or not to be changed any more. One that is not loaded
+  // has its editor again when it is.
+  const edited =
+    editing &&
+    [root, ...loaded.messages].find((m) => m?.id === editing.messageId);
+  const isOver =
     editing !== null &&
-    [root, ...loaded.messages].some((m) => m?.id === editing.id && editable(m));
+    (edited
+      ? !editable(edited)
+      : editing.messageId !== rootId &&
+        isLoadedPast(loaded, editing.messageId));
   React.useEffect(() => {
-    if (editing && !isEditing) closeEditor(editing.id);
-  }, [editing, isEditing, closeEditor]);
+    if (isOver) leaveEdit();
+  }, [isOver, leaveEdit]);
 
   const remove = useMutation({
     mutationFn: (message: ChatMessage) => deleteChatMessage(client, message),
@@ -246,7 +274,7 @@ export function MessagePane({
           label={label}
           window={loaded}
           root={root}
-          editingId={editing?.id}
+          editingId={isOver ? null : editing?.messageId}
           lastReadId={lastReadId}
           openAt={opening.openAt}
           unsent={{

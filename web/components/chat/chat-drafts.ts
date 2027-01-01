@@ -35,9 +35,91 @@ function write(key: string, text: string): void {
   for (const listener of listeners) listener();
 }
 
-/** Forgets every draft: at sign-out, since the computer may be shared. */
+/** The open editor of a sent message, in the pane of a channel or thread. */
+export type ChatEdit = {
+  messageId: string;
+  /** Started from the message box. */
+  fromBox: boolean;
+  /** Its editor was on screen before: it does not take the focus again. */
+  wasShown: boolean;
+};
+
+// Kept as long as the tab, like the files of an unsent message: opening the
+// place anew takes nothing away that was typed.
+const edits = new Map<string, ChatEdit>();
+/** What was changed and not saved, by pane and message. */
+const editTexts = new Map<string, string>();
+const textKey = (pane: string, messageId: string) => `${pane}:${messageId}`;
+
+/** Whether its editor shows for the first time; `showEdit` says that it did. */
+export const isNewEdit = (pane: string) => !edits.get(pane)?.wasShown;
+export function showEdit(pane: string): void {
+  const edit = edits.get(pane);
+  if (edit) edit.wasShown = true;
+}
+
+export const editTextOf = (pane: string, messageId: string) =>
+  editTexts.get(textKey(pane, messageId));
+
+/** Null when nothing is changed in it. */
+export function keepEditText(
+  pane: string,
+  messageId: string,
+  text: string | null
+): void {
+  const key = textKey(pane, messageId);
+  if (text === null) editTexts.delete(key);
+  else editTexts.set(key, text);
+}
+
+/**
+ * Which message is being edited in a pane; `rootId` for that of a thread. It
+ * stays when the pane goes, unless nothing was changed.
+ */
+export function useChatEdit(conversationId: string, rootId?: string) {
+  const userId = useMe()?.user.id ?? "";
+  const pane = `${userId}:${conversationId}:${rootId ?? ""}`;
+  const edit = React.useSyncExternalStore(
+    subscribe,
+    () => edits.get(pane) ?? null
+  );
+  const [change] = React.useState(() => (pane: string, next?: ChatEdit) => {
+    if (next) edits.set(pane, next);
+    else if (!edits.delete(pane)) return;
+    for (const listener of listeners) listener();
+  });
+  const start = React.useCallback(
+    (messageId: string, fromBox: boolean) =>
+      change(pane, { messageId, fromBox, wasShown: false }),
+    [pane, change]
+  );
+  /** Closes the editor; what was changed in it is there when it is opened. */
+  const leave = React.useCallback(() => change(pane), [pane, change]);
+  /** Closes it if it is this message's, and gives up what was changed. */
+  const close = React.useCallback(
+    (messageId: string) => {
+      if (edits.get(pane)?.messageId !== messageId) return;
+      keepEditText(pane, messageId, null);
+      change(pane);
+    },
+    [pane, change]
+  );
+  // After the editor told the last of it, as it goes.
+  React.useEffect(
+    () => () => {
+      const open = edits.get(pane);
+      if (open && editTextOf(pane, open.messageId) === undefined) change(pane);
+    },
+    [pane, change]
+  );
+  return { pane, edit, start, leave, close };
+}
+
+/** Forgets every draft and edit: at sign-out, since the computer may be shared. */
 export function forgetChatDrafts(): void {
   drafts.clear();
+  edits.clear();
+  editTexts.clear();
   try {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(PREFIX)) localStorage.removeItem(key);

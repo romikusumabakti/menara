@@ -24,6 +24,8 @@ export type MessageActions = {
    */
   openThread: ((rootId: string) => void) | null;
   edit: (message: ChatMessage) => void;
+  /** The pane, as the store of unsaved edits names it (chat-drafts). */
+  editPane: string;
   /**
    * Leaves this message's editor, if it is the open one; a focus that was in
    * it goes back to where it was started.
@@ -55,6 +57,7 @@ export const MessageActionsContext = React.createContext<MessageActions>({
   directWith: null,
   openThread: null,
   edit: () => {},
+  editPane: "",
   closeEditor: () => {},
   remove: () => {},
 });

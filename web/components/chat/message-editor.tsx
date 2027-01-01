@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { ChatMessage } from "@/lib/chat/types";
 import { chatPeopleQuery } from "@/web/api/chat";
 import { editChatMessage } from "./chat-actions";
+import { editTextOf, isNewEdit, keepEditText, showEdit } from "./chat-drafts";
 import { currentUser } from "./chat-live";
 import {
   isBlank,
@@ -21,13 +22,17 @@ import {
  * Edits one's own message in its place. Enter saves (on a touch screen the
  * button does) and Escape leaves it as it was; an unchanged text just closes.
  * When saving fails the text stays, with the reason under it. So does what was
- * typed while it was being saved.
+ * typed while it was being saved, and what is there when the list goes from
+ * under it: the next editor of the message in this pane starts with that.
  */
 export function MessageEditor({
   message,
+  pane,
   onClose,
 }: {
   message: ChatMessage;
+  /** Where it is open, as useChatEdit names it. */
+  pane: string;
   onClose: () => void;
 }) {
   const t = useTranslations("chat");
@@ -37,7 +42,12 @@ export function MessageEditor({
   const people = useQuery(chatPeopleQuery(message.conversationId)).data ?? [];
   // A change from another tab does not take away what is being typed.
   const [opened] = React.useState(message.body ?? "");
-  const [text, setText] = React.useState(opened);
+  const [text, setText] = React.useState(
+    () => editTextOf(pane, message.id) ?? opened
+  );
+  // Shown anew, it does not take the focus from where it is.
+  const [focusNow] = React.useState(() => isNewEdit(pane));
+  React.useEffect(() => showEdit(pane), [pane]);
   const [failure, setFailure] = React.useState<string | null>(null);
   const editor = React.useRef<EditorHandle>(null);
   /**
@@ -49,12 +59,31 @@ export function MessageEditor({
   const wanted = React.useRef<string | null>(opened);
   // Left while it is being saved: what is open by then is not this one.
   const isOpen = React.useRef(true);
-  React.useEffect(() => {
+  /** Saved or given up: nothing of it is kept. */
+  const isDone = React.useRef(false);
+  const close = () => {
+    isDone.current = true;
+    onClose();
+  };
+  // The editor reports what is typed a moment later: leaving takes the rest.
+  React.useLayoutEffect(() => {
     isOpen.current = true;
+    const handle = editor;
     return () => {
       isOpen.current = false;
+      if (!isDone.current) handle.current?.flush();
     };
   }, []);
+  // The one before this may have told the last of it only as this one came.
+  React.useLayoutEffect(() => {
+    const kept = editTextOf(pane, message.id);
+    if (kept !== undefined) setText(kept);
+  }, [pane, message.id]);
+  const change = (next: string) => {
+    setText(next);
+    const isStored = [stored, wanted].every((ref) => ref.current === next);
+    keepEditText(pane, message.id, isStored ? null : next);
+  };
 
   // They stay, and are enough for a message.
   const hasFiles = message.files.length > 0;
@@ -67,7 +96,7 @@ export function MessageEditor({
     if (!(body || hasFiles)) return;
     if (body === wanted.current) {
       // Already on its way: it closes the editor when it is stored.
-      if (wanted.current === stored.current) onClose();
+      if (wanted.current === stored.current) close();
       return;
     }
     if (body.length > MAX_CHARS) {
@@ -79,10 +108,12 @@ export function MessageEditor({
     try {
       await editChatMessage(client, message, body);
       stored.current = body;
-      // Not over a later save, or over what was typed since.
-      if (isOpen.current && wanted.current === body && typed() === body) {
-        onClose();
-      }
+      // Not over a later save, or over what was typed since, here or in the
+      // editor that took over from this one.
+      const now = isOpen.current
+        ? typed()
+        : editTextOf(pane, message.id)?.trim();
+      if (wanted.current === body && now === body) close();
     } catch (error) {
       if (!isRefused(error)) stored.current = null;
       // A later save has the whole text, and its own answer.
@@ -110,16 +141,16 @@ export function MessageEditor({
         )
           return;
         event.preventDefault();
-        onClose();
+        close();
       }}
     >
       <MarkdownEditor
         ref={editor}
         compact
         submitOnEnter
-        autoFocus
+        autoFocus={focusNow}
         value={text}
-        onChange={setText}
+        onChange={change}
         onSubmit={() => void save()}
         mentionPeople={people}
         ariaLabel={t("editLabel")}
@@ -131,7 +162,7 @@ export function MessageEditor({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button size="xs" variant="ghost" onClick={onClose}>
+        <Button size="xs" variant="ghost" onClick={close}>
           {tCommon("cancel")}
         </Button>
         <Button

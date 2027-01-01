@@ -56,7 +56,9 @@ export const MessageItem = React.memo(function MessageItem({
   /** The editor is in place of the text. */
   isEditing?: boolean;
 }) {
-  const { openThread, closeEditor } = React.use(MessageActionsContext);
+  const { openThread, closeEditor, editPane } = React.use(
+    MessageActionsContext
+  );
   const [isPicking, setIsPicking] = React.useState(false);
   const after = useAfterMenu();
   const menuButton = React.useRef<HTMLButtonElement>(null);
@@ -81,6 +83,7 @@ export const MessageItem = React.memo(function MessageItem({
       {isEditing ? (
         <MessageEditor
           message={message}
+          pane={editPane}
           onClose={() => closeEditor(message.id)}
         />
       ) : (

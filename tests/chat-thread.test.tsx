@@ -16,6 +16,7 @@ import { chatHref } from "@/lib/nav-path";
 import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
 import { applyChatEvent } from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
+import { openAtUnread } from "@/web/components/chat/open-at-unread";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
 import messages from "../messages/en.json";
 
@@ -1093,6 +1094,138 @@ describe("editing", () => {
     await tick(100);
     expect(editorBox()).toBeNull();
     expect(document.activeElement).toBe(box());
+  });
+});
+
+describe("an edit, when its place is opened anew", () => {
+  /** An own message with something changed in its editor, and one unread. */
+  async function begin(where: "a conversation" | "a thread") {
+    const first = store();
+    const inThread = where === "a thread";
+    const own = inThread
+      ? reply(first, { author: me, body: "Before" })
+      : store({ author: me, body: "Before" });
+    if (inThread) {
+      follows.set(first.id, own.id);
+      await openThread(first.id);
+    } else await openChannel();
+    await choose(own.id, t.edit);
+    // Left before the editor reported it.
+    await act(async () => {
+      editorBox().editor.commands.setContent("Half a sen", {
+        contentType: "markdown",
+      });
+    });
+    const missed = inThread ? reply(first) : store();
+    if (!inThread) {
+      conversations = conversations.map((c) =>
+        c.id === GENERAL ? { ...c, unread: true, lastReadId: own.id } : c
+      );
+    }
+    await event(missed);
+    return { own, missed, rootId: inThread ? first.id : null };
+  }
+  const firstUnread = () =>
+    container.querySelector<HTMLElement>("[data-first-unread]")?.dataset
+      .messageId;
+
+  for (const where of ["a conversation", "a thread"] as const) {
+    it(`is kept in ${where} by the bell, which goes to the first unread one`, async () => {
+      const { own, missed, rootId } = await begin(where);
+      await act(async () => {
+        openAtUnread(client, { conversationId: GENERAL, rootId });
+      });
+      await tick(100);
+      expect(firstUnread()).toBe(missed.id);
+      expect(messageOf(own.id)?.contains(editorBox())).toBe(true);
+      expect(editorBox().textContent).toBe("Half a sen");
+      expect(document.activeElement).not.toBe(editorBox());
+      await press(editorBox(), "Enter");
+      expect(sent("edit-message")).toEqual([
+        { id: own.id, body: "Half a sen" },
+      ]);
+      expect(editorBox()).toBeNull();
+    });
+
+    it(`is kept in ${where} by a push, and by leaving and coming back`, async () => {
+      const { own, missed, rootId } = await begin(where);
+      const href = (messageId?: string) =>
+        chatHref(GENERAL, { threadId: rootId ?? undefined, messageId });
+      await open(href(missed.id));
+      expect(editorBox()?.textContent).toBe("Half a sen");
+      await open(chatHref("threads"));
+      expect(editorBox()).toBeNull();
+      await open(href());
+      expect(messageOf(own.id)?.contains(editorBox())).toBe(true);
+      expect(editorBox().textContent).toBe("Half a sen");
+      await press(editorBox(), "Escape");
+      await open(chatHref("threads"));
+      await open(href());
+      expect(editorBox()).toBeNull();
+    });
+  }
+
+  it("is not open again when nothing was changed in it", async () => {
+    const own = store({ author: me, body: "Before" });
+    await openChannel();
+    await choose(own.id, t.edit);
+    await open(chatHref("threads"));
+    await openChannel();
+    expect(editorBox()).toBeNull();
+  });
+
+  it("waits for its message while that is not loaded", async () => {
+    const own = store({ author: me, body: "Before" });
+    await openChannel();
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Half a sen");
+    const later = Array.from({ length: 200 }, () => store());
+    // Every row is on screen here, so that it would load them all.
+    const loadOlder = holdBack("before=");
+    await open(chatHref(GENERAL, { messageId: later[150]?.id }));
+    expect(messageOf(own.id)).toBeNull();
+    await loadOlder();
+    expect(messageOf(own.id)).not.toBeNull();
+    expect(editorBox()?.textContent).toBe("Half a sen");
+  });
+
+  it("closes when the save from before is stored, and stays when it fails", async () => {
+    const own = store({ author: me, body: "Before" });
+    await openChannel();
+    const answerIt = holdBack("edit-message", 1);
+    await choose(own.id, t.edit);
+    await write(editorBox(), "After");
+    await press(editorBox(), "Enter");
+    await act(async () => {
+      openAtUnread(client, { conversationId: GENERAL, rootId: null });
+    });
+    await tick(100);
+    expect(editorBox()?.textContent).toBe("After");
+    await answerIt();
+    expect(editorBox()).toBeNull();
+    refusals.set("edit-message", () => new Response("{}", { status: 500 }));
+    const refuseIt = holdBack("edit-message", 1);
+    await choose(own.id, t.edit);
+    await write(editorBox(), "After that");
+    await press(editorBox(), "Enter");
+    await act(async () => {
+      openAtUnread(client, { conversationId: GENERAL, rootId: null });
+    });
+    await tick(100);
+    await refuseIt();
+    expect(editorBox()?.textContent).toBe("After that");
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("is forgotten at sign-out", async () => {
+    const own = store({ author: me, body: "Before" });
+    await openChannel();
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Half a sen");
+    await open(chatHref("threads"));
+    act(() => forgetChatDrafts());
+    await openChannel();
+    expect(editorBox()).toBeNull();
   });
 });
 

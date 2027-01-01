@@ -15,6 +15,7 @@ import type {
 import { chatHref } from "@/lib/nav-path";
 import { applyChatEvent } from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
+import { forgetUnsent } from "@/web/components/chat/use-send-message";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
 import { signOut } from "@/web/sign-out";
 import messages from "../messages/en.json";
@@ -1315,6 +1316,71 @@ describe("sending files", () => {
     expect(seen.length).toBeGreaterThan(0);
     expect(new Set(seen)).toEqual(new Set([src]));
     expect(previews.has(src ?? "")).toBe(true);
+  });
+});
+
+describe("closing or reloading the tab", () => {
+  /** Whether the browser is told to ask first. */
+  const asks = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("asks while a file is in the box", async () => {
+    await open();
+    expect(asks()).toBe(false);
+    await attach([pdf()]);
+    expect(asks()).toBe(true);
+    await uploadOf("notes.pdf").done();
+    expect(asks()).toBe(true);
+    await click(chip("notes.pdf")?.querySelector("button:last-of-type"));
+    expect(chips()).toEqual([]);
+    expect(asks()).toBe(false);
+  });
+
+  it("asks until a message is stored, wherever in the app one is by then", async () => {
+    await open();
+    await attach([pdf()]);
+    await enter();
+    await write("behind");
+    await enter();
+    await act(async () => root.render(null));
+    expect(asks()).toBe(true);
+    const answer = Promise.withResolvers<void>();
+    refuseSend = () => {
+      refuseSend = null;
+      return answer.promise.then(() => Response.json(null, { status: 503 }));
+    };
+    await uploadOf("notes.pdf").done();
+    // The first one is under way, and fails.
+    expect(asks()).toBe(true);
+    await act(async () => answer.resolve());
+    await tick(300);
+    expect(sent("send-message")).toHaveLength(2);
+    expect(asks()).toBe(true);
+    await open();
+    await click(button(t.retry));
+    expect(unsent()).toEqual([]);
+    expect(asks()).toBe(false);
+  });
+
+  it("does not ask for what it keeps or what is refused for good", async () => {
+    await open();
+    await write("a draft");
+    await attach([pdf("huge.pdf", 26 * MiB)]);
+    expect(chips()).toHaveLength(1);
+    expect(asks()).toBe(false);
+  });
+
+  it("does not ask after a sign-out", async () => {
+    await open();
+    await attach([pdf()]);
+    await enter();
+    await attach([pdf("b.pdf")]);
+    expect(asks()).toBe(true);
+    await act(async () => forgetUnsent(client));
+    expect(asks()).toBe(false);
   });
 });
 

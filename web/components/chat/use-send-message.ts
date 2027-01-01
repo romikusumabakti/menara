@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import * as React from "react";
 import type { ChatMessage, ChatMessagePage } from "@/lib/chat/types";
+import { warnBeforeUnload } from "@/lib/warn-before-unload";
 import { chatThreadsQuery, sendMessage } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
 import { boxPlace, filesOf, messagePlace } from "./chat-files";
@@ -69,6 +70,18 @@ function outboxOf(client: QueryClient): Outbox {
     files: filesOf(client),
   };
   outboxes.set(client, outbox);
+  // Going elsewhere in the app keeps all of it; closing the tab does not.
+  let stopWarning: (() => void) | undefined;
+  const warn = () => {
+    const isLost = outbox.entries.length > 0 || outbox.files.isInBox();
+    if (isLost) stopWarning ??= warnBeforeUnload();
+    else {
+      stopWarning?.();
+      stopWarning = undefined;
+    }
+  };
+  outbox.listeners.add(warn);
+  outbox.files.subscribe(warn);
   // A stored message replaces its pending copy whichever way it arrives: the
   // answer, its event or a refetch.
   client.getQueryCache().subscribe((event) => {

@@ -56,11 +56,12 @@ type Place = Owner & {
   leftOut: boolean;
 };
 
+const BOXES = "box/";
 /** The box of a channel, or of a thread in it with `rootId`. */
 export const boxPlace = (
   { userId, conversationId }: Owner,
   rootId: string | null
-) => `box/${userId}/${conversationId}/${rootId ?? ""}`;
+) => `${BOXES}${userId}/${conversationId}/${rootId ?? ""}`;
 /** A message that is not stored yet. */
 export const messagePlace = (nonce: string) => `message/${nonce}`;
 
@@ -271,6 +272,11 @@ function createFiles(client: QueryClient) {
     },
     /** Whether some of them wait or upload. */
     isBusy: (id: string) => places.get(id)?.files.some(isBusy) ?? false,
+    /** Whether any box holds one that can still be sent. */
+    isInBox: () =>
+      [...places].some(
+        ([id, { files }]) => id.startsWith(BOXES) && files.some(takesRoom)
+      ),
     read: (id: string): readonly UnsentFile[] => places.get(id)?.files ?? NONE,
     isOverfull: (id: string): boolean => {
       const place = places.get(id);

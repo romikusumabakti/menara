@@ -245,6 +245,63 @@ describe("Enter in a box that sends with it", () => {
     }
   );
 
+  const blocksOf = (editor: Editor) =>
+    editor.state.doc.children.map((node) => [node.type.name, node.textContent]);
+
+  it("leaves the code block on a last line of fences", async () => {
+    touch(false);
+    const mounted = await box();
+    const { editor, dom, onSubmit } = mounted;
+    await enterAfter(mounted, "```ts");
+    await enterAfter(mounted, "x = 1", "```");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(isCode(editor)).toBe(false);
+    await type(editor, "after");
+    expect(blocksOf(editor).slice(0, 2)).toEqual([
+      ["codeBlock", "x = 1"],
+      ["paragraph", "after"],
+    ]);
+    await key(dom, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what is below the code block it leaves", async () => {
+    touch(false);
+    const mounted = await box("```\none\n```\n\nbelow");
+    await act(async () => void mounted.editor.commands.setTextSelection(4));
+    await key(mounted.dom, { key: "Enter", shiftKey: true });
+    await type(mounted.editor, "```");
+    await key(mounted.dom, { key: "Enter" });
+    await type(mounted.editor, "between");
+    expect(blocksOf(mounted.editor)).toEqual([
+      ["codeBlock", "one"],
+      ["paragraph", "between"],
+      ["paragraph", "below"],
+    ]);
+  });
+
+  it("drops a code block that is closed empty", async () => {
+    touch(false);
+    const mounted = await box();
+    await enterAfter(mounted, "```");
+    await enterAfter(mounted, "```");
+    expect(mounted.onSubmit).not.toHaveBeenCalled();
+    expect(
+      blocksOf(mounted.editor).every(([type]) => type === "paragraph")
+    ).toBe(true);
+  });
+
+  it.each([
+    ["a language", ["x", "```ts"]],
+    ["more on the line", ["x", "a ```"]],
+  ])("sends from a code block with %s", async (_, lines) => {
+    touch(false);
+    const mounted = await box();
+    await enterAfter(mounted, "```");
+    await enterAfter(mounted, ...lines);
+    expect(mounted.onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the lines after the fences behind the code block", async () => {
     touch(false);
     const mounted = await box();

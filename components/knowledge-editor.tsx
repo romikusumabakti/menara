@@ -191,6 +191,36 @@ const openFence: Command = (state, dispatch) => {
 };
 
 /**
+ * Enter where Enter sends, in a code block whose last line is only ```: takes
+ * that line away and goes on below the block. One without code goes as well.
+ */
+const closeFence: Command = (state, dispatch) => {
+  const { codeBlock, paragraph } = state.schema.nodes;
+  const { $from, empty } = state.selection;
+  const { parent } = $from;
+  if (!(empty && codeBlock && paragraph && parent.type === codeBlock)) {
+    return false;
+  }
+  const code = /^(?:([\s\S]*)\n)?```\s*$/.exec(parent.textContent);
+  // The caret is in the last line.
+  if (!code || $from.parentOffset <= (code[1]?.length ?? -1)) return false;
+  const index = $from.index(-1);
+  const blocks = Fragment.from([
+    ...(code[1] ? [parent.cut(0, code[1].length)] : []),
+    paragraph.create(),
+  ]);
+  if (!$from.node(-1).canReplace(index, index + 1, blocks)) return false;
+  if (dispatch) {
+    const from = $from.before();
+    const { tr } = state;
+    tr.replaceWith(from, $from.after(), blocks);
+    tr.setSelection(TextSelection.create(tr.doc, from + blocks.size - 1));
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
+/**
  * TipTap-based markdown editor. The source of truth is markdown: `value` is a
  * markdown string parsed on mount, and `onChange` emits markdown serialized
  * from the document. ProseMirror is only the editing surface — nothing
@@ -277,8 +307,8 @@ export function KnowledgeEditor({
   /**
    * Enter submits too, and Shift+Enter breaks the line (a chat box). Not
    * while an input method composes, not with an option highlighted in an open
-   * `/` or `@` list, not on a line of ``` alone, where it opens the code
-   * block, and not on a touch screen, whose keyboard has no Shift+Enter.
+   * `/` or `@` list, not on a line of ``` alone, where it opens or closes the
+   * code block, and not on a touch screen, whose keyboard has no Shift+Enter.
    * Fixed at mount.
    */
   submitOnEnter?: boolean;
@@ -476,7 +506,8 @@ export function KnowledgeEditor({
           const touch = window.matchMedia("(pointer: coarse)").matches;
           if (!shouldSend(event) || picking || touch) return false;
           event.preventDefault();
-          if (!openFence(view.state, view.dispatch, view)) {
+          const inFence = chainCommands(openFence, closeFence);
+          if (!inFence(view.state, view.dispatch, view)) {
             onSubmitRef.current?.();
           }
           return true;

@@ -155,6 +155,8 @@ export type ChatNotice = {
   >;
   /** The thread; null for the conversation's own messages. */
   rootId: string | null;
+  /** The newest of the unread messages counted here. */
+  messageId: string;
   /**
    * Who wrote what is unread, the latest first, at most three, without those
    * whose account was deleted; `peopleCount` counts all, the deleted ones

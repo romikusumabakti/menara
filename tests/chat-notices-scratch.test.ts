@@ -284,6 +284,7 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
           deletedCount: 0,
         },
         rootId: null,
+        messageId: newest.id,
         peopleCount: 2,
         count: 3,
         href: `/chat?c=${group}`,
@@ -323,9 +324,10 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
     });
 
     it("counts only the mentions of a channel, like the sidebar", async () => {
-      await send(dana, channel, `Look ${await mention(eka)}`);
+      const look = await send(dana, channel, `Look ${await mention(eka)}`);
       await send(dana, channel, "And more");
       expect(await bell(eka)).toEqual([["chat_mention", channel, null, 1]]);
+      expect((await rows(eka))[0]?.messageId).toBe(look.id);
       const { body } = await chat.get(eka, "list-conversations");
       expect(body.find((c: { id: string }) => c.id === channel).count).toBe(1);
     });

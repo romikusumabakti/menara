@@ -427,6 +427,10 @@ export async function listChatNotices(
       isMention: sql<boolean>`coalesce(bool_or(${found.isMention}), false)`.as(
         "has_mention"
       ),
+      newestId:
+        sql<string>`(array_agg(${found.id} order by ${found.id} desc))[1]`.as(
+          "newest_id"
+        ),
       authorIds: sql<
         (string | null)[]
       >`array_agg(${found.authorId} order by ${found.id} desc)`.as(
@@ -448,6 +452,7 @@ export async function listChatNotices(
       project: { id: projects.id, key: projects.key, name: projects.name },
       count: unread.count,
       isMention: unread.isMention,
+      newestId: unread.newestId,
       authorIds: unread.authorIds,
     })
     .from(chatNotices)
@@ -499,6 +504,7 @@ export async function listChatNotices(
         deletedCount,
       },
       rootId: row.rootId,
+      messageId: row.newestId,
       people: wrote
         .flatMap((authorId) => (authorId && personById.get(authorId)) || [])
         .slice(0, 3),

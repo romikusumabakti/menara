@@ -382,7 +382,23 @@ function announceOwn(
   });
 }
 
-const SENDS_PER_MINUTE = 60;
+const WRITES_PER_MINUTE = 60;
+
+/** Messages, edits and reactions (added or taken back) each have their own. */
+async function takeFromQuota(
+  kind: "send" | "edit" | "react",
+  userId: string
+): Promise<void> {
+  const quota = await consumeMinuteQuota(
+    `chat:${kind}:${userId}`,
+    WRITES_PER_MINUTE
+  );
+  if (!quota.ok) {
+    throw await refusal("chatRateLimited", {
+      retryAfterSeconds: quota.retryAfterSeconds,
+    });
+  }
+}
 
 export type SendMessageInput = {
   conversationId: string;
@@ -416,15 +432,7 @@ export async function sendMessageFor(
   if (earlier) return asSent(scope, conversation, earlier);
   await refuseWhenAlone(scope, conversation);
   const body = await messageBody(raw, fileIds.length > 0);
-  const quota = await consumeMinuteQuota(
-    `chat:send:${authorId}`,
-    SENDS_PER_MINUTE
-  );
-  if (!quota.ok) {
-    throw await refusal("chatRateLimited", {
-      retryAfterSeconds: quota.retryAfterSeconds,
-    });
-  }
+  await takeFromQuota("send", authorId);
   const mentioned = await mentionsIn(body, conversation, authorId);
   const stored = await insertMessage(
     {
@@ -510,6 +518,7 @@ export async function editMessageFor(
   if (message.deletedAt) throw await refusal("chatMessageDeleted");
   const hasFiles = (await filesOn([message.id])).size > 0;
   const body = await messageBody(raw, hasFiles);
+  await takeFromQuota("edit", scope.userId);
   const stored = await updateMessage(
     message,
     body,
@@ -618,6 +627,7 @@ export async function addReactionFor(
   await refuseWhenAlone(scope, conversation);
   const stored = normalizeEmoji(emoji);
   if (stored === null) throw await refusal("invalidEmoji");
+  await takeFromQuota("react", scope.userId);
   const result = await insertReaction(message.id, scope.userId, stored);
   if (result === "gone") notFound();
   if (result === "deleted") throw await refusal("chatMessageDeleted");
@@ -644,6 +654,7 @@ export async function removeReactionFor(
   await refuseWhenAlone(scope, conversation);
   const stored = normalizeEmoji(emoji);
   if (stored === null) throw await refusal("invalidEmoji");
+  await takeFromQuota("react", scope.userId);
   const result = await deleteReaction(message.id, scope.userId, stored);
   if (result.changed) announceReaction(conversation, message);
   return result.reactions;

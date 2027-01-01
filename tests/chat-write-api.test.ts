@@ -256,4 +256,78 @@ describe.skipIf(!chatScratchEnabled)("who may write in team chat", () => {
     const other = await chat.post(member, "send-message", send(general.id));
     expect(other.status).toBe(200);
   });
+
+  it("stops a person after 60 edits and after 60 reactions in a minute, each on its own", async () => {
+    // Per quota and person, whatever the minute: it may turn in the middle.
+    const counts = new Map<string, number>();
+    setRateLimitConnectionForTests({
+      multi() {
+        let count = 0;
+        const chain = {
+          incrby(key: string, by: number) {
+            const name = key.replace(/:\d+$/, "");
+            count = (counts.get(name) ?? 0) + by;
+            counts.set(name, count);
+            return chain;
+          },
+          expire: () => chain,
+          exec: async (): Promise<[null, number][]> => [[null, count]],
+        };
+        return chain;
+      },
+    });
+    const limited = {
+      status: 429,
+      body: {
+        code: "chatRateLimited",
+        params: { retryAfterSeconds: expect.any(Number) },
+      },
+    };
+    const fast = await chat.addUser();
+    const { body: sent } = await chat.post(
+      fast,
+      "send-message",
+      send(general.id)
+    );
+    const edit = (body: string) =>
+      chat.post(fast, "edit-message", { id: sent.id, body });
+    const react = (path: string, emoji = "👍") =>
+      chat.post(fast, path, { id: sent.id, emoji });
+    const bodyNow = async () =>
+      (await chat.sql`select body from chat_messages where id = ${sent.id}`)[0]
+        ?.body;
+    const reactionsNow = async () =>
+      (
+        await chat.sql`select emoji from chat_reactions where message_id = ${sent.id}`
+      ).length;
+
+    // A refused one costs nothing.
+    expect((await edit(" ")).status).toBe(400);
+    expect((await react("add-reaction", "abc")).status).toBe(400);
+    expect((await react("remove-reaction", "abc")).status).toBe(400);
+    for (let i = 1; i <= 60; i++) {
+      expect((await edit(`Edit ${i}`)).status, `edit ${i}`).toBe(200);
+    }
+    expect(await edit("One more")).toMatchObject(limited);
+    expect(await bodyNow()).toBe("Edit 60");
+
+    // Adding and taking back count together.
+    for (let i = 1; i <= 60; i++) {
+      const path = i % 2 ? "add-reaction" : "remove-reaction";
+      expect((await react(path)).status, `reaction ${i}`).toBe(200);
+    }
+    for (const path of ["add-reaction", "remove-reaction"]) {
+      expect(await react(path), path).toMatchObject(limited);
+    }
+    expect(await reactionsNow()).toBe(0);
+
+    // Neither takes from the messages, nor from somebody else.
+    const again = await chat.post(fast, "send-message", send(general.id));
+    expect(again.status).toBe(200);
+    const other = await chat.post(member, "add-reaction", {
+      id: sent.id,
+      emoji: "👍",
+    });
+    expect(other.status).toBe(200);
+  });
 });

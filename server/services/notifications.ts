@@ -135,16 +135,18 @@ export async function markNotificationReadFor(
 }
 
 /**
- * Marks a notification read, or takes a row of team chat away. Chat itself
- * stays unread, and an administrator acting as the person is refused.
+ * Marks a notification read, or takes a row of team chat away unless something
+ * came there after `messageId`. Chat itself stays unread, and an administrator
+ * acting as the person is refused.
  */
 export async function markNotificationRead(
-  id: string
+  id: string,
+  messageId?: string
 ): Promise<{ success: boolean }> {
   const scope = await accessScopeFromSession();
   const { success, found } = await markNotificationReadFor(scope, id);
   if (found || !success) return { success };
-  if ((await dismissChatNotices(scope, id)) === "refused") {
+  if ((await dismissChatNotices(scope, { id, messageId })) === "refused") {
     throw await refusal("chatImpersonation");
   }
   return { success };

@@ -6,11 +6,10 @@ import {
 } from "hono/client";
 import type { ChatNotice } from "@/lib/chat/types";
 import type { NotificationKind } from "@/lib/db/schema";
-import { api, NO_REFETCH, orFailure, type PostJson } from "@/web/api/client";
-import { queryClient } from "@/web/query-client";
+import { api, NO_REFETCH, orFailure } from "@/web/api/client";
+import { queryClient, refetchChanged } from "@/web/query-client";
 
 const routes = api.api.notifications;
-type Body<K extends keyof typeof routes> = PostJson<typeof routes, K>;
 
 /**
  * The bell: its rows, newest first and those of team chat among them, and how
@@ -40,19 +39,47 @@ export type Notification = Exclude<BellRow, ChatNotice>;
 export const isChatNotice = (row: BellRow): row is ChatNotice =>
   "conversation" in row;
 
-export async function markNotificationRead(
-  id: Body<"mark-notification-read">["id"]
-) {
+/** A row of team chat is there only while something is unread. */
+export const isUnread = (row: BellRow): boolean =>
+  isChatNotice(row) || !row.readAt;
+
+/**
+ * After a mark was stored: the rest of the page follows on its own. The bell
+ * is left to whoever marked, who waits for it.
+ */
+const refetchRest = () =>
+  void refetchChanged(queryClient, { except: "notifications" });
+
+/**
+ * Marks a notification read, or clears a row of team chat, which goes only if
+ * nothing came after `messageId`. Resolves once it is stored.
+ */
+export async function markNotificationRead(id: string, messageId?: string) {
   return orFailure(
-    () =>
-      parseResponse(routes["mark-notification-read"].$post({ json: { id } })),
+    async () => {
+      const answer = await parseResponse(
+        routes["mark-notification-read"].$post(
+          { json: { id, messageId } },
+          NO_REFETCH
+        )
+      );
+      refetchRest();
+      return answer;
+    },
     () => ({ success: false }) as const
   );
 }
 
+/** As `markNotificationRead`, for all of them. */
 export async function markAllNotificationsRead() {
   return orFailure(
-    () => parseResponse(routes["mark-all-notifications-read"].$post()),
+    async () => {
+      const answer = await parseResponse(
+        routes["mark-all-notifications-read"].$post(undefined, NO_REFETCH)
+      );
+      refetchRest();
+      return answer;
+    },
     () => ({ success: false }) as const
   );
 }

@@ -85,7 +85,10 @@ let dismissed: Set<string>;
 let others: { id: string; readAt: string | null }[];
 let requests: { path: string; json: Record<string, string> }[];
 /** Holds or answers a request in place of the server; undefined lets it go. */
-let onRequest: (path: string) => Promise<Response | undefined> | undefined;
+let onRequest: (
+  path: string,
+  json: Record<string, string>
+) => Promise<Response | undefined> | undefined;
 let impersonated: boolean;
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -165,6 +168,8 @@ function answer(
     hasNewer: false,
   });
   switch (path) {
+    case "me":
+      return client.getQueryData(ME_QUERY_KEY);
     case "chat/list-conversations":
       return [GENERAL, ACME, DIRECT].map((id) => ({
         ...about(id),
@@ -235,12 +240,12 @@ function hold(path: string, when: "before" | "after" = "before") {
   const gate = Promise.withResolvers<void>();
   const before = onRequest;
   let isHeld = false;
-  onRequest = (asked) => {
-    if (asked !== path || isHeld) return before(asked);
+  onRequest = (asked, json) => {
+    if (asked !== path || isHeld) return before(asked, json);
     isHeld = true;
     if (when === "before") return gate.promise.then(() => undefined);
     // Handled by now; only the answer is late.
-    const body = answer(path, new URLSearchParams(), {});
+    const body = answer(path, new URLSearchParams(), json);
     return gate.promise.then(() => Response.json(body));
   };
   return async () => {
@@ -385,7 +390,7 @@ beforeEach(() => {
     const path = url.pathname.replace("/api/", "");
     const json = init?.body ? JSON.parse(String(init.body)) : {};
     requests.push({ path, json });
-    const other = await onRequest(path);
+    const other = await onRequest(path, json);
     if (other) return other;
     return Response.json(answer(path, url.searchParams, json) ?? null);
   });
@@ -545,6 +550,119 @@ describe("marked as read in the bell", () => {
     expect(toast.success).toHaveBeenCalledTimes(1);
   });
 
+  describe.each([
+    ["one", "notifications/mark-notification-read"],
+    ["all", "notifications/mark-all-notifications-read"],
+  ])("marking %s", (what, path) => {
+    const press = () =>
+      click(what === "one" ? markRead() : named(t.markAllRead, popup()));
+    const assigned = "Assigned to you: ACME-7 · Report empty";
+    /** One of each kind, after the button was pressed. */
+    async function arrive() {
+      others.unshift({ id: "n2", readAt: null });
+      const first = store({ conversationId: ACME, author: me });
+      store({ conversationId: ACME, rootId: first.id });
+      await ring();
+    }
+
+    it("leaves what arrives while it is under way", async () => {
+      store();
+      await open();
+      const release = hold(path, "after");
+      await press();
+      expect(shown()).toEqual({ unread: "", rows: 0 });
+      await arrive();
+      expect(titles()).toEqual(["Dana Example: 1 new reply", assigned]);
+      expect(number()).toBe("2");
+      expect(bellRows().every((row) => named(t.markRead, row))).toBe(true);
+      await release();
+      await tick(500);
+      expect(shown()).toEqual({ unread: "2", rows: 2 });
+    });
+
+    it("shows the row again for a newer message in it", async () => {
+      store();
+      await open();
+      hold(path);
+      await press();
+      expect(shown()).toEqual({ unread: "", rows: 0 });
+      store();
+      await ring();
+      expect(titles()).toEqual(["Dana Example: 2 new messages"]);
+      expect(number()).toBe("1");
+    });
+
+    it("leaves what arrives while another query of the page is slow", async () => {
+      store();
+      await open(chatHref(GENERAL));
+      const release = hold("chat/list-conversations");
+      await press();
+      await tick(50);
+      expect(vi.mocked(toast.success).mock.calls[0]?.[0]).toBe(
+        t.chatStaysUnread
+      );
+      await arrive();
+      expect(titles()).toEqual(["Dana Example: 1 new reply", assigned]);
+      expect(number()).toBe("2");
+      expect(bellRows().every((row) => named(t.markRead, row))).toBe(true);
+      await release();
+    });
+
+    it("stays gone until the bell was read again", async () => {
+      store();
+      others = [{ id: "n1", readAt: null }];
+      await open();
+      const late = hold("notifications/list-notifications");
+      seen = [];
+      await press();
+      await tick(50);
+      expect(toast.success).toHaveBeenCalledTimes(1);
+      await late();
+      await tick(500);
+      expect(seen.every(({ rows }) => rows === 1)).toBe(true);
+      expect(new Set(seen.map(({ unread }) => unread))).toEqual(
+        new Set([what === "one" ? "1" : ""])
+      );
+    });
+  });
+
+  it("counts those the list has no room for as cleared, and only those", async () => {
+    others = [{ id: "n1", readAt: null }];
+    await open();
+    let beyond = 5;
+    onRequest = async (path) =>
+      path === "notifications/get-unread-notification-count"
+        ? Response.json(others.filter((row) => !row.readAt).length + beyond)
+        : undefined;
+    await ring();
+    expect(number()).toBe("6");
+    const release = hold("notifications/mark-all-notifications-read", "after");
+    const late = hold("notifications/list-notifications");
+    await click(named(t.markAllRead, popup()));
+    expect(number()).toBe("");
+    await late();
+    // Done there, which the bell hears before the answer to the button.
+    beyond = 0;
+    others.unshift({ id: "n2", readAt: null });
+    await ring();
+    expect(number()).toBe("1");
+    await release();
+    await tick(500);
+    expect(number()).toBe("1");
+  });
+
+  it("says up to which message a row is cleared", async () => {
+    const { id } = store();
+    others = [{ id: "n1", readAt: null }];
+    await open();
+    await click(markRead());
+    await click(markRead());
+    expect(sent("notifications/mark-notification-read")).toEqual([
+      { id: `row-${DIRECT}`, messageId: id },
+      { id: "n1" },
+    ]);
+  });
+
   it("says nothing about chat when there was none", async () => {
     others = [{ id: "n1", readAt: null }];
     await open();
@@ -644,7 +762,20 @@ describe("while the place is open and being read", () => {
     expect(number()).toBe("1");
   });
 
-  it("keeps the row of another place, and of somebody acting as them", async () => {
+  it("keeps the row while somebody acting as the person looks at it", async () => {
+    impersonated = true;
+    const first = store({ conversationId: ACME, author: me });
+    reads.set(first.id, first.id);
+    await open(chatHref(ACME, { threadId: first.id }));
+    await receive({ conversationId: ACME, rootId: first.id });
+    await ring();
+    expect(shown()).toEqual({ unread: "1", rows: 1 });
+    await tick(2000);
+    expect(shown()).toEqual({ unread: "1", rows: 1 });
+    expect(sent("chat/mark-thread-read")).toEqual([]);
+  });
+
+  it("keeps the row of another place", async () => {
     reads.set(DIRECT, store().id);
     await open(chatHref(DIRECT));
     const first = store({ conversationId: ACME, author: me });
@@ -832,6 +963,27 @@ describe("the words", () => {
       }
     }
   });
+
+  it.each([
+    [1, "رسالة جديدة", "رد جديد", ""],
+    [2, "رسالتان جديدتان", "ردان جديدان", " مرتين"],
+    [3, "3 رسائل جديدة", "3 ردود جديدة", " 3 مرات"],
+    [11, "11 رسالة جديدة", "11 ردًا جديدًا", " 11 مرة"],
+    [100, "أكثر من 99 رسالة جديدة", "أكثر من 99 ردًا جديدًا", " أكثر من 99 مرة"],
+  ])(
+    "have the right form in Arabic for %i",
+    async (count, direct, replies, times) => {
+      const titleOf = async (over: Partial<ChatNotice>) =>
+        (await rowOf({ ...over, count }, "ar")).title;
+      expect(await titleOf({})).toBe(`Dana Example: ${direct}`);
+      expect(await titleOf({ rootId: uuid(2) })).toBe(
+        `Dana Example: ${replies}`
+      );
+      expect(
+        await titleOf({ type: "chat_mention", conversation: about(ACME) })
+      ).toBe(`أشار Dana Example إليك${times}`);
+    }
+  );
 
   it("are natural in Indonesian", async () => {
     const some = { people: [DANA, ELI], peopleCount: 3, count: 5 };

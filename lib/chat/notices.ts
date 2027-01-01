@@ -7,13 +7,14 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lte,
   not,
   notExists,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
-import { unionAll } from "drizzle-orm/pg-core";
+import { alias, unionAll } from "drizzle-orm/pg-core";
 import type { AccessScope } from "@/lib/access-scope";
 import { db } from "@/lib/db";
 import {
@@ -671,13 +672,14 @@ export async function noticeHolders(place: Place): Promise<string[]> {
 
 /**
  * Removes one of the rows the person sees, or all, as "mark as read" in the
- * bell; the chat itself stays unread. For their own session only. Somebody
- * acting as them gets "refused" for a row they see, and for one they do not see
- * what everybody gets for one that does not exist.
+ * bell; the chat itself stays unread. With `messageId`, the newest the row was
+ * shown with, it stays when another came since. For their own session only.
+ * Somebody acting as them gets "refused" for a row they see, and for one they
+ * do not see what everybody gets for one that does not exist.
  */
 export async function dismissChatNotices(
   scope: AccessScope,
-  id?: string
+  { id, messageId }: { id?: string; messageId?: string } = {}
 ): Promise<"done" | "refused"> {
   const { userId } = scope;
   const isOwn = isOwnSession(scope);
@@ -698,11 +700,42 @@ export async function dismissChatNotices(
       .where(seen);
     return rows.length > 0 ? "refused" : "done";
   }
-  const removed = await removeRows(seen);
+  const removed = await removeRows(
+    and(seen, messageId ? isNewestShown(userId, messageId) : undefined)
+  );
   if (removed.length > 0) {
     void publishBellChange([userId], bellChange(...removed));
   }
   return "done";
+}
+
+/**
+ * Nothing that concerns the viewer came at the row's place after this message.
+ * The row can name a later one that was deleted since, or no longer mentions
+ * them: then its messages tell. Not of a row that moved while the statement
+ * runs: it is asked again, but of the message that moved it nothing is seen.
+ */
+function isNewestShown(viewerId: string, messageId: string) {
+  const one = { one: sql`1` };
+  const before = alias(chatNotices, "before");
+  const later = unreadAtPlace(viewerId, 1);
+  return or(
+    lte(chatNotices.messageId, messageId),
+    and(
+      exists(
+        db
+          .select(one)
+          .from(before)
+          .where(
+            and(
+              eq(before.id, chatNotices.id),
+              eq(before.messageId, chatNotices.messageId)
+            )
+          )
+      ),
+      notExists(db.select(one).from(later).where(gt(later.id, messageId)))
+    )
+  );
 }
 
 /**

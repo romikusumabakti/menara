@@ -4,6 +4,7 @@ import {
   type BellRow,
   bellQuery,
   isChatNotice,
+  isUnread,
   markAllNotificationsRead,
   markNotificationRead,
 } from "@/web/api/notifications";
@@ -13,13 +14,26 @@ import {
   watchReading,
 } from "@/web/components/chat/chat-live";
 
-const isUnread = (row: BellRow) => isChatNotice(row) || !row.readAt;
+/** What one press of a button marks: only what was there then. */
+type Marking = {
+  /** By id; a row of chat up to the message it was shown with. */
+  rows: ReadonlyMap<string, string | undefined>;
+  /** How many more there were than the list has room for. */
+  beyond: number;
+};
+
+const messageIdOf = (row: BellRow) =>
+  isChatNotice(row) ? row.messageId : undefined;
+
+const covers = ({ rows }: Marking, row: BellRow) =>
+  rows.has(row.id) &&
+  (!isChatNotice(row) || row.messageId <= (rows.get(row.id) ?? ""));
 
 /**
  * What the bell shows, and marking it read. That shows at once and until the
- * server's answer is in, whatever is fetched meanwhile: a notification stays
- * as a read one, a row of team chat goes. So does one whose conversation is
- * on screen and about to be marked read there. Somebody acting as the person
+ * bell was read anew, whatever is fetched meanwhile: a notification stays as a
+ * read one, a row of team chat goes. So does one whose conversation is on
+ * screen and about to be marked read there. Somebody acting as the person
  * (`impersonated`) cannot clear rows of chat.
  */
 export function useBell(impersonated: boolean) {
@@ -29,12 +43,10 @@ export function useBell(impersonated: boolean) {
     React.useCallback((listener) => watchReading(client, listener), [client]),
     () => readingNow(client)
   );
-  const [marking, setMarking] = React.useState<readonly string[]>([]);
-  const [isMarkingAll, setMarkingAll] = React.useState(false);
+  const [markings, setMarkings] = React.useState<readonly Marking[]>([]);
 
   const canClear = (row: BellRow) => !(impersonated && isChatNotice(row));
-  const isMarked = (row: BellRow) =>
-    (isMarkingAll && canClear(row)) || marking.includes(row.id);
+  const isMarked = (row: BellRow) => markings.some((m) => covers(m, row));
   const isHidden = (row: BellRow) =>
     isChatNotice(row) && (isMarked(row) || isBeingRead(reading, row));
   const unreadRows = bell.rows.filter(isUnread);
@@ -46,34 +58,58 @@ export function useBell(impersonated: boolean) {
         : { ...row, readAt: new Date().toISOString() }
     );
   const left = unreadRows.filter((row) => !(isMarked(row) || isHidden(row)));
+  // At least what is there: an answer with the marks done has no more of those.
+  const beyond = markings.reduce((sum, marking) => sum + marking.beyond, 0);
+  const unread = Math.max(
+    left.length,
+    bell.unread - beyond - (unreadRows.length - left.length)
+  );
 
-  // All of them, also those the list has no room for.
-  const unread = isMarkingAll
-    ? left.length
-    : Math.max(0, bell.unread - (unreadRows.length - left.length));
+  async function mark(
+    marked: readonly BellRow[],
+    send: () => Promise<boolean>,
+    beyond = 0
+  ): Promise<boolean> {
+    const marking: Marking = {
+      rows: new Map(marked.map((row) => [row.id, messageIdOf(row)])),
+      beyond,
+    };
+    const release = () =>
+      setMarkings((now) => now.filter((other) => other !== marking));
+    setMarkings((now) => [...now, marking]);
+    let isStored = false;
+    try {
+      isStored = await send();
+    } finally {
+      // Of several some may be stored: the bell tells which.
+      const read = client.invalidateQueries({ queryKey: bellQuery().queryKey });
+      if (isStored) void read.finally(release);
+      else release();
+    }
+    return isStored;
+  }
 
   return {
     rows,
     unread,
     canClear,
     canClearAny: impersonated ? left.some(canClear) : unread > 0,
-    /** Resolves to whether it worked; what did not shows as unread again. */
-    markRead: async (ids: readonly string[]): Promise<boolean> => {
-      setMarking((now) => [...now, ...ids]);
-      try {
-        const results = await Promise.all(ids.map(markNotificationRead));
+    /** Resolves, once it is stored, to whether it was; else they come back. */
+    markRead: (ids: readonly string[]): Promise<boolean> => {
+      const marked = rows.filter((row) => ids.includes(row.id));
+      return mark(marked, async () => {
+        const results = await Promise.all(
+          marked.map((row) => markNotificationRead(row.id, messageIdOf(row)))
+        );
         return results.every(({ success }) => success);
-      } finally {
-        setMarking((now) => now.filter((id) => !ids.includes(id)));
-      }
+      });
     },
-    markAllRead: async (): Promise<boolean> => {
-      setMarkingAll(true);
-      try {
-        return (await markAllNotificationsRead()).success;
-      } finally {
-        setMarkingAll(false);
-      }
-    },
+    markAllRead: (): Promise<boolean> =>
+      mark(
+        left.filter(canClear),
+        async () => (await markAllNotificationsRead()).success,
+        // Of somebody acting as the person it may be rows of chat.
+        unread - left.length
+      ),
   };
 }

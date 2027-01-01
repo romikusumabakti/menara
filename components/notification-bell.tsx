@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import {
   type BellRow,
   isChatNotice,
+  isUnread,
   type Notification,
 } from "@/web/api/notifications";
 import { useConversationName } from "@/web/components/chat/conversation-names";
@@ -48,8 +49,6 @@ type NotificationGroup = {
   ids: string[];
   count: number;
 };
-
-const isUnread = (row: BellRow) => isChatNotice(row) || !row.readAt;
 
 /**
  * Collapse runs of consecutive unread notifications with the same type and

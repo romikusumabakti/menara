@@ -516,6 +516,43 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
       expect(await sidebar(eka, direct)).toBe(1);
     });
 
+    it("takes a row away only up to the message it was shown with", async () => {
+      await send(dana, direct);
+      const [shown] = await rows(eka);
+      const clear = (row = shown) =>
+        bellRequest(eka, "mark-notification-read", {
+          id: row?.id,
+          messageId: row?.messageId,
+        });
+      await send(dana, direct);
+      fake.bell.length = 0;
+      expect(await clear()).toEqual({ status: 200, body: { success: true } });
+      expect(await bell(eka)).toEqual([["chat_direct", direct, null, 2]]);
+      expect(fake.bell).toEqual([]);
+      const [now] = await rows(eka);
+      await clear(now);
+      expect(await bell(eka)).toEqual([]);
+    });
+
+    it("takes a row away whose newest message was deleted", async () => {
+      await send(dana, direct);
+      const [first] = await rows(eka);
+      await send(dana, direct);
+      const third = await send(dana, direct);
+      await ok(dana, "delete-message", { id: third.id });
+      const clear = (row = first) =>
+        bellRequest(eka, "mark-notification-read", {
+          id: row?.id,
+          messageId: row?.messageId,
+        });
+      // The second one is newer than what was shown then.
+      await clear();
+      expect(await bell(eka)).toEqual([["chat_direct", direct, null, 2]]);
+      const [now] = await rows(eka);
+      await clear(now);
+      expect(await bell(eka)).toEqual([]);
+    });
+
     it("leaves another person's row alone and tells nothing of it", async () => {
       await send(dana, direct);
       const [row] = await rows(eka);

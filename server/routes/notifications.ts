@@ -113,8 +113,13 @@ export const notificationsRouter = sessionRouter()
   )
   .post(
     "/mark-notification-read",
-    json(z.object({ id: uuidSchema })),
-    async (c) => c.json(await markNotificationRead(c.req.valid("json").id))
+    // `messageId`: the newest one the row of chat was shown with. A tab from
+    // before this came does not send it.
+    json(z.object({ id: uuidSchema, messageId: uuidSchema.optional() })),
+    async (c) => {
+      const { id, messageId } = c.req.valid("json");
+      return c.json(await markNotificationRead(id, messageId));
+    }
   )
   .post("/mark-all-notifications-read", async (c) =>
     c.json(await markAllNotificationsRead())

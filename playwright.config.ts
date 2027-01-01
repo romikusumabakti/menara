@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { STORAGE_STUB_PORT } from "./e2e/storage-stub";
 import { APP_TIMEZONE } from "./lib/timezone";
 
 // Port 3000 is often taken by something else on a dev machine, so the suite's
@@ -80,12 +81,15 @@ export default defineConfig({
       MICROSOFT_CLIENT_ID: "",
       MICROSOFT_CLIENT_SECRET: "",
       MICROSOFT_TENANT_ID: "",
-      // Object storage only when the run names one (E2E_S3_*, e.g. a local
-      // Garage): specs that upload files skip without it.
-      S3_ENDPOINT: process.env.E2E_S3_ENDPOINT ?? "",
-      S3_BUCKET: process.env.E2E_S3_BUCKET ?? "",
-      S3_ACCESS_KEY: process.env.E2E_S3_ACCESS_KEY ?? "",
-      S3_SECRET_KEY: process.env.E2E_S3_SECRET_KEY ?? "",
+      // A real object storage only when the run names one (E2E_S3_*, e.g. a
+      // local Garage): specs that need it skip without. Else the one that
+      // e2e/storage-stub.ts starts for a spec; nobody answers there between.
+      S3_ENDPOINT:
+        process.env.E2E_S3_ENDPOINT ?? `http://127.0.0.1:${STORAGE_STUB_PORT}`,
+      S3_BUCKET: process.env.E2E_S3_BUCKET ?? "e2e",
+      S3_ACCESS_KEY: process.env.E2E_S3_ACCESS_KEY ?? "e2e",
+      S3_SECRET_KEY: process.env.E2E_S3_SECRET_KEY ?? "e2e",
+      // No image service: previews answer 502, unless a spec draws them.
       IMGPROXY_URL: "",
       IMGPROXY_KEY: "",
       IMGPROXY_SALT: "",

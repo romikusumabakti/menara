@@ -542,6 +542,18 @@ Values an instance sets for itself, outside any app's `.env`:
   organization and its business that the code assistant and its drafts get in
   their system prompt. Empty: a generic description is used.
 
+### One app process
+
+An instance runs one app container, as both compose files do; do not scale it
+out. Some of what it keeps is in the memory of that one process:
+
+- Team chat tells open tabs to read again when live events were lost. Only the
+  process that noticed the loss tells its own tabs; those of another one would
+  show what was missed only at their next return to the tab.
+- The limit of six chat uploads at once per person counts one process.
+
+Live events themselves go through Valkey and would reach every process.
+
 ## Migrating an install from a previous product name
 
 An install that ran this product under an earlier name moves to Menara in

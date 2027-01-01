@@ -1757,10 +1757,44 @@ describe("in an open thread of a direct conversation that is watched", () => {
   it("shows it when marking it read fails", async () => {
     await openIt();
     refusals.set("mark-thread-read", broken);
+    const answerIt = holdBack("mark-thread-read");
     await receive();
-    await tick(400);
+    // The lists are read anew because of the reply before the mark fails.
+    await tick(5000);
+    expect(waiting()).toEqual([0]);
+    await answerIt();
     list();
     await tick(5000);
     expect(count()).toBe(1);
+    expect(waiting()).toEqual([1]);
+  });
+
+  it("shows it when the thread is closed before it is marked", async () => {
+    // The lists are read anew as early as can be, which is before the mark.
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    await openIt();
+    await tick(5000);
+    await receive();
+    await tick(260);
+    expect(waiting()).toEqual([0]);
+    await open(chatHref(DIRECT));
+    await tick(5000);
+    expect(sent("mark-thread-read")).toEqual([]);
+    expect(count()).toBe(1);
+    expect(waiting()).toEqual([1]);
+  });
+
+  it("does not read the threads again for a channel", async () => {
+    await open(chatHref(DIRECT));
+    refusals.set("mark-read", broken);
+    const answerIt = holdBack("mark-read");
+    await event(store({ conversationId: DIRECT, author: BOB }));
+    await readLists();
+    await tick(5000);
+    const before = sent("list-threads").length;
+    await answerIt();
+    await tick(5000);
+    expect(sent("mark-read")).not.toEqual([]);
+    expect(sent("list-threads")).toHaveLength(before);
   });
 });

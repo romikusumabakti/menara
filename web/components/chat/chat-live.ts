@@ -101,7 +101,10 @@ function stateOf(client: QueryClient): LiveState {
     if (action.type === "success" && !action.manual) {
       const [module, kind, id] = query.queryKey;
       if (module === "chat" && kind === "conversations") {
-        // Read before the mark was stored: nobody waits for what is read.
+        // Read before the mark was stored: nobody waits for what is read. An
+        // answer from just after that counts it no more, and it is taken off
+        // twice: too low for a moment, until the list is read again once the
+        // mark is done (`setReading`).
         for (const [id, { messageId }] of state.reading) {
           patchRead(client, id, messageId);
           const replies = repliesBeingRead(client, id, messageId);
@@ -384,8 +387,10 @@ export function setReading(
             row.messageId > messageId
         );
     reading.set(placeId, { messageId, isNewest });
-  } else if (reading.delete(placeId)) state.conversations();
-  else return;
+  } else if (reading.delete(placeId)) {
+    state.conversations();
+    if (isListedThread(client, placeId)) state.threads();
+  } else return;
   state.reading = reading;
   for (const listener of state.readingListeners) listener();
 }
@@ -506,6 +511,13 @@ function patchThread(
       }
   );
 }
+
+const isListedThread = (client: QueryClient, rootId: string) =>
+  client
+    .getQueryData(chatThreadsQuery().queryKey)
+    ?.pages.some(({ threads }) =>
+      threads.some(({ root }) => root.id === rootId)
+    ) ?? false;
 
 /** As `showRead`, for a thread, whose replies count for its conversation. */
 export function showThreadRead(

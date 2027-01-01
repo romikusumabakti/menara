@@ -33,10 +33,7 @@ import {
   listEnvironmentsQuery,
 } from "@/web/api/environments";
 import { getAssignedIssueCountsQuery } from "@/web/api/issues";
-import {
-  getUnreadNotificationCountQuery,
-  listNotificationsQuery,
-} from "@/web/api/notifications";
+import { bellQuery } from "@/web/api/notifications";
 import {
   getMyProjectAccessQuery,
   listProjectsQuery,
@@ -80,8 +77,7 @@ export const Route = createFileRoute("/$locale/_app")({
       // The same for chat. Later it would push the sidebar's rows down.
       loaderQuery(queryClient, chatConversationsQuery()).catch(() => {}),
       loaderQuery(queryClient, listProjectsQuery()),
-      loaderQuery(queryClient, listNotificationsQuery()),
-      loaderQuery(queryClient, getUnreadNotificationCountQuery()),
+      loaderQuery(queryClient, bellQuery()),
       loaderQuery(queryClient, getAssignedIssueCountsQuery()),
       loaderQuery(queryClient, getMyProjectAccessQuery()),
       // With the assistant docked beside the page (a reload), the page must
@@ -142,8 +138,6 @@ function SignedInShell({
   const bootstrap = useBootstrap();
   const environments = useSuspenseQuery(listEnvironmentsQuery()).data;
   const projects = useSuspenseQuery(listProjectsQuery()).data;
-  const notifications = useSuspenseQuery(listNotificationsQuery()).data;
-  const unreadCount = useSuspenseQuery(getUnreadNotificationCountQuery()).data;
   const issueCounts = useSuspenseQuery(getAssignedIssueCountsQuery()).data;
   const projectRoles = useSuspenseQuery(getMyProjectAccessQuery()).data.roles;
   // The loader waits for it only when the assistant docks beside the page:
@@ -242,8 +236,6 @@ function SignedInShell({
                         />
                         <AssistantPanelToggle />
                         <NotificationBell
-                          initialNotifications={notifications}
-                          initialUnread={unreadCount}
                           userId={user.id}
                           impersonated={me.session.impersonated}
                         />

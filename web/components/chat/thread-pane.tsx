@@ -17,6 +17,7 @@ import { chatHref } from "@/lib/nav-path";
 import { chatThreadQuery } from "@/web/api/chat";
 import { useMe } from "@/web/api/session";
 import { markChatThreadRead } from "./chat-actions";
+import { setReading } from "./chat-live";
 import type { OpenAt } from "./message-list";
 import { MessagePane, type MessagePaneHandle } from "./message-pane";
 import { useChatThread } from "./use-chat-window";
@@ -184,7 +185,8 @@ function ThreadMessages({
     rootId,
     opening?.lastReadId ?? null,
     // After a failure the end is shown, without what was missed before it.
-    isReady && !impersonated && (root?.following ?? false)
+    isReady && !impersonated && (root?.following ?? false),
+    setReading
   );
   // As in the channel: read anew, what is kept may lack the newest ones.
   const openEnd = () => {

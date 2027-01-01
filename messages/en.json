@@ -191,6 +191,8 @@
     "title": "Notifications",
     "empty": "You're all caught up.",
     "markAllRead": "Mark all read",
+    "markRead": "Mark as read",
+    "chatStaysUnread": "Cleared from notifications. The messages stay unread in Chat.",
     "pushOffer": "Get notified on this device, even when {{APP_NAME}} is closed.",
     "pushOfferDismiss": "Not now",
     "ariaLabel": "Notifications",
@@ -212,6 +214,12 @@
     "environment_recovered": "{environment} recovered",
     "approval_requested": "{channel, select, assistant {The Assistant asks for your approval} other {{client} asks for your approval}}",
     "chat_shared": "{actor} shared a chat with you",
+    "chat_from": "{others, plural, =0 {<person>{name}</person>} one {<person>{name}</person> and # other} other {<person>{name}</person> and # others}}",
+    "chat_from_two": "<person>{first}</person> and <person>{second}</person>",
+    "chat_direct": "<from></from>: {more, select, yes {more than } other {}}{count, plural, one {# new message} other {# new messages}}",
+    "chat_reply": "<from></from>: {more, select, yes {more than } other {}}{count, plural, one {# new reply} other {# new replies}}",
+    "chat_mention": "{count, plural, =1 {<from></from> mentioned you} other {<from></from> mentioned you {more, select, yes {more than } other {}}{count, number} times}}",
+    "chat_mention_thread": "You were mentioned · <from></from>: {more, select, yes {more than } other {}}{count, plural, one {# new reply} other {# new replies}}",
     "settings": "Notification settings",
     "push_chat_direct": "New message",
     "push_chat_files": "{count, plural, one {# file} other {# files}}",
@@ -1507,6 +1515,7 @@
       "saveFailed": "Couldn't save your notification settings.",
       "groups": {
         "issues": "Issues",
+        "chat": "Chat",
         "runs": "Tasks",
         "jira": "Jira",
         "servers": "Servers",
@@ -1527,7 +1536,10 @@
         "environment_down": "An environment I own goes down",
         "environment_recovered": "An environment I own recovers",
         "approval_requested": "An agent asks for my approval",
-        "chat_shared": "Shared chats"
+        "chat_shared": "Shared chats",
+        "chat_direct": "Direct messages",
+        "chat_mention": "Someone mentions me in Chat",
+        "chat_reply": "Replies in threads I follow"
       },
       "device": {
         "title": "This device",

@@ -39,6 +39,7 @@ import { useConversationName } from "./conversation-names";
 import { useStable } from "./message-actions";
 import { LoadError, MessagesSkeleton, type OpenAt } from "./message-list";
 import { MessagePane, type MessagePaneHandle } from "./message-pane";
+import { useReopened } from "./open-at-unread";
 import { PaneHeader } from "./pane-header";
 import { ThreadPane } from "./thread-pane";
 import { ThreadsView } from "./threads-view";
@@ -189,6 +190,7 @@ export function ChatPage({
   // Nothing to read or write beside what is not known.
   const aside = conversation && threadId;
   const channel = useChannelOpening({ conversationId, threadId, messageId });
+  const reopened = useReopened(conversationId, threadId);
 
   const channelPane = React.useRef<MessagePaneHandle>(null);
   const threadPane = React.useRef<MessagePaneHandle>(null);
@@ -228,7 +230,7 @@ export function ChatPage({
       aside={
         aside && (
           <ThreadPane
-            key={`${threadId}/${messageId ?? ""}`}
+            key={`${threadId}/${messageId ?? ""}/${reopened.thread}`}
             ref={threadPane}
             conversationId={conversation.id}
             conversation={conversation}
@@ -258,7 +260,7 @@ export function ChatPage({
         <ConversationNotFound />
       ) : opened ? (
         <ConversationPane
-          key={channel.count}
+          key={`${channel.count}/${reopened.channel}`}
           ref={channelPane}
           conversation={opened.conversation}
           isListed={opened.isListed}

@@ -191,6 +191,8 @@
     "title": "通知",
     "empty": "全部已读。",
     "markAllRead": "全部标为已读",
+    "markRead": "标为已读",
+    "chatStaysUnread": "已从通知中移除。这些消息在聊天中仍为未读。",
     "pushOffer": "即使 {{APP_NAME}} 已关闭，也能在此设备上收到通知。",
     "pushOfferDismiss": "暂不",
     "ariaLabel": "通知",
@@ -212,6 +214,12 @@
     "environment_recovered": "{environment} 已恢复",
     "approval_requested": "{channel, select, assistant {助手请求你的批准} other {{client} 请求你的批准}}",
     "chat_shared": "{actor} 与你共享了一个聊天",
+    "chat_from": "{others, plural, =0 {<person>{name}</person>} other {<person>{name}</person>和另外 # 人}}",
+    "chat_from_two": "<person>{first}</person>和<person>{second}</person>",
+    "chat_direct": "<from></from>：{more, select, yes {超过 } other {}}{count, plural, other {# 条新消息}}",
+    "chat_reply": "<from></from>：{more, select, yes {超过 } other {}}{count, plural, other {# 条新回复}}",
+    "chat_mention": "{count, plural, =1 {<from></from>提到了你} other {<from></from>提到了你{more, select, yes {超过 } other { }}{count, number} 次}}",
+    "chat_mention_thread": "有人提到了你 · <from></from>：{more, select, yes {超过 } other {}}{count, plural, other {# 条新回复}}",
     "settings": "通知设置",
     "push_chat_direct": "新消息",
     "push_chat_files": "{count, plural, other {# 个文件}}",
@@ -1507,6 +1515,7 @@
       "saveFailed": "无法保存你的通知设置。",
       "groups": {
         "issues": "问题",
+        "chat": "聊天",
         "runs": "任务",
         "jira": "Jira",
         "servers": "服务器",
@@ -1527,7 +1536,10 @@
         "environment_down": "我的环境无法访问",
         "environment_recovered": "我的环境已恢复",
         "approval_requested": "有智能体请求我的批准",
-        "chat_shared": "共享的聊天"
+        "chat_shared": "共享的聊天",
+        "chat_direct": "私信",
+        "chat_mention": "有人在聊天中提到我",
+        "chat_reply": "我关注的话题有新回复"
       },
       "device": {
         "title": "此设备",

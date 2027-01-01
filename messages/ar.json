@@ -191,6 +191,8 @@
     "title": "الإشعارات",
     "empty": "لا جديد لديك.",
     "markAllRead": "تحديد الكل كمقروء",
+    "markRead": "تحديد كمقروء",
+    "chatStaysUnread": "أُزيلت من الإشعارات. تبقى الرسائل غير مقروءة في الدردشة.",
     "pushOffer": "تلقَّ الإشعارات على هذا الجهاز حتى عندما يكون {{APP_NAME}} مغلقًا.",
     "pushOfferDismiss": "ليس الآن",
     "ariaLabel": "الإشعارات",
@@ -212,6 +214,12 @@
     "environment_recovered": "عاد {environment} إلى العمل",
     "approval_requested": "{channel, select, assistant {يطلب المساعد موافقتك} other {يطلب {client} موافقتك}}",
     "chat_shared": "شارك {actor} دردشة معك",
+    "chat_from": "{others, plural, =0 {<person>{name}</person>} one {<person>{name}</person> وشخص آخر} two {<person>{name}</person> وشخصان آخران} few {<person>{name}</person> و# أشخاص آخرين} many {<person>{name}</person> و# شخصًا آخر} other {<person>{name}</person> و# شخص آخر}}",
+    "chat_from_two": "<person>{first}</person> و<person>{second}</person>",
+    "chat_direct": "<from></from>: {more, select, yes {أكثر من } other {}}{count, plural, one {رسالة جديدة} two {رسالتان جديدتان} few {# رسائل جديدة} many {# رسالة جديدة} other {# رسالة جديدة}}",
+    "chat_reply": "<from></from>: {more, select, yes {أكثر من } other {}}{count, plural, one {رد جديد} two {ردان جديدان} few {# ردود جديدة} many {# ردًا جديدًا} other {# رد جديد}}",
+    "chat_mention": "أشار <from></from> إليك{count, plural, one {} two { مرتين} few { # مرات} other { {more, select, yes {أكثر من } other {}}{count, number} مرة}}",
+    "chat_mention_thread": "أُشير إليك · <from></from>: {more, select, yes {أكثر من } other {}}{count, plural, one {رد جديد} two {ردان جديدان} few {# ردود جديدة} many {# ردًا جديدًا} other {# رد جديد}}",
     "settings": "إعدادات الإشعارات",
     "push_chat_direct": "رسالة جديدة",
     "push_chat_files": "{count, plural, one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}",
@@ -1507,6 +1515,7 @@
       "saveFailed": "تعذّر حفظ إعدادات الإشعارات.",
       "groups": {
         "issues": "المشكلات",
+        "chat": "الدردشة",
         "runs": "المهام",
         "jira": "Jira",
         "servers": "الخوادم",
@@ -1527,7 +1536,10 @@
         "environment_down": "توقف بيئة أملكها عن الاستجابة",
         "environment_recovered": "عودة بيئة أملكها إلى العمل",
         "approval_requested": "وكيل يطلب موافقتي",
-        "chat_shared": "الدردشات المشتركة"
+        "chat_shared": "الدردشات المشتركة",
+        "chat_direct": "الرسائل المباشرة",
+        "chat_mention": "إشارة أحدهم إليّ في الدردشة",
+        "chat_reply": "الردود في السلاسل التي أتابعها"
       },
       "device": {
         "title": "هذا الجهاز",

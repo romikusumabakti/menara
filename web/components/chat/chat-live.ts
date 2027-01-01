@@ -4,6 +4,7 @@ import type {
   ChatEvent,
   ChatMessage,
   ChatMessagePage,
+  ChatNotice,
   ChatThreadList,
   ChatThreadPage,
 } from "@/lib/chat/types";
@@ -18,6 +19,7 @@ import {
   getNewer,
 } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
+import { bellQuery, isChatNotice } from "@/web/api/notifications";
 import { ME_QUERY_KEY } from "@/web/query-client";
 
 // Keeps the loaded chat data current. A live event only names what changed;
@@ -55,6 +57,13 @@ type TailJob = {
   done: Promise<void>;
 };
 
+/**
+ * Up to which message a conversation, or a thread by its first message, is
+ * being marked read right now, and whether that was the newest the bell knew
+ * of. Never changed, only replaced.
+ */
+type Reading = ReadonlyMap<string, { messageId: string; isNewest: boolean }>;
+
 type LiveState = {
   jobs: Map<string, Job>;
   tails: Map<WindowQuery, TailJob>;
@@ -62,8 +71,8 @@ type LiveState = {
   gone: Set<string>;
   /** How many fetches of pages have started. */
   fetches: number;
-  /** Up to which message a conversation is being marked read right now. */
-  reading: Map<string, string>;
+  reading: Reading;
+  readingListeners: Set<() => void>;
   /** Refetch a list soon. */
   conversations: () => void;
   threads: () => void;
@@ -80,6 +89,7 @@ function stateOf(client: QueryClient): LiveState {
     gone: new Set(),
     fetches: 0,
     reading: new Map(),
+    readingListeners: new Set(),
     conversations: createRefresh(client, chatConversationsQuery().queryKey),
     threads: createRefresh(client, chatThreadsQuery().queryKey),
   };
@@ -91,7 +101,7 @@ function stateOf(client: QueryClient): LiveState {
       const [module, kind, id] = query.queryKey;
       if (module === "chat" && kind === "conversations") {
         // Read before the mark was stored: nobody waits for what is read.
-        for (const [id, messageId] of state.reading) {
+        for (const [id, { messageId }] of state.reading) {
           patchRead(client, id, messageId);
         }
       }
@@ -285,23 +295,102 @@ export function showRead(
   messageId: string
 ): void {
   patchRead(client, conversationId, messageId);
+  readInBell(client, conversationId, messageId);
   // Its threads have their own markers.
   refreshAfterReading(client, "conversations");
 }
 
 /**
- * The channel is about to be marked read up to this message: a list that is
- * read until that is done does not count what is on screen as waiting. Null
- * when it is done, or will not be: then the list tells.
+ * The channel, or the thread by its first message, is about to be marked read
+ * up to this message: a list that is read until that is done does not count
+ * what is on screen as waiting. Null when it is done, or will not be: then the
+ * list tells.
  */
 export function setReading(
   client: QueryClient,
-  conversationId: string,
+  placeId: string,
   messageId: string | null
 ): void {
-  const { reading, conversations } = stateOf(client);
-  if (messageId) reading.set(conversationId, messageId);
-  else if (reading.delete(conversationId)) conversations();
+  const state = stateOf(client);
+  const reading = new Map(state.reading);
+  if (messageId) {
+    const isNewest =
+      reading.get(placeId)?.isNewest ||
+      !client
+        .getQueryData(bellQuery().queryKey)
+        ?.rows.some(
+          (row) =>
+            isChatNotice(row) &&
+            placeOf(row) === placeId &&
+            row.messageId > messageId
+        );
+    reading.set(placeId, { messageId, isNewest });
+  } else if (reading.delete(placeId)) state.conversations();
+  else return;
+  state.reading = reading;
+  for (const listener of state.readingListeners) listener();
+}
+
+export const readingNow = (client: QueryClient) => stateOf(client).reading;
+
+export function watchReading(
+  client: QueryClient,
+  listener: () => void
+): () => void {
+  const { readingListeners } = stateOf(client);
+  readingListeners.add(listener);
+  return () => {
+    readingListeners.delete(listener);
+  };
+}
+
+/** Where a row of the bell stands, as `setReading` names it. */
+const placeOf = ({ rootId, conversation }: ChatNotice) =>
+  rootId ?? conversation.id;
+
+/**
+ * Whether the bell's row waits for its place to be marked read. Where that
+ * goes up to the newest, a row that counts one more waits too: the bell may
+ * hear of a message before the page shows it.
+ */
+export function isBeingRead(reading: Reading, row: ChatNotice): boolean {
+  const upTo = reading.get(placeOf(row));
+  return !!upTo && (upTo.isNewest || row.messageId <= upTo.messageId);
+}
+
+/**
+ * Takes what is read up to this message out of the bell. The server's word
+ * for it comes a moment later, and so would an answer from before.
+ */
+function readInBell(
+  client: QueryClient,
+  placeId: string,
+  messageId: string
+): void {
+  const { queryKey } = bellQuery();
+  client.setQueryData(queryKey, (bell) => {
+    const rows = bell?.rows.filter(
+      (row) =>
+        !(
+          isChatNotice(row) &&
+          placeOf(row) === placeId &&
+          row.messageId <= messageId
+        )
+    );
+    // Undefined leaves it as it is, also if it waits to be read again.
+    if (!(bell && rows) || rows.length === bell.rows.length) return undefined;
+    const gone = bell.rows.length - rows.length;
+    return { rows, unread: Math.max(0, bell.unread - gone) };
+  });
+  if (client.getQueryState(queryKey)?.fetchStatus === "fetching") {
+    void client.invalidateQueries({ queryKey });
+  }
+}
+
+/** The bell may know of something unread before the list does. */
+export function showUnread(client: QueryClient, conversationId: string): void {
+  patchConversation(client, conversationId, () => ({ unread: true }));
+  stateOf(client).conversations();
 }
 
 /**
@@ -342,6 +431,7 @@ export function showThreadRead(
   rootId: string,
   messageId: string
 ): void {
+  readInBell(client, rootId, messageId);
   const me = currentUser(client);
   const windows = client.getQueryCache().findAll({
     queryKey: chatThreadQuery(rootId).queryKey,

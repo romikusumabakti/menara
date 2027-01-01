@@ -191,6 +191,8 @@
     "title": "Notifikasi",
     "empty": "Semua sudah terbaca.",
     "markAllRead": "Tandai semua dibaca",
+    "markRead": "Tandai dibaca",
+    "chatStaysUnread": "Dihapus dari notifikasi. Pesannya tetap belum dibaca di Chat.",
     "pushOffer": "Terima notifikasi di perangkat ini meskipun {{APP_NAME}} sedang ditutup.",
     "pushOfferDismiss": "Nanti saja",
     "ariaLabel": "Notifikasi",
@@ -212,6 +214,12 @@
     "environment_recovered": "{environment} sudah pulih",
     "approval_requested": "{channel, select, assistant {Asisten meminta persetujuan Anda} other {{client} meminta persetujuan Anda}}",
     "chat_shared": "{actor} membagikan chat kepada Anda",
+    "chat_from": "{others, plural, =0 {<person>{name}</person>} other {<person>{name}</person> dan # lainnya}}",
+    "chat_from_two": "<person>{first}</person> dan <person>{second}</person>",
+    "chat_direct": "<from></from>: {more, select, yes {lebih dari } other {}}{count, plural, other {# pesan baru}}",
+    "chat_reply": "<from></from>: {more, select, yes {lebih dari } other {}}{count, plural, other {# balasan baru}}",
+    "chat_mention": "{count, plural, =1 {<from></from> menyebut Anda} other {<from></from> menyebut Anda {more, select, yes {lebih dari } other {}}{count, number} kali}}",
+    "chat_mention_thread": "Anda disebut · <from></from>: {more, select, yes {lebih dari } other {}}{count, plural, other {# balasan baru}}",
     "settings": "Pengaturan notifikasi",
     "push_chat_direct": "Pesan baru",
     "push_chat_files": "{count, plural, other {# file}}",
@@ -1507,6 +1515,7 @@
       "saveFailed": "Gagal menyimpan pengaturan notifikasi Anda.",
       "groups": {
         "issues": "Isu",
+        "chat": "Chat",
         "runs": "Tugas",
         "jira": "Jira",
         "servers": "Server",
@@ -1527,7 +1536,10 @@
         "environment_down": "Environment milik saya tidak dapat diakses",
         "environment_recovered": "Environment milik saya sudah pulih",
         "approval_requested": "Agen meminta persetujuan saya",
-        "chat_shared": "Chat yang dibagikan"
+        "chat_shared": "Chat yang dibagikan",
+        "chat_direct": "Pesan langsung",
+        "chat_mention": "Seseorang menyebut saya di Chat",
+        "chat_reply": "Balasan di thread yang saya ikuti"
       },
       "device": {
         "title": "Perangkat ini",

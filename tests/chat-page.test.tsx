@@ -17,6 +17,7 @@ import { ChatComposer } from "@/web/components/chat/chat-composer";
 import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
 import { applyChatEvent, catchUpChat } from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
+import { openAtUnread } from "@/web/components/chat/open-at-unread";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
 import messages from "../messages/en.json";
 
@@ -994,6 +995,32 @@ describe("more than one request's worth missed", () => {
     await tick();
     expect(rows().at(-1)?.textContent).toContain("Hello");
     expect(region().scrollTop).toBe(region().scrollHeight - VIEWPORT);
+  });
+
+  it("goes to the first missed one again when the bell asks for it", async () => {
+    await openRead();
+    await tick(1000);
+    await scrollTo(0);
+    await act(async () => {
+      openAtUnread(client, { conversationId: ACME, rootId: null });
+    });
+    await tick();
+    // Another place.
+    expect(region().scrollTop).toBe(0);
+    const first = await arrive();
+    for (let i = 0; i < 20; i++) await arrive();
+    expect(region().scrollTop).toBe(0);
+    await type("half a sen");
+    await act(async () => {
+      openAtUnread(client, { conversationId: GENERAL, rootId: null });
+    });
+    await tick();
+    await tick();
+    expect(container.querySelector("[data-first-unread]")).toBe(
+      rowOf(first.id)
+    );
+    expect(region().scrollTop).toBeGreaterThan(0);
+    expect(box().textContent).toBe("half a sen");
   });
 
   it("goes to the real end when an old one is kept from before", async () => {

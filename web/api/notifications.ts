@@ -1,42 +1,44 @@
 import { queryOptions } from "@tanstack/react-query";
-import { type InferRequestType, parseResponse } from "hono/client";
+import {
+  type InferRequestType,
+  type InferResponseType,
+  parseResponse,
+} from "hono/client";
 import type { ChatNotice } from "@/lib/chat/types";
-import type { NotificationType } from "@/lib/db/schema";
+import type { NotificationKind } from "@/lib/db/schema";
 import { api, NO_REFETCH, orFailure, type PostJson } from "@/web/api/client";
 import { queryClient } from "@/web/query-client";
 
 const routes = api.api.notifications;
 type Body<K extends keyof typeof routes> = PostJson<typeof routes, K>;
 
-export async function listNotifications() {
-  return parseResponse(routes["list-notifications"].$get());
-}
-
-export const listNotificationsQuery = (
-  ...args: Parameters<typeof listNotifications>
-) =>
+/**
+ * The bell: its rows, newest first and those of team chat among them, and how
+ * many unread ones there are in all. Read together, so that the number never
+ * shows without its rows or outlasts them.
+ */
+export const bellQuery = () =>
   queryOptions({
-    queryKey: ["notifications", "listNotifications", args],
-    queryFn: () => listNotifications(...args),
-    select: withoutChat,
+    queryKey: ["notifications", "bell"],
+    queryFn: async () => {
+      const [rows, unread] = await Promise.all([
+        parseResponse(routes["list-notifications"].$get()),
+        parseResponse(routes["get-unread-notification-count"].$get()),
+      ]);
+      return { rows, unread };
+    },
   });
 
-/** The rows of team chat are left out until the bell can show them. */
-function withoutChat(rows: Awaited<ReturnType<typeof listNotifications>>) {
-  return rows.filter((row): row is Notification => !("conversation" in row));
-}
+type BellAnswer = InferResponseType<
+  (typeof routes)["list-notifications"]["$get"]
+>;
 
-export async function getUnreadNotificationCount() {
-  return parseResponse(routes["get-unread-notification-count"].$get());
-}
+/** A row of the bell: a notification, or what is unread somewhere in chat. */
+export type BellRow = BellAnswer[number];
+export type Notification = Exclude<BellRow, ChatNotice>;
 
-export const getUnreadNotificationCountQuery = (
-  ...args: Parameters<typeof getUnreadNotificationCount>
-) =>
-  queryOptions({
-    queryKey: ["notifications", "getUnreadNotificationCount", args],
-    queryFn: () => getUnreadNotificationCount(...args),
-  });
+export const isChatNotice = (row: BellRow): row is ChatNotice =>
+  "conversation" in row;
 
 export async function markNotificationRead(
   id: Body<"mark-notification-read">["id"]
@@ -55,11 +57,6 @@ export async function markAllNotificationsRead() {
   );
 }
 
-export type Notification = Exclude<
-  Awaited<ReturnType<typeof listNotifications>>[number],
-  ChatNotice
->;
-
 /** The caller's push choice for every kind (defaults filled in). */
 export async function getNotificationPreferences() {
   return parseResponse(routes.preferences.$get());
@@ -77,7 +74,7 @@ export const getNotificationPreferencesQuery = () =>
  * query on the page.
  */
 export async function setNotificationPush(
-  kind: NotificationType,
+  kind: NotificationKind,
   push: boolean
 ): Promise<{ success: boolean }> {
   return orFailure<{ success: boolean }>(

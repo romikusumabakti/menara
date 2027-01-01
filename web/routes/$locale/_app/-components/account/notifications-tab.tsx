@@ -23,7 +23,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { useDevicePush } from "@/hooks/use-device-push";
 import { useOptimisticPreference } from "@/hooks/use-optimistic-preference";
-import type { NotificationType } from "@/lib/db/schema";
+import type { NotificationKind } from "@/lib/db/schema";
 import {
   getNotificationPreferencesQuery,
   setNotificationPush,
@@ -42,6 +42,7 @@ const GROUPS = [
       "issue_status_changed",
     ],
   },
+  { key: "chat", kinds: ["chat_direct", "chat_mention", "chat_reply"] },
   { key: "runs", kinds: ["run_failed", "run_succeeded"] },
   { key: "jira", kinds: ["jira_push_failed"] },
   { key: "servers", kinds: ["server_disk_low", "server_disk_recovered"] },
@@ -50,7 +51,7 @@ const GROUPS = [
   { key: "assistant", kinds: ["chat_shared"] },
 ] as const satisfies readonly {
   key: string;
-  kinds: readonly NotificationType[];
+  kinds: readonly NotificationKind[];
 }[];
 
 /** `impersonated`: an admin acting as the user, who may not enable push. */
@@ -118,7 +119,7 @@ function PushSwitch({
   kind,
   initial,
 }: {
-  kind: NotificationType;
+  kind: NotificationKind;
   initial: boolean;
 }) {
   const t = useTranslations("account.notifications");

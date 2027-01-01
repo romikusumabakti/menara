@@ -1,14 +1,25 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Notification } from "@/web/api/notifications";
 import messages from "../messages/en.json";
 
-const markNotificationRead = vi.fn(async (_id: string) => {});
-vi.mock("@/web/api/notifications", () => ({
+const markNotificationRead = vi.fn(async (_id: string) => ({ success: true }));
+const bell = vi.hoisted(() => ({ rows: [] as Notification[] }));
+vi.mock("@/web/api/notifications", async (original) => ({
+  ...(await original<typeof import("@/web/api/notifications")>()),
+  bellQuery: () => ({
+    queryKey: ["notifications", "bell"],
+    queryFn: async () => ({
+      rows: bell.rows,
+      unread: bell.rows.filter((row) => !row.readAt).length,
+    }),
+  }),
   markNotificationRead: (id: string) => markNotificationRead(id),
-  markAllNotificationsRead: vi.fn(async () => {}),
+  markAllNotificationsRead: vi.fn(async () => ({ success: true })),
 }));
 const push = vi.hoisted(() => ({
   state: "unsupported" as string,
@@ -31,9 +42,6 @@ vi.mock("@/i18n/navigation", () => ({
 const { NotificationBell, groupNotifications } = await import(
   "@/components/notification-bell"
 );
-type Notification = Parameters<
-  typeof NotificationBell
->[0]["initialNotifications"][number];
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -78,20 +86,23 @@ const RUN = {
 };
 
 async function open(items: Notification[], impersonated = false) {
+  bell.rows = items;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <NotificationBell
-          initialNotifications={items}
-          initialUnread={items.filter((i) => !i.readAt).length}
-          userId="u1"
-          impersonated={impersonated}
-        />
+        <QueryClientProvider client={new QueryClient()}>
+          <Suspense>
+            <NotificationBell userId="u1" impersonated={impersonated} />
+          </Suspense>
+        </QueryClientProvider>
       </IntlProvider>
     );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   await act(async () => {
     container.querySelector<HTMLButtonElement>("button")?.click();

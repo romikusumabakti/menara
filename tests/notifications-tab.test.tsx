@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NOTIFICATION_KINDS } from "@/lib/db/schema";
 import messages from "../messages/en.json";
 
 // Account → Notifications: the per-kind push switches and "This device",
@@ -67,6 +68,9 @@ const DEFAULTS = {
   chat_shared: true,
   environment_down: true,
   environment_recovered: true,
+  chat_direct: true,
+  chat_mention: true,
+  chat_reply: false,
 };
 
 type Browser = {
@@ -199,7 +203,7 @@ describe("NotificationsTab preferences", () => {
     api.prefs = DEFAULTS;
     await render();
     const switches = [...container.querySelectorAll('[role="switch"]')];
-    expect(switches).toHaveLength(13);
+    expect(switches).toHaveLength(NOTIFICATION_KINDS.length);
     const state = (label: string) => {
       const row = [...container.querySelectorAll("[data-kind]")].find(
         (r) => r.getAttribute("data-kind") === label
@@ -217,6 +221,25 @@ describe("NotificationsTab preferences", () => {
     expect(state("chat_shared")).toBe("true");
     expect(text()).toContain("Environments");
     expect(text()).toContain("Shared chats");
+  });
+
+  it("has the three kinds of team chat in a group of their own", async () => {
+    api.prefs = DEFAULTS;
+    await render();
+    const group = [...container.querySelectorAll("fieldset")].find(
+      (set) => set.querySelector("legend")?.textContent === "Chat"
+    );
+    const labels = [...(group?.querySelectorAll("[data-kind]") ?? [])].map(
+      (row) => [
+        row.querySelector("label")?.textContent,
+        row.querySelector('[role="switch"]')?.getAttribute("aria-checked"),
+      ]
+    );
+    expect(labels).toEqual([
+      ["Direct messages", "true"],
+      ["Someone mentions me in Chat", "true"],
+      ["Replies in threads I follow", "false"],
+    ]);
   });
 
   it("saves one kind when its switch flips", async () => {

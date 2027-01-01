@@ -1,11 +1,14 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AtSign,
   Bell,
+  Check,
   CircleCheck,
   CircleDot,
   CircleX,
   HardDrive,
   MessageSquare,
+  MessageSquareReply,
   MessageSquareShare,
   Settings,
   ShieldQuestionMark,
@@ -24,33 +27,44 @@ import {
 } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { useBell } from "@/hooks/use-bell";
 import { useDevicePush } from "@/hooks/use-device-push";
 import { Link } from "@/i18n/navigation";
+import type { ChatNotice } from "@/lib/chat/types";
+import { UNREAD_CAP } from "@/lib/chat/unread-cap";
 import type { HealthCheck } from "@/lib/health/types";
-import type { Notification } from "@/web/api/notifications";
+import { cn } from "@/lib/utils";
 import {
-  markAllNotificationsRead,
-  markNotificationRead,
+  type BellRow,
+  isChatNotice,
+  type Notification,
 } from "@/web/api/notifications";
+import { useConversationName } from "@/web/components/chat/conversation-names";
+import { openAtUnread } from "@/web/components/chat/open-at-unread";
 import { pushOfferDismissed, setPushOfferDismissed } from "@/web/push-device";
 
 type NotificationGroup = {
-  head: Notification;
+  head: BellRow;
   ids: string[];
   count: number;
 };
 
+const isUnread = (row: BellRow) => isChatNotice(row) || !row.readAt;
+
 /**
  * Collapse runs of consecutive unread notifications with the same type and
  * link (a deploy failing again and again) into one item, as the Home
- * attention strip does. Read items always stand alone.
+ * attention strip does. Read items always stand alone, and so does a row of
+ * team chat, which counts for itself.
  */
-export function groupNotifications(items: Notification[]): NotificationGroup[] {
+export function groupNotifications(items: BellRow[]): NotificationGroup[] {
   const groups: NotificationGroup[] = [];
   for (const item of items) {
     const last = groups.at(-1);
     if (
       last &&
+      !isChatNotice(item) &&
+      !isChatNotice(last.head) &&
       !item.readAt &&
       !last.head.readAt &&
       last.head.type === item.type &&
@@ -94,9 +108,13 @@ function NotificationIcon({ type }: { type: string }) {
     case "environment_down":
       return <CircleX className="size-4 text-destructive" />;
     case "issue_mention":
+    case "chat_mention":
       return <AtSign className="size-4" />;
     case "issue_commented":
+    case "chat_direct":
       return <MessageSquare className="size-4" />;
+    case "chat_reply":
+      return <MessageSquareReply className="size-4" />;
     case "approval_requested":
       return <ShieldQuestionMark className="size-4 text-primary" />;
     case "chat_shared":
@@ -107,48 +125,60 @@ function NotificationIcon({ type }: { type: string }) {
 }
 
 export function NotificationBell({
-  initialNotifications,
-  initialUnread,
   userId,
   impersonated,
 }: {
-  initialNotifications: Notification[];
-  initialUnread: number;
   userId: string;
-  /** An admin acting as the user, who may not enable push. */
+  /** An admin acting as the user, who may not enable push or clear chat. */
   impersonated: boolean;
 }) {
   const t = useTranslations("notifications");
-
-  const [items, setItems] = React.useState(initialNotifications);
-  const [unread, setUnread] = React.useState(initialUnread);
+  const client = useQueryClient();
+  const bell = useBell(impersonated);
+  const { rows, unread } = bell;
   const [open, setOpen] = React.useState(false);
   const popupRef = React.useRef<HTMLDivElement>(null);
 
-  // Re-sync when the queries refetch (after a mutation, or on focus).
-  React.useEffect(() => setItems(initialNotifications), [initialNotifications]);
-  React.useEffect(() => setUnread(initialUnread), [initialUnread]);
-
   // The link navigates on its own (so middle-click and new tab work); the
-  // click only marks the group read and closes the popover.
-  function onItemClick(group: NotificationGroup) {
+  // click closes the popover and marks the group read. Not a row of chat:
+  // that goes when the messages are read.
+  function onItemClick(
+    event: React.MouseEvent,
+    { head, ids }: NotificationGroup
+  ) {
     setOpen(false);
-    if (group.head.readAt) return;
-    const now = new Date().toISOString();
-    const ids = new Set(group.ids);
-    setItems((prev) =>
-      prev.map((i) => (ids.has(i.id) ? { ...i, readAt: now } : i))
-    );
-    setUnread((u) => Math.max(0, u - ids.size));
-    for (const id of group.ids) void markNotificationRead(id);
+    if (!isChatNotice(head)) {
+      if (!head.readAt) void bell.markRead(ids);
+      return;
+    }
+    // In another tab it opens anew anyway.
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    openAtUnread(client, {
+      conversationId: head.conversation.id,
+      rootId: head.rootId,
+    });
+  }
+
+  // Somebody may take a row that went for one that is read, in chat too.
+  const sayChatStaysUnread = () =>
+    toast.success(t("chatStaysUnread"), { id: "chat-stays-unread" });
+
+  async function onMark(button: HTMLElement, { head, ids }: NotificationGroup) {
+    // The button goes, and a row of chat with it: the focus moves on.
+    const row = button.closest("li");
+    const next = isChatNotice(head)
+      ? (row?.nextElementSibling ?? row?.previousElementSibling)
+      : row;
+    (
+      next?.querySelector<HTMLElement>("a, button") ?? popupRef.current
+    )?.focus();
+    if ((await bell.markRead(ids)) && isChatNotice(head)) sayChatStaysUnread();
   }
 
   async function onMarkAll() {
-    setItems((prev) =>
-      prev.map((i) => ({ ...i, readAt: i.readAt ?? new Date().toISOString() }))
-    );
-    setUnread(0);
-    await markAllNotificationsRead();
+    const hasChat = rows.some((row) => isChatNotice(row) && bell.canClear(row));
+    popupRef.current?.focus();
+    if ((await bell.markAllRead()) && hasChat) sayChatStaysUnread();
   }
 
   return (
@@ -172,10 +202,14 @@ export function NotificationBell({
           ) : null}
         </PopoverTrigger>
       </TooltipHint>
-      <PopoverContent ref={popupRef} align="end" className="w-96 gap-0 p-0">
+      <PopoverContent
+        ref={popupRef}
+        align="end"
+        className="w-96 max-w-(--available-width) gap-0 p-0"
+      >
         <div className="flex items-center justify-between px-3 py-2.5 border-b">
           <span className="text-sm font-medium">{t("title")}</span>
-          {unread > 0 ? (
+          {bell.canClearAny ? (
             <Button
               variant="ghost"
               size="sm"
@@ -192,19 +226,23 @@ export function NotificationBell({
             onAnswered={() => popupRef.current?.focus()}
           />
         )}
-        {items.length === 0 ? (
+        {rows.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">
             {t("empty")}
           </p>
         ) : (
           <ul className="max-h-96 overflow-y-auto divide-y">
-            {groupNotifications(items).map((group) => (
-              <li key={group.head.id}>
-                <NotificationItem
-                  group={group}
-                  onClick={() => onItemClick(group)}
-                />
-              </li>
+            {groupNotifications(rows).map((group) => (
+              <NotificationItem
+                key={group.head.id}
+                group={group}
+                onClick={(event) => onItemClick(event, group)}
+                onMark={
+                  isUnread(group.head) && bell.canClear(group.head)
+                    ? (button) => void onMark(button, group)
+                    : undefined
+                }
+              />
             ))}
           </ul>
         )}
@@ -280,16 +318,13 @@ function PushOffer({
   );
 }
 
-function NotificationItem({
-  group,
-  onClick,
-}: {
-  group: NotificationGroup;
-  onClick: () => void;
-}) {
+/** What a notification says, and below it about what, if that is not in it. */
+function useNotificationText(n: Notification): {
+  title: string;
+  detail: string | null;
+} {
   const t = useTranslations("notifications");
   const tAll = useTranslations();
-  const n = group.head;
   const data = n.data as Record<string, string | number>;
   // A run written since runs carry their kind gets a short title and the
   // run's own description as the detail; older rows keep one line.
@@ -309,13 +344,106 @@ function NotificationItem({
       : n.type === "chat_shared"
         ? String(data.title || tAll("assistant.untitled"))
         : null;
+  return { title, detail };
+}
+
+/** Who wrote how much, and where; never the text. */
+function useChatNoticeText(n: ChatNotice): {
+  title: React.ReactNode;
+  detail: string;
+} {
+  const t = useTranslations("notifications");
+  const tChat = useTranslations("chat");
+  const tPeople = useTranslations("people");
+  const nameOf = useConversationName();
+
+  const [first, second] = n.people.map((person) => person.name);
+  const person = (chunks: React.ReactNode) => <bdi>{chunks}</bdi>;
+  const from =
+    first && second && n.peopleCount === 2
+      ? t.rich("chat_from_two", { first, second, person })
+      : t.rich("chat_from", {
+          // Of several who are gone the server makes one.
+          name: first ?? tPeople("deletedUser"),
+          others: Math.max(0, n.peopleCount - 1),
+          person,
+        });
+  // In a thread, others can have replied without mentioning the person.
+  const key =
+    n.type === "chat_mention"
+      ? n.rootId && n.count > 1
+        ? "chat_mention_thread"
+        : "chat_mention"
+      : n.rootId
+        ? "chat_reply"
+        : "chat_direct";
+  const isMore = n.count >= UNREAD_CAP;
+  const title = t.rich(key, {
+    from: () => from,
+    people: n.peopleCount,
+    count: isMore ? UNREAD_CAP - 1 : n.count,
+    more: isMore ? "yes" : "no",
+  });
+
+  // One between two would only repeat who wrote.
+  const { kind, people, deletedCount } = n.conversation;
+  const isPair = kind === "direct" && people.length + deletedCount === 1;
+  const place = isPair ? tChat("directUnnamed") : nameOf(n.conversation);
+  return {
+    title,
+    detail: n.rootId ? `${tChat("thread")} · ${place}` : place,
+  };
+}
+
+type ItemProps = {
+  group: NotificationGroup;
+  onClick: (event: React.MouseEvent) => void;
+  /** Without, it cannot be marked read, or is. Gets the button pressed. */
+  onMark?: (button: HTMLElement) => void;
+};
+
+function NotificationItem(props: ItemProps) {
+  const { head } = props.group;
+  return isChatNotice(head) ? (
+    <ChatItem {...props} notice={head} />
+  ) : (
+    <OtherItem {...props} notification={head} />
+  );
+}
+
+function ChatItem({ notice, ...row }: ItemProps & { notice: ChatNotice }) {
+  return <ItemRow {...row} {...useChatNoticeText(notice)} />;
+}
+
+function OtherItem({
+  notification,
+  ...row
+}: ItemProps & { notification: Notification }) {
+  return <ItemRow {...row} {...useNotificationText(notification)} />;
+}
+
+function ItemRow({
+  group,
+  onClick,
+  onMark,
+  title,
+  detail,
+}: ItemProps & { title: React.ReactNode; detail: string | null }) {
+  const t = useTranslations("notifications");
+  const titleId = React.useId();
+  const n = group.head;
+  const dot = "size-2 shrink-0 rounded-full bg-primary";
   const body = (
     <>
       <span className="mt-0.5 shrink-0 text-muted-foreground">
         <NotificationIcon type={n.type} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span data-slot="title" className="text-sm leading-snug">
+        <span
+          id={titleId}
+          data-slot="title"
+          className="text-sm leading-snug break-words"
+        >
           {title}
         </span>
         <span
@@ -324,9 +452,9 @@ function NotificationItem({
         >
           {detail ? (
             <>
-              <span className="truncate" title={detail}>
+              <bdi className="truncate" title={detail}>
                 {detail}
-              </span>
+              </bdi>
               <span aria-hidden>·</span>
             </>
           ) : null}
@@ -340,20 +468,45 @@ function NotificationItem({
           {t("more", { count: group.count })}
         </Badge>
       ) : null}
-      {!n.readAt ? (
-        <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" />
+      {/* The button beside the link lies over its place. */}
+      {isUnread(n) ? (
+        <span className={cn("mt-1.5", dot, onMark && "invisible")} />
       ) : null}
     </>
   );
   const className =
-    "flex w-full items-start gap-2.5 px-3 py-2.5 text-start hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:bg-muted/40";
-  return n.href ? (
-    <Link href={n.href} onClick={onClick} className={className}>
-      {body}
-    </Link>
-  ) : (
-    <button type="button" onClick={onClick} className={className}>
-      {body}
-    </button>
+    "flex w-full items-start gap-2.5 px-3 py-2.5 text-start focus-visible:outline-none focus-visible:bg-muted/40";
+  return (
+    <li className="relative transition-colors hover:bg-muted/40">
+      {n.href ? (
+        <Link href={n.href} onClick={onClick} className={className}>
+          {body}
+        </Link>
+      ) : (
+        <button type="button" onClick={onClick} className={className}>
+          {body}
+        </button>
+      )}
+      {onMark ? (
+        <TooltipHint label={t("markRead")}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t("markRead")}
+            aria-describedby={titleId}
+            className="group/mark absolute end-1 top-2"
+            onClick={(event) => onMark(event.currentTarget)}
+          >
+            <span
+              className={cn(
+                dot,
+                "group-hover/mark:hidden group-focus-visible/mark:hidden"
+              )}
+            />
+            <Check className="hidden group-hover/mark:block group-focus-visible/mark:block" />
+          </Button>
+        </TooltipHint>
+      ) : null}
+    </li>
   );
 }

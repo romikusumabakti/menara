@@ -191,6 +191,8 @@
     "title": "Notificaciones",
     "empty": "Estás al día.",
     "markAllRead": "Marcar todo como leído",
+    "markRead": "Marcar como leído",
+    "chatStaysUnread": "Quitado de las notificaciones. Los mensajes siguen sin leer en el chat.",
     "pushOffer": "Recibe notificaciones en este dispositivo aunque {{APP_NAME}} esté cerrado.",
     "pushOfferDismiss": "Ahora no",
     "ariaLabel": "Notificaciones",
@@ -212,6 +214,12 @@
     "environment_recovered": "{environment} se recuperó",
     "approval_requested": "{channel, select, assistant {El Asistente pide tu aprobación} other {{client} pide tu aprobación}}",
     "chat_shared": "{actor} compartió un chat contigo",
+    "chat_from": "{others, plural, =0 {<person>{name}</person>} one {<person>{name}</person> y # persona más} other {<person>{name}</person> y # personas más}}",
+    "chat_from_two": "<person>{first}</person> y <person>{second}</person>",
+    "chat_direct": "<from></from>: {more, select, yes {más de } other {}}{count, plural, one {# mensaje nuevo} other {# mensajes nuevos}}",
+    "chat_reply": "<from></from>: {more, select, yes {más de } other {}}{count, plural, one {# respuesta nueva} other {# respuestas nuevas}}",
+    "chat_mention": "<from></from> {people, plural, one {te mencionó} other {te mencionaron}}{count, plural, =1 {} other { {more, select, yes {más de } other {}}{count, number} veces}}",
+    "chat_mention_thread": "Te mencionaron · <from></from>: {more, select, yes {más de } other {}}{count, plural, one {# respuesta nueva} other {# respuestas nuevas}}",
     "settings": "Ajustes de notificaciones",
     "push_chat_direct": "Mensaje nuevo",
     "push_chat_files": "{count, plural, one {# archivo} other {# archivos}}",
@@ -1507,6 +1515,7 @@
       "saveFailed": "No se pudo guardar tu configuración de notificaciones.",
       "groups": {
         "issues": "Incidencias",
+        "chat": "Chat",
         "runs": "Tareas",
         "jira": "Jira",
         "servers": "Servidores",
@@ -1527,7 +1536,10 @@
         "environment_down": "Un entorno mío deja de responder",
         "environment_recovered": "Un entorno mío se recupera",
         "approval_requested": "Un agente pide mi aprobación",
-        "chat_shared": "Chats compartidos"
+        "chat_shared": "Chats compartidos",
+        "chat_direct": "Mensajes directos",
+        "chat_mention": "Alguien me menciona en el chat",
+        "chat_reply": "Respuestas en los hilos que sigo"
       },
       "device": {
         "title": "Este dispositivo",

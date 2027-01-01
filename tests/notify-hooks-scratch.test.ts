@@ -468,7 +468,8 @@ describe.skipIf(!enabled)("notification hooks on Postgres", () => {
 
     it("run_succeeded goes to the starter, with the kind", async () => {
       const { completeRun } = await import("@/lib/run-progress");
-      await completeRun(await run({ userId: REPORTER, kind: "deploy" }));
+      const id = await run({ userId: REPORTER, kind: "deploy" });
+      await completeRun(id);
       expect(await recipients("run_succeeded")).toEqual([REPORTER]);
       const [row] = await rows("run_succeeded");
       expect(row?.data).toEqual({
@@ -476,7 +477,7 @@ describe.skipIf(!enabled)("notification hooks on Postgres", () => {
         description: "Deploy web v1",
         kind: "deploy",
       });
-      expect(row?.href).toBe("/ACME/staging/history");
+      expect(row?.href).toBe(`/ACME/staging/history/${id}`);
     });
 
     it("covers every ops kind", async () => {

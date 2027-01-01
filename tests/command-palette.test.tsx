@@ -278,6 +278,30 @@ describe("command palette chats", () => {
     expect(push).toHaveBeenCalledWith("/chat?c=c6");
   });
 
+  it("finds a direct conversation by the names of its people", async () => {
+    const person = (name: string) => ({ id: name, name });
+    channels.list = [
+      {
+        id: "d1",
+        kind: "direct",
+        project: null,
+        people: [person("Dana Roe"), person("Eli Poe")],
+        deletedCount: 1,
+        unread: false,
+        count: 0,
+      },
+    ];
+    await openPalette("staff", "engineer");
+    await settle();
+    await type("eli");
+    const item = document.querySelector<HTMLElement>(
+      '[cmdk-item][data-value="channel:d1"]'
+    );
+    expect(item?.textContent).toBe("Dana Roe, Eli Poe, Deleted user");
+    await act(async () => item?.click());
+    expect(push).toHaveBeenCalledWith("/chat?c=d1");
+  });
+
   it("Ctrl+K closes it and forgets the search, like every other close", async () => {
     chats.fetch.mockResolvedValue({ pinned: [], recent: [] });
     await openPalette("engineer", "engineer", true);

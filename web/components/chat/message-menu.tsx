@@ -77,7 +77,9 @@ export function MessageMenu({
   const { id, conversationId, rootId, body } = message;
   const canChange = actions.canWrite && body !== null;
   const isOwn = message.author !== null && message.author.id === me?.user.id;
-  const canDelete = canChange && (isOwn || me?.orgRole === "admin");
+  const canDelete =
+    body !== null &&
+    (actions.canDelete === "any" || (actions.canDelete === "own" && isOwn));
   const { openThread } = actions;
 
   const copy = async (text: string, done: string) => {

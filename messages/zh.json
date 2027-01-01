@@ -118,7 +118,7 @@
     "openIssueKey": "打开 {key}",
     "chats": "聊天",
     "favorites": "收藏",
-    "channels": "频道"
+    "conversations": "会话"
   },
   "nav": {
     "dashboard": "仪表板",
@@ -163,6 +163,8 @@
     "chat": "聊天",
     "badgeChatWaiting": "{count, plural, other {# 条提及和回复待查看}}",
     "badgeChatWaitingMore": "{count, plural, other {超过 # 条提及和回复待查看}}",
+    "badgeChatWaitingDirect": "{count, plural, other {# 条私信、提及和回复待查看}}",
+    "badgeChatWaitingDirectMore": "{count, plural, other {超过 # 条私信、提及和回复待查看}}",
     "badgeChatUnread": "新消息"
   },
   "header": {
@@ -6606,7 +6608,7 @@
     "general": "综合",
     "conversations": "会话",
     "channels": "频道",
-    "chooseConversation": "选择一个频道开始阅读和发言。",
+    "chooseConversation": "选择一个会话开始阅读和发言。",
     "back": "返回会话列表",
     "unread": "未读",
     "muted": "已静音",
@@ -6664,9 +6666,27 @@
     "deleteWithReplies": "此操作无法撤销。其回复将保留在“消息已删除”下。",
     "deleteRecorded": "活动记录会记下你删除了它，但不包含内容。",
     "deleteFailed": "无法删除消息。",
-    "conversationActions": "频道操作",
+    "conversationActions": "会话操作",
     "mute": "静音",
     "unmute": "取消静音",
-    "muteFailed": "无法更改静音设置。"
+    "muteFailed": "无法更改静音设置。",
+    "directMessages": "私信",
+    "directUnnamed": "私信会话",
+    "newMessage": "新消息",
+    "newMessageHint": "最多选择 {count} 人。如果你与这些人已有会话，将重新打开该会话。",
+    "addPeople": "添加人员",
+    "searchPeople": "按姓名搜索…",
+    "chosenPeople": "已选人员",
+    "removePerson": "移除 {name}",
+    "peopleFull": "{count, plural, other {最多 # 人}}",
+    "peopleLoadFailed": "无法加载人员。",
+    "openConversation": "打开会话",
+    "startFailed": "无法打开会话。",
+    "personActions": "{name} 的操作",
+    "messagePerson": "发消息",
+    "directPrivate": "仅此处的人可见，但未加密：消息保存在数据库及其备份中。",
+    "messagesWith": "与 {name} 的消息",
+    "waitingDirect": "{count, plural, other {# 条消息待查看}}",
+    "waitingDirectMore": "{count, plural, other {超过 # 条消息待查看}}"
   }
 }

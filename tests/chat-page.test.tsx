@@ -456,7 +456,7 @@ describe("conversation list", () => {
       }),
     ];
     await open(null);
-    expect(names()).toEqual(["General", "Dana, Eka, Deleted user"]);
+    expect(names()).toEqual(["Dana, Eka, Deleted user", "General"]);
   });
 
   it("opens a direct one without a marker at its very first message", async () => {

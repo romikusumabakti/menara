@@ -59,6 +59,8 @@ type ListProps = {
   unsent: Unsent;
   /** Shown instead of the messages when there are none. */
   empty?: React.ReactNode;
+  /** Above the very first message. */
+  intro?: React.ReactNode;
   /** The newest message on screen while the tab is visible. */
   onRead: (messageId: string) => void;
   /** Opens the end; asked for only while newer messages are not loaded. */
@@ -106,6 +108,7 @@ function LoadedList({
   openAt,
   unsent,
   empty,
+  intro,
   onRead,
   onToEnd,
   ref,
@@ -322,6 +325,11 @@ function LoadedList({
             )}
           >
             {isEmpty && <li className="flex flex-1">{empty}</li>}
+            {intro && !isEmpty && !hasOlder && (
+              <li className="px-2 pt-4 text-center text-xs text-balance text-muted-foreground">
+                {intro}
+              </li>
+            )}
             {root && !hasOlder && (
               <li>
                 <DayLine at={root.createdAt} />

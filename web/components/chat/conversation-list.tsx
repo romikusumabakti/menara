@@ -27,9 +27,10 @@ import { UnreadReplies } from "./threads-view";
 import { useMute } from "./use-mute";
 
 /**
- * The followed threads and the channels the user may open. A bold name has new
- * messages, a number counts the mentions of the user and the replies in
- * threads they follow. A channel's menu, on ⋯ and on right-click, mutes it.
+ * The followed threads, the user's direct conversations and the channels they
+ * may open. A bold name has new messages. A number counts the mentions of the
+ * user and the replies in threads they follow, in a direct conversation every
+ * message. A conversation's menu, on ⋯ and on right-click, mutes it.
  */
 export function ConversationList({
   selectedId,
@@ -50,21 +51,33 @@ export function ConversationList({
       unread: selected ? unreadOf([selected]).unread : false,
     });
   }
+  const sorted = sortConversations(conversations, open);
+  const isDirect = ({ kind }: ChatConversationSummary) => kind === "direct";
+  const section = (heading: string, rows: ChatConversationSummary[]) =>
+    rows.length > 0 && (
+      <>
+        <h2 className="px-2 py-1 text-xs font-medium text-muted-foreground not-first-of-type:mt-2">
+          {heading}
+        </h2>
+        <ul className="flex flex-col gap-0.5">
+          {rows.map((conversation) => (
+            <ConversationRow
+              key={conversation.id}
+              conversation={conversation}
+              isOpen={conversation.id === selectedId}
+            />
+          ))}
+        </ul>
+      </>
+    );
   return (
     <nav aria-label={t("conversations")} className="flex flex-col gap-0.5">
       <ThreadsRow isOpen={selectedId === CHAT_THREADS} />
-      <h2 className="px-2 py-1 text-xs font-medium text-muted-foreground">
-        {t("channels")}
-      </h2>
-      <ul className="flex flex-col gap-0.5">
-        {sortConversations(conversations, open).map((conversation) => (
-          <ConversationRow
-            key={conversation.id}
-            conversation={conversation}
-            isOpen={conversation.id === selectedId}
-          />
-        ))}
-      </ul>
+      {section(t("directMessages"), sorted.filter(isDirect))}
+      {section(
+        t("channels"),
+        sorted.filter((conversation) => !isDirect(conversation))
+      )}
     </nav>
   );
 }
@@ -114,7 +127,8 @@ function ConversationRow({
   // Muting is a write, and those are refused while impersonating.
   const hasMenu = !(useMe()?.session.impersonated ?? false);
   const toggleMute = useMute(conversation);
-  const { project, unread, muted } = conversation;
+  const { kind, project, unread, muted } = conversation;
+  const isDirect = kind === "direct";
   const { count, isCapped } = unreadOf([conversation]);
   const row = (
     <Link
@@ -150,8 +164,10 @@ function ConversationRow({
           <span aria-hidden>{count > 99 ? "99+" : count}</span>
           <span className="sr-only">
             {isCapped
-              ? t("waitingMore", { count: count - 1 })
-              : t("waiting", { count })}
+              ? t(isDirect ? "waitingDirectMore" : "waitingMore", {
+                  count: count - 1,
+                })
+              : t(isDirect ? "waitingDirect" : "waiting", { count })}
           </span>
         </Badge>
       )}

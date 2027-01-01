@@ -546,6 +546,16 @@ describe("chat entries", () => {
     expect(mark("/chat").text).toContain("5 mentions and replies waiting");
   });
 
+  it("says that direct messages are among what waits, if they are", async () => {
+    const direct = conversation({ id: "d1", kind: "direct", unread: true });
+    await renderSidebar("engineer", "/", {
+      conversations: [conversation({ count: 2 }), { ...direct, count: 3 }],
+    });
+    expect(mark("/chat").text).toContain(
+      "5 direct messages, mentions and replies waiting"
+    );
+  });
+
   it("shows a named dot for new messages alone, and nothing without any", async () => {
     await renderSidebar("engineer", "/", {
       conversations: [conversation({ unread: true })],

@@ -118,7 +118,7 @@
     "openIssueKey": "Open {key}",
     "chats": "Chats",
     "favorites": "Favorites",
-    "channels": "Channels"
+    "conversations": "Conversations"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -163,6 +163,8 @@
     "chat": "Chat",
     "badgeChatWaiting": "{count, plural, one {# mention or reply waiting} other {# mentions and replies waiting}}",
     "badgeChatWaitingMore": "{count, plural, other {More than # mentions and replies waiting}}",
+    "badgeChatWaitingDirect": "{count, plural, one {# direct message, mention or reply waiting} other {# direct messages, mentions and replies waiting}}",
+    "badgeChatWaitingDirectMore": "{count, plural, other {More than # direct messages, mentions and replies waiting}}",
     "badgeChatUnread": "New messages"
   },
   "header": {
@@ -6606,7 +6608,7 @@
     "general": "General",
     "conversations": "Conversations",
     "channels": "Channels",
-    "chooseConversation": "Choose a channel to read and write in.",
+    "chooseConversation": "Choose a conversation to read and write in.",
     "back": "Back to conversations",
     "unread": "Unread",
     "muted": "Muted",
@@ -6664,9 +6666,27 @@
     "deleteWithReplies": "This can't be undone. Its replies stay, under \"Message deleted\".",
     "deleteRecorded": "Activity records that you deleted it, without the text.",
     "deleteFailed": "Couldn't delete the message.",
-    "conversationActions": "Channel actions",
+    "conversationActions": "Conversation actions",
     "mute": "Mute",
     "unmute": "Unmute",
-    "muteFailed": "Couldn't change the mute setting."
+    "muteFailed": "Couldn't change the mute setting.",
+    "directMessages": "Direct messages",
+    "directUnnamed": "Direct conversation",
+    "newMessage": "New message",
+    "newMessageHint": "Choose up to {count} people. A conversation you already have with exactly these people opens again.",
+    "addPeople": "Add people",
+    "searchPeople": "Search by name…",
+    "chosenPeople": "Chosen people",
+    "removePerson": "Remove {name}",
+    "peopleFull": "{count, plural, one {At most # person} other {At most # people}}",
+    "peopleLoadFailed": "Couldn't load people.",
+    "openConversation": "Open conversation",
+    "startFailed": "Couldn't open the conversation.",
+    "personActions": "Actions for {name}",
+    "messagePerson": "Message",
+    "directPrivate": "Private to the people here, but not encrypted: messages are kept in the database and its backups.",
+    "messagesWith": "Messages with {name}",
+    "waitingDirect": "{count, plural, one {# message waiting} other {# messages waiting}}",
+    "waitingDirectMore": "{count, plural, other {More than # messages waiting}}"
   }
 }

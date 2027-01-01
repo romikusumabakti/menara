@@ -109,6 +109,30 @@ export const chatPeopleQuery = (conversationId: string) =>
       parseResponse(routes["list-people"].$get({ query: { conversationId } })),
   });
 
+/**
+ * Who is in an open conversation that is not in the list: a direct one
+ * without messages. The list is read along with them and tells, so a channel
+ * somebody just got into is never taken for one: null then, and it is listed.
+ */
+export const chatUnlistedQuery = (conversationId: string) =>
+  queryOptions({
+    queryKey: ["chat", "unlisted", conversationId],
+    queryFn: async ({ client }) => {
+      const [conversations, people] = await Promise.all([
+        parseResponse(routes["list-conversations"].$get()),
+        parseResponse(
+          routes["list-people"].$get({ query: { conversationId } })
+        ),
+      ]);
+      if (!conversations.some(({ id }) => id === conversationId)) return people;
+      client.setQueryData(chatConversationsQuery().queryKey, conversations);
+      return null;
+    },
+    // Asked anew each time: it may have been listed in between.
+    staleTime: 0,
+    ...LIVE,
+  });
+
 // A connection that died without a word would leave a message "sending", a
 // dialog waiting or an editor open for minutes, and would hold up everything
 // that waits for the pages to be read. Giving up is safe: a retry of a message

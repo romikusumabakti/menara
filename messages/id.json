@@ -118,7 +118,7 @@
     "openIssueKey": "Buka {key}",
     "chats": "Chat",
     "favorites": "Favorit",
-    "channels": "Channel"
+    "conversations": "Percakapan"
   },
   "nav": {
     "dashboard": "Dasbor",
@@ -163,6 +163,8 @@
     "chat": "Chat",
     "badgeChatWaiting": "{count, plural, other {# sebutan dan balasan menunggu}}",
     "badgeChatWaitingMore": "{count, plural, other {Lebih dari # sebutan dan balasan menunggu}}",
+    "badgeChatWaitingDirect": "{count, plural, other {# pesan langsung, sebutan, dan balasan menunggu}}",
+    "badgeChatWaitingDirectMore": "{count, plural, other {Lebih dari # pesan langsung, sebutan, dan balasan menunggu}}",
     "badgeChatUnread": "Pesan baru"
   },
   "header": {
@@ -6606,7 +6608,7 @@
     "general": "Umum",
     "conversations": "Percakapan",
     "channels": "Channel",
-    "chooseConversation": "Pilih channel untuk membaca dan menulis.",
+    "chooseConversation": "Pilih percakapan untuk membaca dan menulis.",
     "back": "Kembali ke percakapan",
     "unread": "Belum dibaca",
     "muted": "Dibisukan",
@@ -6664,9 +6666,27 @@
     "deleteWithReplies": "Tindakan ini tidak dapat dibatalkan. Balasannya tetap ada, di bawah \"Pesan dihapus\".",
     "deleteRecorded": "Aktivitas mencatat bahwa Anda menghapusnya, tanpa isi pesannya.",
     "deleteFailed": "Pesan gagal dihapus.",
-    "conversationActions": "Aksi channel",
+    "conversationActions": "Aksi percakapan",
     "mute": "Bisukan",
     "unmute": "Bunyikan",
-    "muteFailed": "Pengaturan bisu gagal diubah."
+    "muteFailed": "Pengaturan bisu gagal diubah.",
+    "directMessages": "Pesan langsung",
+    "directUnnamed": "Percakapan langsung",
+    "newMessage": "Pesan baru",
+    "newMessageHint": "Pilih maksimal {count} orang. Kalau percakapan dengan orang-orang yang sama persis sudah ada, percakapan itu yang dibuka.",
+    "addPeople": "Tambah orang",
+    "searchPeople": "Cari nama…",
+    "chosenPeople": "Orang yang dipilih",
+    "removePerson": "Hapus {name}",
+    "peopleFull": "{count, plural, other {Maksimal # orang}}",
+    "peopleLoadFailed": "Gagal memuat daftar orang.",
+    "openConversation": "Buka percakapan",
+    "startFailed": "Percakapan gagal dibuka.",
+    "personActions": "Aksi untuk {name}",
+    "messagePerson": "Kirim pesan",
+    "directPrivate": "Hanya bisa dibuka orang-orang di sini, tetapi tidak dienkripsi: pesan tersimpan di database dan cadangannya.",
+    "messagesWith": "Pesan dengan {name}",
+    "waitingDirect": "{count, plural, other {# pesan menunggu}}",
+    "waitingDirectMore": "{count, plural, other {Lebih dari # pesan menunggu}}"
   }
 }

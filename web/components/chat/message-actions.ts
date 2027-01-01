@@ -6,8 +6,16 @@ import type { ChatMessage } from "@/lib/chat/types";
  * messages render only when they change themselves.
  */
 export type MessageActions = {
-  /** False while impersonating: the server refuses every write then. */
+  /**
+   * False while impersonating and where nobody else is left: the server
+   * refuses replies, edits and reactions then.
+   */
   canWrite: boolean;
+  /**
+   * Whose messages the user may delete: an administrator anybody's, but not
+   * in a direct conversation.
+   */
+  canDelete: "any" | "own" | "none";
   /**
    * Opens the message's thread, or goes to its reply box when it is open
    * already. Null in a thread: there is only one level.
@@ -41,6 +49,7 @@ export function useStable<A extends unknown[]>(
 
 export const MessageActionsContext = React.createContext<MessageActions>({
   canWrite: false,
+  canDelete: "none",
   openThread: null,
   edit: () => {},
   closeEditor: () => {},

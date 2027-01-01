@@ -214,16 +214,23 @@ function rowTooltip(name: string, count: number, label: string) {
 
 /**
  * What waits in these conversations, for the badge of a Chat row: a number of
- * mentions and replies, else a dot for new messages, else nothing.
+ * direct messages, mentions and replies, else a dot for new messages, else nothing.
  */
 function useChatMark(conversations: readonly ChatConversationSummary[]) {
   const t = useTranslations("nav");
   const { count, isCapped, unread } = unreadOf(conversations);
+  const hasDirect = conversations.some(
+    (c) => c.kind === "direct" && c.count > 0
+  );
   const label =
     count > 0
       ? isCapped
-        ? t("badgeChatWaitingMore", { count: count - 1 })
-        : t("badgeChatWaiting", { count })
+        ? t(hasDirect ? "badgeChatWaitingDirectMore" : "badgeChatWaitingMore", {
+            count: count - 1,
+          })
+        : t(hasDirect ? "badgeChatWaitingDirect" : "badgeChatWaiting", {
+            count,
+          })
       : unread
         ? t("badgeChatUnread")
         : "";

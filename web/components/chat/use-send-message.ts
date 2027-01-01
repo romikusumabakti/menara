@@ -11,8 +11,10 @@ import {
   currentUser,
   forgetConversation,
   isNotFound,
+  learnFromRefusal,
   refetchWindows,
   showSent,
+  showWritten,
   syncRoot,
 } from "./chat-live";
 import { refusalText } from "./chat-text";
@@ -170,6 +172,7 @@ async function post(
     );
   } catch (error) {
     patch(outbox, nonce, { state: "failed", failure: failureOf(error) });
+    learnFromRefusal(client, error);
     if (isNotFound(error)) {
       // Not theirs to open any more: the open pages find out the same way.
       forgetConversation(client, conversationId);
@@ -186,6 +189,7 @@ async function showStored(
   client: QueryClient,
   message: ChatMessage
 ): Promise<void> {
+  showWritten(client, message);
   await showSent(client, message);
   if (!message.rootId) return;
   void syncRoot(client, message);

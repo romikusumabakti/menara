@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/empty";
 import { Link } from "@/i18n/navigation";
 import { defaultReadMarker } from "@/lib/chat/marker";
+import type { ChatConversationSummary } from "@/lib/chat/types";
 import { chatHref } from "@/lib/nav-path";
 import { chatThreadQuery } from "@/web/api/chat";
 import { useMe } from "@/web/api/session";
@@ -28,12 +29,15 @@ import { useMarkRead } from "./use-mark-read";
  */
 export function ThreadPane({
   conversationId,
+  conversation,
   name,
   rootId,
   messageId,
   ref,
 }: {
   conversationId: string;
+  /** Undefined while it is not known. */
+  conversation: ChatConversationSummary | undefined;
   /** The channel's. */
   name: string;
   rootId: string;
@@ -112,6 +116,7 @@ export function ThreadPane({
         <ThreadMessages
           ref={ref}
           conversationId={conversationId}
+          conversation={conversation}
           rootId={rootId}
           messageId={messageId}
           thread={thread}
@@ -131,12 +136,14 @@ type Opening = {
 
 function ThreadMessages({
   conversationId,
+  conversation,
   rootId,
   messageId,
   thread,
   ref,
 }: {
   conversationId: string;
+  conversation: ChatConversationSummary | undefined;
   rootId: string;
   messageId: string | null;
   thread: ReturnType<typeof useChatThread>;
@@ -195,6 +202,7 @@ function ThreadMessages({
     <MessagePane
       ref={ref}
       conversationId={conversationId}
+      conversation={conversation}
       rootId={rootId}
       window={
         isReady || error ? thread : { ...thread, messages: [], isPending: true }
@@ -206,13 +214,7 @@ function ThreadMessages({
       onRead={onRead}
       onToEnd={openEnd}
       composer={{ label: t("writeReply"), autoFocus: true }}
-      closed={
-        impersonated
-          ? t("impersonated")
-          : root?.deleted
-            ? t("threadClosed")
-            : null
-      }
+      closed={root?.deleted ? t("threadClosed") : null}
       openThread={null}
     />
   );

@@ -94,6 +94,24 @@ function stateOf(client: QueryClient): LiveState {
   return state;
 }
 
+/** Nobody else in the direct conversation has an active account any more. */
+const isAlone = (error: unknown) =>
+  error instanceof ApiError && error.code === "chatNoOneLeft";
+
+/**
+ * After a refused write: no event tells that a conversation became read-only,
+ * and the list says so.
+ */
+export function learnFromRefusal(client: QueryClient, error: unknown): void {
+  if (!isAlone(error)) return;
+  for (const queryKey of [
+    chatConversationsQuery().queryKey,
+    ["chat", "unlisted"],
+  ]) {
+    void client.invalidateQueries({ queryKey });
+  }
+}
+
 export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
@@ -175,6 +193,11 @@ function patchConversation(
   );
 }
 
+const summaryOf = (client: QueryClient, id: string) =>
+  client
+    .getQueryData(chatConversationsQuery().queryKey)
+    ?.find((entry) => entry.id === id);
+
 /** 100 means "more than 99": what remains then is for the server to say. */
 const less = (count: number, read: number) =>
   count >= 100 ? count : Math.max(0, count - read);
@@ -195,7 +218,8 @@ function loaded(queries: WindowQuery[]) {
 
 /**
  * Shows in the lists that the channel is read up to this message, as far as
- * the loaded messages tell; the lists' own refetch settles the rest.
+ * the loaded messages tell; the lists' own refetch settles the rest. In a
+ * direct conversation every message of the others counts, like a mention.
  */
 export function showRead(
   client: QueryClient,
@@ -215,25 +239,55 @@ export function showRead(
   patchConversation(client, conversationId, (summary) => {
     const from = summary.lastReadId ?? "";
     if (messageId <= from) return {};
-    const mentions = others.filter(
+    const counted = others.filter(
       ({ id, body }) =>
         id > from &&
         id <= messageId &&
-        body?.includes("@") &&
-        mentionedUsers(body, people).some((person) => person.id === me?.id)
+        body !== null &&
+        (summary.kind === "direct" ||
+          (body.includes("@") &&
+            mentionedUsers(body, people).some(({ id }) => id === me?.id)))
     );
     return {
       lastReadId: messageId,
       unread:
         summary.unread && (!atEnd || others.some(({ id }) => id > messageId)),
-      count: less(summary.count, mentions.length),
+      count: less(summary.count, counted.length),
     };
   });
   // Its threads have their own markers.
   refreshAfterReading(client, "conversations");
 }
 
-/** The same for a thread, whose replies count for its conversation. */
+/**
+ * Shows in the list that the user wrote this message: a direct conversation
+ * comes into it with its first one, and stands by its newest.
+ */
+export function showWritten(
+  client: QueryClient,
+  { conversationId, rootId, createdAt }: ChatMessage
+): void {
+  const { queryKey } = chatConversationsQuery();
+  const entry = summaryOf(client, conversationId);
+  if (!entry) void client.invalidateQueries({ queryKey });
+  if (entry?.kind !== "direct" || rootId) return;
+  patchConversation(client, conversationId, () => ({
+    lastMessageAt: createdAt,
+  }));
+  refreshAfterReading(client, "conversations");
+}
+
+/** The user took it back: what the newest one is now, the list tells. */
+export function showDeleted(
+  client: QueryClient,
+  { conversationId, rootId }: ChatTarget
+): void {
+  if (!rootId && summaryOf(client, conversationId)?.kind === "direct") {
+    refreshAfterReading(client, "conversations");
+  }
+}
+
+/** As `showRead`, for a thread, whose replies count for its conversation. */
 export function showThreadRead(
   client: QueryClient,
   rootId: string,
@@ -808,8 +862,9 @@ function isListed(client: QueryClient, rootId: string): boolean {
  */
 export async function applyChatEvent(
   client: QueryClient,
-  { conversationId, rootId, messageId, change, affectsUnread }: ChatEvent
+  event: ChatEvent
 ): Promise<void> {
+  const { conversationId, rootId, messageId, change, affectsUnread } = event;
   const { conversations, threads } = stateOf(client);
   if (!messageId) {
     conversations();
@@ -817,7 +872,13 @@ export async function applyChatEvent(
     if (change !== "read" || rootId) threads();
     return;
   }
-  if (affectsUnread) conversations();
+  // A direct one comes into the list with its first message, goes with its
+  // last one and stands by its newest, whoever wrote it.
+  const isMoved =
+    event.direct &&
+    (!summaryOf(client, conversationId) ||
+      (!rootId && (change === "created" || change === "removed")));
+  if (affectsUnread || isMoved) conversations();
   // A new message of the channel has no replies, and only threads with some
   // are listed. An edit can mention somebody, who follows the thread then.
   const startsNone = change === "created" && !rootId;

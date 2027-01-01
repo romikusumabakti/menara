@@ -13,7 +13,9 @@ import {
 } from "@/web/api/chat";
 import {
   currentUser,
+  learnFromRefusal,
   removeMessage,
+  showDeleted,
   showRead,
   showThreadRead,
   syncMessage,
@@ -37,6 +39,7 @@ async function changing<T>(
     return await write();
   } catch (error) {
     void syncMessage(client, message);
+    learnFromRefusal(client, error);
     throw error;
   }
 }
@@ -76,6 +79,7 @@ export async function deleteChatMessage(
   const { removed } = await changing(client, message, () =>
     deleteMessage(message.id)
   );
+  showDeleted(client, message);
   await Promise.all([
     removed ? removeMessage(client, message) : syncMessage(client, message),
     syncRoot(client, message),

@@ -12,7 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import type { ChatMessage } from "@/lib/chat/types";
+import type { ChatConversationSummary, ChatMessage } from "@/lib/chat/types";
 import { useMe } from "@/web/api/session";
 import { deleteChatMessage } from "./chat-actions";
 import { ChatComposer, type ChatComposerHandle } from "./chat-composer";
@@ -50,6 +50,7 @@ const isFocusLost = () =>
  */
 export function MessagePane({
   conversationId,
+  conversation,
   rootId,
   window: loaded,
   root,
@@ -57,14 +58,17 @@ export function MessagePane({
   lastReadId,
   label,
   empty,
+  intro,
   onRead,
   onToEnd,
   composer,
-  closed,
+  closed = null,
   openThread,
   ref,
 }: {
   conversationId: string;
+  /** Undefined while it is not known. */
+  conversation: ChatConversationSummary | undefined;
   rootId?: string;
   window: ChatWindow;
   /** Of a thread, once it is loaded. */
@@ -75,19 +79,34 @@ export function MessagePane({
   /** The list's accessible name. */
   label: string;
   empty?: React.ReactNode;
+  /** Above the very first message. */
+  intro?: React.ReactNode;
   onRead: (messageId: string) => void;
   onToEnd: () => void;
   composer: { label: string; autoFocus: boolean };
-  /** Why nothing can be written here, instead of the box. */
-  closed: string | null;
+  /** Why this thread takes no more replies, instead of the box. */
+  closed?: string | null;
   openThread: MessageActions["openThread"];
   ref?: React.Ref<MessagePaneHandle>;
 }) {
   const t = useTranslations("chat");
   const tCommon = useTranslations("common");
+  const tErrors = useTranslations("actionErrors");
   const client = useQueryClient();
   const me = useMe();
-  const canWrite = !(me?.session.impersonated ?? false);
+  const impersonated = me?.session.impersonated ?? false;
+  const isAlone = conversation?.readOnly === "noOneLeft";
+  const canWrite = !(impersonated || isAlone);
+  const canDelete: MessageActions["canDelete"] = impersonated
+    ? "none"
+    : me?.orgRole === "admin" && conversation && conversation.kind !== "direct"
+      ? "any"
+      : "own";
+  const notice = impersonated
+    ? t("impersonated")
+    : isAlone
+      ? tErrors("chatNoOneLeft")
+      : closed;
   const { pending, retry, discard } = useSendMessage(conversationId, rootId);
   const draft = useChatDraft(conversationId, rootId);
   const pane = React.useRef<HTMLDivElement>(null);
@@ -112,7 +131,7 @@ export function MessagePane({
   ]);
 
   // The box can go while somebody writes in it.
-  const isClosed = closed !== null;
+  const isClosed = notice !== null;
   const wasClosed = React.useRef(isClosed);
   React.useEffect(() => {
     if (isClosed && !wasClosed.current) {
@@ -148,12 +167,12 @@ export function MessagePane({
     else focusMessage(left.id);
   }, [editing, focus, focusMessage]);
   const context = React.useMemo(
-    () => ({ ...actions, canWrite, openThread, closeEditor }),
-    [actions, canWrite, openThread, closeEditor]
+    () => ({ ...actions, canWrite, canDelete, openThread, closeEditor }),
+    [actions, canWrite, canDelete, openThread, closeEditor]
   );
 
   const editable = (message?: ChatMessage | null) =>
-    message?.body != null && message.author?.id === me?.user.id;
+    canWrite && message?.body != null && message.author?.id === me?.user.id;
   const editLast = () => {
     const last = loaded.hasNewer ? null : loaded.messages.findLast(editable);
     if (!last) return false;
@@ -163,7 +182,7 @@ export function MessagePane({
   React.useEffect(() => {
     if (editing?.fromBox) list.current?.reveal(editing.id);
   }, [editing]);
-  // Deleted meanwhile, or no longer loaded.
+  // Deleted meanwhile, no longer loaded, or not to be changed any more.
   const isEditing =
     editing !== null &&
     [root, ...loaded.messages].some((m) => m?.id === editing.id && editable(m));
@@ -208,7 +227,7 @@ export function MessagePane({
               focus();
             },
             edit:
-              closed === null
+              notice === null
                 ? (message) => {
                     draft.restore(message.body);
                     discard(message.nonce);
@@ -219,11 +238,12 @@ export function MessagePane({
                 : undefined,
           }}
           empty={empty}
+          intro={intro}
           onRead={onRead}
           onToEnd={onToEnd}
         />
         <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 sm:px-6">
-          {closed === null ? (
+          {notice === null ? (
             <ChatComposer
               ref={box}
               conversationId={conversationId}
@@ -240,7 +260,7 @@ export function MessagePane({
               role="note"
               className="rounded-2xl border bg-muted/50 px-4 py-3 text-center text-sm text-muted-foreground"
             >
-              {closed}
+              {notice}
             </p>
           )}
         </div>

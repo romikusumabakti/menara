@@ -180,7 +180,7 @@ function ChannelEntries({
   return (
     <>
       <CommandSeparator />
-      <CommandGroup heading={t("channels")}>
+      <CommandGroup heading={t("conversations")}>
         {shown.map((conversation) => (
           <CommandItem
             key={conversation.id}
@@ -409,7 +409,7 @@ export function CommandPalette({
               </CommandItem>
             )}
             <CommandItem
-              value="team chat messages channels"
+              value="team chat messages channels direct"
               onSelect={() => run(() => router.push(chatHref(null)))}
             >
               <MessagesSquare />

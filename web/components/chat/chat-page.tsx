@@ -1,4 +1,8 @@
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { Bell, BellOff, MessagesSquare } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -10,6 +14,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipHint } from "@/components/ui/tooltip";
 import {
   WORKSPACE_SIDEBAR_PADDING,
@@ -20,14 +25,18 @@ import { unreadSince } from "@/lib/chat/marker";
 import type { ChatConversationSummary } from "@/lib/chat/types";
 import { CHAT_THREADS, chatHref } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
-import { chatConversationsQuery, chatMessagesQuery } from "@/web/api/chat";
+import {
+  chatConversationsQuery,
+  chatMessagesQuery,
+  chatUnlistedQuery,
+} from "@/web/api/chat";
 import { useMe } from "@/web/api/session";
 import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
 import { markChatRead } from "./chat-actions";
 import { ConversationList } from "./conversation-list";
 import { useConversationName } from "./conversation-names";
 import { useStable } from "./message-actions";
-import type { OpenAt } from "./message-list";
+import { MessagesSkeleton, type OpenAt } from "./message-list";
 import { MessagePane, type MessagePaneHandle } from "./message-pane";
 import { PaneHeader } from "./pane-header";
 import { ThreadPane } from "./thread-pane";
@@ -36,7 +45,7 @@ import { useChatMessages } from "./use-chat-window";
 import { useMarkRead } from "./use-mark-read";
 import { useMute } from "./use-mute";
 
-/** The page's address: a channel, a thread in it, a message in either. */
+/** The page's address: a conversation, a thread in it, a message in either. */
 type Address = {
   /** `CHAT_THREADS` for the list of followed threads. */
   conversationId: string | null;
@@ -82,9 +91,73 @@ function useChannelOpening({ conversationId, threadId, messageId }: Address) {
 }
 
 /**
- * Team chat: the channels, the open one or the followed threads, and beside a
- * channel one of its threads. Where they do not fit side by side there is one
- * of them at a time, with a way back.
+ * The conversation at this address. A direct one without messages is in no
+ * list: what it is made of is read on its own then, or kept from when it was
+ * listed. Undefined as long as it is not known, and for a closed one.
+ */
+function useOpenConversation(id: string | null): {
+  conversation: ChatConversationSummary | undefined;
+  isListed: boolean;
+  isPending: boolean;
+} {
+  const myId = useMe()?.user.id;
+  const list = useSuspenseQuery(chatConversationsQuery()).data;
+  const listed = list.find((c) => c.id === id);
+  const unlisted = useQuery({
+    ...chatUnlistedQuery(id ?? ""),
+    enabled: id !== null && !listed,
+  });
+  const [last, setLast] = React.useState(listed);
+  if (listed && listed !== last) setLast(listed);
+  if (listed) return { conversation: listed, isListed: true, isPending: false };
+  if (id === null) {
+    return { conversation: undefined, isListed: false, isPending: false };
+  }
+  if (unlisted.data) {
+    const people = unlisted.data.filter((person) => person.id !== myId);
+    const conversation: ChatConversationSummary = {
+      id,
+      kind: "direct",
+      project: null,
+      people,
+      deletedCount: 0,
+      readOnly: people.length > 0 ? null : "noOneLeft",
+      muted: false,
+      unread: false,
+      count: 0,
+      lastReadId: null,
+      lastMessageAt: null,
+    };
+    return { conversation, isListed: false, isPending: false };
+  }
+  // It left the list while it is open. A direct one whose last message went is
+  // still the same; what is closed now, its messages tell.
+  const wasListed = last?.id === id;
+  const isKept = wasListed && last.kind === "direct" && !unlisted.error;
+  return {
+    conversation: isKept ? last : undefined,
+    isListed: false,
+    // Null is from when it was listed.
+    isPending: !wasListed && !unlisted.error && unlisted.isFetching,
+  };
+}
+
+/** The open conversation's name before the app's in the tab, while it is. */
+function useTabTitle(name: string | undefined) {
+  React.useEffect(() => {
+    if (!name) return;
+    const app = document.title;
+    document.title = `${name} · ${app}`;
+    return () => {
+      document.title = app;
+    };
+  }, [name]);
+}
+
+/**
+ * Team chat: the conversations, the open one or the followed threads, and
+ * beside a conversation one of its threads. Where they do not fit side by side
+ * there is one of them at a time, with a way back.
  */
 export function ChatPage({
   conversationId,
@@ -94,10 +167,12 @@ export function ChatPage({
   const t = useTranslations("chat");
   const router = useRouter();
   const nameOf = useConversationName();
-  const conversations = useSuspenseQuery(chatConversationsQuery()).data;
-  const conversation = conversations.find((c) => c.id === conversationId);
-  const name = conversation ? nameOf(conversation) : t("title");
   const isChannel = conversationId !== null && conversationId !== CHAT_THREADS;
+  const { conversation, isListed, isPending } = useOpenConversation(
+    isChannel ? conversationId : null
+  );
+  const name = conversation ? nameOf(conversation) : t("title");
+  useTabTitle(conversation && name);
   const threadId = isChannel ? thread : null;
   const channel = useChannelOpening({ conversationId, threadId, messageId });
 
@@ -139,6 +214,7 @@ export function ChatPage({
             key={`${threadId}/${messageId ?? ""}`}
             ref={threadPane}
             conversationId={conversationId}
+            conversation={conversation}
             name={name}
             rootId={threadId}
             messageId={messageId}
@@ -146,12 +222,21 @@ export function ChatPage({
         )
       }
     >
-      {isChannel ? (
+      {isChannel && isPending ? (
+        // Its name, and whether it is private, first.
+        <>
+          <PaneHeader>
+            <Skeleton className="h-4 w-40" />
+          </PaneHeader>
+          <MessagesSkeleton label={t("title")} />
+        </>
+      ) : isChannel ? (
         <ConversationPane
           key={channel.count}
           ref={channelPane}
           conversationId={conversationId}
           conversation={conversation}
+          isListed={isListed}
           name={name}
           messageId={channel.at}
           // The thread's own box takes it then.
@@ -192,6 +277,7 @@ function readMarkerOf(
 function ConversationPane({
   conversationId,
   conversation,
+  isListed,
   name,
   messageId,
   autoFocus,
@@ -199,8 +285,10 @@ function ConversationPane({
   ref,
 }: {
   conversationId: string;
-  /** Undefined when it is not in the list: no longer, or not yet. */
+  /** Undefined when it is closed, or what it is could not be read. */
   conversation: ChatConversationSummary | undefined;
+  /** False for a direct one without messages. */
+  isListed: boolean;
   name: string;
   messageId: string | null;
   autoFocus: boolean;
@@ -252,6 +340,7 @@ function ConversationPane({
     );
   }
 
+  const isDirect = conversation?.kind === "direct";
   // Read anew: what is kept as the end may lack more than one request brings.
   const openEnd = () => {
     const { queryKey } = chatMessagesQuery(conversationId);
@@ -269,22 +358,23 @@ function ConversationPane({
             {conversation.project.key}
           </span>
         )}
-        {conversation && !impersonated && (
+        {conversation && isListed && !impersonated && (
           <MuteButton conversation={conversation} />
         )}
       </PaneHeader>
       <MessagePane
         ref={ref}
         conversationId={conversationId}
+        conversation={conversation}
         window={loaded}
         opening={opening}
         lastReadId={missedAfter}
-        label={t("messagesIn", { name })}
+        label={t(isDirect ? "messagesWith" : "messagesIn", { name })}
         empty={<NothingYet conversation={conversation} />}
+        intro={isDirect && t("directPrivate")}
         onRead={onRead}
         onToEnd={openEnd}
         composer={{ label: t("writeTo", { name }), autoFocus }}
-        closed={impersonated ? t("impersonated") : null}
         openThread={openThread}
       />
     </>
@@ -334,6 +424,9 @@ function NothingYet({
         )}
         {conversation?.kind === "general" && (
           <EmptyDescription>{t("emptyGeneral")}</EmptyDescription>
+        )}
+        {conversation?.kind === "direct" && (
+          <EmptyDescription>{t("directPrivate")}</EmptyDescription>
         )}
       </EmptyHeader>
     </Empty>

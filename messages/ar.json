@@ -118,7 +118,7 @@
     "openIssueKey": "فتح {key}",
     "chats": "الدردشات",
     "favorites": "المفضلة",
-    "channels": "القنوات"
+    "conversations": "المحادثات"
   },
   "nav": {
     "dashboard": "لوحة التحكم",
@@ -163,6 +163,8 @@
     "chat": "الدردشة",
     "badgeChatWaiting": "{count, plural, one {إشارة أو رد واحد بانتظارك} two {إشارتان أو ردان بانتظارك} few {# إشارات وردود بانتظارك} many {# إشارة وردًا بانتظارك} other {# إشارة ورد بانتظارك}}",
     "badgeChatWaitingMore": "{count, plural, few {أكثر من # إشارات وردود بانتظارك} many {أكثر من # إشارة وردًا بانتظارك} other {أكثر من # إشارة ورد بانتظارك}}",
+    "badgeChatWaitingDirect": "{count, plural, one {رسالة مباشرة أو إشارة أو رد واحد بانتظارك} other {الرسائل المباشرة والإشارات والردود بانتظارك: #}}",
+    "badgeChatWaitingDirectMore": "{count, plural, other {الرسائل المباشرة والإشارات والردود بانتظارك: أكثر من #}}",
     "badgeChatUnread": "رسائل جديدة"
   },
   "header": {
@@ -6606,7 +6608,7 @@
     "general": "عام",
     "conversations": "المحادثات",
     "channels": "القنوات",
-    "chooseConversation": "اختر قناة للقراءة والكتابة فيها.",
+    "chooseConversation": "اختر محادثة للقراءة والكتابة فيها.",
     "back": "العودة إلى المحادثات",
     "unread": "غير مقروءة",
     "muted": "مكتومة",
@@ -6664,9 +6666,27 @@
     "deleteWithReplies": "لا يمكن التراجع عن هذا الإجراء. تبقى الردود تحت \"حُذفت الرسالة\".",
     "deleteRecorded": "يسجّل سجل النشاط أنك حذفتها، من دون النص.",
     "deleteFailed": "تعذّر حذف الرسالة.",
-    "conversationActions": "إجراءات القناة",
+    "conversationActions": "إجراءات المحادثة",
     "mute": "كتم",
     "unmute": "إلغاء الكتم",
-    "muteFailed": "تعذّر تغيير إعداد الكتم."
+    "muteFailed": "تعذّر تغيير إعداد الكتم.",
+    "directMessages": "الرسائل المباشرة",
+    "directUnnamed": "محادثة مباشرة",
+    "newMessage": "رسالة جديدة",
+    "newMessageHint": "اختر {count, plural, one {شخصًا واحدًا} two {شخصين} few {حتى # أشخاص} many {حتى # شخصًا} other {حتى # شخص}}. إذا كانت لديك محادثة مع الأشخاص أنفسهم تمامًا فستُفتح من جديد.",
+    "addPeople": "إضافة أشخاص",
+    "searchPeople": "ابحث بالاسم…",
+    "chosenPeople": "الأشخاص المختارون",
+    "removePerson": "إزالة {name}",
+    "peopleFull": "{count, plural, one {شخص واحد كحد أقصى} two {شخصان كحد أقصى} few {# أشخاص كحد أقصى} many {# شخصًا كحد أقصى} other {# شخص كحد أقصى}}",
+    "peopleLoadFailed": "تعذّر تحميل الأشخاص.",
+    "openConversation": "فتح المحادثة",
+    "startFailed": "تعذّر فتح المحادثة.",
+    "personActions": "إجراءات {name}",
+    "messagePerson": "مراسلة",
+    "directPrivate": "خاصة بالأشخاص الموجودين هنا لكنها غير مشفّرة: تُحفظ الرسائل في قاعدة البيانات ونسخها الاحتياطية.",
+    "messagesWith": "الرسائل مع {name}",
+    "waitingDirect": "{count, plural, one {رسالة واحدة بانتظارك} two {رسالتان بانتظارك} few {# رسائل بانتظارك} many {# رسالة بانتظارك} other {# رسالة بانتظارك}}",
+    "waitingDirectMore": "{count, plural, few {أكثر من # رسائل بانتظارك} other {أكثر من # رسالة بانتظارك}}"
   }
 }

@@ -118,7 +118,7 @@
     "openIssueKey": "Abrir {key}",
     "chats": "Chats",
     "favorites": "Favoritos",
-    "channels": "Canales"
+    "conversations": "Conversaciones"
   },
   "nav": {
     "dashboard": "Panel",
@@ -163,6 +163,8 @@
     "chat": "Chat",
     "badgeChatWaiting": "{count, plural, one {# mención o respuesta pendiente} other {# menciones y respuestas pendientes}}",
     "badgeChatWaitingMore": "{count, plural, other {Más de # menciones y respuestas pendientes}}",
+    "badgeChatWaitingDirect": "{count, plural, one {# mensaje directo, mención o respuesta pendiente} other {# mensajes directos, menciones y respuestas pendientes}}",
+    "badgeChatWaitingDirectMore": "{count, plural, other {Más de # mensajes directos, menciones y respuestas pendientes}}",
     "badgeChatUnread": "Mensajes nuevos"
   },
   "header": {
@@ -6606,7 +6608,7 @@
     "general": "General",
     "conversations": "Conversaciones",
     "channels": "Canales",
-    "chooseConversation": "Elige un canal para leer y escribir.",
+    "chooseConversation": "Elige una conversación para leer y escribir.",
     "back": "Volver a las conversaciones",
     "unread": "Sin leer",
     "muted": "Silenciado",
@@ -6664,9 +6666,27 @@
     "deleteWithReplies": "Esta acción no se puede deshacer. Sus respuestas se conservan, bajo \"Mensaje eliminado\".",
     "deleteRecorded": "La actividad registra que lo eliminaste, sin el texto.",
     "deleteFailed": "No se pudo eliminar el mensaje.",
-    "conversationActions": "Acciones del canal",
+    "conversationActions": "Acciones de la conversación",
     "mute": "Silenciar",
     "unmute": "Dejar de silenciar",
-    "muteFailed": "No se pudo cambiar el silencio."
+    "muteFailed": "No se pudo cambiar el silencio.",
+    "directMessages": "Mensajes directos",
+    "directUnnamed": "Conversación directa",
+    "newMessage": "Mensaje nuevo",
+    "newMessageHint": "Elige hasta {count} personas. Si ya tienes una conversación con exactamente esas personas, se abre de nuevo.",
+    "addPeople": "Añadir personas",
+    "searchPeople": "Buscar por nombre…",
+    "chosenPeople": "Personas elegidas",
+    "removePerson": "Quitar a {name}",
+    "peopleFull": "{count, plural, one {Como máximo # persona} other {Como máximo # personas}}",
+    "peopleLoadFailed": "No se pudieron cargar las personas.",
+    "openConversation": "Abrir conversación",
+    "startFailed": "No se pudo abrir la conversación.",
+    "personActions": "Acciones para {name}",
+    "messagePerson": "Enviar mensaje",
+    "directPrivate": "Solo para las personas de aquí, pero sin cifrar: los mensajes se guardan en la base de datos y sus copias de seguridad.",
+    "messagesWith": "Mensajes con {name}",
+    "waitingDirect": "{count, plural, one {# mensaje pendiente} other {# mensajes pendientes}}",
+    "waitingDirectMore": "{count, plural, other {Más de # mensajes pendientes}}"
   }
 }

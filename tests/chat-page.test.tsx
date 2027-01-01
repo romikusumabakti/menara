@@ -433,7 +433,7 @@ describe("conversation list", () => {
     expect(names()).toEqual(["ACME Portal", "General", "BETA Desk"]);
     const row = container.querySelector("nav li")?.textContent;
     expect(row).toContain("Unread");
-    expect(row).toContain("99+");
+    expect(row).toContain("99+More than 99 mentions and replies waiting");
   });
 
   it("does not move the open one when it is read", async () => {

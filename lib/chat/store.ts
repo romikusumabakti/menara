@@ -29,6 +29,7 @@ import type {
   ChatPerson,
   ReactionSummary,
 } from "@/lib/chat/types";
+import { UNREAD_CAP } from "@/lib/chat/unread-cap";
 import { type DbExecutor, type DbTransaction, db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -109,12 +110,6 @@ const positionOf = (viewerId: string) =>
   );
 
 const reply = alias(chatMessages, "reply");
-
-/**
- * Unread numbers stop here, so a long absence costs no more to count than a
- * short one. The value itself means "more than 99".
- */
-const UNREAD_CAP = 100;
 
 /** The unread replies of a followed thread (`chat_thread_follows`). */
 const isUnreadReply = (viewerId: string, marker: string) =>

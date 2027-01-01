@@ -162,6 +162,7 @@
     "favorites": "Favorit",
     "chat": "Chat",
     "badgeChatWaiting": "{count, plural, other {# sebutan dan balasan menunggu}}",
+    "badgeChatWaitingMore": "{count, plural, other {Lebih dari # sebutan dan balasan menunggu}}",
     "badgeChatUnread": "Pesan baru"
   },
   "header": {
@@ -6606,6 +6607,7 @@
     "unread": "Belum dibaca",
     "muted": "Dibisukan",
     "waiting": "{count, plural, other {# sebutan dan balasan menunggu}}",
+    "waitingMore": "{count, plural, other {Lebih dari # sebutan dan balasan menunggu}}",
     "messagesIn": "Pesan di {name}",
     "writeTo": "Tulis pesan ke {name}",
     "send": "Kirim",
@@ -6637,6 +6639,7 @@
     "threadsLoadFailed": "Gagal memuat thread.",
     "loadMore": "Muat lebih banyak",
     "unreadReplies": "{count, plural, other {# balasan belum dibaca}}",
+    "unreadRepliesMore": "{count, plural, other {Lebih dari # balasan belum dibaca}}",
     "thread": "Thread",
     "closeThread": "Tutup thread",
     "backToChannel": "Kembali ke {name}",

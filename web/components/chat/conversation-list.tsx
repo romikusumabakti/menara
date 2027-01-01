@@ -19,6 +19,7 @@ import { chatConversationsQuery, chatThreadsQuery } from "@/web/api/chat";
 import { useMe } from "@/web/api/session";
 import {
   sortConversations,
+  sumUnread,
   unreadOf,
   useConversationName,
 } from "./conversation-names";
@@ -80,9 +81,9 @@ function ThreadsRow({ isOpen }: { isOpen: boolean }) {
   const t = useTranslations("chat");
   const { data } = useInfiniteQuery(chatThreadsQuery());
   // Unread ones are listed first, so what is loaded has them.
-  const unread = (data?.pages ?? [])
-    .flatMap((page) => page.threads)
-    .reduce((sum, thread) => sum + thread.unread, 0);
+  const { count, isCapped } = sumUnread(
+    (data?.pages ?? []).flatMap((page) => page.threads).map((t) => t.unread)
+  );
   return (
     <Link
       href={chatHref(CHAT_THREADS)}
@@ -90,13 +91,13 @@ function ThreadsRow({ isOpen }: { isOpen: boolean }) {
       className={cn(
         ROW_CLASS,
         "mb-2",
-        unread > 0 ? "font-semibold" : "text-muted-foreground",
+        count > 0 ? "font-semibold" : "text-muted-foreground",
         isOpen && "bg-muted text-foreground"
       )}
     >
       <MessageSquareReply aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0 flex-1 truncate">{t("threads")}</span>
-      {unread > 0 && <UnreadReplies count={unread} />}
+      {count > 0 && <UnreadReplies count={count} isCapped={isCapped} />}
     </Link>
   );
 }
@@ -113,7 +114,8 @@ function ConversationRow({
   // Muting is a write, and those are refused while impersonating.
   const hasMenu = !(useMe()?.session.impersonated ?? false);
   const toggleMute = useMute(conversation);
-  const { project, count, unread, muted } = conversation;
+  const { project, unread, muted } = conversation;
+  const { count, isCapped } = unreadOf([conversation]);
   const row = (
     <Link
       href={chatHref(conversation.id)}
@@ -146,7 +148,11 @@ function ConversationRow({
       {count > 0 && (
         <Badge className="h-5 min-w-5 shrink-0 px-1.5 tabular-nums">
           <span aria-hidden>{count > 99 ? "99+" : count}</span>
-          <span className="sr-only">{t("waiting", { count })}</span>
+          <span className="sr-only">
+            {isCapped
+              ? t("waitingMore", { count: count - 1 })
+              : t("waiting", { count })}
+          </span>
         </Badge>
       )}
     </Link>

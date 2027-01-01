@@ -561,6 +561,19 @@ describe("chat entries", () => {
     expect(mark("/chat").text).toContain("99+");
   });
 
+  it.each([
+    [[100], "More than 99 mentions and replies waiting"],
+    [[100, 5], "More than 104 mentions and replies waiting"],
+    [[60, 45], "105 mentions and replies waiting"],
+  ])("says how far %j is known", async (counts, words) => {
+    await renderSidebar("engineer", "/", {
+      conversations: counts.map((count, i) =>
+        i === 0 ? conversation({ count }) : channel({ count })
+      ),
+    });
+    expect(mark("/chat")).toEqual({ text: `99+${words}|`, dot: words });
+  });
+
   it("leads from a project to its own channel, with that channel's mark", async () => {
     await renderSidebar("engineer", "/ACME", {
       projects: [acme],

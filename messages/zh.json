@@ -162,6 +162,7 @@
     "favorites": "收藏",
     "chat": "聊天",
     "badgeChatWaiting": "{count, plural, other {# 条提及和回复待查看}}",
+    "badgeChatWaitingMore": "{count, plural, other {超过 # 条提及和回复待查看}}",
     "badgeChatUnread": "新消息"
   },
   "header": {
@@ -6606,6 +6607,7 @@
     "unread": "未读",
     "muted": "已静音",
     "waiting": "{count, plural, other {# 条提及和回复待查看}}",
+    "waitingMore": "{count, plural, other {超过 # 条提及和回复待查看}}",
     "messagesIn": "{name} 中的消息",
     "writeTo": "发消息到 {name}",
     "send": "发送",
@@ -6637,6 +6639,7 @@
     "threadsLoadFailed": "无法加载话题。",
     "loadMore": "加载更多",
     "unreadReplies": "{count, plural, other {# 条未读回复}}",
+    "unreadRepliesMore": "{count, plural, other {超过 # 条未读回复}}",
     "thread": "话题",
     "closeThread": "关闭话题",
     "backToChannel": "返回 {name}",

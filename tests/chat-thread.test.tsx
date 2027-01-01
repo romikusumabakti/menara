@@ -770,6 +770,22 @@ describe("Threads", () => {
     expect(pane()?.textContent).toContain("Import failed");
   });
 
+  it("says that a number that stopped at 99 is more", async () => {
+    const roots = [store(), store()];
+    for (let i = 0; i < 100; i++) reply(roots[0] as ChatMessage);
+    for (let i = 0; i < 3; i++) reply(roots[1] as ChatMessage);
+    for (const { id } of roots) follows.set(id, null);
+    await openThreads();
+    const rows = [...main().querySelectorAll("li a")].map((a) => a.textContent);
+    expect(
+      rows.some((r) => r?.endsWith("99+More than 99 unread replies"))
+    ).toBe(true);
+    expect(rows.some((r) => r?.endsWith("33 unread replies"))).toBe(true);
+    expect(container.querySelector("nav a")?.textContent).toContain(
+      "99+More than 102 unread replies"
+    );
+  });
+
   it("says so when there are none", async () => {
     await openThreads();
     expect(main().textContent).toContain(t.threadsEmpty);

@@ -218,10 +218,12 @@ function rowTooltip(name: string, count: number, label: string) {
  */
 function useChatMark(conversations: readonly ChatConversationSummary[]) {
   const t = useTranslations("nav");
-  const { count, unread } = unreadOf(conversations);
+  const { count, isCapped, unread } = unreadOf(conversations);
   const label =
     count > 0
-      ? t("badgeChatWaiting", { count })
+      ? isCapped
+        ? t("badgeChatWaitingMore", { count: count - 1 })
+        : t("badgeChatWaiting", { count })
       : unread
         ? t("badgeChatUnread")
         : "";

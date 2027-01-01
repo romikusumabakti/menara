@@ -162,6 +162,7 @@
     "favorites": "Favorites",
     "chat": "Chat",
     "badgeChatWaiting": "{count, plural, one {# mention or reply waiting} other {# mentions and replies waiting}}",
+    "badgeChatWaitingMore": "{count, plural, other {More than # mentions and replies waiting}}",
     "badgeChatUnread": "New messages"
   },
   "header": {
@@ -6606,6 +6607,7 @@
     "unread": "Unread",
     "muted": "Muted",
     "waiting": "{count, plural, one {# mention or reply waiting} other {# mentions and replies waiting}}",
+    "waitingMore": "{count, plural, other {More than # mentions and replies waiting}}",
     "messagesIn": "Messages in {name}",
     "writeTo": "Message {name}",
     "send": "Send",
@@ -6637,6 +6639,7 @@
     "threadsLoadFailed": "Couldn't load threads.",
     "loadMore": "Load more",
     "unreadReplies": "{count, plural, one {# unread reply} other {# unread replies}}",
+    "unreadRepliesMore": "{count, plural, other {More than # unread replies}}",
     "thread": "Thread",
     "closeThread": "Close thread",
     "backToChannel": "Back to {name}",

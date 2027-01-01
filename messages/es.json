@@ -162,6 +162,7 @@
     "favorites": "Favoritos",
     "chat": "Chat",
     "badgeChatWaiting": "{count, plural, one {# mención o respuesta pendiente} other {# menciones y respuestas pendientes}}",
+    "badgeChatWaitingMore": "{count, plural, other {Más de # menciones y respuestas pendientes}}",
     "badgeChatUnread": "Mensajes nuevos"
   },
   "header": {
@@ -6606,6 +6607,7 @@
     "unread": "Sin leer",
     "muted": "Silenciado",
     "waiting": "{count, plural, one {# mención o respuesta pendiente} other {# menciones y respuestas pendientes}}",
+    "waitingMore": "{count, plural, other {Más de # menciones y respuestas pendientes}}",
     "messagesIn": "Mensajes en {name}",
     "writeTo": "Mensaje a {name}",
     "send": "Enviar",
@@ -6637,6 +6639,7 @@
     "threadsLoadFailed": "No se pudieron cargar los hilos.",
     "loadMore": "Cargar más",
     "unreadReplies": "{count, plural, one {# respuesta sin leer} other {# respuestas sin leer}}",
+    "unreadRepliesMore": "{count, plural, other {Más de # respuestas sin leer}}",
     "thread": "Hilo",
     "closeThread": "Cerrar hilo",
     "backToChannel": "Volver a {name}",

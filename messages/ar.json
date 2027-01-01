@@ -162,6 +162,7 @@
     "favorites": "المفضلة",
     "chat": "الدردشة",
     "badgeChatWaiting": "{count, plural, one {إشارة أو رد واحد بانتظارك} two {إشارتان أو ردان بانتظارك} few {# إشارات وردود بانتظارك} many {# إشارة وردًا بانتظارك} other {# إشارة ورد بانتظارك}}",
+    "badgeChatWaitingMore": "{count, plural, few {أكثر من # إشارات وردود بانتظارك} many {أكثر من # إشارة وردًا بانتظارك} other {أكثر من # إشارة ورد بانتظارك}}",
     "badgeChatUnread": "رسائل جديدة"
   },
   "header": {
@@ -6606,6 +6607,7 @@
     "unread": "غير مقروءة",
     "muted": "مكتومة",
     "waiting": "{count, plural, one {إشارة أو رد واحد بانتظارك} two {إشارتان أو ردان بانتظارك} few {# إشارات وردود بانتظارك} many {# إشارة وردًا بانتظارك} other {# إشارة ورد بانتظارك}}",
+    "waitingMore": "{count, plural, few {أكثر من # إشارات وردود بانتظارك} many {أكثر من # إشارة وردًا بانتظارك} other {أكثر من # إشارة ورد بانتظارك}}",
     "messagesIn": "الرسائل في {name}",
     "writeTo": "اكتب رسالة إلى {name}",
     "send": "إرسال",
@@ -6637,6 +6639,7 @@
     "threadsLoadFailed": "تعذّر تحميل سلاسل الردود.",
     "loadMore": "تحميل المزيد",
     "unreadReplies": "{count, plural, one {رد واحد غير مقروء} two {ردان غير مقروءين} few {# ردود غير مقروءة} many {# ردًا غير مقروء} other {# رد غير مقروء}}",
+    "unreadRepliesMore": "{count, plural, few {أكثر من # ردود غير مقروءة} many {أكثر من # ردًا غير مقروء} other {أكثر من # رد غير مقروء}}",
     "thread": "سلسلة الردود",
     "closeThread": "إغلاق سلسلة الردود",
     "backToChannel": "العودة إلى {name}",

@@ -18,7 +18,7 @@ import type { ChatThreadSummary } from "@/lib/chat/types";
 import { markdownToPlainText } from "@/lib/knowledge-text";
 import { chatHref } from "@/lib/nav-path";
 import { chatConversationsQuery, chatThreadsQuery } from "@/web/api/chat";
-import { useConversationName } from "./conversation-names";
+import { sumUnread, useConversationName } from "./conversation-names";
 import { MessagesSkeleton } from "./message-list";
 import { PaneHeader } from "./pane-header";
 
@@ -154,18 +154,28 @@ function ThreadRow({
           {t("repliesLast", { count, time: ago(lastReplyAt) })}
         </span>
       </span>
-      {unread > 0 && <UnreadReplies count={unread} />}
+      {unread > 0 && <UnreadReplies {...sumUnread([unread])} />}
     </Link>
   );
 }
 
-/** The number of unread replies; 100 stands for more than 99. */
-export function UnreadReplies({ count }: { count: number }) {
+/** The number of unread replies, as `sumUnread` gives it. */
+export function UnreadReplies({
+  count,
+  isCapped,
+}: {
+  count: number;
+  isCapped: boolean;
+}) {
   const t = useTranslations("chat");
   return (
     <Badge className="h-5 min-w-5 shrink-0 px-1.5 tabular-nums">
       <span aria-hidden>{count > 99 ? "99+" : count}</span>
-      <span className="sr-only">{t("unreadReplies", { count })}</span>
+      <span className="sr-only">
+        {isCapped
+          ? t("unreadRepliesMore", { count: count - 1 })
+          : t("unreadReplies", { count })}
+      </span>
     </Badge>
   );
 }

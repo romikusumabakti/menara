@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 import type { ChatConversationSummary } from "@/lib/chat/types";
+import { UNREAD_CAP } from "@/lib/chat/unread-cap";
 
 /** General in the reader's language; a channel has its project's name. */
 export function useConversationName() {
@@ -31,13 +32,28 @@ export function sortConversations(
   );
 }
 
+/**
+ * The sum of unread numbers. One that stopped at the cap may stand for more,
+ * and so may the sum then: it is more than `count` less one.
+ */
+export function sumUnread(numbers: readonly number[]): {
+  count: number;
+  isCapped: boolean;
+} {
+  return {
+    count: numbers.reduce((sum, n) => sum + n, 0),
+    isCapped: numbers.some((n) => n >= UNREAD_CAP),
+  };
+}
+
 /** What waits in all of them: a number to answer to, else just something new. */
 export function unreadOf(conversations: readonly ChatConversationSummary[]): {
   count: number;
+  isCapped: boolean;
   unread: boolean;
 } {
   return {
-    count: conversations.reduce((sum, c) => sum + c.count, 0),
+    ...sumUnread(conversations.map((c) => c.count)),
     unread: conversations.some(hasUnread),
   };
 }

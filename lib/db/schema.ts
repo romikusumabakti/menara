@@ -4717,8 +4717,9 @@ export const chatMentions = pgTable(
 // conversation is dead, and the daily sweep removes its object, then the row.
 // `uploader_id` is no foreign key: deleting a project and an account at the
 // same moment would lock the same rows from two sides and deadlock. It may
-// name an account that is gone. `position` is the place among the message's files, null until the
-// file is sent: a file with one and no message lost its message.
+// name an account that is gone. `position` is the place among the message's
+// files, null until the file is sent: a file with one and no message lost its
+// message.
 export const chatFiles = pgTable(
   "chat_files",
   {

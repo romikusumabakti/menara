@@ -244,7 +244,8 @@ function Picture({
         >
           <FullImage
             src={chatFileUrl(id)}
-            preview={src}
+            // By its address: one's own may be given up by now.
+            preview={preview}
             name={name}
             width={width}
             height={height}

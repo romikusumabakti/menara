@@ -1316,6 +1316,27 @@ describe("the files of a message", () => {
     );
   });
 
+  it("fall back to the address of their preview, not to one given up", async () => {
+    await open();
+    await attach([png()]);
+    const file = await uploadOf("shot.png").done();
+    files.set(file.id, file);
+    await tick();
+    await enter();
+    await tick(50);
+    const message = stored.at(-1) as ChatMessage;
+    const shown = messageOf(message.id);
+    expect(shown.querySelector("img")?.getAttribute("src")).toMatch(/^blob:/);
+    await click(button("View shot.png", shown));
+    const img = document.querySelector('[role="dialog"] img');
+    await act(async () => {
+      img?.dispatchEvent(new Event("error"));
+    });
+    expect(
+      document.querySelector('[role="dialog"] img')?.getAttribute("src")
+    ).toBe(`/api/chat-files/${file.id}?preview=1`);
+  });
+
   it("are not shown on a deleted one", async () => {
     const message = store({
       body: null,

@@ -191,7 +191,7 @@ const ANSWER_RATINGS = excluded(
 );
 
 const TEAM_CHAT = excluded(
-  "Team chat as the chat page uses it: read markers, mute, reactions, followed threads and the people pickers are the person's own, and only a person starts a direct conversation, and changes or deletes what they wrote. Agents get their own channel actions with search (team chat stage 3), limited to channels and never direct messages.",
+  "Team chat as the chat page uses it: read markers, mute, reactions, files, followed threads and the people pickers are the person's own, and only a person starts a direct conversation, and changes or deletes what they wrote. Agents get their own channel actions with search (team chat stage 3), limited to channels and never direct messages.",
   [
     "GET /api/chat/list-conversations",
     "GET /api/chat/get-messages",
@@ -209,6 +209,9 @@ const TEAM_CHAT = excluded(
     "POST /api/chat/mark-read",
     "POST /api/chat/mark-thread-read",
     "POST /api/chat/set-muted",
+    "POST /api/chat-files",
+    "GET /api/chat-files/:id",
+    "DELETE /api/chat-files/:id",
   ]
 );
 

@@ -169,6 +169,13 @@ For `--restore`, copy the run's `restoreArg` from `get_instance_backups`
 (`GET /api/instance/backups`): an S3 backup needs its full key in the bucket,
 including the destination's key prefix.
 
+A backup holds the database and every stored file except release files. Files
+are deleted by their database row; the bucket is never searched for files
+without one. So give every instance its own bucket: an instance started from a
+copy of another's database would delete the other's files with its own rows. And
+if you put back only an older database, files stored since then stay in the
+bucket, unused.
+
 `sh install.sh --help` and the header of
 [`ops/install/install.sh`](ops/install/install.sh) describe the full contract.
 

@@ -13,6 +13,7 @@ import {
   openMessage,
 } from "@/lib/chat/access";
 import { announceChat } from "@/lib/chat/announce";
+import { clearFiles, filesOn } from "@/lib/chat/files";
 import {
   deleteReaction,
   ensureConversations,
@@ -240,18 +241,24 @@ const REFUSALS = {
   chatMessageEmpty: 400,
   chatMessageTooLong: 400,
   chatPersonUnavailable: 400,
+  chatFileInvalid: 400,
+  chatTooManyFiles: 409,
+  attachmentTooLarge: 413,
+  attachmentUploadFailed: 502,
+  attachmentUnavailable: 502,
   chatRateLimited: 429,
   chatStartRateLimited: 429,
+  chatUploadRateLimited: 429,
   invalidEmoji: 400,
 } as const;
 
 /** The coded refusal, in the reader's language. */
-async function refusal(
+export async function refusal(
   code: keyof typeof REFUSALS,
   params?: Record<string, number>
 ): Promise<CodedHTTPException> {
   const t = await getServerTranslator("actionErrors");
-  return new CodedHTTPException(REFUSALS[code], code, t(code), params);
+  return new CodedHTTPException(REFUSALS[code], code, t(code, params), params);
 }
 
 /**
@@ -259,7 +266,7 @@ async function refusal(
  * is acting as the person. `open` runs first, so a closed conversation stays
  * the same 404 for them.
  */
-async function refuseWhileActingAs(open: () => Promise<unknown>) {
+export async function refuseWhileActingAs(open: () => Promise<unknown>) {
   if (!(await requireSession()).session.impersonatedBy) return;
   await open();
   throw await refusal("chatImpersonation");
@@ -267,10 +274,10 @@ async function refuseWhileActingAs(open: () => Promise<unknown>) {
 
 /**
  * A direct conversation is read-only while the others are all deactivated or
- * deleted: no sending, editing or reacting. Deleting one's own messages, read
+ * deleted: no sending, uploading, editing or reacting. Deleting one's own messages, read
  * markers and mute go on.
  */
-async function refuseWhenAlone(
+export async function refuseWhenAlone(
   scope: AccessScope,
   { kind, memberIds }: OpenConversation
 ) {
@@ -317,10 +324,10 @@ export async function startDirectFor(
 
 const MAX_MESSAGE_LENGTH = 20_000;
 
-/** The text as it is stored. */
-async function messageBody(raw: string): Promise<string> {
+/** The text as it is stored; empty only beside files. */
+async function messageBody(raw: string, hasFiles: boolean): Promise<string> {
   const body = raw.trim();
-  if (!body) throw await refusal("chatMessageEmpty");
+  if (!(body || hasFiles)) throw await refusal("chatMessageEmpty");
   if (body.length > MAX_MESSAGE_LENGTH) {
     throw await refusal("chatMessageTooLong");
   }
@@ -375,6 +382,8 @@ export type SendMessageInput = {
   body: string;
   /** The browser's own id for the message: a retry sends the same one. */
   nonce: string;
+  /** One's own unsent files of this conversation, in order. */
+  fileIds?: readonly string[];
 };
 
 export async function sendMessage(
@@ -389,7 +398,7 @@ export async function sendMessage(
 
 export async function sendMessageFor(
   scope: AccessScope,
-  { conversationId, rootId, body: raw, nonce }: SendMessageInput
+  { conversationId, rootId, body: raw, nonce, fileIds = [] }: SendMessageInput
 ): Promise<ChatMessage> {
   const conversation = await openConversation(scope, conversationId);
   const authorId = scope.userId;
@@ -397,7 +406,7 @@ export async function sendMessageFor(
   const earlier = await findSentMessage(authorId, nonce);
   if (earlier) return asSent(scope, conversation, earlier);
   await refuseWhenAlone(scope, conversation);
-  const body = await messageBody(raw);
+  const body = await messageBody(raw, fileIds.length > 0);
   const quota = await consumeMinuteQuota(
     `chat:send:${authorId}`,
     SENDS_PER_MINUTE
@@ -415,11 +424,13 @@ export async function sendMessageFor(
       body,
       nonce,
       replyTo: rootId,
+      fileIds: [...new Set(fileIds.map((id) => id.toLowerCase()))],
     },
     await mentionsIn(body, conversation, authorId)
   );
   if (stored === "gone") notFound();
   if (stored === "rootDeleted") throw await refusal("chatRootDeleted");
+  if (stored === "badFile") throw await refusal("chatFileInvalid");
   const { row, isNew, readOthers } = stored;
   try {
     return await asSent(scope, conversation, row);
@@ -467,7 +478,7 @@ export async function editMessage(
   return editMessageFor(scope, id, body);
 }
 
-/** Only its author edits a message. */
+/** Only its author edits a message: its text, never its files. */
 export async function editMessageFor(
   scope: AccessScope,
   id: string,
@@ -477,7 +488,8 @@ export async function editMessageFor(
   await refuseWhenAlone(scope, conversation);
   if (message.authorId !== scope.userId) throw await refusal("chatNotAuthor");
   if (message.deletedAt) throw await refusal("chatMessageDeleted");
-  const body = await messageBody(raw);
+  const hasFiles = (await filesOn([message.id])).size > 0;
+  const body = await messageBody(raw, hasFiles);
   const stored = await updateMessage(
     message,
     body,
@@ -533,7 +545,10 @@ export async function deleteMessageFor(
   const result = await removeMessage(message, activity);
   if (result === "gone") notFound();
   if (result === "deleted") throw await refusal("chatMessageDeleted");
-  const { removed, withRoot } = result;
+  const { removed, withRoot, deadFiles } = result;
+  // Behind the answer: nobody can open them any more, and what a slow storage
+  // leaves is the sweep's.
+  void clearFiles(deadFiles);
   announceChat({
     conversation,
     message,

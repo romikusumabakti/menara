@@ -13,6 +13,7 @@ const {
   scheduleApprovalExpiry,
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
+  scheduleChatFileSweep,
   scheduleCommentDraftPrune,
   scheduleCommentPushSweep,
   scheduleDiskCheck,
@@ -117,6 +118,20 @@ it("registers the daily comment file prune under one id, in the instance zone", 
         name: "issues/comment-drafts.prune",
         data: {},
       }),
+    ]);
+  }
+});
+
+it("registers the daily chat file sweep under one id, in the instance zone", async () => {
+  upsert.mockClear();
+  await scheduleChatFileSweep("Asia/Jakarta");
+  await scheduleChatFileSweep("Asia/Jakarta");
+  expect(upsert).toHaveBeenCalledTimes(2);
+  for (const call of upsert.mock.calls as unknown[][]) {
+    expect(call).toEqual([
+      "chat-files-sweep",
+      { pattern: "0 4 * * *", tz: "Asia/Jakarta" },
+      expect.objectContaining({ name: "chat/files.sweep", data: {} }),
     ]);
   }
 });

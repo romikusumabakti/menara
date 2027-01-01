@@ -27,6 +27,7 @@ const queue = vi.hoisted(() => ({
   scheduleInstanceUpdateCheck: vi.fn(async () => {}),
   scheduleEnvironmentArchivePrune: vi.fn(async () => {}),
   scheduleAssistantUploadPrune: vi.fn(async () => {}),
+  scheduleChatFileSweep: vi.fn(async () => {}),
   scheduleCommentDraftPrune: vi.fn(async () => {}),
   scheduleCommentPushSweep: vi.fn(async () => {}),
   scheduleAssistantTemporaryPrune: vi.fn(async () => {}),

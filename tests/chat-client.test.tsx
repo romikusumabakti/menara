@@ -86,6 +86,7 @@ function store(over: Partial<ChatMessage> = {}): ChatMessage {
     createdAt: "2027-01-01T00:00:00.000Z",
     editedAt: null,
     deleted: false,
+    files: [],
     reactions: [],
     replies: null,
     following: false,

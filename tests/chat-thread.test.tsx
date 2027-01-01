@@ -105,6 +105,7 @@ function store(over: Partial<ChatMessage> = {}): ChatMessage {
     createdAt: new Date(NOON + stored.length * 60_000).toISOString(),
     editedAt: null,
     deleted: false,
+    files: [],
     reactions: [],
     replies: null,
     following: false,

@@ -25,6 +25,12 @@ import { isBanned } from "@/lib/access";
 import type { AccessScope } from "@/lib/access-scope";
 import { openConversationsFilter, openDirectFilter } from "@/lib/chat/access";
 import {
+  attachFiles,
+  detachFiles,
+  filesOn,
+  lockUnsentFiles,
+} from "@/lib/chat/files";
+import {
   defaultReadMarker,
   NOTHING_READ,
   unreadSince,
@@ -587,8 +593,8 @@ async function repliesTo(
 
 /**
  * The rows as the viewer sees them, in the same order. The caller has checked
- * that the viewer may open their conversations. A deleted message has no text
- * and no reactions here, whatever its row still holds.
+ * that the viewer may open their conversations. A deleted message has no text,
+ * files and reactions here, whatever is still stored of it.
  */
 export async function toChatMessages(
   rows: readonly ChatMessageRow[],
@@ -601,8 +607,9 @@ export async function toChatMessages(
   const authors = [
     ...new Set(rows.flatMap((row) => (row.authorId ? [row.authorId] : []))),
   ];
-  const [people, reactions, replies, follows] = await Promise.all([
+  const [people, files, reactions, replies, follows] = await Promise.all([
     listChatPeople(authors),
+    filesOn(live),
     reactionsOn(live, viewerId),
     repliesTo(roots),
     db
@@ -624,6 +631,7 @@ export async function toChatMessages(
     nonce: row.authorId === viewerId ? row.nonce : null,
     author: (row.authorId && personById.get(row.authorId)) || null,
     body: row.deletedAt ? null : row.body,
+    files: files.get(row.id) ?? [],
     createdAt: row.createdAt.toISOString(),
     editedAt: row.editedAt?.toISOString() ?? null,
     deleted: row.deletedAt !== null,
@@ -877,7 +885,7 @@ export async function listFollowedThreads(
 // Deleting an account locks its row, then every message of the account (the
 // author goes null). So a write locks the accounts it involves before it
 // touches a message or a row that points to one; the other order deadlocks.
-// The whole order is: conversation, accounts, messages. Starting a direct
+// The whole order is: conversation, accounts, messages, files. Starting a direct
 // conversation locks accounts first, which is no exception: it waits for no
 // conversation but one that is being started too, by who has the accounts.
 
@@ -1004,6 +1012,9 @@ export async function findSentMessage(
  * author. A message in the channel moves no marker.
  * `memberIds`: the members of a direct conversation, who all follow every
  * thread from its first reply on; empty in a channel.
+ * `fileIds`: the author's unsent files in this conversation, in order. The
+ * message is stored with all of them or, when one is not ("badFile"), not at
+ * all.
  */
 export async function insertMessage(
   message: {
@@ -1013,14 +1024,17 @@ export async function insertMessage(
     body: string;
     nonce: string;
     replyTo?: string;
+    fileIds?: readonly string[];
   },
   mentioned: readonly string[]
 ): Promise<
   | { row: ChatMessageRow; isNew: boolean; readOthers: boolean }
   | "gone"
   | "rootDeleted"
+  | "badFile"
 > {
   const { conversationId, memberIds, authorId, body, nonce, replyTo } = message;
+  const fileIds = message.fileIds ?? [];
   return db.transaction(async (tx) => {
     if (!(await lockConversation(tx, conversationId))) return "gone";
     const stored = () =>
@@ -1056,6 +1070,9 @@ export async function insertMessage(
     }
     const people = await lockUsers(tx, [authorId, ...ofRoot, ...mentioned]);
     if (!people.delete(authorId)) return "gone";
+    if (!(await lockUnsentFiles(tx, fileIds, { conversationId, authorId }))) {
+      return "badFile";
+    }
 
     const [row] = await tx
       .insert(chatMessages)
@@ -1081,6 +1098,7 @@ export async function insertMessage(
       };
     }
 
+    await attachFiles(tx, row.id, fileIds);
     await insertMentions(
       tx,
       row,
@@ -1167,14 +1185,19 @@ export async function updateMessage(
 }
 
 /**
- * Deletes the message. One with replies keeps its row, without text, mentions
- * and reactions (`removed` false); it goes with its last reply (`withRoot`).
+ * Deletes the message. One with replies keeps its row, without text, files,
+ * mentions and reactions (`removed` false); it goes with its last reply
+ * (`withRoot`). `deadFiles` are left for clearFiles, after the commit.
  * `activity` is recorded with it or, when that fails, neither happens.
  */
 export async function removeMessage(
   message: ChatMessageRow,
   activity: typeof activityLog.$inferInsert | null
-): Promise<{ removed: boolean; withRoot: boolean } | "gone" | "deleted"> {
+): Promise<
+  | { removed: boolean; withRoot: boolean; deadFiles: string[] }
+  | "gone"
+  | "deleted"
+> {
   return db.transaction(async (tx) => {
     const current = await lockedMessage(tx, message);
     if (typeof current === "string") return current;
@@ -1188,6 +1211,7 @@ export async function removeMessage(
       : [];
     await lockUsers(tx, [authorId, root?.authorId ?? null]);
     if (activity) await tx.insert(activityLog).values(activity);
+    const deadFiles = await detachFiles(tx, [id]);
     const hasReplies = async (root: string) => {
       const found = await tx
         .select({ id: reply.id })
@@ -1203,7 +1227,7 @@ export async function removeMessage(
         .where(eq(chatMessages.id, id));
       await tx.delete(chatMentions).where(eq(chatMentions.messageId, id));
       await tx.delete(chatReactions).where(eq(chatReactions.messageId, id));
-      return { removed: false, withRoot: false };
+      return { removed: false, withRoot: false, deadFiles };
     }
     await tx.delete(chatMessages).where(eq(chatMessages.id, id));
     let withRoot = false;
@@ -1216,7 +1240,7 @@ export async function removeMessage(
         .returning({ id: chatMessages.id });
       withRoot = roots.length > 0;
     }
-    return { removed: true, withRoot };
+    return { removed: true, withRoot, deadFiles };
   });
 }
 

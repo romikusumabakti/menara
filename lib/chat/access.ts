@@ -1,4 +1,13 @@
-import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import {
   type AccessScope,
@@ -9,8 +18,10 @@ import {
 import { db } from "@/lib/db";
 import {
   type ChatConversation,
+  type ChatFileRow,
   type ChatMessageRow,
   chatConversations,
+  chatFiles,
   chatMembers,
   chatMessages,
 } from "@/lib/db/schema";
@@ -19,7 +30,7 @@ import { notFound } from "@/server/errors";
 
 // Who may open a team chat conversation. Everything that reads or writes chat
 // goes through here: one conversation through openConversation (or
-// openMessage), a list through openConversationsFilter. The rule is asked on
+// openMessage or openFile), a list through openConversationsFilter. The rule is asked on
 // every request and never stored, and a conversation somebody may not open
 // answers the same 404 as one that does not exist.
 
@@ -156,6 +167,43 @@ export async function openMessage(
   const conversation = row && (await withMembers(row.conversation));
   if (!(conversation && mayOpen(scope, conversation))) notFound();
   return { message: row.message, conversation };
+}
+
+/**
+ * A file with its conversation, or a 404: it opens with its message while that
+ * is not deleted, and before it is sent for its uploader only.
+ */
+export async function openFile(
+  scope: AccessScope,
+  fileId: string
+): Promise<{ file: ChatFileRow; conversation: OpenConversation }> {
+  if (!uuidSchema.safeParse(fileId).success) notFound();
+  const [row] = await db
+    .select({ file: chatFiles, conversation: chatConversations })
+    .from(chatFiles)
+    .innerJoin(
+      chatConversations,
+      eq(chatConversations.id, chatFiles.conversationId)
+    )
+    .leftJoin(chatMessages, eq(chatMessages.id, chatFiles.messageId))
+    .where(
+      and(
+        eq(chatFiles.id, fileId),
+        or(
+          and(isNotNull(chatMessages.id), isNull(chatMessages.deletedAt)),
+          // One with a position was sent, and its message is gone.
+          and(
+            isNull(chatFiles.messageId),
+            isNull(chatFiles.position),
+            eq(chatFiles.uploaderId, scope.userId)
+          )
+        )
+      )
+    )
+    .limit(1);
+  const conversation = row && (await withMembers(row.conversation));
+  if (!(conversation && mayOpen(scope, conversation))) notFound();
+  return { file: row.file, conversation };
 }
 
 /** The active users whose conversation it is right now. */

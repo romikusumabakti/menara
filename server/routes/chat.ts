@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_DIRECT_OTHERS } from "@/lib/chat/direct";
+import { MAX_MESSAGE_FILES } from "@/lib/chat/file-limits";
 import { MAX_EMOJI_INPUT_LENGTH } from "@/lib/emoji";
 import { uuidSchema } from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
@@ -93,6 +94,7 @@ export const chatRouter = sessionRouter()
         rootId: uuidSchema.optional(),
         body: z.string(),
         nonce: uuidSchema,
+        fileIds: z.array(uuidSchema).max(MAX_MESSAGE_FILES).optional(),
       })
     ),
     async (c) => c.json(await sendMessage(c.req.valid("json")))

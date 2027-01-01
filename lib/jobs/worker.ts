@@ -13,6 +13,7 @@ import {
   scheduleApprovalExpiry,
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
+  scheduleChatFileSweep,
   scheduleCommentDraftPrune,
   scheduleCommentPushSweep,
   scheduleDeployLockSweep,
@@ -156,6 +157,12 @@ export function startWorker(): Worker | null {
   // Redis.
   scheduleCommentDraftPrune().catch((error) => {
     console.error("Failed to schedule the comment file prune:", error);
+  });
+
+  // The daily sweep of chat files nobody can open any more; its scheduler
+  // lives in Redis.
+  scheduleChatFileSweep().catch((error) => {
+    console.error("Failed to schedule the chat file sweep:", error);
   });
 
   // Every 5 min: comment pushes stuck pending with no job become failed, so

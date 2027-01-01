@@ -55,8 +55,8 @@ export default {
   idleTimeout: 0,
   // Bun rejects bodies over 128 MiB by default; the limit is stated here so it
   // is a decision. The upload routes enforce their own, smaller caps with a
-  // proper 413 (issue attachments 25 MiB, knowledge images 10 MiB, avatars
-  // 5 MiB — lib/validation.ts), which this must stay above. The file
+  // proper 413 (issue attachments and chat files 25 MiB, knowledge images
+  // 10 MiB, avatars 5 MiB), which this must stay above. The file
   // explorer's upload (server/routes/explorer.ts) has no cap of its own, as
   // under Next: it moves deploy artifacts and dumps onto servers and buckets.
   // It parses the form in memory, so this is what bounds it. Behind

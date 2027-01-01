@@ -10,6 +10,7 @@ const prunes = vi.hoisted(() => ({
   archives: vi.fn(async () => {}),
   approvals: vi.fn(async () => 0),
   commentDrafts: vi.fn(async (_now: Date) => 0),
+  chatFiles: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/assistant/upload-prune", () => ({
   pruneUnsentUploads: prunes.uploads,
@@ -30,6 +31,7 @@ vi.mock("@/lib/jira/push", async (importOriginal) => ({
 vi.mock("@/server/services/comment-attachments", () => ({
   deleteStaleDrafts: prunes.commentDrafts,
 }));
+vi.mock("@/lib/chat/files", () => ({ sweepChatFiles: prunes.chatFiles }));
 vi.mock("@/lib/approvals/store", () => ({
   expireStaleApprovals: prunes.approvals,
 }));
@@ -45,6 +47,7 @@ describe("scheduled prunes run with the payload the scheduler stores", () => {
     prunes.archives.mockClear();
     prunes.approvals.mockClear();
     prunes.commentDrafts.mockClear();
+    prunes.chatFiles.mockClear();
   });
 
   it("assistant/uploads.prune", async () => {
@@ -66,6 +69,11 @@ describe("scheduled prunes run with the payload the scheduler stores", () => {
     await processJob(job("issues/comment-drafts.prune", {}));
     expect(prunes.commentDrafts).toHaveBeenCalledOnce();
     expect(prunes.commentDrafts.mock.calls[0]?.[0]).toBeInstanceOf(Date);
+  });
+
+  it("chat/files.sweep", async () => {
+    await processJob(job("chat/files.sweep", {}));
+    expect(prunes.chatFiles).toHaveBeenCalledOnce();
   });
 
   it("issues/comment-push.sweep", async () => {

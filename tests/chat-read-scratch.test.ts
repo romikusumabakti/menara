@@ -161,6 +161,7 @@ describe.skipIf(!chatScratchEnabled)("reading team chat", () => {
       expect(p.messages[1]).toMatchObject({
         deleted: true,
         body: null,
+        files: [],
         reactions: [],
         replies: { count: 1 },
       });
@@ -224,6 +225,7 @@ describe.skipIf(!chatScratchEnabled)("reading team chat", () => {
         createdAt: iso(times?.at),
         editedAt: null,
         deleted: false,
+        files: [],
         reactions: [
           {
             emoji: "👍",

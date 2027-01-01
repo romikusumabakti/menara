@@ -256,6 +256,7 @@ describe("parseJobPayload", () => {
       parseJobPayload("assistant/uploads.prune", { all: true })
     ).toThrow();
     expect(parseJobPayload("issues/comment-drafts.prune", {})).toEqual({});
+    expect(parseJobPayload("chat/files.sweep", {})).toEqual({});
     expect(() =>
       parseJobPayload("issues/comment-drafts.prune", { all: true })
     ).toThrow();

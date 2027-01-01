@@ -151,6 +151,7 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
   "health.check": z.object({}).strict(),
   "proxmox.sync": z.object({}).strict(),
   "assistant/uploads.prune": z.object({}).strict(),
+  "chat/files.sweep": z.object({}).strict(),
   "issues/comment-drafts.prune": z.object({}).strict(),
   "issues/comment-push.sweep": z.object({}).strict(),
   "assistant/temporary.prune": z.object({}).strict(),

@@ -182,6 +182,9 @@ export type JobMap = {
   // Delete comment files uploaded but never posted, after a day
   // (repeatable; see scheduleCommentDraftPrune).
   "issues/comment-drafts.prune": Record<string, never>;
+  // Removes the chat files nobody can open any more, those never sent
+  // included (repeatable; see scheduleChatFileSweep).
+  "chat/files.sweep": Record<string, never>;
   // Every 5 min: fail comment pushes stuck pending with no live job
   // (repeatable; see scheduleCommentPushSweep).
   "issues/comment-push.sweep": Record<string, never>;
@@ -805,6 +808,34 @@ export async function scheduleCommentDraftPrune(
     { pattern: COMMENT_DRAFT_PRUNE_CRON, tz },
     {
       name: "issues/comment-drafts.prune",
+      data: {},
+      opts: {
+        attempts: 1,
+        removeOnComplete: { count: 20 },
+        removeOnFail: { count: 50 },
+      },
+    }
+  );
+}
+
+const CHAT_FILE_SWEEP_SCHEDULER_ID = "chat-files-sweep";
+
+/** Daily at 04:00 in the instance time zone, off the hour of other jobs. */
+export const CHAT_FILE_SWEEP_CRON = "0 4 * * *";
+
+/**
+ * Register the daily sweep of chat files (lib/chat/files#sweepChatFiles).
+ * Keyed like the other schedulers, so every worker boot replaces it instead of
+ * stacking a second one.
+ */
+export async function scheduleChatFileSweep(
+  tz: string = APP_TIMEZONE
+): Promise<void> {
+  await getQueue().upsertJobScheduler(
+    CHAT_FILE_SWEEP_SCHEDULER_ID,
+    { pattern: CHAT_FILE_SWEEP_CRON, tz },
+    {
+      name: "chat/files.sweep",
       data: {},
       opts: {
         attempts: 1,

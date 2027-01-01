@@ -233,7 +233,12 @@ export function uploadFilename(name: string): string {
     .replace(/[^\p{L}\p{M}\p{N}_.\- ]+/gu, "_")
     .replace(/\s+/g, " ")
     .trim();
-  const chars = Array.from(clean || "file");
+  return shortFilename(clean || "file");
+}
+
+/** At most 200 characters, a longer name trimmed before its extension. */
+export function shortFilename(name: string): string {
+  const chars = Array.from(name);
   if (chars.length <= MAX_FILENAME_CHARS) return chars.join("");
   // Trimmed before the extension, which names the type and is kept.
   const dot = chars.lastIndexOf(".");

@@ -22,6 +22,22 @@ export type ChatPerson = {
   } | null;
 };
 
+/**
+ * A file of a message, read at `/api/chat-files/<id>`. Its type is what the
+ * uploader's browser said, except that an image type which can be shown
+ * (lib/inline-image) was checked against the bytes.
+ */
+export type ChatFile = {
+  id: string;
+  name: string;
+  contentType: string;
+  /** In bytes. */
+  size: number;
+  /** Of an image, as it is shown; null for other files or when unknown. */
+  width: number | null;
+  height: number | null;
+};
+
 export type ChatMessage = {
   id: string;
   conversationId: string;
@@ -34,8 +50,10 @@ export type ChatMessage = {
   nonce: string | null;
   /** Null once the account is deleted. */
   author: ChatPerson | null;
-  /** Null when deleted. */
+  /** Null when deleted; empty only for a message with files. */
   body: string | null;
+  /** In the order they were sent; none when deleted. */
+  files: ChatFile[];
   createdAt: string;
   editedAt: string | null;
   deleted: boolean;

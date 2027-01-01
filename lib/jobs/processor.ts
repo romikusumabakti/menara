@@ -13,6 +13,7 @@ import {
   parseBackupListing,
 } from "@/lib/backup-listing";
 import { upsertBackupRecord } from "@/lib/backups/metadata";
+import { sweepChatFiles } from "@/lib/chat/files";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { forgetDatabaseGrantsAt } from "@/lib/db-client/grants";
 import { revokeMysqlDatabaseGrants } from "@/lib/db-client/provision";
@@ -2350,6 +2351,9 @@ export async function processJob(job: Job): Promise<unknown> {
     case "assistant/uploads.prune":
       parseJobPayload(name, raw);
       return pruneUnsentUploads();
+    case "chat/files.sweep":
+      parseJobPayload(name, raw);
+      return sweepChatFiles();
     case "issues/comment-drafts.prune":
       parseJobPayload(name, raw);
       return deleteStaleDrafts(new Date());

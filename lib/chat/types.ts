@@ -191,7 +191,8 @@ export type ChatEvent = {
    * False when what the person has unread cannot have changed: their own
    * message, a reply in a thread they do not follow, a reaction. The
    * conversation list needs no refetch then. True for one's own reply when it
-   * marked earlier replies of others read.
+   * marked earlier replies of others read, or is the first one in the thread:
+   * the person follows it from then on.
    */
   affectsUnread: boolean;
   /**

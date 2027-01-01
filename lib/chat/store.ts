@@ -1012,7 +1012,8 @@ export async function findSentMessage(
  * author's earlier message with this nonce is answered instead (`isNew`
  * false), whatever this one says; it may be in another conversation.
  * `readOthers`: it is a reply that marked earlier ones of others read for its
- * author. A message in the channel moves no marker.
+ * author. `startsFollowing`: it is their first part in the thread. A message
+ * in the channel does neither.
  * `memberIds`: the members of a direct conversation, who all follow every
  * thread from its first reply on; empty in a channel.
  * `fileIds`: the author's unsent files in this conversation, in order. The
@@ -1031,7 +1032,12 @@ export async function insertMessage(
   },
   mentioned: readonly string[]
 ): Promise<
-  | { row: ChatMessageRow; isNew: boolean; readOthers: boolean }
+  | {
+      row: ChatMessageRow;
+      isNew: boolean;
+      readOthers: boolean;
+      startsFollowing: boolean;
+    }
   | "gone"
   | "rootDeleted"
   | "badFile"
@@ -1043,7 +1049,12 @@ export async function insertMessage(
     const stored = () =>
       tx.select().from(chatMessages).where(byNonce(authorId, nonce));
     const [earlier] = await stored();
-    if (earlier) return { row: earlier, isNew: false, readOthers: false };
+    const asBefore = {
+      isNew: false,
+      readOthers: false,
+      startsFollowing: false,
+    };
+    if (earlier) return { row: earlier, ...asBefore };
 
     let root: ChatMessageRow | undefined;
     // Who follows the thread by its first message: its author and those it
@@ -1093,13 +1104,7 @@ export async function insertMessage(
       })
       .returning();
     // Stored at the same moment in another conversation.
-    if (!row) {
-      return {
-        row: one(await stored(), "message"),
-        isNew: false,
-        readOthers: false,
-      };
-    }
+    if (!row) return { row: one(await stored(), "message"), ...asBefore };
 
     await attachFiles(tx, row.id, fileIds);
     await insertMentions(
@@ -1108,12 +1113,13 @@ export async function insertMessage(
       mentioned.filter((id) => people.has(id))
     );
     let readOthers = false;
+    let startsFollowing = false;
     if (root) {
       await followFrom(tx, { id: row.id, rootId: root.id }, [...people]);
-      const unread = await tx
-        .select({ id: reply.id })
+      const [follow] = await tx
+        .select({ unreadId: reply.id })
         .from(chatThreadFollows)
-        .innerJoin(reply, isUnreadReply(authorId, defaultReadMarker()))
+        .leftJoin(reply, isUnreadReply(authorId, defaultReadMarker()))
         .where(
           and(
             eq(chatThreadFollows.rootId, root.id),
@@ -1121,7 +1127,8 @@ export async function insertMessage(
           )
         )
         .limit(1);
-      readOthers = unread.length > 0;
+      readOthers = !!follow?.unreadId;
+      startsFollowing = !follow;
       // Whoever replies has read up to their own reply.
       await tx
         .insert(chatThreadFollows)
@@ -1131,7 +1138,7 @@ export async function insertMessage(
           set: { lastReadId: row.id },
         });
     }
-    return { row, isNew: true, readOthers };
+    return { row, isNew: true, readOthers, startsFollowing };
   });
 }
 

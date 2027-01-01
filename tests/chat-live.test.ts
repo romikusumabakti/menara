@@ -291,10 +291,10 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
         rootId: root.id,
         change: "created",
       })
-    ).toEqual({ unread: ids(dana, finn), only: ids(admin, eka) });
+    ).toEqual({ unread: ids(dana, eka, finn), only: [admin] });
   });
 
-  it("marks an own reply for its author when it read replies of others", async () => {
+  it("marks an own reply for its author when it read replies of others or began to follow", async () => {
     const root = await send(dana);
     const first = { rootId: root.id };
     const heardBy = async (user: string, rest: object) => {
@@ -305,7 +305,8 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
         change: "created",
       }).unread;
     };
-    // New to the thread: nothing of it was unread for them.
+    // New to the thread: their other tabs are to list it.
+    expect(await heardBy(eka, first)).toEqual(ids(dana, eka));
     expect(await heardBy(eka, first)).toEqual([dana]);
     // Eka's reply was unread for Dana until she answered.
     expect(await heardBy(dana, first)).toEqual(ids(dana, eka));
@@ -462,7 +463,7 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
         rootId: root.id,
         change: "created",
       })
-    ).toEqual({ unread: ids(dana, staff), only: [ada] });
+    ).toEqual({ unread: members, only: [] });
     await ok(staff, "add-reaction", { id: root.id, emoji: "👍" });
     expect(
       heard(await announced(), {

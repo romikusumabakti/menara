@@ -441,7 +441,7 @@ export async function sendMessageFor(
   if (stored === "gone") notFound();
   if (stored === "rootDeleted") throw await refusal("chatRootDeleted");
   if (stored === "badFile") throw await refusal("chatFileInvalid");
-  const { row, isNew, readOthers } = stored;
+  const { row, isNew, readOthers, startsFollowing } = stored;
   try {
     return await asSent(scope, conversation, row);
   } finally {
@@ -451,7 +451,10 @@ export async function sendMessageFor(
         conversation,
         message: row,
         change: "created",
-        affects: { exceptAuthor: readOthers ? null : authorId },
+        // Their other tabs list the thread they follow now.
+        affects: {
+          exceptAuthor: readOthers || startsFollowing ? null : authorId,
+        },
       });
       // A message in a channel concerns only whom it mentions.
       if (conversation.kind === "direct" || row.rootId || mentioned.length) {

@@ -1,31 +1,18 @@
 import { useTranslations } from "use-intl";
+import { conversationName } from "@/lib/chat/conversation-name";
 import type { ChatConversationSummary } from "@/lib/chat/types";
 import { UNREAD_CAP } from "@/lib/chat/unread-cap";
 
-/**
- * General in the reader's language; a channel has its project's name, a
- * direct conversation those of its other members. Also for the bell.
- */
+/** conversationName in the reader's language. Also for the bell. */
 export function useConversationName() {
   const t = useTranslations("chat");
   const tPeople = useTranslations("people");
-  return ({
-    kind,
-    project,
-    people,
-    deletedCount,
-  }: Pick<
-    ChatConversationSummary,
-    "kind" | "project" | "people" | "deletedCount"
-  >): string => {
-    if (kind !== "direct") return project?.name ?? t("general");
-    const names = [
-      ...people.map((person) => person.name),
-      ...Array.from({ length: deletedCount }, () => tPeople("deletedUser")),
-    ];
-    // One that is not listed does not tell who is not active any more.
-    return names.join(", ") || t("directUnnamed");
-  };
+  return (conversation: Parameters<typeof conversationName>[0]): string =>
+    conversationName(conversation, {
+      general: t("general"),
+      deletedUser: tPeople("deletedUser"),
+      directUnnamed: t("directUnnamed"),
+    });
 }
 
 const hasUnread = ({ unread, count }: ChatConversationSummary) =>

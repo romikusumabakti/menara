@@ -1,11 +1,13 @@
-import {
-  type AccessScope,
-  accessScopesOfActiveUsers,
-} from "@/lib/access-scope";
+import type { AccessScope } from "@/lib/access-scope";
 import type { ChatMessageRow } from "@/lib/db/schema";
-import { audienceIn, type OpenConversation } from "./access";
+import {
+  accessScopesAskedTogether,
+  audienceIn,
+  type OpenConversation,
+} from "./access";
 import { publishChatEvent } from "./bus";
 import { chatEventsLost } from "./lost-events";
+import { createRounds } from "./rounds";
 import { threadFollowers } from "./store";
 import type { ChatEvent } from "./types";
 
@@ -30,11 +32,6 @@ type OwnChange = { userId: string; event: ChatEvent };
 
 export type ChatAnnouncement = MessageChange | OwnChange;
 
-/** So much may wait: about what 100 people send in ten seconds of a storm. */
-const MAX_WAITING = 1_000;
-/** A round reads a few small queries; a database that hangs must not hold all. */
-const ROUND_LIMIT_MS = 10_000;
-
 /** What is kept while it waits: ids, not the rows with their texts. */
 function slim(item: ChatAnnouncement): ChatAnnouncement {
   if (!("message" in item)) return item;
@@ -49,13 +46,10 @@ function slim(item: ChatAnnouncement): ChatAnnouncement {
 }
 
 /**
- * Turns stored changes into live events, in order and behind the caller's
- * back: `announce` returns at once and never throws. One worker takes all
- * that waits as a round and reads once per round who may see what, so a
- * burst of messages costs a few queries and not a few each. It reads after
- * the round was queued, so an audience is never older than the change. A
- * round that fails or takes too long loses its own events only, and one too
- * many is not taken; `lost` hears of both.
+ * Turns stored changes into live events, in rounds (./rounds). Who may see
+ * what is read once per round, so a burst of messages costs a few queries and
+ * not a few each. It is read after the round was queued, so an audience is
+ * never older than the change. `lost` hears of events that are dropped.
  */
 export function createChatAnnouncer(deps: {
   scopes: () => Promise<Map<string, AccessScope>>;
@@ -64,9 +58,6 @@ export function createChatAnnouncer(deps: {
   /** Events were dropped. What `publish` loses it reports itself. */
   lost: () => void;
 }) {
-  let waiting: ChatAnnouncement[] = [];
-  let working = false;
-
   async function announceRound(
     round: ChatAnnouncement[],
     limit: AbortSignal
@@ -113,46 +104,11 @@ export function createChatAnnouncer(deps: {
     }
   }
 
-  async function work(): Promise<void> {
-    working = true;
-    while (waiting.length > 0) {
-      const round = waiting;
-      waiting = [];
-      await withinLimit((limit) => announceRound(round, limit)).catch(
-        (error: unknown) => {
-          logFailure(error);
-          deps.lost();
-        }
-      );
-    }
-    working = false;
-  }
-
-  return (item: ChatAnnouncement): void => {
-    if (waiting.length >= MAX_WAITING) {
-      deps.lost();
-      return;
-    }
-    waiting.push(slim(item));
-    if (!working) void work();
-  };
-}
-
-/** Rejects when `run` takes too long, and tells it to stop. */
-async function withinLimit(
-  run: (limit: AbortSignal) => Promise<void>
-): Promise<void> {
-  const limit = new AbortController();
-  const expired = Promise.withResolvers<never>();
-  const timer = setTimeout(() => {
-    limit.abort();
-    expired.reject(new Error(`gave up after ${ROUND_LIMIT_MS} ms`));
-  }, ROUND_LIMIT_MS);
-  try {
-    await Promise.race([run(limit.signal), expired.promise]);
-  } finally {
-    clearTimeout(timer);
-  }
+  const add = createRounds(announceRound, (error) => {
+    if (error) logFailure(error);
+    deps.lost();
+  });
+  return (item: ChatAnnouncement): void => add(slim(item));
 }
 
 function logFailure(error: unknown): void {
@@ -161,7 +117,7 @@ function logFailure(error: unknown): void {
 
 /** The process's announcer. Call it once the change is committed. */
 export const announceChat = createChatAnnouncer({
-  scopes: accessScopesOfActiveUsers,
+  scopes: accessScopesAskedTogether,
   followers: threadFollowers,
   publish: publishChatEvent,
   lost: chatEventsLost,

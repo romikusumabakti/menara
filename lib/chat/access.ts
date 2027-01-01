@@ -11,6 +11,8 @@ import {
 import { unionAll } from "drizzle-orm/pg-core";
 import {
   type AccessScope,
+  AccessScopeError,
+  accessScopeForUser,
   accessScopesOfActiveUsers,
   roleOn,
   scopedProjectFilter,
@@ -136,12 +138,7 @@ export async function openConversation(
   conversationId: string
 ): Promise<OpenConversation> {
   if (!uuidSchema.safeParse(conversationId).success) notFound();
-  const [found] = await db
-    .select()
-    .from(chatConversations)
-    .where(eq(chatConversations.id, conversationId))
-    .limit(1);
-  const conversation = found && (await withMembers(found));
+  const conversation = await findConversation(conversationId);
   if (!(conversation && mayOpen(scope, conversation))) notFound();
   return conversation;
 }
@@ -206,11 +203,57 @@ export async function openFile(
   return { file: row.file, conversation };
 }
 
+let scopesAsked: ReturnType<typeof accessScopesOfActiveUsers> | undefined;
+
+/**
+ * accessScopesOfActiveUsers, read once for all that ask in the same moment: a
+ * stored message is announced and noticed at once. The read starts after the
+ * last of them asked, so nobody gets an older answer than one of their own.
+ */
+export function accessScopesAskedTogether(): Promise<Map<string, AccessScope>> {
+  scopesAsked ??= Promise.resolve().then(() => {
+    scopesAsked = undefined;
+    return accessScopesOfActiveUsers();
+  });
+  return scopesAsked;
+}
+
 /** The active users whose conversation it is right now. */
 export async function conversationAudience(
   conversation: ConversationAccess
 ): Promise<string[]> {
   return audienceIn(await accessScopesOfActiveUsers(), conversation);
+}
+
+/**
+ * Whether the person is in the conversationAudience right now. For work
+ * without a session: a push to their own devices is as much theirs as their
+ * session, which mayOpen asks for.
+ */
+export async function isInAudience(
+  userId: string,
+  conversation: ConversationAccess
+): Promise<boolean> {
+  try {
+    const scope = await accessScopeForUser(userId);
+    return audienceIn(new Map([[userId, scope]]), conversation).length > 0;
+  } catch (error) {
+    // Deleted or deactivated.
+    if (error instanceof AccessScopeError) return false;
+    throw error;
+  }
+}
+
+/** The conversation with its members, for a job; null when it is gone. */
+export async function findConversation(
+  id: string
+): Promise<OpenConversation | null> {
+  const [found] = await db
+    .select()
+    .from(chatConversations)
+    .where(eq(chatConversations.id, id))
+    .limit(1);
+  return found ? withMembers(found) : null;
 }
 
 /**

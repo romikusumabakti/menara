@@ -171,7 +171,15 @@ function enqueue(client: QueryClient, nonce: string): void {
   if (!entry) return;
   const place = `${entry.conversationId}/${entry.rootId ?? ""}`;
   const before = outbox.queues.get(place) ?? Promise.resolve();
-  const sent = before.then(() => post(client, outbox, entry));
+  const sent = before
+    .then(() => post(client, outbox, entry))
+    // A fault of ours must not hold up those behind it.
+    .catch((error) => {
+      console.error(error);
+      const now = outbox.entries.find((e) => e.message.nonce === nonce);
+      if (!now || now.message.state === "failed") return;
+      patch(outbox, nonce, { state: "failed", failure: failureOf(error) });
+    });
   outbox.queues.set(place, sent);
   void sent.then(() => {
     if (outbox.queues.get(place) === sent) outbox.queues.delete(place);

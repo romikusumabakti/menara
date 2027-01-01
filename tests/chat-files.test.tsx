@@ -1130,6 +1130,48 @@ describe("sending files", () => {
     ).toBe("Uploading shot.png");
   });
 
+  it.each([
+    ["before it is sent", false],
+    ["after it was refused", true],
+  ])(
+    "sends the one behind a message whose send broke %s",
+    async (_, wasSent) => {
+      await open();
+      await attach([pdf()]);
+      await enter();
+      await write("behind");
+      await enter();
+      const broken = () => {
+        throw new Error("A fault of ours");
+      };
+      if (wasSent) {
+        refuseSend = () => {
+          refuseSend = null;
+          vi.spyOn(client, "invalidateQueries").mockImplementationOnce(broken);
+          return Response.json(
+            { error: "Words", code: "chatNoOneLeft" },
+            { status: 403 }
+          );
+        };
+      } else {
+        const read = client.getQueryData.bind(client);
+        let isSpent = false;
+        vi.spyOn(client, "getQueryData").mockImplementation((key) => {
+          const isSend = new Error().stack?.includes("use-send-message");
+          if (!isSend || isSpent || key !== ME_QUERY_KEY) return read(key);
+          isSpent = true;
+          return broken();
+        });
+      }
+      await uploadOf("notes.pdf").done();
+      await tick(300);
+      expect(sent("send-message").at(-1)).toMatchObject({ body: "behind" });
+      // The broken one is there to be sent again.
+      expect(unsent()).toHaveLength(1);
+      if (!wasSent) expect(button(t.retry, unsent()[0])).toBeTruthy();
+    }
+  );
+
   it("cancels one whose files wait for their turn", async () => {
     await open();
     await attach([1, 2, 3].map((n) => pdf(`${n}.pdf`)));

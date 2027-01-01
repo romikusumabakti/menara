@@ -78,6 +78,7 @@ import { setIssueLabels } from "@/web/api/labels";
 import { recordTestRun, type TestRunRow } from "@/web/api/test-runs";
 import { AskAboutThisButton } from "@/web/components/assistant/ask-about-this";
 import type { PageSubject } from "@/web/components/assistant/page-subject";
+import { DiscussInChatButton } from "@/web/components/chat/discuss-in-chat";
 import { IssueDiscussions } from "@/web/components/chat/issue-discussions";
 import { CollapsibleDescription } from "./collapsible-description";
 import { CommentMenu } from "./comment-menu";
@@ -766,9 +767,9 @@ function IssueDetailView({
 
           {/* The page's h1 is the editable title, with its save status beside
           it (nothing reserved under it, nothing shifts when "Saving…"
-          appears), "Ask about this" and, for a mirrored issue, "Open in
-          Jira" at the end. The meta line under it says who opened the issue
-          and when. */}
+          appears), "Ask about this", "Discuss in chat" and, for a mirrored
+          issue, "Open in Jira" at the end. The meta line under it says who
+          opened the issue and when. */}
           <header ref={titleRowRef} className="flex flex-col gap-1.5">
             <div className="flex items-start gap-3">
               <h1 className="min-w-0 flex-1 text-xl font-semibold break-words">
@@ -794,8 +795,14 @@ function IssueDetailView({
                   inline
                 />
               ) : null}
-              <div className="flex shrink-0 flex-col items-end gap-2 empty:hidden @xl/page:flex-row">
+              {/* At most half the row: the sidebar leaves the title little. */}
+              <div className="flex shrink-0 flex-col items-end gap-2 empty:hidden @xl/page:max-w-1/2 @xl/page:flex-row @xl/page:flex-wrap @xl/page:justify-end">
                 <AskAboutThisButton subject={subject} size="sm" />
+                <DiscussInChatButton
+                  projectId={issue.projectId}
+                  href={`/${projectKey}/issues/${issue.number}`}
+                  size="sm"
+                />
                 {jiraUrl ? (
                   <Button
                     variant="outline"

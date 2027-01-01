@@ -34,6 +34,11 @@ const discussions = vi.fn((_: { hold?: boolean }) => null);
 vi.mock("@/web/components/chat/issue-discussions", () => ({
   IssueDiscussions: (props: { hold?: boolean }) => discussions(props),
 }));
+// It reads its own data (tests/chat-discuss.test.tsx).
+vi.mock("@/web/components/chat/discuss-in-chat", () => ({
+  DiscussInChatButton: () => null,
+  useDiscussInChat: () => null,
+}));
 vi.mock("@/web/api/issues", () => ({
   updateIssue: (...args: unknown[]) => updateIssue(...args),
   addComment: (...args: unknown[]) => addComment(...args),

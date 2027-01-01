@@ -25,6 +25,11 @@ const runToasts = vi.hoisted(() => ({
   router: { push: vi.fn() },
 }));
 // No pipeline in CI: the target card shows no "In CI" group.
+// It reads its own data (tests/chat-discuss.test.tsx).
+vi.mock("@/web/components/chat/discuss-in-chat", () => ({
+  DiscussInChatButton: () => null,
+  useDiscussInChat: () => null,
+}));
 vi.mock("@/web/api/service-catalog", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   componentPipelinesQuery: (componentKey: string, branch: string) => ({

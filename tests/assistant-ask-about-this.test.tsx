@@ -58,6 +58,11 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/web/components/chat/issue-discussions", () => ({
   IssueDiscussions: () => null,
 }));
+// It reads its own data (tests/chat-discuss.test.tsx).
+vi.mock("@/web/components/chat/discuss-in-chat", () => ({
+  DiscussInChatButton: () => null,
+  useDiscussInChat: () => null,
+}));
 vi.mock("@/web/api/assistant", () => {
   const query = (name: string) => () => ({
     queryKey: ["assistant", name],

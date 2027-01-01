@@ -6732,6 +6732,7 @@
     "viewRun": "View run",
     "messageCards": "Issues and deploys in this message",
     "discussedInChat": "Discussed in chat",
+    "discussInChat": "Discuss in chat",
     "messageInChat": "Message in chat"
   }
 }

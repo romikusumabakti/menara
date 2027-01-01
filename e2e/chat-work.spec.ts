@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import postgres from "postgres";
 import {
   as,
+  choose,
   follow,
   messageIn,
   only,
@@ -12,16 +13,19 @@ import {
   STILL_PX,
   send,
 } from "./chat-support";
+import { startStorageStub } from "./storage-stub";
 import { AUTH_FILE, signUpUser } from "./support";
 
-// Issues and deploys in team chat: the cards under a message, and "Discussed
-// in chat" on the issue. The admin (`page`) sees every project, Dana one.
+// Issues and deploys in team chat: the cards under a message, "Discussed in
+// chat" on the issue, an issue from a message, and "Discuss in chat". The admin (`page`) sees every project, Dana one.
 
 test.use({ storageState: AUTH_FILE });
 
 // Names of this run: the database may hold those of an earlier one.
 const RUN = randomUUID().slice(0, 5).toUpperCase();
 const DANA = `Dana ${RUN}`;
+/** Reads every project and changes none. */
+const OTTO = `Otto ${RUN}`;
 const SHARED = `W${RUN}1`;
 const CLOSED = `W${RUN}2`;
 
@@ -30,9 +34,11 @@ const sql = postgres(process.env.DATABASE_URL ?? "", {
   onnotice: () => {},
 });
 let dana: Person;
+let otto: Person;
 let channel: Place;
 let general: Place;
 let runId: string;
+let stopStorage = async () => {};
 
 /** A project with one issue, and its channel. */
 async function addProject(key: string, title: string) {
@@ -55,7 +61,9 @@ async function addProject(key: string, title: string) {
 test.beforeAll(async ({ browser, baseURL }) => {
   // A sign-in may wait for the rate limit to reset.
   test.setTimeout(180_000);
+  stopStorage = await startStorageStub();
   dana = await signUpUser(browser, baseURL, { name: DANA, role: "engineer" });
+  otto = await signUpUser(browser, baseURL, { name: OTTO, role: "observer" });
   const shared = await addProject(SHARED, "Import fails at night");
   await addProject(CLOSED, "Nobody tells Dana");
   channel = shared.conversation;
@@ -125,9 +133,10 @@ test.afterAll(async () => {
         ${`acme-${RUN.toLowerCase()}`}`;
     await sql`delete from ci_connections where name = ${`CI ${RUN}`}`;
     await sql`delete from servers where name = ${`Example ${RUN}`}`;
-    await sql`delete from users where name = ${DANA}`;
-    await sql`delete from invitations where name = ${DANA}`;
+    await sql`delete from users where name in ${sql([DANA, OTTO])}`;
+    await sql`delete from invitations where name in ${sql([DANA, OTTO])}`;
   } finally {
+    await stopStorage();
     await sql.end();
   }
 });
@@ -313,3 +322,258 @@ test("an issue opens when chat fails", async ({ page }) => {
   await page.waitForTimeout(1500);
   expect(asked).toBe(1);
 });
+
+const messageBox = (page: Page) =>
+  page.locator('[data-slot="chat-composer"] .ProseMirror');
+const issueForm = (page: Page) => page.getByRole("dialog");
+const issuesTitled = (title: string) =>
+  sql<{ key: string; number: number; description: string }[]>`
+    select p.key, i.number, i.description from issues i
+    join projects p on p.id = i.project_id where i.title = ${title}`;
+/** What is stored of the person's own in the conversation, after a send. */
+const bodyOf = async (person: Person, place: Place) =>
+  only(
+    await sql<{ body: string }[]>`
+      select body from chat_messages
+      where author_id = ${person.id} and conversation_id = ${place.id}
+      order by id desc limit 1`
+  ).body;
+
+test("an issue is made from a message, with a link back", async ({
+  page,
+  browser,
+}) => {
+  const title = `Night import fails W${RUN}`;
+  const id = await send(
+    page,
+    channel,
+    `**${title}**\n\nAsk [@${DANA}](/people/${dana.id}).`
+  );
+  await as(browser, dana, async (hers) => {
+    await open(hers, channel);
+    const message = messageIn(list(hers), title);
+    await choose(message, "Create issue");
+    const form = issueForm(hers);
+    await expect(form.getByLabel("Title")).toBeFocused();
+    await expect(form.getByLabel("Title")).toHaveValue(title);
+    await expect(form.locator(".ProseMirror")).toContainText(`Ask ${DANA}.`);
+    await expect(
+      form.locator("button", { hasText: `ACME ${SHARED}` })
+    ).toBeVisible();
+
+    // Left with Escape: nothing is made, and the message has the focus.
+    await hers.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    await expect(message).toBeFocused();
+    expect(await issuesTitled(title)).toHaveLength(0);
+
+    await choose(message, "Create issue");
+    await expect(form.getByLabel("Title")).toBeFocused();
+    await hers.keyboard.press("End");
+    await hers.keyboard.type(" again");
+    // Something happens in the channel meanwhile.
+    await send(page, channel, `Meanwhile W${RUN}`);
+    await expect(
+      hers.locator("[data-message]").filter({ hasText: `Meanwhile W${RUN}` })
+    ).toBeAttached();
+    await expect(form.getByLabel("Title")).toHaveValue(`${title} again`);
+    await hers.keyboard.press("ControlOrMeta+Enter");
+    await expect(hers.getByText("Issue created")).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await expect(message).toBeFocused();
+
+    const made = only(await issuesTitled(`${title} again`));
+    expect(made.key).toBe(SHARED);
+    expect(made.description).not.toContain("/people/");
+    // Who can edit the issue has its text in the editor, where a click on a
+    // link does not follow it.
+    await as(browser, otto, async (his) => {
+      await his.goto(`/en/${made.key}/issues/${made.number}`);
+      await his.getByRole("link", { name: "Message in chat" }).click();
+      await expect(his).toHaveURL(new RegExp(`/en/chat\\?c=.*m=${id}`));
+      await expect(messageIn(list(his), title)).toBeInViewport();
+    });
+  });
+  // Nothing was written in the channel for it.
+  const last = only(
+    await sql<{ body: string }[]>`
+      select body from chat_messages where conversation_id = ${channel.id}
+      order by id desc limit 1`
+  );
+  expect(last.body).toBe(`Meanwhile W${RUN}`);
+});
+
+test("an issue from General waits for its project, and an observer has none", async ({
+  page,
+  browser,
+}) => {
+  const title = `Where does this go W${RUN}`;
+  await send(page, general, title);
+  await open(page, general);
+  await choose(messageIn(list(page), title), "Create issue");
+  const form = issueForm(page);
+  const create = form.getByRole("button", { name: "Create issue" });
+  await expect(create).toBeDisabled();
+  await form.locator("button", { hasText: "Project" }).click();
+  await page.keyboard.type(`ACME ${CLOSED}`);
+  await page.keyboard.press("Enter");
+  await expect(create).toBeEnabled();
+  await create.click();
+  await expect(form).toHaveCount(0);
+  expect(only(await issuesTitled(title)).key).toBe(CLOSED);
+
+  await as(browser, otto, async (his) => {
+    await open(his, general);
+    await messageIn(list(his), title).click({ button: "right" });
+    await expect(
+      his.getByRole("menuitem", { name: "Copy text" })
+    ).toBeVisible();
+    await expect(
+      his.getByRole("menuitem", { name: "Create issue" })
+    ).toHaveCount(0);
+  });
+});
+
+test("an issue is discussed with what was half written, and the link once", async ({
+  browser,
+}, testInfo) => {
+  const link = `${testInfo.project.use.baseURL}/en/${SHARED}/issues/1`;
+  await as(browser, dana, async (page) => {
+    await open(page, channel);
+    await messageBox(page).click();
+    await page.keyboard.type("Half a thou");
+    await page.getByTestId("chat-file-input").setInputFiles({
+      name: "log.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("one line"),
+    });
+    const file = page.locator("[data-file-chip]");
+    await expect(file).toContainText("log.txt");
+    // In the app, since a file lives as long as the tab.
+    const discuss = async () => {
+      await page.getByRole("button", { name: "Discuss in chat" }).click();
+      await expect(page).toHaveURL(new RegExp(`/en/chat\\?c=${channel.id}$`));
+      await expect(messageBox(page)).toBeFocused();
+      await expect(messageBox(page).getByText(link)).toHaveCount(1);
+    };
+    await send(page, channel, `${SHARED}-1 W${RUN}`);
+    await messageIn(list(page), `${SHARED}-1 W${RUN}`)
+      .getByRole("list", { name: CARDS })
+      .getByRole("link")
+      .click();
+    await discuss();
+    await page.goBack();
+    await discuss();
+    await expect(messageBox(page)).toContainText("Half a thou");
+    await expect(file).toContainText("log.txt");
+
+    await page.keyboard.type("what now?");
+    await page.keyboard.press("Enter");
+    const sent = page
+      .locator("[data-message]")
+      .filter({ hasText: "what now?" });
+    await expect(sent.getByRole("list", { name: CARDS })).toContainText(
+      "Import fails at night"
+    );
+    // The words are beside the link, not in it.
+    await expect(
+      sent.getByRole("link", { name: link, exact: true })
+    ).toBeVisible();
+    await expect(sent).toContainText("log.txt");
+    expect(await bodyOf(dana, channel)).toMatch(
+      /^Half a thou\n\n\[(\S+)\]\(\1\)\u00a0what now\?$/
+    );
+  });
+});
+
+test("a deploy is discussed from its page and its row, by an observer too", async ({
+  browser,
+}, testInfo) => {
+  const path = `/${SHARED}/live/history/${runId}`;
+  const link = `${testInfo.project.use.baseURL}/en${path}`;
+  await as(browser, otto, async (page) => {
+    await page.goto(`/en${path}`);
+    await page.getByRole("button", { name: "Discuss in chat" }).click();
+    await expect(messageBox(page)).toBeFocused();
+    await expect(messageBox(page)).toHaveText(link);
+
+    await page.goto(`/en/${SHARED}/live/deploys`);
+    await page.getByRole("button", { name: "Actions for v1.2.3" }).click();
+    // With the keyboard: up from the first entry is the last one.
+    await expect(page.getByRole("menuitem").first()).toBeVisible();
+    await page.keyboard.press("ArrowUp");
+    await expect(
+      page.getByRole("menuitem", { name: "Discuss in chat" })
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/en/chat\\?c=${channel.id}$`));
+    await expect(messageBox(page)).toBeFocused();
+    await expect(messageBox(page)).toHaveText(link);
+    await page.keyboard.press("Enter");
+    const sent = page
+      .locator("[data-message]")
+      .filter({ has: page.getByRole("link", { name: link }) });
+    await expect(sent.getByRole("list", { name: CARDS })).toContainText(
+      "v1.2.3"
+    );
+    expect(await bodyOf(otto, channel)).toBe(link);
+  });
+});
+
+test("neither is offered while impersonating", async ({
+  page: admin,
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ storageState: AUTH_FILE });
+  try {
+    const page = await context.newPage();
+    const acted = await page.request.post("/api/auth/admin/impersonate-user", {
+      data: { userId: dana.id },
+      headers: { origin: baseURL ?? "" },
+    });
+    expect(acted.ok()).toBe(true);
+    await page.goto(`/en/${SHARED}/issues/1`);
+    await expect(page.getByText("No comments yet")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Discuss in chat" })
+    ).toHaveCount(0);
+    await send(admin, channel, `To be read W${RUN}`);
+    await open(page, channel);
+    await messageIn(list(page), `To be read W${RUN}`).click({
+      button: "right",
+    });
+    await expect(
+      page.getByRole("menuitem", { name: "Copy text" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Create issue" })
+    ).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+for (const locale of ["en", "ar"]) {
+  test(`the issue's title row fits a phone in ${locale}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(`/${locale}/${SHARED}/issues/1`);
+    const title = page.locator('[data-slot="issue-main"] header h1');
+    const button = page.locator('[data-slot="issue-main"] header button', {
+      hasText: locale === "en" ? "Discuss in chat" : "ناقش في الدردشة",
+    });
+    await expect(button).toBeVisible();
+    const [words, press] = [
+      await title.boundingBox(),
+      await button.boundingBox(),
+    ];
+    if (!words || !press) throw new Error("no boxes");
+    expect(press.x).toBeGreaterThanOrEqual(0);
+    expect(press.x + press.width).toBeLessThanOrEqual(360);
+    expect(words.width).toBeGreaterThanOrEqual(140);
+    const overflows = await page
+      .locator("#main-content")
+      .evaluate((main) => main.scrollWidth > main.clientWidth);
+    expect(overflows).toBe(false);
+  });
+}

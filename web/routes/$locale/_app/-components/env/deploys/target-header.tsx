@@ -29,6 +29,7 @@ import { lockHoldText } from "@/lib/deploy/lock";
 import { DATE_TIME } from "@/lib/format-date";
 import type { DeployTargetState } from "@/web/api/deploys";
 import type { AskAction } from "@/web/components/assistant/ask-about-this";
+import type { DiscussAction } from "@/web/components/chat/discuss-in-chat";
 import { ViewLogButton } from "./deployment-parts";
 import type { HeaderState, TimelineDeployment } from "./timeline-model";
 
@@ -43,6 +44,8 @@ export type CardActions = {
   viewLog(d: { runId: string; tag: string }): void;
   /** The action that asks the assistant about a run; null without it. */
   askAbout(d: { runId: string; tag: string }): AskAction | null;
+  // Null where the project's channel cannot be written in.
+  discuss(runId: string): DiscussAction | null;
   pending: PendingAction | null;
 };
 

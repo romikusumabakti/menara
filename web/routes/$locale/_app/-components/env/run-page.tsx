@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useRunErrorText } from "@/hooks/use-run-error-text";
 import { Link } from "@/i18n/navigation";
 import { DATE_TIME } from "@/lib/format-date";
+import { runHref } from "@/lib/nav-path";
 import { getRunQuery } from "@/web/api/runs";
 import { AskAboutThisButton } from "@/web/components/assistant/ask-about-this";
 import {
@@ -16,6 +17,7 @@ import {
   useEnvironmentPlace,
   usePageSubject,
 } from "@/web/components/assistant/page-subject";
+import { DiscussInChatButton } from "@/web/components/chat/discuss-in-chat";
 import { formatDuration, RunActorCell, StatusBadge } from "./history-client";
 
 /**
@@ -98,8 +100,15 @@ export function RunPage({
           </span>
         }
         action={
-          <div className="flex flex-col items-end gap-2 @xl/page:flex-row">
+          // Three buttons in a row leave a middling page no room for the title.
+          <div className="flex flex-col items-end gap-2 @3xl/page:flex-row">
             <AskAboutThisButton subject={subject} />
+            {run.kind === "deploy" && (
+              <DiscussInChatButton
+                projectId={subject.projectId}
+                href={runHref(envPath, runId)}
+              />
+            )}
             <Button
               render={<Link href={`${envPath}/history`} />}
               nativeButton={false}

@@ -18,6 +18,11 @@ const runToasts = vi.hoisted(() => ({
   start: vi.fn(),
   router: { push: vi.fn() },
 }));
+// It reads its own data (tests/chat-discuss.test.tsx).
+vi.mock("@/web/components/chat/discuss-in-chat", () => ({
+  DiscussInChatButton: () => null,
+  useDiscussInChat: () => null,
+}));
 vi.mock("@/components/run-toasts", () => ({
   useRunToast: () => runToasts.start,
   useEnvPath: () => "/ACME/dev",

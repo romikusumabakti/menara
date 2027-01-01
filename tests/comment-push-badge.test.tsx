@@ -18,6 +18,14 @@ import messages from "../messages/en.json";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+// They read their own data (tests/chat-cards, tests/chat-discuss).
+vi.mock("@/web/components/chat/issue-discussions", () => ({
+  IssueDiscussions: () => null,
+}));
+vi.mock("@/web/components/chat/discuss-in-chat", () => ({
+  DiscussInChatButton: () => null,
+  useDiscussInChat: () => null,
+}));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),

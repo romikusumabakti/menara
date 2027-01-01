@@ -6732,6 +6732,7 @@
     "viewRun": "Ver ejecución",
     "messageCards": "Incidencias y despliegues de este mensaje",
     "discussedInChat": "Comentado en el chat",
+    "discussInChat": "Comentar en el chat",
     "messageInChat": "Mensaje en el chat"
   }
 }

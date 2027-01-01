@@ -3,7 +3,9 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
 import { useProjectCan } from "@/components/project-role";
+import { useEnvPath } from "@/components/run-toasts";
 import { Card, CardContent } from "@/components/ui/card";
+import { runHref } from "@/lib/nav-path";
 import { ApiError } from "@/web/api/client";
 import {
   type DeployTargetState,
@@ -11,6 +13,7 @@ import {
   rollbackTarget,
 } from "@/web/api/deploys";
 import { useAskAboutThis } from "@/web/components/assistant/ask-about-this";
+import { useDiscussInChat } from "@/web/components/chat/discuss-in-chat";
 import { CiPipelines } from "./ci-pipelines";
 import { useDeployLock } from "./deploy-lock";
 import { MarkReleaseDialog, type ReleaseSource } from "./mark-release-dialog";
@@ -62,6 +65,8 @@ export function TargetCard({
   const tCommon = useTranslations("common");
   const dialog = useDialog();
   const askAboutThis = useAskAboutThis();
+  const discussInChat = useDiscussInChat(projectId);
+  const envPath = useEnvPath();
   const canRun = useProjectCan({ deploy: ["run"] });
   const canRollback = useProjectCan({ deploy: ["rollback"] });
   const canRelease = useProjectCan({ release: ["create"] });
@@ -197,6 +202,7 @@ export function TargetCard({
         }) ?? null
       );
     },
+    discuss: (runId) => discussInChat?.(runHref(envPath, runId)) ?? null,
     pending,
   };
 

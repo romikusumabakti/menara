@@ -1,11 +1,15 @@
 import * as React from "react";
 import { useMe } from "@/web/api/session";
+import { isBlank } from "./chat-text";
 
 // Unsent texts, one per user, conversation and thread, kept in this browser.
 // The tab's own copy counts while it is open, so that a second tab does not
 // change what is being typed here; the stored one is for the next visit.
 
 const PREFIX = "menara:chat-draft:";
+
+const draftKey = (userId: string, conversationId: string, rootId?: string) =>
+  `${PREFIX}${userId}:${conversationId}:${rootId ?? ""}`;
 
 const drafts = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -152,10 +156,33 @@ export function subscribe(listener: () => void): () => void {
   };
 }
 
+/**
+ * Adds a link below what the person has written in the channel's box and not
+ * sent, unless it is there already.
+ */
+export function appendToDraft(
+  userId: string,
+  conversationId: string,
+  link: string
+): void {
+  const key = draftKey(userId, conversationId);
+  const now = read(key);
+  // Not the beginning of a longer address: issue 1 is not issue 12.
+  const isThere = now
+    .split(link)
+    .slice(1)
+    .some((after) => !/^(?:[\w/-]|[?#]\w)/.test(after));
+  if (isThere) return;
+  // The space keeps what is typed next out of the link. An ordinary one is
+  // lost at the end of a text.
+  const added = `${link}\u00a0`;
+  write(key, isBlank(now) ? added : `${now}\n\n${added}`);
+}
+
 /** The draft of a channel, or of a thread in it with `rootId`. */
 export function useChatDraft(conversationId: string, rootId?: string) {
   const userId = useMe()?.user.id ?? "";
-  const key = `${PREFIX}${userId}:${conversationId}:${rootId ?? ""}`;
+  const key = draftKey(userId, conversationId, rootId);
   const text = React.useSyncExternalStore(subscribe, () => read(key));
   const setText = React.useCallback((next: string) => write(key, next), [key]);
   /** Puts a text back in the box, before what is there by now. */

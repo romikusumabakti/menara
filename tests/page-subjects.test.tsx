@@ -9,6 +9,11 @@ import messages from "../messages/en.json";
 // What the pages tell the assistant they show. Its label must be one the
 // server accepts for this user, worded as the server words it.
 
+// It reads its own data (tests/chat-discuss.test.tsx).
+vi.mock("@/web/components/chat/discuss-in-chat", () => ({
+  DiscussInChatButton: () => null,
+  useDiscussInChat: () => null,
+}));
 vi.mock("@/i18n/navigation", () => ({
   Link: () => null,
 }));

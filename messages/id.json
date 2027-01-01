@@ -6732,6 +6732,7 @@
     "viewRun": "Lihat eksekusi",
     "messageCards": "Isu dan deploy di pesan ini",
     "discussedInChat": "Dibahas di chat",
+    "discussInChat": "Bahas di chat",
     "messageInChat": "Pesan di chat"
   }
 }

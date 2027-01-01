@@ -20,7 +20,8 @@ import {
 /**
  * The row's ⋯ menu. Every deploy and rollback goes through the card's
  * confirming `actions`; the plan (from `rowActions`) decides what is offered.
- * A failed deploy can also be asked about, while there is an assistant.
+ * A failed deploy can also be asked about, while there is an assistant, and
+ * one with a run, the one of "View log", discussed in the project's channel.
  */
 export function TimelineRowMenu({
   row,
@@ -150,10 +151,13 @@ export function TimelineRowMenu({
       }
     : null;
 
+  const logRunId = logDeployment(row)?.runId;
+  const discussItem = logRunId ? actions.discuss(logRunId) : null;
+
   return (
     <RowActions
       label={t("rowActionsLabel", { tag: row.tag })}
-      items={askItem ? [...items, askItem] : items}
+      items={[...items, askItem, discussItem].filter((item) => item !== null)}
     />
   );
 }

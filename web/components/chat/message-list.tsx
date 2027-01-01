@@ -499,7 +499,7 @@ function Arrivals({
   const t = useTranslations("chat");
   const tPeople = useTranslations("people");
   const myId = useMe()?.user.id;
-  const [text, setText] = React.useState("");
+  const [said, setSaid] = React.useState({ count: 0, text: "" });
   const known = React.useRef({ id: messages.at(-1)?.id ?? "", hasNewer });
   React.useEffect(() => {
     const before = known.current;
@@ -511,7 +511,7 @@ function Arrivals({
     );
     const [first] = came;
     if (!first) return;
-    setText(
+    const text =
       came.length > 1
         ? t("arrivedMany", { count: came.length })
         : t("arrived", {
@@ -520,12 +520,13 @@ function Arrivals({
               0,
               ANNOUNCED_CHARS
             ),
-          })
-    );
+          });
+    setSaid(({ count }) => ({ count: count + 1, text }));
   }, [messages, hasNewer, myId, t, tPeople]);
   return (
     <div aria-live="polite" className="sr-only">
-      {text}
+      {/* New each time: the same words again are read again. */}
+      <span key={said.count}>{said.text}</span>
     </div>
   );
 }

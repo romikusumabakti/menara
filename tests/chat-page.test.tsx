@@ -559,6 +559,19 @@ describe("messages", () => {
     ).toBe(stored[51]?.id);
   });
 
+  it("announces the same words once more when they come again", async () => {
+    store();
+    await open();
+    const live = () => container.querySelector('[aria-live="polite"].sr-only');
+    await arrive({ body: "Done" });
+    const first = live()?.firstElementChild;
+    expect(first?.textContent).toContain("Done");
+    await arrive({ body: "Done" });
+    expect(live()?.textContent).toBe(first?.textContent);
+    expect(live()?.children).toHaveLength(1);
+    expect(live()?.firstElementChild).not.toBe(first);
+  });
+
   it("does not call a loaded page new", async () => {
     for (let i = 0; i < 80; i++) store();
     conversations = [conversation({ lastReadId: stored[79]?.id })];

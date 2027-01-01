@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  type Browser,
   expect,
   type Locator,
   type Page,
@@ -9,6 +8,21 @@ import {
 } from "@playwright/test";
 import postgres from "postgres";
 import { chatHref } from "../lib/nav-path";
+import {
+  as,
+  choose,
+  follow,
+  gate,
+  messageIn,
+  only,
+  open,
+  type Person,
+  type Place,
+  STILL_PX,
+  send,
+  storedIn,
+  write,
+} from "./chat-support";
 import { AUTH_FILE, expectSideBySide, signUpUser } from "./support";
 
 // Team chat between people with sessions of their own: the admin (`page`),
@@ -21,11 +35,7 @@ test.use({ storageState: AUTH_FILE });
 const RUN = randomUUID().slice(0, 5).toUpperCase();
 const DANA = `Dana ${RUN}`;
 const ELI = `Eli ${RUN}`;
-/** How far a text may move and still count as staying in place. */
-const STILL_PX = 2;
-
-type Person = Awaited<ReturnType<typeof signUpUser>>;
-type Channel = { id: string; projectId: string; name: string };
+type Channel = Place & { projectId: string; name: string };
 
 const sql = postgres(process.env.DATABASE_URL ?? "", {
   max: 1,
@@ -51,12 +61,6 @@ test.afterAll(async () => {
     await sql.end();
   }
 });
-
-function only<T>(rows: readonly T[]): T {
-  const [row] = rows;
-  if (!row) throw new Error("expected a row");
-  return row;
-}
 
 /** A project of Dana and Eli, and its channel. */
 async function addChannel(): Promise<Channel> {
@@ -111,50 +115,8 @@ const readTo = (channel: Channel, messageId: string | undefined) => sql`
 const numbered = (name: string, count: number) =>
   Array.from({ length: count }, (_, index) => `${name} ${index + 1}`);
 
-/** Runs `use` with a page of that person's own session. */
-async function as(
-  browser: Browser,
-  person: Person,
-  use: (page: Page) => Promise<void>
-) {
-  const context = await browser.newContext({
-    storageState: person.storageState,
-  });
-  try {
-    await use(await context.newPage());
-  } finally {
-    await context.close();
-  }
-}
-
-/** Sends through the API with the session of the page; returns the id. */
-async function send(
-  page: Page,
-  channel: Channel,
-  body: string
-): Promise<string> {
-  const answer = await page.request.post("/api/chat/send-message", {
-    data: { conversationId: channel.id, body, nonce: randomUUID() },
-  });
-  expect(answer.ok(), await answer.text()).toBe(true);
-  return ((await answer.json()) as { id: string }).id;
-}
-
-/** Opens the channel, or a place in it, and waits for its live stream. */
-async function open(
-  page: Page,
-  channel: Channel,
-  at?: Parameters<typeof chatHref>[1]
-) {
-  const stream = page.waitForResponse("**/api/notifications/stream");
-  await page.goto(`/en${chatHref(channel.id, at)}`);
-  await stream;
-}
-
 const messagesIn = (page: Page, { name }: Channel) =>
   page.getByRole("region", { name: `Messages in ${name}` });
-const messageIn = (list: Locator, text: string | RegExp) =>
-  list.getByRole("article").filter({ hasText: text });
 const box = (page: Page, { name }: Channel) =>
   page.getByRole("textbox", { name: `Message ${name}` });
 const thread = (page: Page) => page.getByRole("region", { name: "Thread" });
@@ -163,22 +125,6 @@ const rowOf = (page: Page, { name }: Channel) =>
   page
     .getByRole("navigation", { name: "Conversations" })
     .getByRole("link", { name });
-
-async function write(field: Locator, text: string) {
-  await field.click();
-  await field.pressSequentially(text);
-  await field.press("Enter");
-}
-
-async function choose(message: Locator, item: string) {
-  await message.hover();
-  await message.getByRole("button", { name: "Message actions" }).click();
-  await message.page().getByRole("menuitem", { name: item }).click();
-}
-
-/** The message as stored; its pending copy does not count. */
-const storedIn = (list: Locator, text: string) =>
-  list.locator("[data-message]").filter({ hasText: text });
 
 /** Sends the failed message again; the id it is stored with, once it shows. */
 async function retry(page: Page, list: Locator, text: string) {
@@ -210,50 +156,6 @@ async function topIn(list: Locator, element: Locator): Promise<number> {
 
 const fromEnd = (list: Locator) =>
   list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
-
-/**
- * Follows where a text is painted, frame by frame; `stop` tells by how much
- * that changed. An intersection observer measures in the frame itself, after
- * the page's resize observers and right before painting. A plain read can
- * fall between a picture coming in and the correction for it, which nobody
- * ever sees.
- */
-async function follow(text: Locator) {
-  const tracker = await text.evaluateHandle((element) => {
-    const tops: number[] = [];
-    let isOn = true;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) tops.push(entry.boundingClientRect.top);
-    });
-    const frame = () => {
-      observer.disconnect();
-      if (!isOn) return;
-      observer.observe(element);
-      requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-    return {
-      stop: async () => {
-        // What the change just made leads to is part of it.
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        isOn = false;
-        return tops.length > 1
-          ? Math.max(...tops) - Math.min(...tops)
-          : Number.NaN;
-      },
-    };
-  });
-  return { stop: () => tracker.evaluate((started) => started.stop()) };
-}
-
-/** Holds requests back until it is called. */
-function gate() {
-  let open = () => {};
-  const opened = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { open, opened };
-}
 
 const PICTURE_PX = 320;
 const picture = () => `![Chart](/api/issues/attachments/${randomUUID()})`;

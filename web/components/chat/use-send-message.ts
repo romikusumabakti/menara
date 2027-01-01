@@ -248,9 +248,10 @@ async function post(
       ...(fileIds.length > 0 ? { fileIds } : {}),
     });
     const isTheirs = currentUserId(client) === userId;
-    void (isTheirs ? showStored(client, stored) : Promise.resolve()).then(() =>
-      drop(outbox, nonce)
-    );
+    void (isTheirs ? showStored(client, stored) : Promise.resolve())
+      // It is stored all the same: the pages show it once they are read again.
+      .catch((error) => console.error(error))
+      .finally(() => drop(outbox, nonce));
   } catch (error) {
     const failure = failureOf(error);
     if (failure.code === "chatFileInvalid") files.expire(place);

@@ -1332,6 +1332,30 @@ describe("sending", () => {
     expect(outbox.pending).toEqual([]);
   });
 
+  it("lets go of a stored one that cannot be shown, and logs why", async () => {
+    await show(<Channel id={ACME} />);
+    const fault = new Error("cannot be shown");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    onAnswer = ({ path }) => {
+      if (path === "send-message") {
+        vi.spyOn(client, "getQueryCache").mockImplementationOnce(() => {
+          throw fault;
+        });
+      }
+      return undefined;
+    };
+    try {
+      await send("hello");
+      await tick(10);
+    } finally {
+      vi.mocked(client.getQueryCache).mockRestore();
+    }
+    expect(stored.map((m) => m.body)).toEqual(["hello"]);
+    expect(outbox.pending).toEqual([]);
+    expect(log.mock.calls).toEqual([[fault]]);
+    log.mockRestore();
+  });
+
   it("drops a failed one that turns out to be stored", async () => {
     await show(<Channel id={ACME} />);
     onAnswer = ({ path }) =>

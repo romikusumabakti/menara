@@ -269,6 +269,9 @@ describe.skipIf(!enabled)("notification devices on Postgres", () => {
         environment_down: true,
         environment_recovered: true,
         chat_shared: true,
+        chat_direct: true,
+        chat_mention: true,
+        chat_reply: true,
       });
 
       const put = await call("PUT", "/api/notifications/preferences", {

@@ -3,8 +3,9 @@ import {
   liftEmptyBlock,
   newlineInCode,
 } from "@tiptap/pm/commands";
+import { Fragment } from "@tiptap/pm/model";
 import { splitListItem } from "@tiptap/pm/schema-list";
-import { type Command, EditorState } from "@tiptap/pm/state";
+import { type Command, EditorState, TextSelection } from "@tiptap/pm/state";
 import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import { FileText } from "lucide-react";
 import {
@@ -147,6 +148,48 @@ const breakLine: Command = (state, dispatch, view) => {
   )(state, dispatch, view);
 };
 
+const FENCE = /^```([\w+#.-]*)\s*$/;
+
+/**
+ * Enter where Enter sends, on a line that is only ``` and maybe a language:
+ * opens the code block. The editor's own rule knows a whole paragraph only,
+ * but there Shift+Enter breaks the lines within one. What is above and below
+ * the line stays as paragraphs of its own.
+ */
+const openFence: Command = (state, dispatch) => {
+  const { codeBlock, hardBreak, paragraph } = state.schema.nodes;
+  const { $from, empty } = state.selection;
+  const { parent } = $from;
+  if (!(empty && codeBlock && parent.type === paragraph)) return false;
+  // The line the caret is in, between two breaks.
+  let start = 0;
+  let end = parent.content.size;
+  parent.forEach((node, offset) => {
+    if (node.type !== hardBreak) return;
+    if (offset < $from.parentOffset) start = offset + node.nodeSize;
+    else end = Math.min(end, offset);
+  });
+  const line = parent.textBetween(start, end, null, "\ufffc");
+  const language = FENCE.exec(line)?.[1];
+  if (language === undefined) return false;
+  const above = start > 0 && parent.cut(0, start - 1);
+  const below = end < parent.content.size && parent.cut(end + 1);
+  const code = codeBlock.create({ language: language || null });
+  const blocks = Fragment.from([above, code, below].filter((node) => !!node));
+  const index = $from.index(-1);
+  // Not as the first thing in a list item, for one.
+  if (!$from.node(-1).canReplace(index, index + 1, blocks)) return false;
+  if (dispatch) {
+    const from = $from.before();
+    const { tr } = state;
+    tr.replaceWith(from, $from.after(), blocks);
+    const inside = from + (above ? above.nodeSize : 0) + 1;
+    tr.setSelection(TextSelection.create(tr.doc, inside));
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
 /**
  * TipTap-based markdown editor. The source of truth is markdown: `value` is a
  * markdown string parsed on mount, and `onChange` emits markdown serialized
@@ -234,8 +277,9 @@ export function KnowledgeEditor({
   /**
    * Enter submits too, and Shift+Enter breaks the line (a chat box). Not
    * while an input method composes, not with an option highlighted in an open
-   * `/` or `@` list, and not on a touch screen, whose keyboard has no
-   * Shift+Enter. Fixed at mount.
+   * `/` or `@` list, not on a line of ``` alone, where it opens the code
+   * block, and not on a touch screen, whose keyboard has no Shift+Enter.
+   * Fixed at mount.
    */
   submitOnEnter?: boolean;
   /** Takes the focus, at the end of the text, once it is there. */
@@ -432,7 +476,9 @@ export function KnowledgeEditor({
           const touch = window.matchMedia("(pointer: coarse)").matches;
           if (!shouldSend(event) || picking || touch) return false;
           event.preventDefault();
-          onSubmitRef.current?.();
+          if (!openFence(view.state, view.dispatch, view)) {
+            onSubmitRef.current?.();
+          }
           return true;
         }
         if (!isMenuShortcut(event)) return false;

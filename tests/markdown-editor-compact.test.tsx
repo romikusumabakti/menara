@@ -198,6 +198,104 @@ describe("Enter in a box that sends with it", () => {
     expect(editor.getText()).toContain("\none");
   });
 
+  const isCode = (editor: Editor) => editor.isActive("codeBlock");
+  /** Presses Enter on what is typed, Shift+Enter between the lines. */
+  const enterAfter = async (
+    { editor, dom }: { editor: Editor; dom: Element },
+    ...lines: string[]
+  ) => {
+    for (const [index, line] of lines.entries()) {
+      if (index > 0) await key(dom, { key: "Enter", shiftKey: true });
+      await type(editor, line);
+    }
+    await key(dom, { key: "Enter" });
+  };
+
+  it.each([
+    [["```"], "", null],
+    [["```ts"], "", "ts"],
+    [["```c++"], "", "c++"],
+    [["Look:", "```"], "Look:", null],
+    [["Look:", "here", "```sql"], "Look:\nhere", "sql"],
+  ])(
+    "opens a code block on a line of fences: %j",
+    async (lines, before, language) => {
+      touch(false);
+      const mounted = await box();
+      const { editor, onSubmit } = mounted;
+      await enterAfter(mounted, ...lines);
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(isCode(editor)).toBe(true);
+      expect(editor.getAttributes("codeBlock").language).toBe(language);
+      await type(editor, "x = 1");
+      expect(
+        editor.state.doc.children
+          .filter((node) => node.textContent !== "")
+          .map((node) => [
+            node.type.name,
+            node.textBetween(0, node.content.size, "\n", "\n"),
+          ])
+      ).toEqual([
+        ...(before ? [["paragraph", before]] : []),
+        ["codeBlock", "x = 1"],
+      ]);
+      // Its text is code, and Enter in it sends as before.
+      await key(mounted.dom, { key: "Enter" });
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("keeps the lines after the fences behind the code block", async () => {
+    touch(false);
+    const mounted = await box();
+    const { editor, dom } = mounted;
+    await type(editor, "before");
+    await key(dom, { key: "Enter", shiftKey: true });
+    await key(dom, { key: "Enter", shiftKey: true });
+    await type(editor, "after");
+    // Up to the empty line between them.
+    await act(async () => void editor.commands.setTextSelection(8));
+    await type(editor, "```");
+    await key(dom, { key: "Enter" });
+    await type(editor, "code");
+    expect(
+      editor.state.doc.children.slice(0, 3).map((node) => node.textContent)
+    ).toEqual(["before", "code", "after"]);
+  });
+
+  it.each(["Look ```", "``` is a fence", "````", "``", "`x`"])(
+    "sends a line that is not only fences: %s",
+    async (text) => {
+      touch(false);
+      const mounted = await box();
+      await enterAfter(mounted, text);
+      expect(mounted.onSubmit).toHaveBeenCalledTimes(1);
+      expect(isCode(mounted.editor)).toBe(false);
+    }
+  );
+
+  it("leaves a composition alone on such a line too", async () => {
+    touch(false);
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      const { editor, dom, onSubmit } = await box();
+      await type(editor, "Look:");
+      await key(dom, { key: "Enter", shiftKey: true });
+      await type(editor, "```");
+      await key(dom, { key: "Enter", ...init });
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(isCode(editor)).toBe(false);
+    }
+  });
+
+  it("sends with Ctrl+Enter on such a line too", async () => {
+    touch(false);
+    const { editor, dom, onSubmit } = await box();
+    await type(editor, "```");
+    await key(dom, { key: "Enter", ctrlKey: true });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(isCode(editor)).toBe(false);
+  });
+
   it("does not send while an input method composes", async () => {
     touch(false);
     const { editor, dom, onSubmit } = await box();

@@ -11,11 +11,11 @@ const OPEN_WHILE_IMPERSONATING = new Set([
   // Signing in as somebody proves who it is on its own and replaces the
   // session. The second-factor step is not here: it runs without a session
   // during a sign-in, and with one it changes that person's authenticator.
+  // Nor are the passkey endpoints: with a session, their options name that
+  // person's passkeys.
   "/sign-in/email",
   "/sign-in/social",
   "/callback/:id",
-  "/passkey/generate-authenticate-options",
-  "/passkey/verify-authentication",
   // A reset is proven by the link sent to the person's mailbox.
   "/request-password-reset",
   "/reset-password",

@@ -23,6 +23,8 @@ const memory = vi.hoisted(() => {
     verification: [] as Record<string, unknown>[],
     passkey: [] as Record<string, unknown>[],
     twoFactor: [] as Record<string, unknown>[],
+    // Seeded by the OAuth provider when it starts.
+    oauthResource: [] as Record<string, unknown>[],
   };
 });
 
@@ -148,6 +150,41 @@ describe("lib/auth in an impersonation session", () => {
         body: { code: "credentialImpersonation" },
       });
       expect((await call(path, target.cookie)).status, path).toBe(200);
+    }
+  });
+
+  it("names the person's passkeys to themselves only", async () => {
+    const { admin, target, cookie } = await impersonation();
+    memory.passkey.push({
+      id: Bun.randomUUIDv7(),
+      userId: target.id,
+      credentialID: "credential-1",
+      transports: "internal",
+    });
+    const options = "/passkey/generate-authenticate-options";
+    const verify = "/passkey/verify-authentication";
+    for (const refused of [
+      await call(options, cookie),
+      await call(verify, cookie, { response: {} }),
+    ]) {
+      expect(refused).toMatchObject({
+        status: 403,
+        body: { code: "credentialImpersonation" },
+      });
+    }
+
+    expect((await call(options, target.cookie)).body.allowCredentials).toEqual([
+      expect.objectContaining({ id: "credential-1" }),
+    ]);
+    // Signing in: nobody's session yet, or what is left of an impersonation.
+    admin.user.banned = true;
+    for (const nobody of ["", cookie]) {
+      const { status, body } = await call(options, nobody);
+      expect(status).toBe(200);
+      expect(body.allowCredentials ?? []).toEqual([]);
+      // Past the rule: the ceremony itself has no challenge to answer.
+      const answer = await call(verify, nobody, { response: {} });
+      expect(answer.body.code).not.toBe("credentialImpersonation");
     }
   });
 

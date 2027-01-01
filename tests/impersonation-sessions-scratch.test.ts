@@ -482,6 +482,8 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
           "/unlink-account",
           "/get-access-token",
           "/list-sessions",
+          "/passkey/generate-authenticate-options",
+          "/passkey/verify-authentication",
           "/oauth2/consent",
         ])
       );
@@ -491,7 +493,7 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
 
   // The same endpoints, and signing in, for somebody who is themselves.
   describe("does not touch ordinary sessions", () => {
-    it("registers a passkey and signs in with it, also over an impersonation", async () => {
+    it("registers a passkey and signs in with it", async () => {
       const someone = await person("staff");
       const device = softwarePasskey(BASE);
       const options = await call(
@@ -504,18 +506,16 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
         `${someone.cookie}; ${cookiesOf(options.response)}`,
         { response: device.register(await options.response.json()) }
       );
-      for (const before of ["", (await impersonation()).cookie]) {
-        const challenge = await call(
-          "/passkey/generate-authenticate-options",
-          before
-        );
-        const signedIn = await post(
-          "/passkey/verify-authentication",
-          [before, cookiesOf(challenge.response)].filter(Boolean).join("; "),
-          { response: device.signIn(await challenge.response.json()) }
-        );
-        expect(await userOf(cookiesOf(signedIn))).toBe(someone.id);
-      }
+      const challenge = await call(
+        "/passkey/generate-authenticate-options",
+        ""
+      );
+      const signedIn = await post(
+        "/passkey/verify-authentication",
+        cookiesOf(challenge.response),
+        { response: device.signIn(await challenge.response.json()) }
+      );
+      expect(await userOf(cookiesOf(signedIn))).toBe(someone.id);
     });
 
     it("turns on an authenticator and signs in with a code", async () => {

@@ -61,7 +61,9 @@ What the design defends against:
   impersonate. An event or log stream that is already open closes within 10
   minutes. An impersonated session ends after an hour and cannot be extended;
   it can neither read nor change the person's sign-in methods, passwords,
-  linked accounts or sessions (403 `credentialImpersonation`).
+  linked accounts or sessions (403 `credentialImpersonation`). It does see
+  whether the person has a password, a Microsoft account and an authenticator,
+  which the account page shows.
 - **Cross-site attacks.** Cookie sessions with an `Origin` check on mutating
   requests, `nosniff`, a strict referrer policy and a Content-Security-Policy
   (`script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none';

@@ -29,6 +29,10 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
 
 const updateIssue = vi.fn();
 const addComment = vi.fn();
+// It reads its own data (tests/chat-cards.test.tsx).
+vi.mock("@/web/components/chat/issue-discussions", () => ({
+  IssueDiscussions: () => null,
+}));
 vi.mock("@/web/api/issues", () => ({
   updateIssue: (...args: unknown[]) => updateIssue(...args),
   addComment: (...args: unknown[]) => addComment(...args),

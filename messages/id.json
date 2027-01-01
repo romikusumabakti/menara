@@ -6730,6 +6730,7 @@
     "startedAutomatically": "Dimulai otomatis",
     "deployText": "{result}: {what}. {starter}.",
     "viewRun": "Lihat eksekusi",
-    "messageCards": "Isu dan deploy di pesan ini"
+    "messageCards": "Isu dan deploy di pesan ini",
+    "discussedInChat": "Dibahas di chat"
   }
 }

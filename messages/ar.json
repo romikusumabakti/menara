@@ -6730,6 +6730,7 @@
     "startedAutomatically": "بدأ تلقائيًا",
     "deployText": "{result}: {what}. {starter}.",
     "viewRun": "عرض التشغيل",
-    "messageCards": "المشكلات وعمليات النشر في هذه الرسالة"
+    "messageCards": "المشكلات وعمليات النشر في هذه الرسالة",
+    "discussedInChat": "نوقشت في الدردشة"
   }
 }

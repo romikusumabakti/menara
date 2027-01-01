@@ -26,6 +26,10 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ),
   useRouter: () => ({ refresh: vi.fn() }),
 }));
+// It reads its own data (tests/chat-cards.test.tsx).
+vi.mock("@/web/components/chat/issue-discussions", () => ({
+  IssueDiscussions: () => null,
+}));
 vi.mock("@/web/api/issues", () => ({
   updateIssue: vi.fn(),
   addComment: vi.fn(),

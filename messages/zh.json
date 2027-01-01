@@ -6730,6 +6730,7 @@
     "startedAutomatically": "自动启动",
     "deployText": "{result}：{what}。{starter}。",
     "viewRun": "查看运行",
-    "messageCards": "此消息中的问题和部署"
+    "messageCards": "此消息中的问题和部署",
+    "discussedInChat": "聊天中的讨论"
   }
 }

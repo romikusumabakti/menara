@@ -14,7 +14,8 @@ import {
 } from "./chat-support";
 import { AUTH_FILE, signUpUser } from "./support";
 
-// Issues and deploys in team chat: the cards under a message. The admin (`page`) sees every project, Dana one.
+// Issues and deploys in team chat: the cards under a message, and "Discussed
+// in chat" on the issue. The admin (`page`) sees every project, Dana one.
 
 test.use({ storageState: AUTH_FILE });
 
@@ -219,4 +220,48 @@ test("cards that an edit adds above move nothing that is being read", async ({
     await expect(cardsOf(page, "Edited")).toBeAttached();
     expect(await place.stop()).toBeLessThan(STILL_PX);
   });
+});
+
+test("an issue lists the channel messages that name it", async ({
+  page,
+  browser,
+}) => {
+  const root = await send(page, channel, "Who looks at the night?");
+  await as(browser, dana, async (hers) => {
+    const reply = await hers.request.post("/api/chat/send-message", {
+      data: {
+        conversationId: channel.id,
+        rootId: root,
+        body: `I take **${SHARED}-1**`,
+        nonce: randomUUID(),
+      },
+    });
+    expect(reply.ok(), await reply.text()).toBe(true);
+  });
+
+  // Chat may take its time; the issue does not.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route("**/api/chat/list-issue-discussions?*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/en/${SHARED}/issues/1`);
+  await expect(page.getByText("No comments yet")).toBeVisible();
+  const discussed = page.getByRole("region", { name: "Discussed in chat" });
+  await expect(discussed).toHaveCount(0);
+  answer();
+  const newest = discussed.getByRole("link").first();
+  await expect(newest).toContainText(`I take ${SHARED}-1`);
+  await expect(newest).toContainText(DANA);
+  await expect(newest).toContainText(`ACME ${SHARED}`);
+  await newest.click();
+  await expect(page).toHaveURL(new RegExp(`t=${root}`));
+  const reply = messageIn(
+    page.getByRole("region", { name: "Thread" }),
+    "I take"
+  );
+  await expect(reply).toBeInViewport();
 });

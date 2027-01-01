@@ -202,6 +202,26 @@ export type ChatThreadList = {
   next: string | null;
 };
 
+/** A channel message that names an issue, as the issue's page lists it. */
+export type ChatIssueDiscussion = {
+  messageId: string;
+  /** The thread it is in; null for a message in the channel. */
+  rootId: string | null;
+  conversation: Pick<ChatConversationSummary, "id" | "kind" | "project">;
+  /** Null once the account is deleted. */
+  author: ChatPerson | null;
+  createdAt: string;
+  /** The beginning of it, as plain text. */
+  text: string;
+};
+
+export type ChatIssueDiscussions = {
+  /** Newest first. */
+  discussions: ChatIssueDiscussion[];
+  /** The next page's `before`; null on the last page. */
+  next: string | null;
+};
+
 /**
  * What waits for a person in one conversation or thread, as the bell shows it.
  * Counted by the rules of the sidebar; one with nothing unread is not listed.

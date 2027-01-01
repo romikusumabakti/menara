@@ -91,19 +91,23 @@ export function openDirectFilter(scope: AccessScope): SQL | null {
   return sql`(${chatConversations.kind} = 'direct' and ${inArray(chatConversations.id, mine)})`;
 }
 
-/**
- * mayOpen as a condition on `chat_conversations`. With direct conversations it
- * is a union and no `or`: Postgres takes an `or` with a subquery for half the
- * table, and compiles the then costly-looking list for longer than it runs.
- */
-export function openConversationsFilter(scope: AccessScope): SQL | undefined {
-  const channels = or(
+/** The channels mayOpen opens, and no direct conversation, as a condition. */
+export const openChannelsFilter = (scope: AccessScope): SQL | undefined =>
+  or(
     eq(chatConversations.kind, "general"),
     and(
       eq(chatConversations.kind, "project"),
       scopedProjectFilter(scope, chatConversations.projectId)
     )
   );
+
+/**
+ * mayOpen as a condition on `chat_conversations`. With direct conversations it
+ * is a union and no `or`: Postgres takes an `or` with a subquery for half the
+ * table, and compiles the then costly-looking list for longer than it runs.
+ */
+export function openConversationsFilter(scope: AccessScope): SQL | undefined {
+  const channels = openChannelsFilter(scope);
   const direct = openDirectFilter(scope);
   if (!direct) return channels;
   return inArray(

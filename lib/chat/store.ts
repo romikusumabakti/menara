@@ -23,7 +23,11 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { isBanned } from "@/lib/access";
 import type { AccessScope } from "@/lib/access-scope";
-import { openConversationsFilter, openDirectFilter } from "@/lib/chat/access";
+import {
+  openChannelsFilter,
+  openConversationsFilter,
+  openDirectFilter,
+} from "@/lib/chat/access";
 import { cardsOn } from "@/lib/chat/cards";
 import {
   attachFiles,
@@ -36,10 +40,12 @@ import {
   NOTHING_READ,
   unreadSince,
 } from "@/lib/chat/marker";
+import { plainText, shorten } from "@/lib/chat/plain-text";
 import { parseChatSystem } from "@/lib/chat/system";
 import type {
   ChatConversationKind,
   ChatConversationSummary,
+  ChatIssueDiscussions,
   ChatMessage,
   ChatMessagePage,
   ChatPerson,
@@ -903,6 +909,62 @@ export async function listFollowedThreads(
     )
     .orderBy(desc(isUnread), desc(last.id))
     .limit(limit);
+}
+
+/** As much of a message as two lines can show. */
+const DISCUSSION_CHARS = 200;
+
+/**
+ * The messages that name the issue, in the channels the scope may open. The
+ * caller has checked that it may see the issue.
+ */
+export async function listIssueDiscussions(
+  scope: AccessScope,
+  issueId: string,
+  before: string | undefined,
+  limit: number
+): Promise<ChatIssueDiscussions> {
+  const rows = await db
+    .select({
+      messageId: chatMessages.id,
+      rootId: chatMessages.rootId,
+      body: chatMessages.body,
+      createdAt: chatMessages.createdAt,
+      conversation: { id: chatConversations.id, kind: chatConversations.kind },
+      project: { id: projects.id, key: projects.key, name: projects.name },
+      author: personColumns,
+    })
+    .from(chatIssueLinks)
+    .innerJoin(chatMessages, eq(chatMessages.id, chatIssueLinks.messageId))
+    .innerJoin(
+      chatConversations,
+      eq(chatConversations.id, chatMessages.conversationId)
+    )
+    .leftJoin(projects, eq(projects.id, chatConversations.projectId))
+    .leftJoin(users, eq(users.id, chatMessages.authorId))
+    .where(
+      and(
+        eq(chatIssueLinks.issueId, issueId),
+        before ? lt(chatIssueLinks.messageId, before) : undefined,
+        isNull(chatMessages.deletedAt),
+        openChannelsFilter(scope)
+      )
+    )
+    .orderBy(desc(chatIssueLinks.messageId))
+    .limit(limit + 1);
+  const page = rows.slice(0, limit);
+  return {
+    discussions: page.map(
+      ({ body, createdAt, conversation, project, author, ...message }) => ({
+        ...message,
+        conversation: { ...conversation, project },
+        author: author && toPerson(author),
+        createdAt: createdAt.toISOString(),
+        text: shorten(plainText(body), DISCUSSION_CHARS),
+      })
+    ),
+    next: rows.length > limit ? (page.at(-1)?.messageId ?? null) : null,
+  };
 }
 
 // Writes. Each is one transaction, and what it finds gone or deleted by then

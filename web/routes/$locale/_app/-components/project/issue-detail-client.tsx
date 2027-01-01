@@ -78,6 +78,7 @@ import { setIssueLabels } from "@/web/api/labels";
 import { recordTestRun, type TestRunRow } from "@/web/api/test-runs";
 import { AskAboutThisButton } from "@/web/components/assistant/ask-about-this";
 import type { PageSubject } from "@/web/components/assistant/page-subject";
+import { IssueDiscussions } from "@/web/components/chat/issue-discussions";
 import { CollapsibleDescription } from "./collapsible-description";
 import { CommentMenu } from "./comment-menu";
 import { CommentReactions } from "./comment-reactions";
@@ -1134,6 +1135,8 @@ function IssueDetailView({
               ) : null}
             </div>
           ) : null}
+
+          <IssueDiscussions issueId={issue.id} />
 
           {/* Comments */}
           <div

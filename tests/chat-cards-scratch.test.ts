@@ -9,7 +9,12 @@ import {
   it,
   vi,
 } from "vitest";
-import type { ChatCard, ChatMessage, ChatMessagePage } from "@/lib/chat/types";
+import type {
+  ChatCard,
+  ChatIssueDiscussions,
+  ChatMessage,
+  ChatMessagePage,
+} from "@/lib/chat/types";
 import {
   type ChatScratch,
   chatScratchEnabled,
@@ -613,6 +618,133 @@ describe.skipIf(!chatScratchEnabled)("work in chat", () => {
       const links = await linksOf(id);
       expect(links.length).toBeGreaterThan(1000);
       expect(took).toBeLessThan(1500);
+    });
+  });
+
+  describe("discussed in chat", () => {
+    const discussions = (
+      user: string,
+      issue: string,
+      before?: string
+    ): Promise<ChatIssueDiscussions> =>
+      ok(
+        chat.get(
+          user,
+          `list-issue-discussions?issueId=${issue}${before ? `&before=${before}` : ""}`
+        )
+      );
+    const messagesOf = async (user: string, issue: string) =>
+      (await discussions(user, issue)).discussions.map((d) => d.messageId);
+
+    it("lists the channel messages and replies, newest first", async () => {
+      const issue = await addIssue(shared.project, 1);
+      const a = await send(dana, shared.id, `**Why** ${shared.key}-1?\n\nNext`);
+      const root = await send(dana, general, "Plain");
+      const b = await send(eka, general, `\`x\` ${shared.key}-1`, {
+        rootId: root.id,
+      });
+      const answer = await discussions(dana, issue);
+      expect(answer).toEqual({
+        discussions: [
+          {
+            messageId: b.id,
+            rootId: root.id,
+            conversation: { id: general, kind: "general", project: null },
+            author: { id: eka, name: "Eka", image: null, status: null },
+            createdAt: b.createdAt,
+            text: `x ${shared.key}-1`,
+          },
+          {
+            messageId: a.id,
+            rootId: null,
+            conversation: {
+              id: shared.id,
+              kind: "project",
+              project: {
+                id: shared.project,
+                key: shared.key,
+                name: `Project ${shared.key}`,
+              },
+            },
+            author: { id: dana, name: "Dana", image: null, status: null },
+            createdAt: a.createdAt,
+            text: `Why ${shared.key}-1? Next`,
+          },
+        ],
+        next: null,
+      });
+    });
+
+    it("comes in pages", async () => {
+      const issue = await addIssue(shared.project, 1);
+      const sent: string[] = [];
+      for (let i = 0; i < 23; i++) {
+        sent.unshift((await send(dana, shared.id, `${shared.key}-1 ${i}`)).id);
+      }
+      const seen: string[] = [];
+      let before: string | undefined;
+      let pages = 0;
+      do {
+        const page = await discussions(eka, issue, before);
+        seen.push(...page.discussions.map((d) => d.messageId));
+        before = page.next ?? undefined;
+        pages += 1;
+      } while (before);
+      expect(seen).toEqual(sent);
+      expect(pages).toBe(3);
+    });
+
+    it("leaves out channels the reader may not open, and every direct one", async () => {
+      const issue = await addIssue(shared.project, 1);
+      const inHidden = await send(dana, hidden.id, `${shared.key}-1`);
+      const inShared = await send(dana, shared.id, `${shared.key}-1`);
+      const secret = await send(dana, direct, `${shared.key}-1`);
+      // Even if a row for it was there.
+      await sql`insert into chat_issue_links (message_id, issue_id)
+        values (${secret.id}, ${issue})`;
+      expect(await messagesOf(dana, issue)).toEqual([inShared.id, inHidden.id]);
+      expect(await messagesOf(eka, issue)).toEqual([inShared.id]);
+      expect(await messagesOf(admin, issue)).toEqual([
+        inShared.id,
+        inHidden.id,
+      ]);
+    });
+
+    it("leaves out deleted messages and those an edit took the key from", async () => {
+      const issue = await addIssue(shared.project, 1);
+      const a = await send(dana, shared.id, `${shared.key}-1`);
+      const b = await send(dana, shared.id, `${shared.key}-1`);
+      const c = await send(dana, shared.id, "Nothing");
+      await send(eka, shared.id, "Yes", { rootId: a.id });
+      await ok(chat.post(dana, "delete-message", { id: a.id }));
+      await ok(chat.post(dana, "edit-message", { id: b.id, body: "Gone" }));
+      await ok(
+        chat.post(dana, "edit-message", { id: c.id, body: `${shared.key}-1` })
+      );
+      expect(await messagesOf(dana, issue)).toEqual([c.id]);
+    });
+
+    it("keeps the messages when the project gets another key", async () => {
+      const issue = await addIssue(shared.project, 1);
+      const a = await send(dana, shared.id, `${shared.key}-1`);
+      await sql`update projects set key = ${`REN${keys}`}
+        where id = ${shared.project}`;
+      expect(await messagesOf(dana, issue)).toEqual([a.id]);
+    });
+
+    it("is not found for an issue one may not see, as for none", async () => {
+      const issue = await addIssue(hidden.project, 1);
+      await send(dana, general, `${hidden.key}-1`);
+      const path = (id: string) => `list-issue-discussions?issueId=${id}`;
+      const closed = await chat.get(eka, path(issue));
+      const none = await chat.get(eka, path(crypto.randomUUID()));
+      expect(closed.status).toBe(404);
+      expect({ ...closed.body, requestId: "", instance: "" }).toEqual({
+        ...none.body,
+        requestId: "",
+        instance: "",
+      });
+      expect((await chat.get(eka, path("no-id"))).status).toBe(400);
     });
   });
 });

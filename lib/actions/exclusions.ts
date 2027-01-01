@@ -199,6 +199,7 @@ const TEAM_CHAT = excluded(
     "GET /api/chat/get-thread",
     "GET /api/chat/list-threads",
     "GET /api/chat/list-people",
+    "GET /api/chat/list-issue-discussions",
     "GET /api/chat/list-candidates",
     "POST /api/chat/start-direct",
     "POST /api/chat/send-message",

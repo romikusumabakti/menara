@@ -2,6 +2,7 @@ import {
   type AccessScope,
   accessScopeFromSession,
   accessScopesOfActiveUsers,
+  projectRoleIn,
 } from "@/lib/access-scope";
 import { requireSession } from "@/lib/auth-session";
 import {
@@ -34,6 +35,7 @@ import {
   listActivePeople,
   listChatPeople,
   listFollowedThreads,
+  listIssueDiscussions,
   listOpenConversations,
   messageNames,
   moveReadMarker,
@@ -50,6 +52,7 @@ import {
 } from "@/lib/chat/store";
 import type {
   ChatConversationSummary,
+  ChatIssueDiscussions,
   ChatMessage,
   ChatMessagePage,
   ChatPerson,
@@ -218,6 +221,28 @@ export async function listPeopleFor(
 ): Promise<ChatPerson[]> {
   const conversation = await openConversation(scope, conversationId);
   return listChatPeople(await conversationAudience(conversation));
+}
+
+const DISCUSSIONS_PER_PAGE = 10;
+
+export async function listDiscussions(
+  issueId: string,
+  before: string | undefined
+): Promise<ChatIssueDiscussions> {
+  return listDiscussionsFor(await accessScopeFromSession(), issueId, before);
+}
+
+/**
+ * "Discussed in chat" of an issue the scope may see: the messages that name
+ * it in the channels they may open, never one of a direct conversation.
+ */
+export async function listDiscussionsFor(
+  scope: AccessScope,
+  issueId: string,
+  before: string | undefined
+): Promise<ChatIssueDiscussions> {
+  if (!(await projectRoleIn(scope, { issueId }))) notFound();
+  return listIssueDiscussions(scope, issueId, before, DISCUSSIONS_PER_PAGE);
 }
 
 export async function listCandidates(): Promise<ChatPerson[]> {

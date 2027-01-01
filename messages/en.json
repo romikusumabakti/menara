@@ -6730,6 +6730,7 @@
     "startedAutomatically": "Started automatically",
     "deployText": "{result}: {what}. {starter}.",
     "viewRun": "View run",
-    "messageCards": "Issues and deploys in this message"
+    "messageCards": "Issues and deploys in this message",
+    "discussedInChat": "Discussed in chat"
   }
 }

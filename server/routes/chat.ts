@@ -13,6 +13,7 @@ import {
   getThread,
   listCandidates,
   listConversations,
+  listDiscussions,
   listPeople,
   listThreads,
   markRead,
@@ -77,6 +78,14 @@ export const chatRouter = sessionRouter()
     "/list-people",
     query(z.object({ conversationId: uuidSchema })),
     async (c) => c.json(await listPeople(c.req.valid("query").conversationId))
+  )
+  .get(
+    "/list-issue-discussions",
+    query(z.object({ issueId: uuidSchema, before: cursor })),
+    async (c) => {
+      const { issueId, before } = c.req.valid("query");
+      return c.json(await listDiscussions(issueId, before));
+    }
   )
   .get("/list-candidates", async (c) => c.json(await listCandidates()))
   .post(

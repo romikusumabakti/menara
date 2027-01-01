@@ -4,12 +4,17 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatCard } from "@/lib/chat/types";
+import type {
+  ChatCard,
+  ChatIssueDiscussion,
+  ChatIssueDiscussions,
+} from "@/lib/chat/types";
+import { IssueDiscussions } from "@/web/components/chat/issue-discussions";
 import { MessageCards } from "@/web/components/chat/message-cards";
 import arabic from "../messages/ar.json";
 import english from "../messages/en.json";
 
-// The cards under a message.
+// The cards under a message, and "Discussed in chat" on the issue page.
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -99,6 +104,90 @@ describe("cards under a message", () => {
     await show(<MessageCards cards={undefined} />);
     expect(container.innerHTML).toBe("");
     await show(<MessageCards cards={[]} />);
+    expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("discussed in chat", () => {
+  const discussion = (
+    n: number,
+    over: Partial<ChatIssueDiscussion> = {}
+  ): ChatIssueDiscussion => ({
+    messageId: `m${n}`,
+    rootId: null,
+    conversation: {
+      id: "c1",
+      kind: "project",
+      project: { id: "p1", key: "ACME", name: "ACME Portal" },
+    },
+    author: { id: "alice", name: "Alice Example", image: null, status: null },
+    createdAt: new Date().toISOString(),
+    text: `text ${n}`,
+    ...over,
+  });
+  const serve = (answer: (before: string | null) => unknown) => {
+    const fetched = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost:3000");
+      const body = await answer(url.searchParams.get("before"));
+      return body instanceof Response ? body : Response.json(body);
+    });
+    vi.stubGlobal("fetch", fetched);
+    return fetched;
+  };
+
+  it("lists who wrote what where, and opens the message or its thread", async () => {
+    serve(
+      (): ChatIssueDiscussions => ({
+        discussions: [
+          discussion(2, {
+            rootId: "r1",
+            conversation: { id: "g", kind: "general", project: null },
+            author: null,
+          }),
+          discussion(1),
+        ],
+        next: null,
+      })
+    );
+    await show(<IssueDiscussions issueId="i1" />);
+    expect(container.querySelector("h2")?.textContent).toBe(
+      "Discussed in chat"
+    );
+    const [inThread, inChannel] = links();
+    expect(inThread?.getAttribute("href")).toBe("/chat?c=g&t=r1&m=m2");
+    expect(inThread?.textContent).toMatch(/^Deleted userGeneral.*text 2$/);
+    expect(inChannel?.getAttribute("href")).toBe("/chat?c=c1&m=m1");
+    expect(inChannel?.textContent).toMatch(/Alice ExampleACME Portal.*text 1$/);
+    expect(container.querySelector("button")).toBeNull();
+  });
+
+  it("loads the older ones on request", async () => {
+    serve((before) =>
+      before
+        ? { discussions: [discussion(1)], next: null }
+        : { discussions: [discussion(2)], next: "m2" }
+    );
+    await show(<IssueDiscussions issueId="i1" />);
+    expect(links()).toHaveLength(1);
+    const more = container.querySelector("button");
+    expect(more?.textContent).toBe("Load more");
+    await act(async () => more?.click());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(links().map((a) => a.getAttribute("href"))).toEqual([
+      "/chat?c=c1&m=m2",
+      "/chat?c=c1&m=m1",
+    ]);
+  });
+
+  it.each([
+    ["there is none", () => ({ discussions: [], next: null })],
+    ["chat fails", () => new Response("{}", { status: 500 })],
+    ["the issue is closed to them", () => new Response("{}", { status: 404 })],
+    ["chat does not answer", () => new Promise(() => {})],
+  ])("is absent when %s", async (_, answer) => {
+    const fetched = serve(answer);
+    await show(<IssueDiscussions issueId="i1" />);
+    expect(fetched).toHaveBeenCalled();
     expect(container.innerHTML).toBe("");
   });
 });

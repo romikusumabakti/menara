@@ -103,6 +103,24 @@ export const chatThreadsQuery = () =>
     ...LIVE,
   });
 
+/**
+ * The channel messages that name the issue, newest first. Live events do not
+ * say which issue a message names, so it is read again like any other page.
+ */
+export const chatDiscussionsQuery = (issueId: string) =>
+  infiniteQueryOptions({
+    queryKey: ["chat", "discussions", issueId],
+    queryFn: ({ pageParam, signal }) =>
+      parseResponse(
+        routes["list-issue-discussions"].$get(
+          { query: { issueId, before: pageParam ?? undefined } },
+          limited(signal)
+        )
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next,
+  });
+
 /** Who may open the conversation, for the mention list. */
 export const chatPeopleQuery = (conversationId: string) =>
   queryOptions({

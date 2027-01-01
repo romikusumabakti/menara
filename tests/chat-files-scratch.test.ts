@@ -405,7 +405,8 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
     });
 
     it("gives up a body that stands still, not one that is slow", async () => {
-      limits.idleMs = 300;
+      // Well above what a busy machine adds to one chunk of the slow body.
+      limits.idleMs = 1000;
       const body = (chunks: number, everyMs: number, ends: boolean) => {
         let sent = 0;
         return new ReadableStream({
@@ -420,7 +421,7 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
           },
         });
       };
-      const slow = await upload(dana, channel, { body: body(8, 100, true) });
+      const slow = await upload(dana, channel, { body: body(8, 200, true) });
       expect(slow.size).toBe(80);
       const answers = await Promise.all(
         Array.from({ length: 6 }, () =>

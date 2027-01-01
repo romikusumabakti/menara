@@ -41,8 +41,8 @@ async function changing<T>(
   }
 }
 
-/** The last edit of each message that is still being saved. */
-const edits = new Map<string, Promise<void>>();
+/** The last edit of each message that has no answer yet. */
+const edits = new Map<string, Promise<unknown>>();
 
 /** Edits of one message go one after the other: the last one is what stays. */
 export async function editChatMessage(
@@ -51,19 +51,22 @@ export async function editChatMessage(
   body: string
 ): Promise<void> {
   const { id } = message;
+  const user = currentUser(client)?.id;
   const before = edits.get(id);
-  const edit = (async () => {
+  const edit = changing(client, message, async () => {
     // Whoever asked for the one before hears of its failure.
     await before?.catch(() => {});
-    await changing(client, message, () => editMessage({ id, body }));
-    await syncMessage(client, message);
-  })();
+    // Signed out meanwhile: nothing is sent for them in another session.
+    if (currentUser(client)?.id !== user) throw new Error("Signed out");
+    return editMessage({ id, body });
+  });
   edits.set(id, edit);
   try {
     await edit;
   } finally {
     if (edits.get(id) === edit) edits.delete(id);
   }
+  await syncMessage(client, message);
 }
 
 export async function deleteChatMessage(

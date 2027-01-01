@@ -135,16 +135,18 @@ export function MessagePane({
     remove: (message: ChatMessage) => setDeleting({ message, isOpen: true }),
   }));
   const closeEditor = useStable((messageId: string) => {
-    if (editing?.id !== messageId) return;
-    setEditing(null);
-    // Once the editor is gone, and a focus in it with it. One that is
-    // elsewhere by now stays there.
-    requestAnimationFrame(() => {
-      if (!isFocusLost()) return;
-      if (editing.fromBox) focus();
-      else focusMessage(messageId);
-    });
+    if (editing?.id === messageId) setEditing(null);
   });
+  // Right when the editor is gone, and a focus in it with it. One that is
+  // elsewhere by now stays there.
+  const wasEditing = React.useRef(editing);
+  React.useLayoutEffect(() => {
+    const left = wasEditing.current;
+    wasEditing.current = editing;
+    if (editing || !left || !isFocusLost()) return;
+    if (left.fromBox) focus();
+    else focusMessage(left.id);
+  }, [editing, focus, focusMessage]);
   const context = React.useMemo(
     () => ({ ...actions, canWrite, openThread, closeEditor }),
     [actions, canWrite, openThread, closeEditor]

@@ -119,18 +119,20 @@ export async function getMessage(id: string): Promise<ChatMessage> {
   return parseResponse(routes["get-message"].$get({ query: { id } }));
 }
 
-// A connection that died without a word would leave a message "sending" for
-// minutes. Giving up is safe: a retry with the same nonce never posts twice.
-const SEND_TIMEOUT_MS = 30_000;
+// A connection that died without a word would leave a message "sending", or a
+// dialog waiting, for minutes. Giving up is safe: a retry of a message with
+// the same nonce never posts twice, and the other writes can be repeated.
+const WRITE_TIMEOUT_MS = 30_000;
+const writing = () => ({
+  ...NO_REFETCH,
+  init: { signal: AbortSignal.timeout(WRITE_TIMEOUT_MS) },
+});
 
 export async function sendMessage(
   input: Body<"send-message">
 ): Promise<ChatMessage> {
   return parseResponse(
-    routes["send-message"].$post(
-      { json: input },
-      { ...NO_REFETCH, init: { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) } }
-    )
+    routes["send-message"].$post({ json: input }, writing())
   );
 }
 
@@ -138,41 +140,41 @@ export async function editMessage(
   input: Body<"edit-message">
 ): Promise<ChatMessage> {
   return parseResponse(
-    routes["edit-message"].$post({ json: input }, NO_REFETCH)
+    routes["edit-message"].$post({ json: input }, writing())
   );
 }
 
 /** `removed` is false when it stays as a deleted message for its replies. */
 export async function deleteMessage(id: string) {
   return parseResponse(
-    routes["delete-message"].$post({ json: { id } }, NO_REFETCH)
+    routes["delete-message"].$post({ json: { id } }, writing())
   );
 }
 
 export async function addReaction(input: Body<"add-reaction">) {
   return parseResponse(
-    routes["add-reaction"].$post({ json: input }, NO_REFETCH)
+    routes["add-reaction"].$post({ json: input }, writing())
   );
 }
 
 export async function removeReaction(input: Body<"remove-reaction">) {
   return parseResponse(
-    routes["remove-reaction"].$post({ json: input }, NO_REFETCH)
+    routes["remove-reaction"].$post({ json: input }, writing())
   );
 }
 
 export async function markRead(input: Body<"mark-read">) {
-  return parseResponse(routes["mark-read"].$post({ json: input }, NO_REFETCH));
+  return parseResponse(routes["mark-read"].$post({ json: input }, writing()));
 }
 
 export async function markThreadRead(input: Body<"mark-thread-read">) {
   return parseResponse(
-    routes["mark-thread-read"].$post({ json: input }, NO_REFETCH)
+    routes["mark-thread-read"].$post({ json: input }, writing())
   );
 }
 
 export async function setMuted(input: Body<"set-muted">) {
-  return parseResponse(routes["set-muted"].$post({ json: input }, NO_REFETCH));
+  return parseResponse(routes["set-muted"].$post({ json: input }, writing()));
 }
 
 // The loaded pages are one window without gaps: each page starts where the

@@ -287,6 +287,28 @@ function holdBack(path: string, count = Infinity): () => Promise<void> {
     await tick(300);
   };
 }
+/** Requests like this one are never answered; they end by being given up. */
+function neverAnswer(path: string): void {
+  const working = globalThis.fetch;
+  vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+    const answered = working(input, init);
+    if (!input.includes(path)) return answered;
+    return new Promise((_, reject) => {
+      init?.signal?.addEventListener("abort", () =>
+        reject(init.signal?.reason)
+      );
+    });
+  });
+  // The real one does not follow the test's clock.
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const giveUp = new AbortController();
+    setTimeout(
+      () => giveUp.abort(new DOMException("Timed out", "TimeoutError")),
+      ms
+    );
+    return giveUp.signal;
+  });
+}
 /** An answer nobody worded for the reader. */
 const broken = () =>
   Response.json({ error: "Internal Server Error" }, { status: 500 });
@@ -922,6 +944,35 @@ describe("editing", () => {
     expect(document.activeElement).toBe(box());
   });
 
+  it("gives the focus back however late the editor goes", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    for (const fromBox of [false, true]) {
+      for (const leave of [
+        () => press(editorBox(), "Enter"),
+        () => press(editorBox(), "Escape"),
+        () => click(named(messages.common.cancel)),
+      ]) {
+        if (fromBox) await press(box(), "ArrowUp");
+        else await choose(own.id, t.edit);
+        await write(editorBox(), `${own.body} more`);
+        // A frame that comes before React has taken the editor away.
+        const frames = vi
+          .spyOn(globalThis, "requestAnimationFrame")
+          .mockImplementation((callback) => {
+            callback(0);
+            return 0;
+          });
+        await leave();
+        frames.mockRestore();
+        expect(editorBox()).toBeNull();
+        expect(document.activeElement).toBe(
+          fromBox ? box() : messageOf(own.id)
+        );
+      }
+    }
+  });
+
   it("keeps the text when saving fails", async () => {
     const own = store({ author: me, body: "Before" });
     refusals.set("edit-message", () => new Response("{}", { status: 500 }));
@@ -1113,6 +1164,41 @@ describe("a save that takes its time", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it("does not hold up the next one by being shown late", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    const answerIt = holdBack("get-message?");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await write(editorBox(), "Three");
+    await press(editorBox(), "Enter");
+    expect(own.body).toBe("Three");
+    await answerIt();
+    expect(editorBox()).toBeNull();
+    expect(messageOf(own.id)?.textContent).toContain("Three");
+  });
+
+  it("is not sent once its author has signed out", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    const answerIt = holdBack("edit-message", 1);
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await write(editorBox(), "Three");
+    await press(editorBox(), "Enter");
+    await act(async () => {
+      client.setQueryData(ME_QUERY_KEY, {
+        user: { ...BOB, email: "bob@example.com" },
+        session: { impersonated: false },
+        orgRole: "engineer",
+      });
+    });
+    await answerIt();
+    expect(sent("edit-message").map((r) => r.body)).toEqual(["Two"]);
+  });
+
   it("does not take the focus from the message box", async () => {
     const own = store({ author: me, body: "One" });
     await openChannel();
@@ -1173,6 +1259,57 @@ describe("what the server did not word", () => {
       await click(named(t.mute, main()));
       expect(toast.error).toHaveBeenLastCalledWith(words ?? t.muteFailed);
     }
+  });
+});
+
+describe("a request that is never answered", () => {
+  it("is given up, and said like any other failure", async () => {
+    const own = store({
+      author: me,
+      body: "One",
+      reactions: [{ emoji: "👍", count: 1, mine: false, names: ["Bob"] }],
+    });
+    await openChannel();
+    for (const path of [
+      "edit-message",
+      "delete-message",
+      "add-reaction",
+      "set-muted",
+    ]) {
+      neverAnswer(path);
+    }
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await write(editorBox(), "Three");
+    await press(editorBox(), "Enter");
+    expect(sent("edit-message")).toHaveLength(1);
+    await tick(31_000);
+    // The next one had its turn.
+    expect(sent("edit-message")).toHaveLength(2);
+    await tick(31_000);
+    expect(main().querySelector('[role="alert"]')?.textContent).toBe(
+      t.editFailed
+    );
+    await press(editorBox(), "Escape");
+
+    await choose(own.id, t.delete);
+    await click(named(t.delete, document, '[role="alertdialog"] button'));
+    await tick(31_000);
+    expect(toast.error).toHaveBeenLastCalledWith(t.deleteFailed);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+
+    await click(
+      messageOf(own.id)?.querySelector('[data-slot="reaction-pill"]')
+    );
+    await tick(31_000);
+    expect(toast.error).toHaveBeenLastCalledWith(
+      messages.issues.reactionFailed
+    );
+
+    await click(named(t.mute, main()));
+    await tick(31_000);
+    expect(toast.error).toHaveBeenLastCalledWith(t.muteFailed);
   });
 });
 

@@ -1,6 +1,6 @@
 import { useLocale, useTranslations } from "use-intl";
 import type { ChatConversationSummary, ChatMessage } from "@/lib/chat/types";
-import { absoluteHref, chatHref, runHref } from "@/lib/nav-path";
+import { absoluteHref, messageAddress, runHref } from "@/lib/nav-path";
 import { useMe } from "@/web/api/session";
 import { useIssueDialog } from "@/web/routes/$locale/_app/-components/home/home-issue-dialog";
 import { useConversationName } from "./conversation-names";
@@ -30,16 +30,10 @@ export function useCreateIssue(
       : kind === "general" && dialog.canCreate;
   if (!canCreate || impersonated) return null;
   return (message) => {
-    const { id, conversationId, rootId, body, files } = message;
+    const { id, body, files } = message;
     const system = systemOf(message);
     const links = [
-      {
-        label: t("messageInChat"),
-        url: absoluteHref(
-          locale,
-          chatHref(conversationId, { threadId: rootId, messageId: id })
-        ),
-      },
+      { label: t("messageInChat"), url: messageAddress(locale, message) },
     ];
     if (system) {
       const { projectKey, envSlug, runId } = system;

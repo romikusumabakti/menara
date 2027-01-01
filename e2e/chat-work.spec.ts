@@ -17,7 +17,8 @@ import { startStorageStub } from "./storage-stub";
 import { AUTH_FILE, signUpUser } from "./support";
 
 // Issues and deploys in team chat: the cards under a message, "Discussed in
-// chat" on the issue, an issue from a message, and "Discuss in chat". The admin (`page`) sees every project, Dana one.
+// chat" on the issue, an issue from a message, and "Discuss in chat". The
+// admin (`page`) sees every project, Dana one.
 
 test.use({ storageState: AUTH_FILE });
 

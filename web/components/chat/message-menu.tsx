@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { RowContextMenuItems } from "@/components/ui/row-context-menu";
 import type { ChatMessage } from "@/lib/chat/types";
-import { absoluteHref, chatHref } from "@/lib/nav-path";
+import { messageAddress } from "@/lib/nav-path";
 import { useMe } from "@/web/api/session";
 import { MessageActionsContext } from "./message-actions";
 import { systemOf, useSystemWords } from "./system-message";
@@ -77,7 +77,7 @@ export function MessageMenu({
   const me = useMe();
   const actions = React.use(MessageActionsContext);
   const { textOf } = useSystemWords();
-  const { id, conversationId, rootId, body } = message;
+  const { id, body } = message;
   const canChange = actions.canWrite && body !== null;
   const isOwn = message.author !== null && message.author.id === me?.user.id;
   const canDelete =
@@ -96,13 +96,7 @@ export function MessageMenu({
     }
   };
   const copyLink = () =>
-    copy(
-      absoluteHref(
-        locale,
-        chatHref(conversationId, { threadId: rootId, messageId: id })
-      ),
-      tCommon("linkCopied")
-    );
+    copy(messageAddress(locale, message), tCommon("linkCopied"));
 
   const items = (
     <>

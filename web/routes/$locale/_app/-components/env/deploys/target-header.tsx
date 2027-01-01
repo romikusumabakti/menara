@@ -44,7 +44,7 @@ export type CardActions = {
   viewLog(d: { runId: string; tag: string }): void;
   /** The action that asks the assistant about a run; null without it. */
   askAbout(d: { runId: string; tag: string }): AskAction | null;
-  // Null where the project's channel cannot be written in.
+  /** Discusses a run in the project's channel; null where one cannot write. */
   discuss(runId: string): DiscussAction | null;
   pending: PendingAction | null;
 };

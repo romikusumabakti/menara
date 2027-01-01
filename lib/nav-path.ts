@@ -211,6 +211,20 @@ export function chatHref(
   return `/chat?${query}`;
 }
 
+/** The whole address of a message, in its thread if it is in one. */
+export const messageAddress = (
+  locale: string,
+  {
+    conversationId,
+    rootId,
+    id,
+  }: { conversationId: string; rootId: string | null; id: string }
+): string =>
+  absoluteHref(
+    locale,
+    chatHref(conversationId, { threadId: rootId, messageId: id })
+  );
+
 export type ProjectNavKey =
   "environments" | "issues" | "chat" | "releases" | "settings";
 

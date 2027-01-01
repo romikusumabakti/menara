@@ -13,13 +13,15 @@ import {
   sql,
 } from "drizzle-orm";
 import type { ChatFile } from "@/lib/chat/types";
-import { type DbTransaction, db } from "@/lib/db";
+import { type DbExecutor, type DbTransaction, db } from "@/lib/db";
+import { one } from "@/lib/db/one";
 import {
   type ChatFileRow,
   chatConversations,
   chatFiles,
   chatMembers,
   chatMessages,
+  users,
 } from "@/lib/db/schema";
 import { pgErrorCode } from "@/lib/domains/errors";
 import { deleteObject } from "@/lib/storage";
@@ -69,26 +71,43 @@ const isUnsent = and(
 /** What makes a row dead. */
 const DEAD = { conversationId: null, messageId: null };
 
-export async function countUnsentFiles(uploaderId: string): Promise<number> {
-  const [row] = await db
+export async function countUnsentFiles(
+  uploaderId: string,
+  executor: DbExecutor = db
+): Promise<number> {
+  const [row] = await executor
     .select({ n: count() })
     .from(chatFiles)
     .where(and(isUnsent, eq(chatFiles.uploaderId, uploaderId)));
   return row?.n ?? 0;
 }
 
-/** Stores the row of an upload; null when its conversation is gone by now. */
+/**
+ * Stores the row of an upload, unless its uploader holds `max` unsent files
+ * ("tooMany") or its conversation is gone by now ("gone"). Uploads of one
+ * person count and insert one after the other.
+ */
 export async function insertFile(
   values: Omit<
     typeof chatFiles.$inferInsert,
     "id" | "messageId" | "position" | "createdAt"
-  >
-): Promise<ChatFileRow | null> {
+  >,
+  max: number
+): Promise<ChatFileRow | "tooMany" | "gone"> {
+  const { uploaderId } = values;
   try {
-    const [row] = await db.insert(chatFiles).values(values).returning();
-    return row ?? null;
+    return await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`chat-files:${uploaderId}`}::text, 0))`
+      );
+      if ((await countUnsentFiles(uploaderId, tx)) >= max) return "tooMany";
+      return one(
+        await tx.insert(chatFiles).values(values).returning(),
+        "chat file"
+      );
+    });
   } catch (error) {
-    if (pgErrorCode(error) === "23503") return null;
+    if (pgErrorCode(error) === "23503") return "gone";
     throw error;
   }
 }
@@ -205,7 +224,8 @@ const SWEEP_PAGE = 200;
  * The daily sweep (job `chat/files.sweep`). Direct conversations whose members
  * all had their account deleted go: nobody can open them again. Files nobody
  * can open any more, and those not sent within a day, are made dead, and every
- * dead file is cleared. Answers how many files went.
+ * dead file is cleared. An unsent file of a deleted account does not wait for
+ * its day. Answers how many files went.
  */
 export async function sweepChatFiles(): Promise<number> {
   // Rows somebody else holds are left for the next day (skip locked): a sweep
@@ -239,7 +259,18 @@ export async function sweepChatFiles(): Promise<number> {
       and(
         not(isDead),
         or(
-          and(isUnsent, sql`${chatFiles.createdAt} < now() - interval '1 day'`),
+          and(
+            isUnsent,
+            or(
+              sql`${chatFiles.createdAt} < now() - interval '1 day'`,
+              notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(users)
+                  .where(eq(users.id, chatFiles.uploaderId))
+              )
+            )
+          ),
           // An older version deleted the message: its row is gone, or it
           // stays for its replies with the file still on it.
           and(isNull(chatFiles.messageId), isNotNull(chatFiles.position)),

@@ -2379,6 +2379,7 @@
     "chatPersonUnavailable": "Salah satu orang ini tidak bisa dikirimi pesan. Pilih lagi.",
     "chatFileInvalid": "Salah satu berkas tidak dapat dikirim lagi. Lampirkan lagi.",
     "chatTooManyFiles": "Ada {max} berkas yang belum dikirim. Kirim atau hapus sebagian dulu.",
+    "chatTooManyUploads": "Paling banyak {max} berkas bisa diunggah bersamaan. Tunggu sampai salah satunya selesai.",
     "chatUploadRateLimited": "Terlalu banyak unggahan. Coba lagi dalam satu menit.",
     "chatStartRateLimited": "Terlalu banyak percakapan baru. Coba lagi dalam satu menit.",
     "commentPushNotFailed": "Komentar ini tidak sedang menunggu dikirim ulang.",

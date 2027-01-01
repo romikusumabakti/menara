@@ -4694,9 +4694,11 @@ export const chatMentions = pgTable(
 
 // A file of a message, stored as `chat-files/<id>` (lib/chat/files). The row is
 // the only record of its object, so nothing takes it along: what deletes a
-// message, conversation, project or account only empties its columns. A row
-// without a conversation is dead, and the daily sweep removes its object, then
-// the row. `position` is the place among the message's files, null until the
+// message, conversation or project only empties its columns. A row without a
+// conversation is dead, and the daily sweep removes its object, then the row.
+// `uploader_id` is no foreign key: deleting a project and an account at the
+// same moment would lock the same rows from two sides and deadlock. It may
+// name an account that is gone. `position` is the place among the message's files, null until the
 // file is sent: a file with one and no message lost its message.
 export const chatFiles = pgTable(
   "chat_files",
@@ -4710,10 +4712,7 @@ export const chatFiles = pgTable(
       name: "chat_files_message_id_fk",
       onDelete: "set null",
     }),
-    uploaderId: uuid("uploader_id").references(() => users.id, {
-      name: "chat_files_uploader_id_fk",
-      onDelete: "set null",
-    }),
+    uploaderId: uuid("uploader_id").notNull(),
     name: text("name").notNull(),
     contentType: text("content_type").notNull(),
     size: integer("size").notNull(),
@@ -4728,7 +4727,7 @@ export const chatFiles = pgTable(
       "chat_files_sent_check",
       sql`${t.messageId} is null or ${t.position} is not null`
     ),
-    // Each also serves the set null of its reference.
+    // The first two also serve the set null of their reference.
     index("chat_files_conversation_idx").on(t.conversationId),
     index("chat_files_message_idx").on(t.messageId),
     index("chat_files_uploader_idx").on(t.uploaderId),

@@ -1,5 +1,10 @@
-import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import {
+  type AccessScope,
+  accessScopeForUser,
+  accessScopeFromSession,
+} from "@/lib/access-scope";
 import { shortFilename } from "@/lib/assistant/upload-types";
+import { auth } from "@/lib/auth";
 import {
   isOwnSession,
   type OpenConversation,
@@ -25,7 +30,8 @@ import { isInlineImageMime, safeMediaType } from "@/lib/inline-image";
 import { consumeMinuteQuota } from "@/lib/rate-limit";
 import { getObject, putObject } from "@/lib/storage";
 import { isObjectMissing } from "@/lib/storage-errors";
-import { badRequest, notFound } from "@/server/errors";
+import { getRequestHeaders } from "@/server/context";
+import { badRequest, notFound, unauthorized } from "@/server/errors";
 import {
   refusal,
   refuseWhenAlone,
@@ -45,6 +51,13 @@ export const MAX_UNSENT_FILES = MAX_MESSAGE_FILES * 3;
 
 const UPLOADS_PER_MINUTE = 60;
 
+/** Files of one person in memory at once, each up to MAX_CHAT_FILE_BYTES. */
+const MAX_UPLOADS_AT_ONCE = 6;
+const uploadsOf = new Map<string, number>();
+
+const tooManyFiles = () =>
+  refusal("chatTooManyFiles", { max: MAX_UNSENT_FILES });
+
 /** Who may upload into the conversation now. */
 async function openForUpload(
   scope: AccessScope,
@@ -52,19 +65,26 @@ async function openForUpload(
 ): Promise<OpenConversation> {
   const conversation = await openConversation(scope, conversationId);
   await refuseWhenAlone(scope, conversation);
-  if ((await countUnsentFiles(scope.userId)) >= MAX_UNSENT_FILES) {
-    throw await refusal("chatTooManyFiles", { max: MAX_UNSENT_FILES });
-  }
   return conversation;
 }
 
-/** Every check that needs no body, so a refused upload is not read. */
-export async function checkUpload(conversationId: string): Promise<void> {
+/**
+ * Runs `receive`, which reads the body and answers, after every check that
+ * needs no body: a refused upload is not read.
+ */
+export async function receiveUpload(
+  conversationId: string,
+  receive: () => Promise<void>
+): Promise<void> {
   const scope = await accessScopeFromSession();
   await refuseWhileActingAs(() => openConversation(scope, conversationId));
   await openForUpload(scope, conversationId);
+  const { userId } = scope;
+  if ((await countUnsentFiles(userId)) >= MAX_UNSENT_FILES) {
+    throw await tooManyFiles();
+  }
   const quota = await consumeMinuteQuota(
-    `chat:upload:${scope.userId}`,
+    `chat:upload:${userId}`,
     UPLOADS_PER_MINUTE
   );
   if (!quota.ok) {
@@ -72,6 +92,31 @@ export async function checkUpload(conversationId: string): Promise<void> {
       retryAfterSeconds: quota.retryAfterSeconds,
     });
   }
+  const running = uploadsOf.get(userId) ?? 0;
+  if (running >= MAX_UPLOADS_AT_ONCE) {
+    throw await refusal("chatTooManyUploads", { max: MAX_UPLOADS_AT_ONCE });
+  }
+  uploadsOf.set(userId, running + 1);
+  try {
+    await receive();
+  } finally {
+    const left = (uploadsOf.get(userId) ?? 1) - 1;
+    if (left > 0) uploadsOf.set(userId, left);
+    else uploadsOf.delete(userId);
+  }
+}
+
+/**
+ * The caller's scope as it is now. accessScopeFromSession keeps what it read
+ * when the request began, and the body may have taken minutes since.
+ */
+async function currentScope(): Promise<AccessScope> {
+  const session = await auth.api.getSession({ headers: getRequestHeaders() });
+  if (!session) unauthorized();
+  return {
+    ...(await accessScopeForUser(session.user.id)),
+    isActingAs: Boolean(session.session.impersonatedBy),
+  };
 }
 
 export const fileTooLarge = () => refusal("attachmentTooLarge");
@@ -122,22 +167,24 @@ export async function uploadFile(
   input: { name: string; contentType: string; bytes: Buffer },
   aborted: () => boolean
 ): Promise<ChatFile> {
-  const scope = await accessScopeFromSession();
-  // Again after the body: it may have taken minutes, and uploads read side by
-  // side all passed the first check.
+  const scope = await currentScope();
   const conversation = await openForUpload(scope, conversationId);
   const { bytes } = input;
   const contentType = contentTypeOf(bytes, input.contentType);
   const size = isInlineImageMime(contentType) ? await imageSize(bytes) : null;
-  const row = await insertFile({
-    conversationId: conversation.id,
-    uploaderId: scope.userId,
-    name: chatFileName(input.name),
-    contentType,
-    size: bytes.byteLength,
-    ...size,
-  });
-  if (!row) notFound();
+  const row = await insertFile(
+    {
+      conversationId: conversation.id,
+      uploaderId: scope.userId,
+      name: chatFileName(input.name),
+      contentType,
+      size: bytes.byteLength,
+      ...size,
+    },
+    MAX_UNSENT_FILES
+  );
+  if (row === "gone") notFound();
+  if (row === "tooMany") throw await tooManyFiles();
   const giveUp = async () => {
     await discardFile(row.id);
     void clearFiles([row.id]);
@@ -170,8 +217,7 @@ export async function deleteFile(id: string): Promise<{ success: true }> {
     return opened;
   };
   await refuseWhileActingAs(open);
-  const { file, conversation } = await open();
-  await refuseWhenAlone(scope, conversation);
+  const { file } = await open();
   if (!(await discardFile(file.id))) notFound();
   void clearFiles([file.id]);
   return { success: true };

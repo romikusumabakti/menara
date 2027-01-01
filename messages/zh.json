@@ -2379,6 +2379,7 @@
     "chatPersonUnavailable": "无法给其中一位发送消息。请重新选择。",
     "chatFileInvalid": "其中一个文件已无法发送。请重新附加。",
     "chatTooManyFiles": "你有 {max} 个文件尚未发送。请先发送或移除一些。",
+    "chatTooManyUploads": "最多可同时上传 {max} 个文件。请等其中一个完成。",
     "chatUploadRateLimited": "上传过于频繁。请一分钟后再试。",
     "chatStartRateLimited": "新建对话过于频繁。请一分钟后再试。",
     "commentPushNotFailed": "此评论不需要重试。",

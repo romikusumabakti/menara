@@ -170,6 +170,35 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
       where id = any(${files.map((file) => file.id)}::uuid[])`;
   const ban = (user: string) =>
     chat.sql`update users set banned = true where id = ${user}`;
+  /** Uploads that got past the checks and wait for their body until `go`. */
+  const held = async (who: Who, conversation: string, n: number) => {
+    const release = Promise.withResolvers<void>();
+    let reading = 0;
+    const answers = Array.from({ length: n }, () =>
+      post(who, conversation, {
+        body: new ReadableStream(
+          {
+            async pull(controller) {
+              reading += 1;
+              await release.promise;
+              controller.enqueue(new TextEncoder().encode("some text"));
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 }
+        ),
+      })
+    );
+    await vi.waitFor(() => expect(reading).toBe(n));
+    return {
+      go: () => {
+        release.resolve();
+        return Promise.all(answers);
+      },
+    };
+  };
+  const statuses = (answers: { status: number }[]) =>
+    answers.map((answer) => answer.status).sort();
   const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
   describe("uploading", () => {
@@ -285,6 +314,97 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
       expect(names).toEqual([expect.stringContaining(`chat:upload:${dana}:`)]);
     });
 
+    it("asks for the session and the access again once the body is there", async () => {
+      for (const [change, status] of [
+        [chat.sql`delete from project_members where user_id = ${dana}`, 404],
+        [chat.sql`delete from sessions where user_id = ${eka}`, 401],
+      ] as const) {
+        const uploading = await held(status === 404 ? dana : eka, channel, 1);
+        await change;
+        expect(statuses(await uploading.go())).toEqual([status]);
+      }
+      expect(await rows()).toHaveLength(0);
+      expect(storage.calls).toEqual([]);
+    });
+
+    it("keeps to 60 unsent files when uploads arrive at the same moment", async () => {
+      await chat.sql`insert into chat_files
+        (conversation_id, uploader_id, name, content_type, size)
+        select ${channel}, ${dana}, 'x', 'text/plain', 1
+        from generate_series(1, 58)`;
+      const uploading = await held(dana, channel, 6);
+      const answers = await uploading.go();
+      expect(statuses(answers)).toEqual([200, 200, 409, 409, 409, 409]);
+      expect(answers.find((answer) => answer.status === 409)).toMatchObject({
+        body: { code: "chatTooManyFiles", params: { max: 60 } },
+      });
+      expect(await rows()).toHaveLength(60);
+    });
+
+    it("receives 6 files of a person at once, and refuses more before the body", async () => {
+      const uploading = await held(dana, channel, 6);
+      const unread = new ReadableStream(
+        {
+          pull() {
+            throw new Error("the body was read");
+          },
+        },
+        { highWaterMark: 0 }
+      );
+      const refused = await post(dana, direct, { body: unread });
+      expect(refused).toMatchObject({
+        status: 429,
+        body: { code: "chatTooManyUploads", params: { max: 6 } },
+      });
+      expect(refused.body.error).toContain("6");
+      // Another person is not held up.
+      await upload(eka, channel);
+      expect(statuses(await uploading.go())).toEqual(Array(6).fill(200));
+    });
+
+    it("frees the place of an upload however it ends", async () => {
+      quiet();
+      const big = new Uint8Array(MAX_CHAT_FILE_BYTES + 1);
+      const ends: [number, () => Promise<{ status: number }>][] = [
+        [200, () => post(dana, channel)],
+        // Of unknown length, and announced.
+        [413, () => post(dana, channel, { body: new Blob([big]).stream() })],
+        [413, () => post(dana, channel, { body: big })],
+        [
+          400,
+          () =>
+            request(dana, `?conversationId=${channel}`, {
+              method: "POST",
+              body: "x",
+              headers: { "X-File-Name": "%E0%A4%A" },
+            }),
+        ],
+        [
+          400,
+          () =>
+            request(dana, `?conversationId=${channel}`, {
+              method: "POST",
+              body: "x",
+              headers: { "Content-Length": "2" },
+            }),
+        ],
+        [
+          502,
+          () => {
+            storage.before = async () => new Response("", { status: 400 });
+            return post(dana, channel);
+          },
+        ],
+        [404, () => post(dana, MISSING)],
+      ];
+      for (const [status, end] of ends) {
+        for (let i = 0; i < 6; i++) expect((await end()).status).toBe(status);
+      }
+      storage.before = async () => undefined;
+      const uploading = await held(dana, channel, 6);
+      expect(statuses(await uploading.go())).toEqual(Array(6).fill(200));
+    });
+
     it("leaves nothing when the storage fails, and no row that counts when it stays down", async () => {
       quiet();
       const down = new Response("", { status: 400 });
@@ -302,6 +422,22 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
       storage.before = async () => undefined;
       expect(await sweep()).toBe(1);
       await empty();
+    });
+
+    it("answers 404 when the conversation is being deleted as the file arrives", async () => {
+      let uploading: ReturnType<typeof post> | undefined;
+      await chat.sql.begin(async (tx) => {
+        await tx`delete from projects where id = ${project}`;
+        uploading = post(dana, channel);
+        await vi.waitFor(async () =>
+          expect(
+            await chat.sql`select 1 from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`
+          ).toHaveLength(1)
+        );
+      });
+      expect(await uploading).toEqual(NOT_FOUND);
+      expect(storage.calls).toEqual([]);
     });
 
     it("gives up when the conversation goes while the file is stored", async () => {
@@ -330,26 +466,35 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
       });
       try {
         const cookie = await cookieOf(dana);
-        // Cut off: ten of a hundred bytes.
-        const socket = connect(server.port ?? 0, "127.0.0.1");
-        await new Promise<void>((resolve) => socket.once("connect", resolve));
-        socket.write(
-          [
-            `POST /api/chat-files?conversationId=${channel} HTTP/1.1`,
-            "Host: localhost",
-            `Cookie: ${cookie}`,
-            `Origin: ${ORIGIN}`,
-            "Content-Type: application/zip",
-            "Content-Length: 100",
-            "",
-            "0123456789",
-          ].join("\r\n")
+        // Cut off: ten of a hundred bytes, as often as one may at once.
+        const sockets = Array.from({ length: 6 }, () =>
+          connect(server.port ?? 0, "127.0.0.1")
         );
-        await Bun.sleep(300);
-        socket.destroy();
-        await Bun.sleep(300);
-        expect(storage.calls).toEqual([]);
-        expect(await rows()).toHaveLength(0);
+        for (const socket of sockets) {
+          socket.write(
+            [
+              `POST /api/chat-files?conversationId=${channel} HTTP/1.1`,
+              "Host: localhost",
+              `Cookie: ${cookie}`,
+              `Origin: ${ORIGIN}`,
+              "Content-Type: application/zip",
+              "Content-Length: 100",
+              "",
+              "0123456789",
+            ].join("\r\n")
+          );
+        }
+        await Bun.sleep(500);
+        expect((await post(dana, channel)).status).toBe(429);
+        for (const socket of sockets) socket.destroy();
+        await vi.waitFor(async () =>
+          expect((await post(dana, channel, { body: "" })).status).toBe(200)
+        );
+        const uploading = await held(dana, channel, 6);
+        expect(statuses(await uploading.go())).toEqual(Array(6).fill(200));
+        // None of the six that were cut off left anything.
+        const sizes = await chat.sql`select size from chat_files`;
+        expect(sizes.every(({ size }) => size !== 10)).toBe(true);
 
         // Canceled once everything was sent, while it is being stored.
         const storing = Promise.withResolvers<void>();
@@ -359,6 +504,8 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
           storing.resolve();
           await release.promise;
         };
+        await chat.sql`delete from chat_files`;
+        storage.objects.clear();
         const canceled = new AbortController();
         const answer = fetch(
           `http://127.0.0.1:${server.port}/api/chat-files?conversationId=${channel}`,
@@ -626,11 +773,10 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
     });
 
     it("takes 20 files", async () => {
-      const files = await Promise.all(
-        Array.from({ length: MAX_MESSAGE_FILES }, (_, i) =>
-          upload(dana, channel, { name: `${i}.txt` })
-        )
-      );
+      const files: ChatFile[] = [];
+      for (let i = 0; i < MAX_MESSAGE_FILES; i++) {
+        files.push(await upload(dana, channel, { name: `${i}.txt` }));
+      }
       expect((await send(dana, channel, files)).files).toEqual(files);
     });
 
@@ -764,21 +910,71 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
       expect(await read(dana, inChannel.id)).toBe(200);
     });
 
-    it("lets somebody left alone read, and delete a message with its files, and no more", async () => {
+    it("lets somebody left alone read and delete what is theirs, and no more", async () => {
       const unsent = await upload(dana, direct);
       const file = await upload(dana, direct);
       const message = await send(dana, direct, [file]);
       await ban(eka);
       const alone = { status: 403, body: { code: "chatNoOneLeft" } };
       expect(await post(dana, direct)).toMatchObject(alone);
-      expect(await tries(dana, unsent.id)).toEqual([200, 404, 403]);
+      expect(await tries(dana, unsent.id)).toEqual([200, 404, 200]);
       expect(await read(dana, file.id)).toBe(200);
       expect(
         (await chat.post(dana, "delete-message", { id: message.id })).status
       ).toBe(200);
-      await vi.waitFor(() =>
-        expect([...storage.objects.keys()]).toEqual([key(unsent)])
-      );
+      await empty();
+    });
+  });
+
+  describe("deletions at the same moment", () => {
+    /** Messages of the person in the channel, each with these files. */
+    const fill = async (messages: number, files: number) => {
+      await chat.sql`with m as (
+          insert into chat_messages (conversation_id, author_id, body, nonce)
+          select ${channel}, ${dana}, 'x', gen_random_uuid()
+          from generate_series(1, ${messages}::int) returning id)
+        insert into chat_files (conversation_id, message_id, uploader_id,
+          position, name, content_type, size)
+        select ${channel}, m.id, ${dana}, p, 'x', 'text/plain', 1
+        from m, generate_series(0, ${files - 1}::int) p`;
+    };
+
+    it("deletes a project and an account", async () => {
+      for (const [messages, files] of [
+        [2000, 1],
+        [1, 1],
+      ] as const) {
+        const person = await chat.addUser("engineer");
+        const fresh = await chat.addChannel(
+          `G${crypto.randomUUID().slice(0, 5).toUpperCase()}`,
+          [person]
+        );
+        [channel, dana] = [fresh.id, person];
+        await fill(messages, files);
+        // The project has the file, and waits for the message's author.
+        await Promise.all([
+          chat.sql`delete from projects where id = ${fresh.project}`,
+          chat.sql`delete from users where id = ${person}`,
+        ]);
+        expect(
+          await chat.sql`select 1 from chat_files
+            where conversation_id is not null or message_id is not null`
+        ).toHaveLength(0);
+      }
+    });
+
+    it("deletes an account and its messages with files", async () => {
+      await fill(40, 20);
+      const messages = await chat.sql`select id from chat_messages
+        where conversation_id = ${channel} order by id desc`;
+      const [answers] = await Promise.all([
+        Promise.all(
+          messages.map(({ id }) => chat.post(admin, "delete-message", { id }))
+        ),
+        chat.sql`delete from users where id = ${dana}`,
+      ]);
+      expect(new Set(statuses(answers))).toEqual(new Set([200]));
+      await empty();
     });
   });
 
@@ -836,8 +1032,9 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
     });
 
     it("clears more than a page", async () => {
-      await chat.sql`insert into chat_files (name, content_type, size)
-        select 'x', 'text/plain', 1 from generate_series(1, 450)`;
+      await chat.sql`insert into chat_files
+        (uploader_id, name, content_type, size)
+        select ${dana}, 'x', 'text/plain', 1 from generate_series(1, 450)`;
       expect(await sweep()).toBe(450);
       expect(await rows()).toHaveLength(0);
     });
@@ -851,15 +1048,14 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
       await sweep();
       await empty();
 
-      const unsent = await upload(dana, direct);
       const sent = await upload(dana, direct);
       await send(dana, direct, [sent]);
+      // Nobody can send it any more, so it does not wait for its day.
+      await upload(dana, direct);
       await chat.sql`delete from users where id = ${dana}`;
-      await sweep();
+      expect(await sweep()).toBe(1);
       // The message stays for the others, with its file.
       expect(await read(eka, sent.id)).toBe(200);
-      await age(unsent);
-      expect(await sweep()).toBe(1);
       expect([...storage.objects.keys()]).toEqual([key(sent)]);
     });
 

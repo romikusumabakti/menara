@@ -2379,6 +2379,7 @@
     "chatPersonUnavailable": "One of these people can't be written to. Choose again.",
     "chatFileInvalid": "One of the files can't be sent any more. Attach it again.",
     "chatTooManyFiles": "You have {max} files that are not sent yet. Send or remove some first.",
+    "chatTooManyUploads": "Up to {max} files can upload at the same time. Wait until one is done.",
     "chatUploadRateLimited": "Too many uploads. Try again in a minute.",
     "chatStartRateLimited": "Too many new conversations. Try again in a minute.",
     "commentPushNotFailed": "This comment is not waiting for a retry.",

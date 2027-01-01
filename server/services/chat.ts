@@ -248,6 +248,7 @@ const REFUSALS = {
   attachmentUnavailable: 502,
   chatRateLimited: 429,
   chatStartRateLimited: 429,
+  chatTooManyUploads: 429,
   chatUploadRateLimited: 429,
   invalidEmoji: 400,
 } as const;

@@ -5,11 +5,11 @@ import { uuidSchema } from "@/lib/validation";
 import { badRequest } from "@/server/errors";
 import { sessionRouter } from "@/server/router";
 import {
-  checkUpload,
   decodeFileName,
   deleteFile,
   fileTooLarge,
   readFile,
+  receiveUpload,
   uploadFile,
 } from "@/server/services/chat-files";
 import { query } from "@/server/validation";
@@ -25,10 +25,7 @@ export const chatFilesRouter = sessionRouter()
     "/",
     query(z.object({ conversationId: uuidSchema })),
     // Before the limit, which reads a body of unknown length to count it.
-    async (c, next) => {
-      await checkUpload(c.req.valid("query").conversationId);
-      await next();
-    },
+    (c, next) => receiveUpload(c.req.valid("query").conversationId, next),
     bodyLimit({
       maxSize: MAX_CHAT_FILE_BYTES,
       onError: async () => {

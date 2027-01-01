@@ -2379,6 +2379,7 @@
     "chatPersonUnavailable": "No se puede escribir a una de estas personas. Elige de nuevo.",
     "chatFileInvalid": "Uno de los archivos ya no se puede enviar. Adjúntalo de nuevo.",
     "chatTooManyFiles": "Tienes {max} archivos sin enviar. Envía o quita algunos primero.",
+    "chatTooManyUploads": "Se pueden subir hasta {max} archivos a la vez. Espera a que termine uno.",
     "chatUploadRateLimited": "Demasiadas subidas. Inténtalo de nuevo en un minuto.",
     "chatStartRateLimited": "Demasiadas conversaciones nuevas. Inténtalo de nuevo en un minuto.",
     "commentPushNotFailed": "Este comentario no está esperando un reintento.",

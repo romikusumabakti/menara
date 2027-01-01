@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "8e5a3387-350b-4c63-8786-52a54a786429",
+  "id": "cbb11667-430c-4eeb-9dd3-10445d7c3876",
   "prevIds": [
     "43348fcd-d9af-45a6-952a-3d089c3dd8c4"
   ],
@@ -131,29 +131,6 @@
         "n|col|public.chat_messages.id",
         "e|uniqueness|public.chat_messages.id"
       ]
-    },
-    {
-      "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "chat_files"
-      ],
-      "writes": [
-        "s|fk|public.chat_files.chat_files_uploader_id_fk",
-        "n|fk|public.chat_files.chat_files_uploader_id_fk",
-        "e|fk|public.chat_files.chat_files_uploader_id_fk",
-        "n|con|public.chat_files.chat_files_uploader_id_fk"
-      ],
-      "reads": [
-        "n|tbl|public.chat_files",
-        "n|sch|public",
-        "n|tbl|public.users",
-        "n|sch|public",
-        "n|col|public.chat_files.uploader_id",
-        "n|col|public.users.id",
-        "e|uniqueness|public.users.id"
-      ]
     }
   ],
   "deltas": [
@@ -222,7 +199,7 @@
         "name": "uploader_id",
         "type": "uuid",
         "typeSchema": null,
-        "notNull": false,
+        "notNull": true,
         "dimensions": 0,
         "default": null,
         "generated": null,
@@ -446,26 +423,6 @@
         ],
         "schemaTo": "public",
         "tableTo": "chat_messages",
-        "columnsTo": [
-          "id"
-        ],
-        "onUpdate": "NO ACTION",
-        "onDelete": "SET NULL",
-        "entityType": "fks"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "public",
-        "table": "chat_files",
-        "name": "chat_files_uploader_id_fk",
-        "nameExplicit": true,
-        "columns": [
-          "uploader_id"
-        ],
-        "schemaTo": "public",
-        "tableTo": "users",
         "columnsTo": [
           "id"
         ],

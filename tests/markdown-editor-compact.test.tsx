@@ -265,6 +265,15 @@ describe("Enter in a box that sends with it", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves it also with spaces after the fences", async () => {
+    touch(false);
+    const mounted = await box();
+    await enterAfter(mounted, "```");
+    await enterAfter(mounted, "x", "```  ");
+    expect(mounted.onSubmit).not.toHaveBeenCalled();
+    expect(isCode(mounted.editor)).toBe(false);
+  });
+
   it("keeps what is below the code block it leaves", async () => {
     touch(false);
     const mounted = await box("```\none\n```\n\nbelow");
@@ -294,6 +303,7 @@ describe("Enter in a box that sends with it", () => {
   it.each([
     ["a language", ["x", "```ts"]],
     ["more on the line", ["x", "a ```"]],
+    ["empty lines after the fences", ["x", "```", ""]],
   ])("sends from a code block with %s", async (_, lines) => {
     touch(false);
     const mounted = await box();

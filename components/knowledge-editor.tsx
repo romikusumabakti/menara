@@ -201,7 +201,7 @@ const closeFence: Command = (state, dispatch) => {
   if (!(empty && codeBlock && paragraph && parent.type === codeBlock)) {
     return false;
   }
-  const code = /^(?:([\s\S]*)\n)?```\s*$/.exec(parent.textContent);
+  const code = /^(?:([\s\S]*)\n)?```[^\S\n]*$/.exec(parent.textContent);
   // The caret is in the last line.
   if (!code || $from.parentOffset <= (code[1]?.length ?? -1)) return false;
   const index = $from.index(-1);

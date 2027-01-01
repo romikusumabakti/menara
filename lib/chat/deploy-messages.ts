@@ -7,13 +7,12 @@ import {
   environments,
   projects,
   runs,
-  users,
 } from "@/lib/db/schema";
 import { pgErrorCode } from "@/lib/domains/errors";
 import { userIdByEmail } from "@/lib/run-progress";
 import { isInAudience } from "./access";
 import { announceChat } from "./announce";
-import { insertDeployMessage, listChatPeople } from "./store";
+import { insertDeployMessage } from "./store";
 import type { ChatSystem } from "./types";
 
 // The result of a deploy as a message in its project's channel. It follows a
@@ -26,6 +25,13 @@ const MISSED_WITHIN_MS = 60 * 60 * 1000;
 
 const FINAL = ["success", "failed"] as const satisfies Deployment["status"][];
 
+/** What ends by itself takes seconds; longer, and the database is gone. */
+const LIMIT_MS = 60 * 1000;
+/** So many connections of the pool may hang on posts; deploys need the rest. */
+const MAX_HANGING = 3;
+/** So many posts wait at once. The minute job finds the others. */
+const MAX_WAITING = 100;
+
 /**
  * Posts the result of this deployment, once however often it is called. A
  * failure is always posted, a success unless the environment is for
@@ -34,13 +40,45 @@ const FINAL = ["success", "failed"] as const satisfies Deployment["status"][];
  * before it started has no result. Never fails.
  *
  * One at a time in this process: while chat is stuck, all that wait for it
- * hold one connection of the pool, and deploys have the others.
+ * hold one connection of the pool, and deploys have the others. With too many
+ * waiting already it is left to the minute job.
  */
 export function postDeployResult(deploymentId: string): Promise<void> {
-  last = last.then(() => post(deploymentId));
+  if (waiting >= MAX_WAITING) return Promise.resolve();
+  waiting += 1;
+  last = last
+    .then(() => withinLimit(() => post(deploymentId)))
+    .finally(() => {
+      waiting -= 1;
+    });
   return last;
 }
 let last: Promise<void> = Promise.resolve();
+let waiting = 0;
+
+/**
+ * Waits for `work`, which never fails, but not forever: a connection may be
+ * dead without anybody noticing. The work is not stopped and may still end;
+ * a deploy is posted once however late that is. Does nothing while too much
+ * hangs already.
+ */
+async function withinLimit(work: () => Promise<void>): Promise<void> {
+  if (hanging >= MAX_HANGING) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<"late">((resolve) => {
+    timer = setTimeout(resolve, LIMIT_MS, "late");
+  });
+  const running = work();
+  const outcome = await Promise.race([running, limit]);
+  clearTimeout(timer);
+  if (outcome !== "late") return;
+  logFailure("posting", new DOMException("No end in sight", "TimeoutError"));
+  hanging += 1;
+  void running.finally(() => {
+    hanging -= 1;
+  });
+}
+let hanging = 0;
 
 async function post(deploymentId: string): Promise<void> {
   try {
@@ -55,7 +93,7 @@ async function post(deploymentId: string): Promise<void> {
       return;
     }
 
-    const startedBy = await starterOf(run);
+    const startedBy = await starterOf(run, trigger);
     const channel = {
       kind: "project",
       projectId: project.id,
@@ -109,7 +147,6 @@ async function readResult(deploymentId: string) {
       run: {
         id: runs.id,
         userId: runs.userId,
-        userName: users.name,
         triggeredBy: runs.triggeredBy,
       },
     })
@@ -118,37 +155,44 @@ async function readResult(deploymentId: string) {
     .innerJoin(environments, eq(environments.id, deployments.environmentId))
     .innerJoin(projects, eq(projects.id, environments.projectId))
     .innerJoin(runs, eq(runs.id, deployments.runId))
-    .leftJoin(users, eq(users.id, runs.userId))
     .where(eq(deployments.id, deploymentId));
   return found;
 }
 
 /**
  * Whoever pressed the button; else the account with the email of the commit,
- * as the bell picks it, or that email or the forge's login as it is.
+ * as the bell picks it, or that email or the forge's login as it is. An
+ * account is stored without its name, which must not outlive it.
  */
-async function starterOf(run: {
-  userId: string | null;
-  userName: string | null;
-  triggeredBy: string | null;
-}): Promise<ChatSystem["startedBy"]> {
-  const { userId, userName, triggeredBy } = run;
-  if (userId && userName) return { userId, name: userName };
-  if (!triggeredBy) return null;
-  const matched = await userIdByEmail(triggeredBy);
-  const [person] = matched ? await listChatPeople([matched]) : [];
-  return person
-    ? { userId: person.id, name: person.name }
-    : { userId: null, name: triggeredBy };
+async function starterOf(
+  {
+    userId,
+    triggeredBy,
+  }: { userId: string | null; triggeredBy: string | null },
+  trigger: Deployment["trigger"]
+): Promise<ChatSystem["startedBy"]> {
+  if (userId) return { userId, name: null };
+  if (triggeredBy) {
+    const matched = await userIdByEmail(triggeredBy);
+    return { userId: matched, name: matched ? null : triggeredBy };
+  }
+  // Only a person does the others: their account is deleted.
+  return trigger === "auto" ? null : { userId: null, name: null };
 }
 
+/** Waits for nobody: what deletes the deployment may be undone, or slow. */
 async function markDone(deploymentId: string): Promise<void> {
+  const free = db
+    .select({ id: deployments.id })
+    .from(deployments)
+    .where(
+      and(eq(deployments.id, deploymentId), isNull(deployments.chatPostedAt))
+    )
+    .for("no key update", { skipLocked: true });
   await db
     .update(deployments)
     .set({ chatPostedAt: new Date() })
-    .where(
-      and(eq(deployments.id, deploymentId), isNull(deployments.chatPostedAt))
-    );
+    .where(eq(deployments.id, free));
 }
 
 let looking = false;
@@ -161,30 +205,32 @@ let looking = false;
 export async function postMissedDeployResults(now: Date): Promise<void> {
   if (looking) return;
   looking = true;
-  try {
-    const missed = await db
-      .select({ id: deployments.id })
-      .from(deployments)
-      .where(
-        and(
-          isNull(deployments.chatPostedAt),
-          gt(
-            deployments.finishedAt,
-            new Date(now.getTime() - MISSED_WITHIN_MS)
-          ),
-          inArray(deployments.status, [...FINAL]),
-          // Canceled before it started.
-          isNotNull(deployments.startedAt)
-        )
-      )
-      .orderBy(asc(deployments.finishedAt));
-    for (const { id } of missed) await postDeployResult(id);
-  } catch (error) {
-    logFailure("catch-up", error);
-  } finally {
-    looking = false;
-  }
+  let missed: { id: string }[] = [];
+  await withinLimit(async () => {
+    try {
+      missed = await listMissed(now);
+    } catch (error) {
+      logFailure("catch-up", error);
+    }
+  });
+  for (const { id } of missed) await postDeployResult(id);
+  looking = false;
 }
+
+const listMissed = (now: Date) =>
+  db
+    .select({ id: deployments.id })
+    .from(deployments)
+    .where(
+      and(
+        isNull(deployments.chatPostedAt),
+        gt(deployments.finishedAt, new Date(now.getTime() - MISSED_WITHIN_MS)),
+        inArray(deployments.status, [...FINAL]),
+        // Canceled before it started.
+        isNotNull(deployments.startedAt)
+      )
+    )
+    .orderBy(asc(deployments.finishedAt));
 
 // Never the message of an error: a database one repeats its query's values.
 function logFailure(what: string, error: unknown): void {

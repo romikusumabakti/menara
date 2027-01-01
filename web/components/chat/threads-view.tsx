@@ -121,7 +121,7 @@ function ThreadRow({
       href={chatHref(conversationId, { threadId: root.id })}
       className="flex gap-3 rounded-lg px-2 py-2 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      {system ? (
+      {root.isSystem ? (
         <SystemAvatar />
       ) : root.author ? (
         <UserAvatar user={root.author} size="md" className="mt-0.5" />
@@ -136,7 +136,7 @@ function ThreadRow({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2 text-sm">
           <bdi className="truncate font-semibold">
-            {system
+            {root.isSystem
               ? systemName()
               : (root.author?.name ?? tPeople("deletedUser"))}
           </bdi>

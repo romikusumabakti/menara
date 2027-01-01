@@ -438,7 +438,7 @@ test("the result of a deploy is by Menara, links to its run, and is discussed in
     environment: "Production",
     component: "acme-backend",
     version: "v1.2.3",
-    startedBy: { userId: dana.id, name: DANA },
+    startedBy: { userId: dana.id, name: null },
     projectKey: `C${RUN}${channel.name.slice(-2)}`,
     envSlug: "live",
     runId,
@@ -476,7 +476,7 @@ test("the result of a deploy is by Menara, links to its run, and is discussed in
     .getByRole("button", { name: "Delete" })
     .click();
   await expect(message).toHaveCount(0);
-  await expect(messageIn(list, "Message deleted")).toBeVisible();
+  await expect(messageIn(list, "Message deleted")).toContainText("Menara");
 });
 
 test("an edit, a reaction and a deletion show for the other person", async ({

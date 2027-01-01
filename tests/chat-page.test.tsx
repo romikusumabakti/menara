@@ -84,6 +84,7 @@ function store(over: Partial<ChatMessage> & { minute?: number } = {}) {
     nonce: null,
     author: ALICE,
     system: null,
+    isSystem: false,
     body: `text ${id.slice(-4)}`,
     createdAt: new Date(NOON + minute * 60_000).toISOString(),
     editedAt: null,
@@ -626,6 +627,7 @@ describe("messages", () => {
     await open();
     await arrive({
       author: null,
+      isSystem: true,
       body: "Live · acme-backend · v1.2.3",
       system: {
         type: "deploy",
@@ -645,6 +647,16 @@ describe("messages", () => {
     ).toBe(
       "Menara: Rollback succeeded: Live · acme-backend · v1.2.3. Started automatically."
     );
+  });
+
+  it("announces one of a type this tab does not know by its body", async () => {
+    client.setQueryData(bootstrapQuery().queryKey, { logo: null } as never);
+    store();
+    await open();
+    await arrive({ author: null, isSystem: true, body: "Live · v1.2.3" });
+    expect(
+      container.querySelector('[aria-live="polite"].sr-only')?.textContent
+    ).toBe("Menara: Live · v1.2.3");
   });
 
   it("does not call a loaded page new", async () => {

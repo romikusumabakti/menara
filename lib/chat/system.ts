@@ -12,7 +12,9 @@ const systemSchema: z.ZodType<ChatSystem> = z.object({
   environment: name,
   component: name,
   version: name,
-  startedBy: z.object({ userId: z.uuid().nullable(), name }).nullable(),
+  startedBy: z
+    .object({ userId: z.uuid().nullable(), name: name.nullable() })
+    .nullable(),
   projectKey: segment,
   envSlug: segment,
   runId: z.uuid(),

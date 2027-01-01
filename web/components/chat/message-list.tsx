@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import type { ChatMessage, ChatPerson, ChatSystem } from "@/lib/chat/types";
+import type { ChatMessage, ChatPerson } from "@/lib/chat/types";
 import { markdownToPlainText } from "@/lib/knowledge-text";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
@@ -523,10 +523,8 @@ function Arrivals({
   const tPeople = useTranslations("people");
   const filesText = React.useEffectEvent(useFilesText());
   const words = useSystemWords();
-  const systemWords = React.useEffectEvent((system: ChatSystem) => ({
-    name: words.name(),
-    text: words.textOf(system),
-  }));
+  const systemName = React.useEffectEvent(words.name);
+  const systemText = React.useEffectEvent(words.textOf);
   const myId = useMe()?.user.id;
   const [said, setSaid] = React.useState({ count: 0, text: "" });
   const known = React.useRef({ id: messages.at(-1)?.id ?? "", hasNewer });
@@ -548,15 +546,16 @@ function Arrivals({
     const text =
       came.length > 1
         ? t("arrivedMany", { count: came.length })
-        : t(
-            "arrived",
-            system
-              ? systemWords(system)
-              : {
-                  name: first.author?.name ?? tPeople("deletedUser"),
-                  text: files ? t("textAndFiles", { text: only, files }) : only,
-                }
-          );
+        : t("arrived", {
+            name: first.isSystem
+              ? systemName()
+              : (first.author?.name ?? tPeople("deletedUser")),
+            text: system
+              ? systemText(system)
+              : files
+                ? t("textAndFiles", { text: only, files })
+                : only,
+          });
     setSaid(({ count }) => ({ count: count + 1, text }));
   }, [messages, hasNewer, myId, t, tPeople]);
   return (

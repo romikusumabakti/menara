@@ -20,6 +20,7 @@ export const systemOf = ({
 export function useSystemWords() {
   const t = useTranslations("chat");
   const tApp = useTranslations("app");
+  const tPeople = useTranslations("people");
   const resultOf = ({ result, rollback }: ChatSystem) => {
     if (result === "failed") {
       return rollback ? t("rollbackFailed") : t("deployFailed");
@@ -28,7 +29,7 @@ export function useSystemWords() {
   };
   const starterOf = ({ startedBy }: ChatSystem) =>
     startedBy
-      ? t("startedBy", { name: startedBy.name })
+      ? t("startedBy", { name: startedBy.name ?? tPeople("deletedUser") })
       : t("startedAutomatically");
   return {
     /** In place of an author. */

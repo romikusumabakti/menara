@@ -73,7 +73,7 @@ export const MessageItem = React.memo(function MessageItem({
     <MessageFrame
       id={message.id}
       author={message.author}
-      isSystem={systemOf(message) !== null}
+      isSystem={message.isSystem}
       startsGroup={startsGroup}
       highlighted={highlighted}
       time={<MessageTime at={message.createdAt} />}

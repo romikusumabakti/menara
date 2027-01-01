@@ -642,9 +642,9 @@ export async function toChatMessages(
   const systemOf = (id: string): ChatSystem | null => {
     const system = systems.get(id);
     const userId = system?.startedBy?.userId;
-    const starter = userId ? personById.get(userId) : undefined;
-    if (!(system && starter)) return system ?? null;
-    return { ...system, startedBy: { userId: starter.id, name: starter.name } };
+    if (!(system && userId)) return system ?? null;
+    const name = personById.get(userId)?.name ?? null;
+    return { ...system, startedBy: { userId, name } };
   };
   return rows.map((row) => ({
     id: row.id,
@@ -652,6 +652,7 @@ export async function toChatMessages(
     rootId: row.rootId,
     nonce: row.authorId === viewerId ? row.nonce : null,
     author: (row.authorId && personById.get(row.authorId)) || null,
+    isSystem: row.deploymentId !== null,
     system: systemOf(row.id),
     body: row.deletedAt ? null : row.body,
     files: files.get(row.id) ?? [],
@@ -1169,7 +1170,7 @@ export async function insertMessage(
  * thread.
  *
  * It waits for the project, the conversation and the account like a send, but
- * a few seconds at most, and holds the deployment only after that and without
+ * five seconds in all, and holds the deployment only after that and without
  * waiting for it. So nothing that changes deployments ever waits for chat, and
  * of two at once the second finds the mark. The project comes first because
  * deleting one locks it, then its deployments, then its conversation.
@@ -1183,8 +1184,9 @@ export async function insertDeployMessage(message: {
 }): Promise<ChatMessageRow | null> {
   const { deploymentId, projectId, body, system, followerId } = message;
   return db.transaction(async (tx) => {
-    // Not lock_timeout: a queue of waiters starts that one anew each time.
-    await tx.execute(sql`set local statement_timeout = '5s'`);
+    // All of it, as the project stays locked meanwhile. It ends the
+    // connection too, which the pool replaces.
+    await tx.execute(sql`set local transaction_timeout = '5s'`);
     const [project] = await tx
       .select({ id: projects.id })
       .from(projects)
@@ -1369,10 +1371,10 @@ export async function messageNames(
   message: ChatMessageRow,
   conversation: ChatConversation
 ): Promise<{ author?: string; project?: string; key?: string }> {
-  const { authorId, system } = message;
+  const { authorId, deploymentId } = message;
   const { projectId } = conversation;
   const [[author], [project]] = await Promise.all([
-    system
+    deploymentId
       ? getBranding().then(({ name }) => [{ name }])
       : authorId
         ? listChatPeople([authorId])

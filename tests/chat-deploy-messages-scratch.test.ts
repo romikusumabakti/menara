@@ -257,7 +257,7 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
             environment: "Env live",
             component: "acme-backend",
             version: "v1.2.3",
-            startedBy: { userId: dana, name: "Dana" },
+            startedBy: { userId: dana, name: null },
             projectKey: key,
             envSlug: "live",
             runId,
@@ -405,7 +405,11 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
         trigger: "auto",
         triggeredBy: "DANA@example.com",
       });
-      expect(row.system.startedBy).toEqual({ userId: dana, name: "Dana" });
+      expect(row.system.startedBy).toEqual({ userId: dana, name: null });
+      expect((await read(eka))[0]?.system?.startedBy).toEqual({
+        userId: dana,
+        name: "Dana",
+      });
       expect(follows.map((f) => f.user_id)).toEqual([dana]);
     });
 
@@ -414,7 +418,8 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
         trigger: "auto",
         triggeredBy: "omar@example.com",
       });
-      expect(row.system.startedBy).toEqual({ userId: omar, name: "Omar" });
+      expect(row.system.startedBy).toEqual({ userId: omar, name: null });
+      expect((await read(eka))[0]?.system?.startedBy?.name).toBe("Omar");
       expect(follows).toEqual([]);
     });
 
@@ -431,9 +436,9 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
       expect(nobody.row.system.startedBy).toBeNull();
     });
 
-    it("by their present name, and by the stored one once the account is gone", async () => {
+    it("by their present name, which goes with the account", async () => {
       const gone = await chat.addUser("admin", "Before");
-      await post({ userId: gone });
+      const { row } = await post({ userId: gone });
       await sql`update users set name = 'After' where id = ${gone}`;
       expect((await read(eka))[0]?.system?.startedBy).toEqual({
         userId: gone,
@@ -442,8 +447,22 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
       await sql`delete from users where id = ${gone}`;
       expect((await read(eka))[0]?.system?.startedBy).toEqual({
         userId: gone,
-        name: "Before",
+        name: null,
       });
+      expect(JSON.stringify(row)).not.toContain("Before");
+    });
+
+    it.each([
+      ["manual", { userId: null, name: null }],
+      ["rollback", { userId: null, name: null }],
+      ["auto", null],
+    ])("nobody left to name when it was %s", async (trigger, startedBy) => {
+      const gone = await chat.addUser("admin", "Before");
+      const target = await addTarget(await addEnvironment());
+      const { id } = await addDeploy(target, { trigger, userId: gone });
+      await sql`delete from users where id = ${gone}`;
+      await posts.postDeployResult(id);
+      expect((await read(eka))[0]?.system?.startedBy).toEqual(startedBy);
     });
   });
 
@@ -501,6 +520,7 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
         where deployment_id = ${id}`;
       expect((await read(eka))[0]).toMatchObject({
         system: null,
+        isSystem: true,
         body: "Env live · acme-backend · v1.2.3",
       });
     });
@@ -535,6 +555,17 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
       expect(await stored()).toEqual([]);
     });
 
+    it("is by the app in Activity, also when its words are lost", async () => {
+      const { id } = await addDeploy(await addTarget(await addEnvironment()));
+      await posts.postDeployResult(id);
+      const message = first(await stored());
+      await sql`update chat_messages set system = null where id = ${message.id}`;
+      await chat.post(admin, "delete-message", { id: message.id });
+      const [activity] = await sql`select data from activity_log
+        where action = 'chat.messageDeleted' and entity_id = ${channel.id}`;
+      expect(activity?.data).toMatchObject({ author: "Menara", key });
+    });
+
     it("one with replies loses its words when it is deleted, and stays away", async () => {
       const { id } = await addDeploy(await addTarget(await addEnvironment()));
       await posts.postDeployResult(id);
@@ -551,7 +582,12 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
         deleted: true,
         body: null,
         system: null,
+        isSystem: true,
       });
+      expect(await read(eka).then(([, reply]) => reply)).toBeUndefined();
+      const thread = await chat.get(eka, `get-thread?rootId=${root.id}`);
+      expect(thread.body.root.isSystem).toBe(true);
+      expect(thread.body.messages[0].isSystem).toBe(false);
       // Without the mark the message's own id still holds.
       await sql`update deployments set chat_posted_at = null where id = ${id}`;
       await posts.postMissedDeployResults(new Date());
@@ -685,7 +721,7 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
       for (const id of ids) {
         expect(logged).toHaveBeenCalledWith(
           `Chat message of deployment ${id} failed:`,
-          "57014"
+          "25P04"
         );
       }
       expect(await stored()).toEqual([]);
@@ -695,6 +731,35 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
         "v1",
         "v2",
       ]);
+    }, 20_000);
+
+    it("waits a few seconds in all, not for each lock, and goes on after", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { id } = await addDeploy(await addTarget(await addEnvironment()));
+      const release = await holdChannel();
+      const held = Promise.withResolvers<void>();
+      const project = sql.begin(async (tx) => {
+        await tx`select 1 from projects where id = ${channel.project}
+          for update`;
+        held.resolve();
+        await Bun.sleep(3_000);
+      });
+      await held.promise;
+      const before = performance.now();
+      await posts.postDeployResult(id);
+      expect(performance.now() - before).toBeLessThan(6_500);
+      expect(logged).toHaveBeenCalledWith(
+        `Chat message of deployment ${id} failed:`,
+        "25P04"
+      );
+      // The project is not held any longer either.
+      await sql.begin(
+        (tx) => tx`select 1 from projects where id = ${channel.project}
+          for update nowait`
+      );
+      await Promise.all([project, release()]);
+      await posts.postDeployResult(id);
+      expect(await stored()).toHaveLength(1);
     }, 20_000);
 
     it("holds no deployment while it waits for the channel", async () => {
@@ -799,6 +864,37 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
       await posts.postMissedDeployResults(new Date());
       expect(await stored()).toHaveLength(1);
     });
+  });
+
+  it("marks a dev success without waiting for its environment's deletion", async () => {
+    const environment = await addEnvironment("dev");
+    const { id } = await addDeploy(await addTarget(environment));
+    const other = await addDeploy(
+      await addTarget(await addEnvironment("prod", "other"))
+    );
+    const gone = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    const removing = sql
+      .begin(async (tx) => {
+        await tx`delete from environments where id = ${environment}`;
+        held.resolve();
+        await gone.promise;
+        throw new Error("undone");
+      })
+      .catch(() => {});
+    letGo = async () => {
+      gone.resolve();
+      await removing;
+    };
+    await held.promise;
+    void posts.postDeployResult(id);
+    await posts.postDeployResult(other.id);
+    expect(await stored()).toHaveLength(1);
+    expect(await markOf(id)).toBeNull();
+    await letGo();
+    await posts.postMissedDeployResults(new Date());
+    expect(await markOf(id)).not.toBeNull();
+    expect(await stored()).toHaveLength(1);
   });
 
   it("the statements of the version before still run", async () => {

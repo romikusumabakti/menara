@@ -108,6 +108,7 @@ function store(over: Partial<ChatMessage> = {}): ChatMessage {
     nonce: null,
     author: ALICE,
     system: null,
+    isSystem: false,
     body: `text ${id.slice(-4)}`,
     createdAt: new Date(NOON + stored.length * 60_000).toISOString(),
     editedAt: null,
@@ -848,6 +849,7 @@ describe("the result of a deploy", () => {
   const RUN = "01900000-0000-7000-8000-00000000d001";
   const deploy = (over: Partial<ChatSystem> = {}): Partial<ChatMessage> => ({
     author: null,
+    isSystem: true,
     body: "Production · acme-backend · v1.2.3",
     system: {
       type: "deploy",
@@ -891,6 +893,11 @@ describe("the result of a deploy", () => {
     [{ result: "failed", rollback: true }, "Rollback failed"],
     [{ startedBy: null }, "Started automatically"],
     [{ startedBy: { userId: null, name: "octo" } }, "Started by octo"],
+    [
+      { startedBy: { userId: ALICE.id, name: null } },
+      "Started by Deleted user",
+    ],
+    [{ startedBy: { userId: null, name: null } }, "Started by Deleted user"],
   ] as const)("says what %j is", async (over, words) => {
     const message = store(deploy(over));
     await openChannel();
@@ -951,6 +958,28 @@ describe("the result of a deploy", () => {
     );
   });
 
+  it("is still by Menara once it is deleted", async () => {
+    const message = store({
+      ...deploy(),
+      system: null,
+      body: null,
+      deleted: true,
+    });
+    reply(message);
+    follows.set(message.id, null);
+    await openChannel();
+    const inChannel = messageOf(message.id) as HTMLElement;
+    expect(inChannel.querySelector(".brand-logo")).not.toBeNull();
+    await open(chatHref("threads"));
+    const inThreads = main().querySelector("li a");
+    expect(inThreads?.querySelector(".brand-logo")).not.toBeNull();
+    for (const shown of [inChannel, inThreads]) {
+      expect(shown?.textContent).toContain("Menara");
+      expect(shown?.textContent).toContain(t.deleted);
+      expect(shown?.textContent).not.toContain("Deleted user");
+    }
+  });
+
   it("shows the body when it is of a type this tab does not know", async () => {
     const message = store({
       ...deploy(),
@@ -959,6 +988,7 @@ describe("the result of a deploy", () => {
     // What a server from before sends.
     const older = store({ ...deploy(), system: undefined as never });
     await openChannel();
+    expect(messageOf(message.id)?.textContent).toContain("Menara");
     for (const { id } of [message, older]) {
       const shown = messageOf(id)?.textContent;
       expect(shown).toContain("Production · acme-backend · v1.2.3");

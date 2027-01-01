@@ -52,11 +52,12 @@ export type ChatSystem = {
   component: string;
   version: string;
   /**
-   * Who started it, or whose commit did: their present name while the account
-   * exists. `userId` is null for a name from the forge. Null when nobody is
-   * known to have.
+   * Who started it, or whose commit did. Of an account only the id is stored;
+   * a reader gets its present name, and null once it is deleted. A name from
+   * the forge has no id; with neither, the account was gone before the post.
+   * Null when no person is known to have.
    */
-  startedBy: { userId: string | null; name: string } | null;
+  startedBy: { userId: string | null; name: string | null } | null;
   /** Its run's page is `/<projectKey>/<envSlug>/history/<runId>`. */
   projectKey: string;
   envSlug: string;
@@ -73,12 +74,14 @@ export type ChatMessage = {
    * messages of others.
    */
   nonce: string | null;
-  /** Null once the account is deleted, and on a message with `system`. */
+  /** Null once the account is deleted, and when `isSystem`. */
   author: ChatPerson | null;
+  /** By Menara itself, also once it is deleted. Look at it before `author`. */
+  isSystem: boolean;
   /**
-   * Set on a message by Menara itself. Look at it before `author`. A tab may
-   * be newer or older than the server: without it, or with a `type` it does
-   * not know, it shows `body`.
+   * What a message by Menara itself says; null when deleted. A tab may be newer
+   * or older than the server: without it, or with a `type` it does not know, it
+   * shows `body`.
    */
   system: ChatSystem | null;
   /** Null when deleted; empty only for a message with files. */

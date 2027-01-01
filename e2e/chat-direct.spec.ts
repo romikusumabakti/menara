@@ -214,9 +214,17 @@ test("a group of three, which is read-only once the others are deactivated", asy
       await expect(
         storedIn(messagesWith(hers, names), "Still two of us")
       ).toBeVisible();
+      // The list is read anew after the message above, and would take the box
+      // away while it is typed in.
+      const lists = gate();
+      await hers.route("**/api/chat/list-conversations", async (route) => {
+        await lists.opened;
+        await route.continue();
+      });
       await sql`update users set banned = true where id = ${finn.id}`;
       // An open page finds out from the refusal.
       await write(box(hers, names), "Anybody?");
+      lists.open();
       await expect(
         hers
           .getByRole("note")

@@ -8,7 +8,11 @@ import {
 import { PendingScreen } from "@/web/components/pending-screen";
 import { queryClient } from "@/web/query-client";
 import { routeTree } from "@/web/routeTree.gen";
-import { parseSearch, stringifySearch } from "@/web/search-params";
+import {
+  issueDetailSearch,
+  parseSearch,
+  stringifySearch,
+} from "@/web/search-params";
 
 export function createAppRouter(client: QueryClient) {
   return createRouter({
@@ -27,7 +31,8 @@ export function createAppRouter(client: QueryClient) {
     defaultNotFoundComponent: () => <LocaleNotFoundContent />,
     // Not for a link to a comment: the issue page scrolls to it, and the reset
     // comes a moment later and would end that.
-    scrollRestoration: ({ location }) => !("comment" in location.search),
+    scrollRestoration: ({ location }) =>
+      !issueDetailSearch(location.search).comment,
     // In the app shell `<main>`, not the window, scrolls.
     scrollToTopSelectors: ["#main-content"],
     parseSearch,

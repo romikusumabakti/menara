@@ -533,6 +533,9 @@ function IssueDetailView({
         setRevealId(null);
       } else if (++tries <= 60) {
         frame = requestAnimationFrame(waitForComment);
+      } else {
+        // Given up: the discussions above may change again.
+        setRevealId(null);
       }
     };
     waitForComment();

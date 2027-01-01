@@ -9,6 +9,7 @@ import {
   writePanelState,
 } from "@/web/components/assistant/assistant-panel-storage";
 import { createQueryClient } from "@/web/query-client";
+import { createAppRouter } from "@/web/router";
 import { routeTree } from "@/web/routeTree.gen";
 import { parseSearch, stringifySearch } from "@/web/search-params";
 
@@ -209,5 +210,21 @@ describe("web route tree", () => {
   it("treats an unknown locale segment as a path", async () => {
     const router = await load("/xx/servers", signedIn);
     expect(router.state.location.pathname).toBe("/en/XX/servers");
+  });
+
+  it("leaves the scrolling to the page only for a link to a comment", () => {
+    const { scrollRestoration } = createAppRouter(createQueryClient()).options;
+    const scrolls = (query: string) =>
+      typeof scrollRestoration === "function" &&
+      scrollRestoration({
+        location: { search: parseSearch(query) },
+      } as never);
+    expect(scrolls("?comment=01900000-0000-7000-8000-000000000001")).toBe(
+      false
+    );
+    // What the issue page takes for no comment (issueDetailSearch).
+    for (const query of ["", "?comment=", "?comment=a&comment=b"]) {
+      expect(scrolls(query), query).toBe(true);
+    }
   });
 });

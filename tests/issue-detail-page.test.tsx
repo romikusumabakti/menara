@@ -1276,6 +1276,25 @@ describe("a link to a comment", () => {
     await vi.waitFor(() => expect(held()).toBe(false), { timeout: 4000 });
   });
 
+  it("lets go of the discussions when the comment is never drawn", async () => {
+    const find = document.getElementById.bind(document);
+    const hidden = vi
+      .spyOn(document, "getElementById")
+      .mockImplementation((id) =>
+        id.startsWith("comment-") ? null : find(id)
+      );
+    try {
+      await mount({
+        issue: issueFixture({ comments: [comment] }),
+        focusCommentId: COMMENT_ID,
+      });
+      expect(held()).toBe(true);
+      await vi.waitFor(() => expect(held()).toBe(false), { timeout: 4000 });
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
   it("is at it at once in a tab nobody sees: scrolling waits there", async () => {
     const scroll = vi
       .spyOn(Element.prototype, "scrollIntoView")

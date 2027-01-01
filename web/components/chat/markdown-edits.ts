@@ -12,6 +12,10 @@ type Node = Root | Root["children"][number];
 export const escapeText = (text: string) =>
   text.replace(/[\\`*_[\]<>&~#|]/g, "\\$&");
 
+/** A text of several lines, with all of its marks, as Markdown. */
+export const escapeMarks = (text: string) =>
+  text.replace(/^[ \t]+/gm, "").replace(/[!-/:-@[-`{-~]/g, "\\$&");
+
 const isPerson = (href: string) =>
   classifyLink(href.replace(/[?#].*$/s, ""), window.location.origin).kind ===
   "person";
@@ -127,9 +131,7 @@ export function unlinkPeople(markdown: string): string {
   };
   visit(root);
 
-  if (edits.length === 0 && !mentionLinkPattern().test(markdown)) {
-    return markdown;
-  }
+  if (edits.length === 0) return markdown;
   for (const at of brackets) replace(at, at + 1, "\\]");
   let edited = "";
   let from = 0;
@@ -139,6 +141,18 @@ export function unlinkPeople(markdown: string): string {
     from = end;
   }
   return edited + markdown.slice(from);
+}
+
+/**
+ * The text with names in place of whatever the editor and Jira would read as
+ * mentions, in code too: neither knows all of Markdown.
+ */
+export function withoutMentions(text: string): string {
+  // Jira's converter joins lines, so an escaped line break counts as well.
+  const mention = mentionLinkPattern("gs");
+  const named = text.replace(mention, (_, label: string) => withoutAt(label));
+  // What is left may be one with what was around it.
+  return named === text ? text : withoutMentions(named);
 }
 
 /**

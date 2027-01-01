@@ -2,11 +2,12 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createSlashStore } from "@/components/editor/slash-menu";
+import { markdownToRichText } from "@/lib/jira/adf";
 import {
   buildEditorExtensions,
   editorMarkdown,
 } from "@/lib/knowledge-editor-extensions";
-import { mentionedUserIds } from "@/lib/mentions";
+import { mentionedUserIds, mentionLinkPattern } from "@/lib/mentions";
 import { issueInputSchema } from "@/lib/validation";
 import { issueDraft } from "@/web/components/chat/issue-draft";
 import { escapeText } from "@/web/components/chat/markdown-edits";
@@ -116,11 +117,11 @@ describe("an issue from a message", () => {
       expect(body(text)).toBe(left);
     });
 
-    it.each([
-      [`\`[@Dana](${A})\``, `\`[@Dana](${A})\``],
-      [`\`\`\`\n[@Dana](${A})\n\`\`\``, `\`\`\`\n[@Dana](${A})\n\`\`\``],
-    ])("leaves code alone: %j", (code) => {
-      expect(body(`${code}\n\nAsk [@Eka](${B})`)).toBe(`${code}\n\nAsk Eka`);
+    it("leaves code alone but for a mention", () => {
+      const code = "`[x](/a) \\\\] <b>`\n\n```\n[x][y](z) @Eka\n```";
+      expect(body(`${code}\n\n\`[@Dana](${A})\`, ask [@Eka](${B})`)).toBe(
+        `${code}\n\n\`Dana\`, ask Eka`
+      );
     });
 
     it.each([
@@ -152,6 +153,85 @@ describe("an issue from a message", () => {
       }
       expect(document).toContain(LINK.url);
       expect(description.length).toBeLessThanOrEqual(20_000);
+    });
+  });
+
+  describe("saved unchanged", () => {
+    const A = "01900000-0000-7000-8000-00000000000a";
+    const B = "01900000-0000-7000-8000-00000000000b";
+    const D = `[@Dana](/people/${A})`;
+    const accounts = new Map([
+      [A, "account-a"],
+      [B, "account-b"],
+    ]);
+    const expectNobody = (text: string) => {
+      const made = draft(text);
+      for (const markdown of [made.title, made.description]) {
+        expect(markdown, text).not.toMatch(mentionLinkPattern("i"));
+        const sent = markdownToRichText(markdown, "cloud", {
+          accountByUserId: accounts,
+        });
+        expect(JSON.stringify(sent), text).not.toContain('"type":"mention"');
+      }
+      expect(made.description.endsWith(TAIL), text).toBe(true);
+      expect(made.description.length).toBeLessThanOrEqual(20_000);
+    };
+
+    it.each([
+      `[x]: ${D}`,
+      `[^x]: ${D}`,
+      `\`\`\`${D}\na\n\`\`\``,
+      `~~~ ${D}\na\n~~~`,
+      `> [x]: ${D}`,
+      `> \`\`\`${D}\n> a`,
+      `> \`\`\`\n> ${D}`,
+      `\`${D}\``,
+      `[[@@Dana](/people/${A})](/people/${B})`,
+      `[@[@[@Dana](/people/${A})](/people/${A})](/people/${B})`,
+      `[@Eka]![(/people/${B})](/people/${A})`,
+      // Jira's converter joins the lines of a paragraph.
+      `[@Dana\\\n](/people/${A})`,
+      `> [@Dana\\\n> x](/people/${A})`,
+      `<div title="${D}">${D}</div>`,
+      `<!-- ${D}`,
+      `- `.repeat(5_000) + D,
+    ])("mentions nobody: %s", expectNobody);
+
+    it("mentions nobody in any mixture", () => {
+      const parts = [
+        ..."[]()!@\\`<>*_:",
+        "\n",
+        "\n\n",
+        "\\\n",
+        "> ",
+        "- ",
+        "    ",
+        "```",
+        "~~~",
+        "[x]: ",
+        "[^x]: ",
+        "[@Dana]",
+        "[@",
+        "](",
+        `(/people/${A})`,
+        `/people/${B}`,
+        D,
+        D,
+        "**",
+        "<b>",
+        "text ",
+      ];
+      let seed = 20_270_102;
+      const pick = () => {
+        // mulberry32
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return parts[((t ^ (t >>> 14)) >>> 0) % parts.length];
+      };
+      for (let i = 0; i < 600; i++) {
+        expectNobody(Array.from({ length: 2 + (i % 12) }, pick).join(""));
+      }
     });
   });
 
@@ -219,6 +299,20 @@ describe("an issue from a message", () => {
       children: [{ type: "link", url: LINK.url }],
     });
   });
+
+  it.each(["- ", "1. ", "> ", ">", "-\t", "> - "])(
+    "takes a text nested as deep as %j allows for a plain one",
+    (text) => {
+      const started = performance.now();
+      const { title, description } = draft(`${text.repeat(5_000)}a`);
+      expect(performance.now() - started).toBeLessThan(1_000);
+      expect(title.startsWith(text.trim())).toBe(true);
+      expect(fromMarkdown(description).children).toMatchObject([
+        { type: "paragraph" },
+        { type: "paragraph", children: [{ type: "link", url: LINK.url }] },
+      ]);
+    }
+  );
 
   it.each(["[", "*a", "`", "_a ", "<https://", "\\", "[a](", "> ", "<a "])(
     "takes no longer for a text made of %j than to show it",

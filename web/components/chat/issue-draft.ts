@@ -1,4 +1,10 @@
-import { endLastBlock, unlinkPeople } from "./markdown-edits";
+import { isTooNested } from "@/lib/chat/nesting";
+import {
+  endLastBlock,
+  escapeMarks,
+  unlinkPeople,
+  withoutMentions,
+} from "./markdown-edits";
 
 /** The form's limits (issueInputSchema). */
 const MAX_TITLE = 300;
@@ -71,9 +77,12 @@ export function issueDraft({
 }): { title: string; description: string } {
   const below = links.map(({ label, url }) => `[${label}](${url})`);
   const room = MAX_DESCRIPTION - below.join("\n\n").length - 2;
+  const isPlain = isTooNested(text);
   const write = (length: number) => {
-    const linked = endLastBlock(cut(text.trim(), length));
-    const unlinked = unlinkPeople(linked).trim();
+    const start = cut(text.trim(), length);
+    if (isPlain) return withoutMentions(escapeMarks(start));
+    const linked = endLastBlock(start);
+    const unlinked = withoutMentions(unlinkPeople(linked)).trim();
     return unlinked === linked ? linked : endLastBlock(unlinked);
   };
   let length = room;
@@ -83,8 +92,7 @@ export function issueDraft({
     length = Math.floor((length * room) / body.length);
     body = write(length);
   }
-  // A title has no links, but what looks like one is read as a mention.
-  const title = firstLine(body).replaceAll("](", "] (");
+  const title = withoutMentions(firstLine(body));
   return {
     title: cut(title || name, MAX_TITLE),
     description: [body, ...below].filter(Boolean).join("\n\n"),

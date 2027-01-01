@@ -1016,6 +1016,25 @@ describe("somebody's avatar in chat", () => {
     }
   );
 
+  it("answers only the last one, at whichever avatar it was asked", async () => {
+    store({ conversationId: GENERAL });
+    store({ conversationId: GENERAL, author: BOB });
+    await open(GENERAL);
+    const answer = hold("start-direct", { id: DIRECT });
+    await click(menuOf("Alice Example"));
+    await click(named(t.messagePerson));
+    refuse = {};
+    await click(menuOf("Bob Example"));
+    await click(named(t.messagePerson));
+    expect(sent("start-direct").map((r) => r.json)).toEqual([
+      { userIds: ["alice"] },
+      { userIds: ["bob"] },
+    ]);
+    expect(push).toHaveBeenCalledOnce();
+    await answer();
+    expect(push).toHaveBeenCalledOnce();
+  });
+
   it("answers also when the message it was asked at is gone by then", async () => {
     const asked = store({ conversationId: GENERAL });
     await open(GENERAL);

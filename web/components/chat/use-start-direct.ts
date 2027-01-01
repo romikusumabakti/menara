@@ -7,6 +7,9 @@ import { startDirect } from "@/web/api/chat";
 import { currentUser } from "./chat-live";
 import { refusalText } from "./chat-text";
 
+/** Counts what was asked for, anywhere in the page: the last one is answered. */
+let asked = 0;
+
 /**
  * Finds or starts the direct conversation with these others and opens it, by
  * default at its address. `onError` gets the reason in words. Neither happens
@@ -37,13 +40,14 @@ export function useStartDirect({
       return direct;
     },
   });
-  /** Counts what was asked for: only the last one is answered. */
-  const asked = React.useRef(0);
+  /** The last one that was asked for here, until it is canceled. */
+  const own = React.useRef(0);
   const start = (userIds: string[]) => {
     const { href } = window.location;
-    const turn = ++asked.current;
+    const turn = ++asked;
+    own.current = turn;
     const isWanted = () =>
-      asked.current === turn && window.location.href === href;
+      asked === turn && own.current === turn && window.location.href === href;
     mutateAsync(userIds).then(
       ({ id }) => {
         if (!isWanted()) return;
@@ -56,7 +60,7 @@ export function useStartDirect({
     );
   };
   const cancel = React.useCallback(() => {
-    asked.current++;
+    own.current = 0;
     reset();
   }, [reset]);
   return { start, cancel, isPending };

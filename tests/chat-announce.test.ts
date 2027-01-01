@@ -27,6 +27,7 @@ function setup(users: string[]) {
       async (_rootIds: string[]) => new Map([["r1", new Set(["ub"])]])
     ),
     publish: vi.fn(async (_userIds: string[], _event: ChatEvent) => {}),
+    lost: vi.fn(),
   };
   return {
     ...deps,
@@ -127,6 +128,7 @@ describe("the announcer", () => {
     await t.finishRead();
     await vi.waitFor(() => expect(t.order()).toEqual(["m2"]));
     expect(error).toHaveBeenCalledTimes(1);
+    expect(t.lost).toHaveBeenCalledTimes(1);
   });
 
   it("goes on when publishing throws, rejects or hangs", async () => {
@@ -141,6 +143,50 @@ describe("the announcer", () => {
       t.announce(about(id));
       await t.finishRead();
       await vi.waitFor(() => expect(t.order()).toContain(id));
+    }
+  });
+
+  it("keeps the ids of what waits, not the rows it was given", async () => {
+    const t = setup(["ua"]);
+    const row = { id: "m1", rootId: null, body: "a long text" };
+    t.announce(about("m0"));
+    t.announce({ ...about("m1"), message: row });
+    // A queue that held the row would see this.
+    row.id = "other";
+    await t.finishRead();
+    await t.finishRead();
+    await vi.waitFor(() => expect(t.order()).toEqual(["m0", "m1"]));
+  });
+
+  it("holds no more than its limit, and says that events were lost", async () => {
+    const t = setup(["ua"]);
+    t.announce(about("first"));
+    for (let i = 0; i < 1005; i++) t.announce(about(`m${i}`));
+    expect(t.lost).toHaveBeenCalledTimes(5);
+    await t.finishRead();
+    await t.finishRead();
+    await vi.waitFor(() => expect(t.publish).toHaveBeenCalledTimes(1001));
+    expect(t.order().at(-1)).toBe("m999");
+  });
+
+  it("gives up on a round that hangs, and publishes nothing of it later", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup(["ua"]);
+      t.announce(about("m1"));
+      t.announce(about("m2"));
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(t.scopes).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(t.scopes).toHaveBeenCalledTimes(2);
+      expect(t.lost).toHaveBeenCalledTimes(1);
+      // The database answers both at last.
+      await t.finishRead();
+      await t.finishRead();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(t.order()).toEqual(["m2"]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

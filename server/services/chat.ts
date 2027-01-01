@@ -276,8 +276,9 @@ async function mentionsIn(
 }
 
 /** Tells the person's other tabs that they read or muted something. */
-function announceRead(
+function announceOwn(
   userId: string,
+  change: "read" | "muted",
   conversationId: string,
   rootId: string | null = null
 ): void {
@@ -287,7 +288,7 @@ function announceRead(
       conversationId,
       rootId,
       messageId: null,
-      change: "read",
+      change,
       affectsUnread: true,
     },
   });
@@ -348,7 +349,7 @@ export async function sendMessageFor(
       announceChat({
         conversation,
         message: row,
-        change: "message",
+        change: "created",
         affects: { exceptAuthor: readOthers ? null : authorId },
       });
     }
@@ -541,7 +542,7 @@ export async function markReadFor(
   const { userId } = scope;
   const result = await moveReadMarker(conversation.id, userId, messageId);
   if (result === "gone") notFound();
-  if (result === "changed") announceRead(userId, conversation.id);
+  if (result === "changed") announceOwn(userId, "read", conversation.id);
   return { success: true };
 }
 
@@ -564,7 +565,8 @@ export async function markThreadReadFor(
   const { userId } = scope;
   const result = await moveThreadMarker(root, userId, messageId);
   if (result === "gone") notFound();
-  if (result === "changed") announceRead(userId, root.conversationId, root.id);
+  if (result === "changed")
+    announceOwn(userId, "read", root.conversationId, root.id);
   return { success: true };
 }
 
@@ -586,6 +588,6 @@ export async function setMutedFor(
   const { userId } = scope;
   const result = await storeMuted(conversation.id, userId, muted);
   if (result === "gone") notFound();
-  if (result === "changed") announceRead(userId, conversation.id);
+  if (result === "changed") announceOwn(userId, "muted", conversation.id);
   return { success: true };
 }

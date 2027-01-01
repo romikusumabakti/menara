@@ -49,6 +49,10 @@ describe("GET /stream", () => {
     }
     const text = await readUntil(reader, "event: notification");
     expect(text).toContain("event: notification");
+    for (const cb of listeners.get("ua") ?? []) cb({ type: "resync" });
+    expect(await readUntil(reader, "data: {}")).toBe(
+      "event: resync\ndata: {}\n\n"
+    );
 
     await reader.cancel();
     await vi.waitFor(() => expect(listeners.get("ua")?.size).toBe(0));

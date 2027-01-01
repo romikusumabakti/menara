@@ -85,4 +85,37 @@ describe("notification hub", () => {
     conn.deliver({ userId: "ua", id: "n1" });
     expect(ok).toHaveBeenCalledTimes(1);
   });
+
+  it("tells every listener to read again once it is back from an outage", async () => {
+    const conn = fakeConnection();
+    const hub = createNotificationHub(() => conn as never);
+    const a = vi.fn();
+    const b = vi.fn();
+    hub.subscribe("ua", a);
+    hub.subscribe("ub", b);
+    conn.emit("ready");
+    await Promise.resolve();
+    expect(a).not.toHaveBeenCalled();
+
+    conn.emit("close");
+    conn.emit("close");
+    // Not before events come in again: one in between would be lost.
+    const subscribed = Promise.withResolvers<number>();
+    conn.subscribe.mockReturnValueOnce(subscribed.promise);
+    conn.emit("ready");
+    await Promise.resolve();
+    expect(a).not.toHaveBeenCalled();
+    subscribed.resolve(2);
+    await vi.waitFor(() => expect(a).toHaveBeenCalled());
+    expect(a.mock.calls).toEqual([[{ type: "resync" }]]);
+    expect(b.mock.calls).toEqual([[{ type: "resync" }]]);
+  });
+
+  it("passes on that chat events were lost", () => {
+    const hub = createNotificationHub(() => fakeConnection() as never);
+    const a = vi.fn();
+    hub.subscribe("ua", a);
+    hub.resync();
+    expect(a.mock.calls).toEqual([[{ type: "resync" }]]);
+  });
 });

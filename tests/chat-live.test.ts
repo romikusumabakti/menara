@@ -112,6 +112,13 @@ describe("the hub", () => {
     expect(cb).not.toHaveBeenCalled();
     conn.deliver("chat", { userIds: ["ua"], event: { ...event, body: "x" } });
     expect(cb.mock.calls).toEqual([[{ type: "chat", event }]]);
+    for (const change of ["created", "removed", "read", "muted"]) {
+      cb.mockClear();
+      conn.deliver("chat", { userIds: ["ua"], event: { ...event, change } });
+      expect(cb.mock.calls).toEqual([
+        [{ type: "chat", event: { ...event, change } }],
+      ]);
+    }
   });
 });
 
@@ -240,7 +247,7 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
     const { id } = await ok(dana, "send-message", input("Hello"));
     const calls = await announced();
     expect(calls.length).toBe(2);
-    expect(heard(calls, { messageId: id, change: "message" })).toEqual({
+    expect(heard(calls, { messageId: id, change: "created" })).toEqual({
       unread: ids(admin, eka, finn),
       only: [dana],
     });
@@ -263,7 +270,7 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
       where project_id = ${channel.project} and user_id = ${eka}`;
     const { id } = await ok(dana, "send-message", input("Hello"));
     expect(
-      heard(await announced(), { messageId: id, change: "message" })
+      heard(await announced(), { messageId: id, change: "created" })
     ).toEqual({ unread: ids(admin, finn), only: [dana] });
   });
 
@@ -278,7 +285,7 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
       heard(await announced(), {
         messageId: id,
         rootId: root.id,
-        change: "message",
+        change: "created",
       })
     ).toEqual({ unread: ids(dana, finn), only: ids(admin, eka) });
   });
@@ -291,7 +298,7 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
       return heard(await announced(), {
         messageId: id,
         rootId: root.id,
-        change: "message",
+        change: "created",
       }).unread;
     };
     // New to the thread: nothing of it was unread for them.
@@ -312,7 +319,7 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
     // A message in the channel moves no marker, whatever is unread there.
     const { id } = await ok(dana, "send-message", input("Channel"));
     expect(
-      heard(await announced(), { messageId: id, change: "message" }).only
+      heard(await announced(), { messageId: id, change: "created" }).only
     ).toEqual([dana]);
   });
 
@@ -418,7 +425,7 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
     });
     expect(await announced()).toEqual([[[finn], read]]);
     await ok(finn, "set-muted", { conversationId: channel.id, muted: true });
-    expect(await announced()).toEqual([[[finn], read]]);
+    expect(await announced()).toEqual([[[finn], { ...read, change: "muted" }]]);
     await ok(dana, "mark-thread-read", {
       rootId: root.id,
       messageId: last.id,
@@ -506,7 +513,7 @@ describe.skipIf(!chatScratchEnabled)("who is told what", () => {
       conversationId: channel.id,
       rootId: null,
       messageId: id,
-      change: "message",
+      change: "created",
       affectsUnread: true,
     });
     expect(text).toBe(

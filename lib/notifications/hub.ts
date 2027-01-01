@@ -1,12 +1,18 @@
 import type IORedis from "ioredis";
 import { CHAT_CHANNEL, parseChatBusMessage } from "@/lib/chat/bus";
+import { onChatEventsLost } from "@/lib/chat/lost-events";
 import type { ChatEvent } from "@/lib/chat/types";
 import { createRedisConnection } from "@/lib/queue";
 import { NOTIFICATIONS_CHANNEL } from "./bus";
 
-/** The bell only hears that something changed; chat hears what, by id. */
+/**
+ * The bell only hears that something changed; chat hears what, by id.
+ * `resync`: chat events were lost, whose is not known.
+ */
 export type HubEvent =
-  { type: "notification" } | { type: "chat"; event: ChatEvent };
+  | { type: "notification" }
+  | { type: "chat"; event: ChatEvent }
+  | { type: "resync" };
 type Listener = (event: HubEvent) => void;
 
 /**
@@ -52,12 +58,36 @@ export function createNotificationHub(connect: () => IORedis) {
     }
   }
 
+  /** Has every open tab read chat again. */
+  function resync() {
+    for (const userId of [...byUser.keys()]) tell(userId, { type: "resync" });
+  }
+
   function open() {
     const conn = connect();
     connection = conn;
     conn.on("message", onMessage);
-    // ioredis re-subscribes on its own after a reconnect; clients catch up
-    // through their own reconnect, so a failure here only needs logging.
+    // What was announced while the connection was down is gone.
+    let wasDown = false;
+    conn.on("close", () => {
+      wasDown = true;
+    });
+    conn.on("ready", () => {
+      if (!wasDown || connection !== conn) return;
+      wasDown = false;
+      // ioredis has just asked to re-subscribe on its own. Asked once more,
+      // the answer says that events come in again: read earlier, a tab could
+      // still miss one.
+      conn.subscribe(NOTIFICATIONS_CHANNEL, CHAT_CHANNEL).then(
+        () => {
+          if (connection === conn) resync();
+        },
+        // Down again: the next time it is back.
+        () => {}
+      );
+    });
+    // A failure here only needs logging: clients also catch up through their
+    // own reconnect.
     conn
       .subscribe(NOTIFICATIONS_CHANNEL, CHAT_CHANNEL)
       .catch((err: unknown) => {
@@ -74,6 +104,7 @@ export function createNotificationHub(connect: () => IORedis) {
   }
 
   return {
+    resync,
     /** Call `listener` whenever a bus announces something for `userId`. */
     subscribe(userId: string, listener: Listener): () => void {
       let set = byUser.get(userId);
@@ -98,3 +129,4 @@ export function createNotificationHub(connect: () => IORedis) {
 export const notificationHub = createNotificationHub(() =>
   createRedisConnection()
 );
+onChatEventsLost(notificationHub.resync);

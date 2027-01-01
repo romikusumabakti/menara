@@ -1,5 +1,6 @@
 import IORedis from "ioredis";
 import { z } from "zod";
+import { chatEventsLost } from "./lost-events";
 import type { ChatEvent } from "./types";
 
 /**
@@ -15,7 +16,7 @@ const busMessageSchema = z.object({
     conversationId: z.string(),
     rootId: z.string().nullable(),
     messageId: z.string().nullable(),
-    change: z.enum(["message", "removed", "read"]),
+    change: z.enum(["created", "message", "removed", "read", "muted"]),
     affectsUnread: z.boolean(),
   }) satisfies z.ZodType<ChatEvent>,
 });
@@ -39,8 +40,14 @@ type PublishConnection = {
   publish(channel: string, message: string): Promise<unknown>;
 };
 
-/** Announces events over one connection, opened on first use. */
-export function createChatPublisher(connect: () => PublishConnection) {
+/**
+ * Announces events over one connection, opened on first use. `onLost` is told
+ * of every event Valkey did not take.
+ */
+export function createChatPublisher(
+  connect: () => PublishConnection,
+  onLost: () => void = () => {}
+) {
   let connection: PublishConnection | undefined;
   let outageLogged = false;
 
@@ -51,22 +58,25 @@ export function createChatPublisher(connect: () => PublishConnection) {
       await connection.publish(CHAT_CHANNEL, chatBusMessage(userIds, event));
       outageLogged = false;
     } catch (error) {
+      onLost();
       if (outageLogged) return;
       outageLogged = true;
       console.error(
-        "Chat events unavailable, open tabs catch up later:",
+        "Chat events unavailable, open tabs are told to read again:",
         error instanceof Error ? error.message : error
       );
     }
   };
 }
 
-// As long as the bell waits.
-const COMMAND_TIMEOUT_MS = 3_000;
+// For one event, connecting included. Short, unlike the bell's publisher, which
+// waits for Valkey as long as it takes: a chat event is worth nothing late,
+// and the tabs of one that is lost are told to read again.
+const COMMAND_TIMEOUT_MS = 1_000;
 
 /**
  * Tells these people's open tabs about the change. Best effort: it never
- * rejects, and gives up after a few seconds.
+ * rejects, and gives up after about a second.
  */
 export const publishChatEvent = createChatPublisher(() => {
   const url = process.env.REDIS_URL;
@@ -83,4 +93,4 @@ export const publishChatEvent = createChatPublisher(() => {
   // prints every reconnect attempt.
   client.on("error", () => {});
   return client;
-});
+}, chatEventsLost);

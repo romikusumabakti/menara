@@ -105,13 +105,17 @@ export type ChatEvent = {
   conversationId: string;
   /** The thread it is about; null for a message in the channel. */
   rootId: string | null;
-  /** Null when no single message is meant (`read`). */
+  /** Null when no single message is meant (`read`, `muted`). */
   messageId: string | null;
   /**
-   * `message`: added or changed, a deleted one that stays included.
-   * `removed`: gone. `read`: the person's own marker or mute changed.
+   * `created`: new. `message`: changed, a deleted one that stays included.
+   * `removed`: gone. `read`: the person's own marker moved, in the channel or,
+   * with `rootId`, in a thread. `muted`: they muted or unmuted it.
+   *
+   * A tab may be older than the server: it must take a value it does not know
+   * as `message`, or without a `messageId` as a reason to read its lists.
    */
-  change: "message" | "removed" | "read";
+  change: "created" | "message" | "removed" | "read" | "muted";
   /**
    * False when what the person has unread cannot have changed: their own
    * message, a reply in a thread they do not follow, a reaction. The

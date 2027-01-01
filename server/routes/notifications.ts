@@ -77,7 +77,8 @@ export const notificationsRouter = sessionRouter()
    * The live feed of the bell and team chat as SSE, one stream per tab for
    * both. A `notification` frame only says "something changed for you"; the
    * client refetches the list and count through the API, which applies the
-   * access rules. A `chat` frame says what changed, by id (ChatEvent). The
+   * access rules. A `chat` frame says what changed, by id (ChatEvent); a
+   * `resync` frame that some of those were lost, and to read chat again. The
    * stream ends after ten minutes and the browser reconnects, which also
    * makes it refetch, so a tab that slept catches up the same way. The hub
    * holds one Valkey subscriber for all streams.
@@ -95,7 +96,7 @@ export const notificationsRouter = sessionRouter()
       off = notificationHub.subscribe(user.id, (event) =>
         event.type === "chat"
           ? channel.send("chat", event.event)
-          : channel.send("notification", {})
+          : channel.send(event.type, {})
       );
       if (channel.closed) off();
       await channel.done;

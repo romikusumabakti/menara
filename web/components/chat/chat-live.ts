@@ -15,6 +15,7 @@ import {
   chatThreadQuery,
   chatThreadsQuery,
   getMessage,
+  getNewer,
 } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
 import { ME_QUERY_KEY } from "@/web/query-client";
@@ -27,6 +28,11 @@ import { ME_QUERY_KEY } from "@/web/query-client";
 // older page), which replaces the pages with what it read or found earlier.
 // So there is one read at a time per message, and it is written only if no
 // fetch of pages ran since it began; else it is read again.
+//
+// Events get lost, and nobody is told which. So a message that belongs after
+// the last loaded one is never read by itself, which would leave a hole where
+// the lost ones are: what follows the last loaded one is read instead
+// (`syncTail`). Everything else, an edit or a reaction, reads the message.
 
 /** One loaded channel or thread. */
 type Window = InfiniteData<ChatMessagePage | ChatThreadPage>;
@@ -35,10 +41,23 @@ type WindowQuery = Query<Window>;
 /** Which message, and so in which windows it belongs. */
 export type ChatTarget = Pick<ChatMessage, "id" | "conversationId" | "rootId">;
 
-type Job = { again: boolean; done: Promise<void> };
+type Job = {
+  again: boolean;
+  /** Only its being there is wanted: what is loaded of it is not older. */
+  isNew: boolean;
+  done: Promise<void>;
+};
+
+/** Reads what follows the last loaded message of one window. */
+type TailJob = {
+  /** The newest message asked for since the last read began. */
+  wanted: string | null;
+  done: Promise<void>;
+};
 
 type LiveState = {
   jobs: Map<string, Job>;
+  tails: Map<WindowQuery, TailJob>;
   /** Messages known to be deleted. Ids are never used again. */
   gone: Set<string>;
   /** How many fetches of pages have started. */
@@ -55,6 +74,7 @@ function stateOf(client: QueryClient): LiveState {
   if (known) return known;
   const state: LiveState = {
     jobs: new Map(),
+    tails: new Map(),
     gone: new Set(),
     fetches: 0,
     conversations: createRefresh(client, chatConversationsQuery().queryKey),
@@ -119,14 +139,22 @@ function createRefresh(client: QueryClient, queryKey: readonly string[]) {
  * What the user has unread changed through themselves, here or elsewhere. An
  * answer under way may be from before that, and would undo what is shown.
  */
-function refreshListsAfterReading(client: QueryClient): void {
-  for (const { queryKey } of [chatConversationsQuery(), chatThreadsQuery()]) {
+function refreshAfterReading(
+  client: QueryClient,
+  ...lists: ("conversations" | "threads")[]
+): void {
+  const queries = {
+    conversations: chatConversationsQuery(),
+    threads: chatThreadsQuery(),
+  };
+  for (const list of lists) {
+    const { queryKey } = queries[list];
     // The first load has nothing to go back to.
     if (client.getQueryData<unknown>(queryKey) !== undefined) {
       void client.cancelQueries({ queryKey });
     }
+    stateOf(client)[list]();
   }
-  refreshLists(client);
 }
 
 function refreshLists(client: QueryClient): void {
@@ -201,7 +229,8 @@ export function showRead(
       count: less(summary.count, mentions.length),
     };
   });
-  refreshListsAfterReading(client);
+  // Its threads have their own markers.
+  refreshAfterReading(client, "conversations");
 }
 
 /** The same for a thread, whose replies count for its conversation. */
@@ -251,7 +280,7 @@ export function showThreadRead(
         : page
     ),
   }));
-  refreshListsAfterReading(client);
+  refreshAfterReading(client, "conversations", "threads");
 }
 
 /** Takes a conversation that is not theirs to open any more off the lists. */
@@ -365,6 +394,15 @@ function belongs({ pages }: Window, { id, rootId }: ChatTarget): boolean {
 const shows = (window: Window, target: ChatTarget) =>
   has(window, target.id) || belongs(window, target);
 
+const newestOf = ({ pages }: Window) =>
+  pages.flatMap((page) => page.messages).at(-1)?.id;
+
+/** Whether it belongs after the last message of a window that has the end. */
+const isBeyond = (window: Window, target: ChatTarget) =>
+  belongs(window, target) &&
+  !window.pages.at(-1)?.hasNewer &&
+  target.id > (newestOf(window) ?? "");
+
 function put(window: Window, message: ChatMessage): Window {
   const { id } = message;
   if (has(window, id)) {
@@ -403,6 +441,24 @@ function put(window: Window, message: ChatMessage): Window {
   };
 }
 
+/** Adds the page that follows the window's last message. */
+function append(window: Window, next: ChatMessagePage): Window {
+  const added = next.messages.filter(({ id }) => !has(window, id));
+  if (added.length === 0 && !next.hasNewer) return window;
+  return {
+    ...window,
+    pages: window.pages.map((page, index) =>
+      index < window.pages.length - 1
+        ? page
+        : {
+            ...page,
+            messages: [...page.messages, ...added],
+            hasNewer: next.hasNewer,
+          }
+    ),
+  };
+}
+
 function takeOut(window: Window, id: string): Window {
   if (!window.pages.some((page) => page.messages.some((m) => m.id === id))) {
     return window;
@@ -429,7 +485,11 @@ function change(
     // again: writing to it would pass it off as current.
     if (!data || status === "error") continue;
     const next = edit(data);
-    if (next !== data) client.setQueryData(query.queryKey, next);
+    if (next === data) continue;
+    // Off screen and marked to be read again: writing takes the mark off.
+    const isMarked = query.state.isInvalidated;
+    client.setQueryData(query.queryKey, next);
+    if (isMarked) query.invalidate();
   }
 }
 
@@ -461,15 +521,101 @@ async function settle(
 }
 
 /**
+ * Reads what follows the last loaded message of a window that has the end, if
+ * this message is not among the loaded ones by then. One read at a time per
+ * window: a burst of messages is joined. With more than one request brings,
+ * the window no longer has the end, as after a long absence.
+ */
+function syncTail(
+  client: QueryClient,
+  query: WindowQuery,
+  target: ChatTarget
+): Promise<void> {
+  const { tails } = stateOf(client);
+  const running = tails.get(query);
+  if (running) {
+    if (target.id > (running.wanted ?? "")) running.wanted = target.id;
+    return running.done;
+  }
+  const job: TailJob = { wanted: target.id, done: Promise.resolve() };
+  tails.set(query, job);
+  job.done = runTail(client, query, target, job);
+  return job.done;
+}
+
+async function runTail(
+  client: QueryClient,
+  query: WindowQuery,
+  target: ChatTarget,
+  job: TailJob
+): Promise<void> {
+  const state = stateOf(client);
+  const { conversationId, rootId } = target;
+  try {
+    while (job.wanted) {
+      const { wanted } = job;
+      await settle(client, [query]);
+      // Gone with its session.
+      if (client.getQueryCache().get(query.queryHash) !== query) return;
+      if (!isIdle(query)) continue;
+      const { data, status } = query.state;
+      if (!data || status === "error") return;
+      if (!isLive(query)) {
+        // Left meanwhile: read again when it is opened.
+        query.invalidate();
+        return;
+      }
+      if (!isBeyond(data, { id: wanted, conversationId, rootId })) {
+        // Loaded by now, by this or by a fetch of the pages.
+        if (job.wanted === wanted) job.wanted = null;
+        continue;
+      }
+      job.wanted = null;
+      const { fetches } = state;
+      let next: ChatMessagePage;
+      try {
+        next = await getNewer({ conversationId, rootId }, newestOf(data));
+      } catch {
+        // The pages themselves tell whether it is gone or not readable now.
+        await client.invalidateQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        });
+        continue;
+      }
+      if (state.fetches !== fetches || !isIdle(query)) {
+        // What that fetch brought, or will bring, counts.
+        if (wanted > (job.wanted ?? "")) job.wanted = wanted;
+        continue;
+      }
+      const messages = next.messages.filter(({ id }) => !state.gone.has(id));
+      change(client, [query], (window) =>
+        append(window, { ...next, messages })
+      );
+    }
+  } finally {
+    state.tails.delete(query);
+  }
+}
+
+type SyncOptions = {
+  /**
+   * It is new: where it is loaded already nothing has to be read. Without,
+   * it may have changed.
+   */
+  isNew?: boolean;
+};
+
+/**
  * Brings a message up to date wherever it is loaded, reading it only if it is
- * shown or belongs there. Conversations not on screen are marked to be read
- * again when they are opened. `sent` is the answer to the user's own send,
- * which can go in without a read. Never rejects.
+ * shown or belongs there; one that belongs at the end comes with all that is
+ * missing before it. Conversations not on screen are marked to be read again
+ * when they are opened. Never rejects.
  */
 export function syncMessage(
   client: QueryClient,
   target: ChatTarget,
-  sent?: ChatMessage
+  { isNew = false }: SyncOptions = {}
 ): Promise<void> {
   const { jobs } = stateOf(client);
   for (const query of windowsOf(client, target)) {
@@ -477,45 +623,35 @@ export function syncMessage(
   }
   const running = jobs.get(target.id);
   if (running) {
-    // What was sent is in what that job reads: it runs because of its event.
-    if (!sent) running.again = true;
+    if (!isNew) {
+      running.isNew = false;
+      running.again = true;
+    }
     return running.done;
   }
-  const job: Job = { again: false, done: Promise.resolve() };
+  const job: Job = { again: false, isNew, done: Promise.resolve() };
   jobs.set(target.id, job);
-  job.done = runJob(client, target, job, sent);
+  job.done = runJob(client, target, job);
   return job.done;
 }
 
 async function runJob(
   client: QueryClient,
   target: ChatTarget,
-  job: Job,
-  sent: ChatMessage | undefined
+  job: Job
 ): Promise<void> {
   const state = stateOf(client);
   const { id } = target;
   const live = () => windowsOf(client, target).filter(isLive);
-  const insert = (message: ChatMessage, windows: WindowQuery[]) => {
-    if (state.gone.has(id)) return;
-    // Only where it is missing: one already there was read later than this.
-    const missing = windows.filter(
-      ({ state: { data } }) => data && !has(data, id)
-    );
-    change(client, missing, (window) => put(window, message));
-  };
+  const readable = (query: WindowQuery) =>
+    query.state.data !== undefined && query.state.status !== "error";
+  const isMissing = ({ state: { data } }: WindowQuery) =>
+    data !== undefined && !has(data, id);
   try {
-    if (
-      sent &&
-      live().every((query) => isIdle(query) && query.state.status !== "error")
-    ) {
-      insert(sent, live());
-      return;
-    }
     do {
       job.again = false;
+      await settle(client, live());
       const windows = live();
-      await settle(client, windows);
       // Somebody else who waited, for an older page, came first.
       if (!windows.every(isIdle)) {
         job.again = true;
@@ -525,11 +661,33 @@ async function runJob(
         change(client, windows, (window) => takeOut(window, id));
         break;
       }
-      const wanted = windows.some(
-        ({ state: { data, status } }) =>
-          data && status !== "error" && shows(data, target)
+      const atEnd = windows.filter(
+        (query) =>
+          readable(query) &&
+          query.state.data !== undefined &&
+          isBeyond(query.state.data, target)
       );
-      if (!wanted) continue;
+      if (atEnd.length > 0) {
+        // A read under way may be from before the change.
+        const isLate = atEnd.some((query) => state.tails.has(query));
+        await Promise.all(
+          atEnd.map((query) => syncTail(client, query, target))
+        );
+        if (isLate && !job.isNew) job.again = true;
+      }
+      const shown = windows.filter(
+        (query) =>
+          !atEnd.includes(query) &&
+          readable(query) &&
+          query.state.data !== undefined &&
+          shows(query.state.data, target) &&
+          (!job.isNew || isMissing(query))
+      );
+      if (shown.length === 0 || job.again) continue;
+      if (!shown.every(isIdle)) {
+        job.again = true;
+        continue;
+      }
       const { fetches } = state;
       let message: ChatMessage | null = null;
       let failure: unknown;
@@ -540,19 +698,17 @@ async function runJob(
       }
       // A fetch of pages since then may have read it later than this, or
       // will overwrite what is written now.
-      if (state.fetches !== fetches || !windows.every(isIdle)) {
+      if (state.fetches !== fetches || !shown.every(isIdle)) {
         job.again = true;
       } else if (message) {
         if (!state.gone.has(id)) {
-          change(client, windows, (window) => put(window, message));
+          change(client, shown, (window) => put(window, message));
         }
       } else {
         // Gone, not theirs to open any more, or not readable now: the pages
         // themselves tell, and keep the error if they cannot.
         if (isNotFound(failure)) {
           change(client, windows, (window) => takeOut(window, id));
-        } else if (sent) {
-          insert(sent, windows);
         }
         if (!state.gone.has(id)) await refetchWindows(client, target);
       }
@@ -579,7 +735,7 @@ export async function showSent(
         !isNotFound(query.state.error) &&
         !(query.state.data && has(query.state.data, message.id))
     );
-  await syncMessage(client, message, message);
+  await syncMessage(client, message, { isNew: true });
   while (unreadable()) {
     await new Promise<void>((resolve) => {
       const off = client.getQueryCache().subscribe(() => {
@@ -588,7 +744,7 @@ export async function showSent(
         resolve();
       });
     });
-    await syncMessage(client, message, message);
+    await syncMessage(client, message, { isNew: true });
   }
 }
 
@@ -654,20 +810,25 @@ export async function applyChatEvent(
   client: QueryClient,
   { conversationId, rootId, messageId, change, affectsUnread }: ChatEvent
 ): Promise<void> {
-  if (change === "read" || !messageId) {
-    refreshLists(client);
+  const { conversations, threads } = stateOf(client);
+  if (!messageId) {
+    conversations();
+    // The channel's own marker counts for nothing in its threads; muting does.
+    if (change !== "read" || rootId) threads();
     return;
   }
-  const { conversations, threads } = stateOf(client);
   if (affectsUnread) conversations();
-  if (affectsUnread || isListed(client, rootId ?? messageId)) {
+  // A new message of the channel has no replies, and only threads with some
+  // are listed. An edit can mention somebody, who follows the thread then.
+  const startsNone = change === "created" && !rootId;
+  if (!startsNone && (affectsUnread || isListed(client, rootId ?? messageId))) {
     threads();
   }
   const target = { id: messageId, conversationId, rootId };
   await Promise.all([
     change === "removed"
       ? removeMessage(client, target)
-      : syncMessage(client, target),
+      : syncMessage(client, target, { isNew: change === "created" }),
     syncRoot(client, target),
   ]);
 }

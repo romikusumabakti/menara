@@ -25,6 +25,8 @@ type Body<K extends keyof typeof routes> = PostJson<typeof routes, K>;
 const PAGE_SIZE = 50;
 /** The most one request may ask for (server/routes/chat.ts). */
 const MAX_PAGE_SIZE = 100;
+/** Before every message. */
+const BEFORE_ALL = "00000000-0000-0000-0000-000000000000";
 
 /** Where a page starts; empty for the newest messages. */
 export type ChatCursor = { before?: string; after?: string; around?: string };
@@ -55,12 +57,8 @@ export const chatMessagesQuery = (conversationId: string, around?: string) =>
   infiniteQueryOptions({
     queryKey: [...chatMessagesKey(conversationId), around ?? null],
     queryFn: (context) =>
-      readWindow<ChatMessagePage>(context, (cursor, limit) =>
-        parseResponse(
-          routes["get-messages"].$get({
-            query: { conversationId, ...cursor, limit: String(limit) },
-          })
-        )
+      readWindow(context, (cursor, limit) =>
+        readMessages(conversationId, cursor, limit, context.signal)
       ),
     initialPageParam: (around ? { around } : {}) as ChatCursor,
     getPreviousPageParam: (_, pages) => olderCursor(pages),
@@ -76,12 +74,8 @@ export const chatThreadQuery = (rootId: string) =>
   infiniteQueryOptions({
     queryKey: ["chat", "thread", rootId],
     queryFn: (context) =>
-      readWindow<ChatThreadPage>(context, ({ before, after }, limit) =>
-        parseResponse(
-          routes["get-thread"].$get({
-            query: { rootId, before, after, limit: String(limit) },
-          })
-        )
+      readWindow(context, (cursor, limit) =>
+        readThread(rootId, cursor, limit, context.signal)
       ),
     initialPageParam: {} as ChatCursor,
     getPreviousPageParam: (_, pages) => olderCursor(pages),
@@ -116,12 +110,59 @@ export const chatPeopleQuery = (conversationId: string) =>
   });
 
 // A connection that died without a word would leave a message "sending", a
-// dialog waiting or an editor open for minutes. Giving up is safe: a retry of
-// a message with the same nonce never posts twice, and the rest can be
-// repeated.
+// dialog waiting or an editor open for minutes, and would hold up everything
+// that waits for the pages to be read. Giving up is safe: a retry of a message
+// with the same nonce never posts twice, and the rest can be repeated.
 const TIMEOUT_MS = 30_000;
-const limited = () => ({ init: { signal: AbortSignal.timeout(TIMEOUT_MS) } });
+const limited = (signal?: AbortSignal) => {
+  const limit = AbortSignal.timeout(TIMEOUT_MS);
+  return {
+    init: { signal: signal ? AbortSignal.any([signal, limit]) : limit },
+  };
+};
 const writing = () => ({ ...NO_REFETCH, ...limited() });
+
+async function readMessages(
+  conversationId: string,
+  cursor: ChatCursor,
+  limit: number,
+  signal?: AbortSignal
+): Promise<ChatMessagePage> {
+  return parseResponse(
+    routes["get-messages"].$get(
+      { query: { conversationId, ...cursor, limit: String(limit) } },
+      limited(signal)
+    )
+  );
+}
+
+async function readThread(
+  rootId: string,
+  { before, after }: ChatCursor,
+  limit: number,
+  signal?: AbortSignal
+): Promise<ChatThreadPage> {
+  return parseResponse(
+    routes["get-thread"].$get(
+      { query: { rootId, before, after, limit: String(limit) } },
+      limited(signal)
+    )
+  );
+}
+
+/**
+ * What came after this message in the channel, or in the thread with `rootId`,
+ * as much as one request brings; from the start without `after`.
+ */
+export function getNewer(
+  { conversationId, rootId }: Pick<ChatMessage, "conversationId" | "rootId">,
+  after: string | undefined
+): Promise<ChatMessagePage> {
+  const cursor = { after: after ?? BEFORE_ALL };
+  return rootId
+    ? readThread(rootId, cursor, MAX_PAGE_SIZE)
+    : readMessages(conversationId, cursor, MAX_PAGE_SIZE);
+}
 
 export async function getMessage(id: string): Promise<ChatMessage> {
   return parseResponse(

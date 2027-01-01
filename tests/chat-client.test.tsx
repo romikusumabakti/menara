@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import {
+  QueryClientProvider,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -234,6 +238,12 @@ function Thread({ id }: { id: string }) {
 
 function List() {
   useQuery(chatConversationsQuery());
+  return null;
+}
+
+function Lists() {
+  useQuery(chatConversationsQuery());
+  useInfiniteQuery(chatThreadsQuery());
   return null;
 }
 
@@ -646,6 +656,413 @@ describe("live events", () => {
   });
 });
 
+describe("a new message", () => {
+  const created = ({ id, rootId }: ChatMessage) =>
+    event({ messageId: id, rootId, change: "created" });
+  const cursors = () => reads("get-messages").map((r) => r.query.get("after"));
+
+  it("brings those whose events were lost, in order and with one request", async () => {
+    const x = store();
+    await show(<Channel id={ACME} />);
+    requests = [];
+    renders = [];
+    const [y1, y2, z] = [store(), store(), store()];
+    await apply(created(z));
+    expect(ids()).toEqual([x.id, y1.id, y2.id, z.id]);
+    expect(requests.map((r) => r.path)).toEqual(["get-messages"]);
+    expect(cursors()).toEqual([x.id]);
+    // At no moment with a hole.
+    for (const render of renders) expect([1, 4]).toContain(render.length);
+    // An event that was only late asks for nothing more.
+    await apply(created(y1));
+    expect(requests).toHaveLength(1);
+  });
+
+  it("does the same in a thread, and counts the replies on its root", async () => {
+    const first = store();
+    await show(
+      <>
+        <Channel id={ACME} />
+        <Thread id={first.id} />
+      </>
+    );
+    const x = store({ rootId: first.id });
+    await apply(created(x));
+    requests = [];
+    const y = store({ rootId: first.id });
+    const z = store({ rootId: first.id });
+    await apply(created(z));
+    expect(thread.messages.map((m) => m.id)).toEqual([x.id, y.id, z.id]);
+    expect(thread.root?.replies?.count).toBe(3);
+    expect(channel.messages[0]?.replies?.count).toBe(3);
+    expect(requests.map((r) => r.path).sort()).toEqual([
+      "get-message",
+      "get-thread",
+    ]);
+  });
+
+  it("is the first one of a channel or thread", async () => {
+    await show(<Channel id={ACME} />);
+    const first = store();
+    await apply(created(first));
+    expect(ids()).toEqual([first.id]);
+    expect(channel.hasOlder).toBe(false);
+    await show(<Thread id={first.id} />);
+    const reply = store({ rootId: first.id });
+    await apply(created(reply));
+    expect(thread.messages.map((m) => m.id)).toEqual([reply.id]);
+  });
+
+  it("costs a burst a few requests, not one each", async () => {
+    store();
+    await show(<Channel id={ACME} />);
+    requests = [];
+    onAnswer = () => new Promise((resolve) => setTimeout(resolve, 30));
+    await act(async () => {
+      for (let i = 0; i < 60; i++) {
+        void applyChatEvent(client, created(store()));
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(ids()).toEqual(storedIds());
+    expect(requests.length).toBeLessThanOrEqual(4);
+  });
+
+  it("leaves the rest to be loaded when more were missed than one page", async () => {
+    const x = store();
+    await show(<Channel id={ACME} />);
+    for (let i = 0; i < 250; i++) store();
+    requests = [];
+    await apply(created(store()));
+    expect(ids()).toEqual(storedIds().slice(0, 101));
+    expect(ids()[0]).toBe(x.id);
+    expect(channel.hasNewer).toBe(true);
+    expect(requests).toHaveLength(1);
+    // In the middle now: the next one waits at the end.
+    await apply(created(store()));
+    expect(requests).toHaveLength(1);
+    expect(ids()).toHaveLength(101);
+  });
+
+  it("of one's own does not hide one whose event was lost", async () => {
+    const x = store();
+    await show(<Channel id={ACME} />);
+    const y = store();
+    await act(async () => outbox.send("mine"));
+    await tick(20);
+    expect(texts()).toEqual([x.body, y.body, "mine"]);
+    expect(outbox.pending).toEqual([]);
+    requests = [];
+    await apply(created(stored.at(-1) as ChatMessage));
+    expect(requests).toEqual([]);
+  });
+
+  it("of one's own shows also when the end cannot be read", async () => {
+    store();
+    await show(<Channel id={ACME} />);
+    let fails = 1;
+    onRequest = ({ path }) =>
+      path === "get-messages" && fails-- > 0
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : undefined;
+    await act(async () => outbox.send("mine"));
+    await tick(20);
+    expect(texts()).toEqual(stored.map((m) => m.body));
+    expect(outbox.pending).toEqual([]);
+    const from = renders.findIndex((r) => r.includes("mine"));
+    for (const render of renders.slice(from)) {
+      expect(render.filter((body) => body === "mine")).toHaveLength(1);
+    }
+  });
+
+  /** The next read of the end answers with what there is now, but late. */
+  const slowEnd = () => {
+    const slow = gate();
+    onAnswer = ({ path, query }) => {
+      if (path !== "get-messages" || !query.has("after")) return;
+      onAnswer = () => undefined;
+      return slow.held;
+    };
+    return slow;
+  };
+
+  it("does not come with an older text than its edit", async () => {
+    store();
+    await show(<Channel id={ACME} />);
+    const slow = slowEnd();
+    const message = store();
+    await apply(created(message));
+    change(message.id, { body: "edited" });
+    await apply(event({ messageId: message.id }));
+    slow.open();
+    await tick(20);
+    expect(texts()).toEqual(stored.map((m) => m.body));
+  });
+
+  it("brings no older text of one that was edited during the read", async () => {
+    store();
+    await show(<Channel id={ACME} />);
+    const slow = slowEnd();
+    // Its own event was lost.
+    const message = store();
+    await apply(created(store()));
+    change(message.id, { body: "edited" });
+    await apply(event({ messageId: message.id }));
+    slow.open();
+    await tick(20);
+    expect(texts()).toEqual(stored.map((m) => m.body));
+  });
+
+  it("brings none back that was deleted during the read", async () => {
+    store();
+    await show(<Channel id={ACME} />);
+    const slow = slowEnd();
+    const message = store();
+    await apply(created(store()));
+    remove(message.id);
+    await apply(event({ messageId: message.id, change: "removed" }));
+    slow.open();
+    await tick(20);
+    expect(ids()).toEqual(storedIds());
+  });
+
+  it("does not come when it was deleted meanwhile", async () => {
+    const x = store();
+    await show(<Channel id={ACME} />);
+    const slow = slowEnd();
+    const message = store();
+    await apply(created(message));
+    remove(message.id);
+    await apply(event({ messageId: message.id, change: "removed" }));
+    renders = [];
+    slow.open();
+    await tick(20);
+    expect(ids()).toEqual([x.id]);
+    for (const render of renders) expect(render).toEqual([x.body]);
+  });
+
+  it("leaves no hole when it is an edit that tells of it", async () => {
+    const x = store();
+    await show(<Channel id={ACME} />);
+    const y = store();
+    const z = store();
+    change(z.id, { body: "edited" });
+    await apply(event({ messageId: z.id }));
+    expect(ids()).toEqual([x.id, y.id, z.id]);
+    expect(texts().at(-1)).toBe("edited");
+  });
+
+  it("is not lost to an older page asked for during the read", async () => {
+    for (let i = 0; i < 80; i++) store();
+    await show(<Channel id={ACME} />);
+    const slow = slowEnd();
+    await apply(created(store()));
+    const older = gate();
+    onAnswer = ({ query }) => (query.has("before") ? older.held : undefined);
+    await act(async () => void channel.loadOlder());
+    slow.open();
+    await tick(10);
+    older.open();
+    await tick(20);
+    expect(ids()).toEqual(storedIds());
+  });
+
+  it("waits for a catch-up, and asks for nothing it brought", async () => {
+    store();
+    await show(<Channel id={ACME} />);
+    const slow = gate();
+    onAnswer = ({ path }) => (path === "get-messages" ? slow.held : undefined);
+    await act(async () => void catchUpChat(client));
+    await apply(created(store()));
+    await apply(created(store()));
+    slow.open();
+    await tick(20);
+    expect(ids()).toEqual(storedIds());
+    expect(reads("get-messages").length).toBeLessThanOrEqual(3);
+  });
+
+  it("is there when its channel was left during the read, and opened again", async () => {
+    store();
+    await show(<Channel id={ACME} />);
+    onAnswer = ({ path }) =>
+      path === "get-messages"
+        ? new Promise((resolve) => setTimeout(resolve, 50))
+        : undefined;
+    for (const leaveFirst of [true, false]) {
+      await apply(created(store()));
+      if (leaveFirst) await show(null);
+      await apply(created(store()));
+      await show(null);
+      await tick(200);
+      await show(<Channel id={ACME} />);
+      await tick(200);
+      expect(ids()).toEqual(storedIds());
+    }
+  });
+
+  it("ends with the session, also in the middle of a read", async () => {
+    store();
+    await show(<Channel id={ACME} />);
+    const slow = slowEnd();
+    await apply(created(store()));
+    await show(null);
+    client.removeQueries({ queryKey: ["chat"] });
+    requests = [];
+    slow.open();
+    await tick(5000);
+    expect(client.getQueryCache().findAll({ queryKey: ["chat"] })).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  it("finds out that the conversation is closed, and stops asking", async () => {
+    const first = store();
+    await show(
+      <>
+        <Channel id={ACME} />
+        <Thread id={first.id} />
+      </>
+    );
+    const message = store();
+    const reply = store({ rootId: first.id });
+    closed.add(ACME);
+    requests = [];
+    await apply(created(message));
+    await apply(created(reply));
+    await tick(5000);
+    expect(channel.notFound).toBe(true);
+    expect(thread.notFound).toBe(true);
+    expect(requests.length).toBeLessThan(10);
+  });
+
+  it("settles in the thread whose root is deleted meanwhile", async () => {
+    const first = store();
+    await show(<Thread id={first.id} />);
+    const reply = store({ rootId: first.id });
+    remove(first.id);
+    requests = [];
+    await apply(created(reply));
+    await tick(5000);
+    expect(thread.notFound).toBe(true);
+    expect(requests.length).toBeLessThan(10);
+  });
+
+  it.each(["get-messages", "get-thread"])(
+    "comes after a read of %s that was never answered",
+    async (path) => {
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const giveUp = new AbortController();
+        setTimeout(() => giveUp.abort(new Error("Timed out")), ms);
+        return giveUp.signal;
+      });
+      const first = store();
+      const isThread = path === "get-thread";
+      if (isThread) store({ rootId: first.id });
+      await show(isThread ? <Thread id={first.id} /> : <Channel id={ACME} />);
+      const working = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: string, init?: RequestInit) =>
+        input.includes(path)
+          ? new Promise((_, reject) => {
+              init?.signal?.addEventListener("abort", () =>
+                reject(init.signal?.reason)
+              );
+            })
+          : working(input, init)
+      );
+      await act(async () => void catchUpChat(client));
+      await tick(70_000);
+      const shown = () => (isThread ? thread : channel);
+      expect(shown().error).not.toBeNull();
+      vi.stubGlobal("fetch", working);
+      const next = store(isThread ? { rootId: first.id } : {});
+      await apply(created(next));
+      await tick(50);
+      expect(shown().error).toBeNull();
+      expect(shown().messages.at(-1)?.id).toBe(next.id);
+    }
+  );
+});
+
+describe("the lists", () => {
+  /** What is asked for again within the longest wait. */
+  const refetched = async (happen: () => Promise<unknown>) => {
+    await tick(5000);
+    requests = [];
+    await happen();
+    await tick(5000);
+    return {
+      conversations: reads("list-conversations").length,
+      threads: reads("list-threads").length,
+    };
+  };
+  const none = { conversations: 0, threads: 0 };
+  const both = { conversations: 1, threads: 1 };
+  const channelOnly = { conversations: 1, threads: 0 };
+  const own = (over: Partial<ChatEvent>) =>
+    ({
+      conversationId: ACME,
+      rootId: null,
+      messageId: null,
+      affectsUnread: true,
+      ...over,
+    }) as ChatEvent;
+
+  it("asks for threads only when one can have changed", async () => {
+    const first = store();
+    await show(
+      <>
+        <Lists />
+        <Channel id={ACME} />
+      </>
+    );
+    const unread = { affectsUnread: true };
+    const arrives =
+      (
+        rootId: string | null,
+        over: Pick<ChatEvent, "change"> & { affectsUnread?: boolean }
+      ) =>
+      () =>
+        apply(
+          event({
+            messageId: store({ conversationId: ACME, rootId }).id,
+            rootId,
+            ...unread,
+            ...over,
+          })
+        );
+    // A new message of the channel, and reading the channel.
+    expect(await refetched(arrives(null, { change: "created" }))).toEqual(
+      channelOnly
+    );
+    expect(await refetched(() => apply(own({ change: "read" })))).toEqual(
+      channelOnly
+    );
+    expect(
+      await refetched(() => act(() => markChatRead(client, ACME, first.id)))
+    ).toEqual(channelOnly);
+    // What may be in a thread.
+    expect(await refetched(arrives(first.id, { change: "created" }))).toEqual(
+      both
+    );
+    expect(
+      await refetched(() => apply(event({ messageId: first.id, ...unread })))
+    ).toEqual(both);
+    for (const change of [
+      own({ change: "read", rootId: first.id }),
+      own({ change: "muted" }),
+      // Of a newer server.
+      own({ change: "other" as ChatEvent["change"] }),
+    ]) {
+      expect(await refetched(() => apply(change)), change.change).toEqual(both);
+    }
+    expect(
+      await refetched(
+        arrives(first.id, { change: "created", affectsUnread: false })
+      )
+    ).toEqual(none);
+  });
+});
+
 describe("the conversation list", () => {
   it("is left alone when nothing unread can have changed", async () => {
     await show(<List />);
@@ -878,7 +1295,11 @@ describe("sending", () => {
     expect(
       client.getQueryState(["projects", "listProjects"])?.isInvalidated
     ).toBe(false);
-    expect(reads("get-messages")).toHaveLength(1);
+    // The page, and what came with the message.
+    expect(reads("get-messages").map((r) => r.query.has("after"))).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it("fails when the network drops, and a retry sends the same nonce", async () => {
@@ -1213,6 +1634,26 @@ describe("the stream", () => {
     await es?.emit("chat", JSON.stringify(event({ messageId: store().id })));
     expect(ids()).toEqual(storedIds());
     expect(FakeEventSource.all).toHaveLength(1);
+  });
+
+  it("reads again, spread out, when the server says that events were lost", async () => {
+    store();
+    await mount();
+    const [es] = FakeEventSource.all;
+    await es?.emit("open");
+    await tick(5000);
+    store();
+    requests = [];
+    await es?.emit("resync", "{}");
+    expect(requests).toEqual([]);
+    await tick(1100);
+    expect(ids()).toEqual(storedIds());
+    await tick(5000);
+    await setVisible("hidden");
+    requests = [];
+    await es?.emit("resync", "{}");
+    await tick(5000);
+    expect(requests).toEqual([]);
   });
 
   const setVisible = (state: "visible" | "hidden") =>

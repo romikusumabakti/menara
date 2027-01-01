@@ -63,6 +63,10 @@ export function NotificationsLive() {
         }
         void applyChatEvent(queryClient, event);
       });
+      // Chat events were lost on their way here, whose the server cannot tell.
+      source.addEventListener("resync", () => {
+        if (isVisible()) void catchUpChat(queryClient, { spread: true });
+      });
       source.addEventListener("error", () => {
         opened = true;
         if (source.readyState !== EventSource.CLOSED) return;

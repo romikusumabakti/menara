@@ -8,6 +8,7 @@ import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ChatConversationSummary,
+  ChatEvent,
   ChatMessage,
   ChatPerson,
 } from "@/lib/chat/types";
@@ -251,14 +252,17 @@ async function scrollTo(top: number) {
   });
 }
 /** A message of somebody else comes in over the live stream. */
-async function arrive(over: Partial<ChatMessage> = {}) {
+async function arrive(
+  over: Partial<ChatMessage> = {},
+  change: ChatEvent["change"] = "message"
+) {
   const message = store({ author: BOB, ...over });
   await act(async () => {
     void applyChatEvent(client, {
       conversationId: message.conversationId,
       messageId: message.id,
       rootId: null,
-      change: "message",
+      change,
       affectsUnread: true,
     });
     await vi.advanceTimersByTimeAsync(10);
@@ -959,6 +963,45 @@ describe("marking as read", () => {
     await scrollTo(3000);
     await tick(1000);
     expect(marks()).toEqual([stored[13]?.id, stored[29]?.id]);
+  });
+
+  it("does not pass messages whose events were lost", async () => {
+    store();
+    conversations = [conversation({ lastReadId: stored[0]?.id })];
+    await open();
+    await tick(1000);
+    requests = [];
+    const y1 = store({ author: BOB });
+    const y2 = store({ author: BOB });
+    const seen: number[] = [];
+    const working = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+      if (input.includes("mark-read")) seen.push(rows().length);
+      return working(input, init);
+    });
+    const z = await arrive({}, "created");
+    expect(rows().map((r) => r.dataset.messageId)).toEqual([
+      stored[0]?.id,
+      y1.id,
+      y2.id,
+      z.id,
+    ]);
+    await tick(1000);
+    expect(marks()).toEqual([z.id]);
+    expect(seen).toEqual([4]);
+  });
+
+  it("stops at the first of more lost ones than a page, under the New line", async () => {
+    for (let i = 0; i < 30; i++) store();
+    conversations = [conversation({ lastReadId: stored[29]?.id })];
+    await open();
+    for (let i = 0; i < 250; i++) store({ author: BOB });
+    await arrive({}, "created");
+    await tick(1000);
+    const line = container.querySelector<HTMLElement>("[data-first-unread]");
+    expect(line?.dataset.messageId).toBe(stored[30]?.id);
+    expect(line?.getBoundingClientRect().top).toBe(48);
+    expect(marks().at(-1)).toBe(stored[33]?.id);
   });
 
   it("waits until the tab is visible", async () => {

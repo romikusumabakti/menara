@@ -15,7 +15,7 @@ import type {
 import { chatHref } from "@/lib/nav-path";
 import { chatConversationsQuery, chatThreadsQuery } from "@/web/api/chat";
 import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
-import { applyChatEvent } from "@/web/components/chat/chat-live";
+import { applyChatEvent, catchUpChat } from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
 import { openAtUnread } from "@/web/components/chat/open-at-unread";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
@@ -1227,6 +1227,138 @@ describe("an edit, when its place is opened anew", () => {
     act(() => forgetChatDrafts());
     await openChannel();
     expect(editorBox()).toBeNull();
+  });
+});
+
+describe("closing or reloading the tab with an edit open", () => {
+  /** Whether the browser is told to ask first. */
+  const asks = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  /** An own message with its editor open. */
+  const begin = async (body = "Before") => {
+    const own = store({ author: me, body });
+    await openChannel();
+    await event(own);
+    await choose(own.id, t.edit);
+    return own;
+  };
+
+  it("asks only while something is changed in it", async () => {
+    // Written the way the editor would not write it.
+    await begin("* one\n* two");
+    expect(editorBox()).not.toBeNull();
+    await tick(1000);
+    expect(asks()).toBe(false);
+    await press(editorBox(), "Escape");
+    expect(asks()).toBe(false);
+
+    await begin();
+    await write(editorBox(), "After");
+    expect(asks()).toBe(true);
+    await write(editorBox(), "Before");
+    expect(asks()).toBe(false);
+    await write(editorBox(), "After");
+    await press(editorBox(), "Escape");
+    expect(asks()).toBe(false);
+  });
+
+  it("asks until the change is stored", async () => {
+    await begin();
+    await write(editorBox(), "After");
+    refusals.set("edit-message", () => new Response("{}", { status: 500 }));
+    await press(editorBox(), "Enter");
+    expect(asks()).toBe(true);
+    refusals.clear();
+    const answerIt = holdBack("edit-message", 1);
+    await press(editorBox(), "Enter");
+    expect(asks()).toBe(true);
+    await answerIt();
+    expect(editorBox()).toBeNull();
+    expect(asks()).toBe(false);
+  });
+
+  it("asks wherever in the app one is, and for a text left for another", async () => {
+    const own = await begin();
+    await write(editorBox(), "After");
+    await open(chatHref("threads"));
+    expect(asks()).toBe(true);
+    await openChannel();
+    const other = store({ author: me });
+    await event(other);
+    await choose(other.id, t.edit);
+    await press(editorBox(), "Escape");
+    expect(asks()).toBe(true);
+    await choose(own.id, t.edit);
+    expect(editorBox().textContent).toBe("After");
+    await press(editorBox(), "Escape");
+    expect(asks()).toBe(false);
+  });
+
+  it.each(["removed", "message"] as const)(
+    "does not ask for a message that is deleted: %s",
+    async (change) => {
+      const own = await begin();
+      const other = store({ author: me });
+      await event(other);
+      await write(editorBox(), "After");
+      // Once with its editor open, once with the text left behind.
+      for (const message of [own, other]) {
+        if (message === other) {
+          await choose(other.id, t.edit);
+          await write(editorBox(), "After");
+          const last = store({ author: me });
+          await event(last);
+          await choose(last.id, t.edit);
+        }
+        expect(asks()).toBe(true);
+        if (change === "removed") {
+          stored = stored.filter((m) => m.id !== message.id);
+        } else Object.assign(message, { body: null, deleted: true });
+        await event(message, change);
+        await tick(100);
+        expect(asks()).toBe(false);
+      }
+    }
+  );
+
+  it("does not ask for a message that went while nothing was heard", async () => {
+    await begin();
+    await write(editorBox(), "After");
+    stored = [];
+    await act(async () => void catchUpChat(client));
+    await tick(1000);
+    expect(editorBox()).toBeNull();
+    expect(asks()).toBe(false);
+  });
+
+  it("keeps the change while the messages cannot be read", async () => {
+    const own = await begin();
+    await write(editorBox(), "After");
+    await open(chatHref("threads"));
+    client.removeQueries({ queryKey: ["chat", "messages"] });
+    refusals.set("get-messages", () => new Response("{}", { status: 500 }));
+    await openChannel();
+    await tick(30_000);
+    expect(messageOf(own.id)).toBeNull();
+    expect(asks()).toBe(true);
+    refusals.clear();
+    await open(chatHref("threads"));
+    await openChannel();
+    await tick(1000);
+    if (!editorBox()) await choose(own.id, t.edit);
+    expect(editorBox().textContent).toBe("After");
+  });
+
+  it("does not ask after a sign-out", async () => {
+    await begin();
+    await write(editorBox(), "After");
+    await open(chatHref("threads"));
+    expect(asks()).toBe(true);
+    act(() => forgetChatDrafts());
+    expect(asks()).toBe(false);
   });
 });
 

@@ -70,6 +70,20 @@ export function keepEditText(
   const key = textKey(pane, messageId);
   if (text === null) editTexts.delete(key);
   else editTexts.set(key, text);
+  for (const listener of listeners) listener();
+}
+
+/** Whether a change to a sent message would be lost with the tab. */
+export const hasUnsavedEdits = () => editTexts.size > 0;
+
+/** Gives up what was changed in a message that is deleted, in every pane. */
+export function forgetEditsOf(messageId: string): void {
+  const gone = [...editTexts.keys()].filter((key) =>
+    key.endsWith(`:${messageId}`)
+  );
+  if (gone.length === 0) return;
+  for (const key of gone) editTexts.delete(key);
+  for (const listener of listeners) listener();
 }
 
 /**
@@ -130,7 +144,8 @@ export function forgetChatDrafts(): void {
   for (const listener of listeners) listener();
 }
 
-function subscribe(listener: () => void): () => void {
+/** Hears of every change to a draft or an edit. */
+export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

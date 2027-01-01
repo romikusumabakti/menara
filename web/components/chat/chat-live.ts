@@ -22,6 +22,7 @@ import {
 import { ApiError } from "@/web/api/client";
 import { bellQuery, isChatNotice } from "@/web/api/notifications";
 import { ME_QUERY_KEY } from "@/web/query-client";
+import { forgetEditsOf } from "./chat-drafts";
 
 // Keeps the loaded chat data current. A live event only names what changed;
 // the message is read through the API and put into the loaded pages.
@@ -1041,6 +1042,7 @@ export async function removeMessage(
 ): Promise<void> {
   const { gone } = stateOf(client);
   gone.add(target.id);
+  forgetEditsOf(target.id);
   change(client, windowsOf(client, target).filter(isLive), (window) =>
     takeOut(window, target.id)
   );

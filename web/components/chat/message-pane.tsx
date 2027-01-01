@@ -238,9 +238,15 @@ export function MessagePane({
       ? !editable(edited)
       : editing.messageId !== rootId &&
         isLoadedPast(loaded, editing.messageId));
+  // A change to a deleted one is given up: nobody can save it. It is kept
+  // while the message is only closed to writing or could not be read.
+  const isDeleted = edited ? edited.deleted : !loaded.error;
+  const overId = isOver ? editing.messageId : null;
   React.useEffect(() => {
-    if (isOver) leaveEdit();
-  }, [isOver, leaveEdit]);
+    if (!overId) return;
+    if (isDeleted) closeEditor(overId);
+    else leaveEdit();
+  }, [overId, isDeleted, closeEditor, leaveEdit]);
 
   const remove = useMutation({
     mutationFn: (message: ChatMessage) => deleteChatMessage(client, message),

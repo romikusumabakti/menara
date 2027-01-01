@@ -8,6 +8,11 @@ import type { ChatMessage, ChatMessagePage } from "@/lib/chat/types";
 import { warnBeforeUnload } from "@/lib/warn-before-unload";
 import { chatThreadsQuery, sendMessage } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
+import {
+  forgetEditsOf,
+  hasUnsavedEdits,
+  subscribe as subscribeDrafts,
+} from "./chat-drafts";
 import { boxPlace, filesOf, messagePlace } from "./chat-files";
 import {
   currentUser,
@@ -73,7 +78,8 @@ function outboxOf(client: QueryClient): Outbox {
   // Going elsewhere in the app keeps all of it; closing the tab does not.
   let stopWarning: (() => void) | undefined;
   const warn = () => {
-    const isLost = outbox.entries.length > 0 || outbox.files.isInBox();
+    const isLost =
+      outbox.entries.length > 0 || outbox.files.isInBox() || hasUnsavedEdits();
     if (isLost) stopWarning ??= warnBeforeUnload();
     else {
       stopWarning?.();
@@ -82,14 +88,18 @@ function outboxOf(client: QueryClient): Outbox {
   };
   outbox.listeners.add(warn);
   outbox.files.subscribe(warn);
+  subscribeDrafts(warn);
   // A stored message replaces its pending copy whichever way it arrives: the
   // answer, its event or a refetch.
   client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success") return;
     const [module, kind] = event.query.queryKey;
     if (module !== "chat" || (kind !== "messages" && kind !== "thread")) return;
-    if (outbox.entries.length === 0) return;
+    if (outbox.entries.length === 0 && !hasUnsavedEdits()) return;
     const { pages }: { pages: ChatMessagePage[] } = event.query.state.data;
+    for (const { id, deleted } of pages.flatMap((page) => page.messages)) {
+      if (deleted) forgetEditsOf(id);
+    }
     const stored = new Set(
       pages.flatMap((page) => page.messages.map((message) => message.nonce))
     );

@@ -95,12 +95,12 @@ export function useChatEdit(conversationId: string, rootId?: string) {
   );
   /** Closes the editor; what was changed in it is there when it is opened. */
   const leave = React.useCallback(() => change(pane), [pane, change]);
-  /** Closes it if it is this message's, and gives up what was changed. */
+  /** Gives up what was changed in this message, and closes its editor. */
   const close = React.useCallback(
     (messageId: string) => {
-      if (edits.get(pane)?.messageId !== messageId) return;
       keepEditText(pane, messageId, null);
-      change(pane);
+      // By now it may be the one of another message.
+      if (edits.get(pane)?.messageId === messageId) change(pane);
     },
     [pane, change]
   );

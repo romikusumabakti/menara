@@ -1245,6 +1245,12 @@ describe("a save that takes its time", () => {
     expect(messageOf(second.id)?.contains(editorBox())).toBe(true);
     expect(editorBox().textContent).toBe("Two, changed");
     expect(document.activeElement).toBe(editorBox());
+    // Changed elsewhere since: what was saved here is not kept as unsaved.
+    (stored.find((m) => m.id === first.id) as ChatMessage).body = "One, newer";
+    await event(first);
+    await tick(300);
+    await choose(first.id, t.edit);
+    expect(editorBox().textContent).toBe("One, newer");
   });
 
   it("leaves the same message's editor alone when it was opened again", async () => {

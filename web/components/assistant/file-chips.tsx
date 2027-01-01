@@ -1,19 +1,7 @@
-import { FileText, ImageIcon, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
-import {
-  Attachment,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentMedia,
-  AttachmentTitle,
-} from "@/components/ui/attachment";
-import { Progress } from "@/components/ui/progress";
-import { Spinner } from "@/components/ui/spinner";
+import { FileChip } from "@/components/files/file-chip";
 import { MAX_UPLOADS_PER_QUESTION } from "@/lib/assistant/upload-types";
-import { formatBytes } from "@/lib/utils";
 import {
   composerDrafts,
   type DraftKey,
@@ -87,34 +75,6 @@ export function useFileUploads(userId: string | null, key: DraftKey) {
 
 export type FileUploads = ReturnType<typeof useFileUploads>;
 
-/** The image itself once uploaded; an icon until then and for other files. */
-function FileMedia({ file }: { file: PendingFile }) {
-  const [unreadable, setUnreadable] = React.useState(false);
-  if (file.image && file.status === "ready" && file.id && !unreadable) {
-    return (
-      <AttachmentMedia variant="image">
-        <img
-          src={fileUrl(file.id)}
-          alt=""
-          decoding="async"
-          onError={() => setUnreadable(true)}
-        />
-      </AttachmentMedia>
-    );
-  }
-  return (
-    <AttachmentMedia>
-      {file.status === "uploading" ? (
-        <Spinner aria-hidden />
-      ) : file.image ? (
-        <ImageIcon aria-hidden />
-      ) : (
-        <FileText aria-hidden />
-      )}
-    </AttachmentMedia>
-  );
-}
-
 /** The chips of the files for the next question, with any notice. */
 export function FileChips({
   uploads,
@@ -138,49 +98,11 @@ export function FileChips({
         >
           {files.map((f) => (
             <li key={f.key} data-file-chip className="max-w-72 min-w-0">
-              <Attachment
-                size="sm"
-                state={
-                  f.status === "failed"
-                    ? "error"
-                    : f.status === "uploading"
-                      ? "uploading"
-                      : "done"
-                }
-              >
-                <FileMedia file={f} />
-                <AttachmentContent>
-                  <AttachmentTitle>
-                    <bdi>{f.name}</bdi>
-                  </AttachmentTitle>
-                  <AttachmentDescription>
-                    <bdi>{formatBytes(f.size)}</bdi>
-                  </AttachmentDescription>
-                  {f.status === "uploading" && (
-                    <Progress
-                      value={Math.round(f.progress * 100)}
-                      aria-label={t("uploading", { name: f.name })}
-                      className="mt-1 w-full"
-                    />
-                  )}
-                  {f.status === "failed" && f.error && (
-                    <span
-                      role="alert"
-                      className="mt-0.5 block text-destructive"
-                    >
-                      {f.error}
-                    </span>
-                  )}
-                </AttachmentContent>
-                <AttachmentActions className="pe-1.5">
-                  <AttachmentAction
-                    onClick={() => uploads.remove(f.key)}
-                    aria-label={t("removeFile", { name: f.name })}
-                  >
-                    <X />
-                  </AttachmentAction>
-                </AttachmentActions>
-              </Attachment>
+              <FileChip
+                file={f}
+                src={f.status === "ready" && f.id ? fileUrl(f.id) : null}
+                onRemove={() => uploads.remove(f.key)}
+              />
             </li>
           ))}
         </ul>
@@ -200,69 +122,6 @@ export function FileChips({
           {t("modelNoImages")}
         </p>
       )}
-    </div>
-  );
-}
-
-/**
- * Drop and paste of files onto a question box: `dropProps` go on the box,
- * `onPaste` on its textarea. A paste that also carries text (copied from a
- * document, which some systems put on the clipboard as an image too) pastes
- * the text, not a file.
- */
-export function useFileDrop(add: (files: File[]) => void, disabled: boolean) {
-  const [dragging, setDragging] = React.useState(false);
-  const depth = React.useRef(0);
-  const hasFiles = (e: React.DragEvent) =>
-    Array.from(e.dataTransfer?.types ?? []).includes("Files");
-
-  const dropProps = {
-    onDragEnter: (e: React.DragEvent) => {
-      if (disabled || !hasFiles(e)) return;
-      e.preventDefault();
-      depth.current += 1;
-      setDragging(true);
-    },
-    onDragOver: (e: React.DragEvent) => {
-      if (disabled || !hasFiles(e)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-    },
-    onDragLeave: (e: React.DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth.current = Math.max(0, depth.current - 1);
-      if (depth.current === 0) setDragging(false);
-    },
-    onDrop: (e: React.DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      depth.current = 0;
-      setDragging(false);
-      if (!disabled) add(Array.from(e.dataTransfer.files));
-    },
-  };
-
-  const onPaste = (e: React.ClipboardEvent) => {
-    if (disabled) return;
-    const files = Array.from(e.clipboardData?.files ?? []);
-    if (files.length === 0 || e.clipboardData.getData("text/plain")) return;
-    e.preventDefault();
-    add(files);
-  };
-
-  return { dragging, dropProps, onPaste };
-}
-
-/** Shown over a question box while files are dragged onto it. */
-export function DropOverlay({ show }: { show: boolean }) {
-  const t = useTranslations("assistant");
-  if (!show) return null;
-  return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[inherit] border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary"
-    >
-      {t("dropFiles")}
     </div>
   );
 }

@@ -2448,10 +2448,10 @@ describe("composer files", () => {
       target.dispatchEvent(event);
     };
     await act(async () => enter(disclaimer));
-    expect(text()).not.toContain(t.dropFiles);
+    expect(text()).not.toContain(messages.files.dropFiles);
     await act(async () => enter(inputBox()));
     const overlay = [...document.querySelectorAll("div")].find(
-      (d) => d.textContent === t.dropFiles
+      (d) => d.textContent === messages.files.dropFiles
     );
     expect(overlay?.parentElement).toBe(inputBox());
     expect(overlay?.className).toContain("inset-0");
@@ -5789,6 +5789,7 @@ describe("assistant messages", () => {
       tSuggestions: enMessages.assistant.suggestions,
       tShare: en.assistantShare,
       tBlocked: enMessages.assistantShare.blocked,
+      tFiles: enMessages.files,
     };
     const files = [
       ...readdirSync(dir).map((f) => `${dir}/${f}`),
@@ -5800,7 +5801,7 @@ describe("assistant messages", () => {
     for (const file of files) {
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(
-        /\b(t|tAssistant|tErrors|tCommon|tSuggestions|tShare|tBlocked)(?:\.rich)?\(\s*"([a-zA-Z]+)"/g
+        /\b(t|tAssistant|tErrors|tCommon|tSuggestions|tShare|tBlocked|tFiles)(?:\.rich)?\(\s*"([a-zA-Z]+)"/g
       )) {
         const [, fn = "", key = ""] = match;
         used++;

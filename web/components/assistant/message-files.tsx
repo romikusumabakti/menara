@@ -1,56 +1,25 @@
-import { Download, FileText, ImageIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
-import { buttonVariants } from "@/components/ui/button";
-import { TooltipHint } from "@/components/ui/tooltip";
-import { cn, formatBytes } from "@/lib/utils";
+import { FileLink } from "@/components/files/file-link";
 import type { UploadedFile } from "@/web/api/assistant";
 import { useFileUrl } from "./file-url";
 import { ImageAttachment } from "./image-attachment";
 
-/**
- * A stored file of a chat: its name and size, as a link that downloads it.
- * A long name is cut; the tooltip (hover and focus) shows all of it. Names
- * and sizes are isolated, so they read the same in a right-to-left page.
- */
-function FileLink({ file, size }: { file: UploadedFile; size: "xs" | "sm" }) {
-  const t = useTranslations("assistant");
-  const fileUrl = useFileUrl();
-  const sizeId = React.useId();
-  const Icon = file.mediaType.startsWith("image/") ? ImageIcon : FileText;
-  return (
-    <TooltipHint
-      label={<bdi className="min-w-0 wrap-anywhere">{file.filename}</bdi>}
-    >
-      <a
-        href={fileUrl(file.id)}
-        download
-        aria-label={t("downloadFile", { name: file.filename })}
-        aria-describedby={sizeId}
-        className={cn(
-          buttonVariants({ variant: "outline", size }),
-          // Inside the chat's scroll area, which would cut an outer ring.
-          "max-w-full min-w-0 gap-1.5 focus-visible:ring-inset dark:focus-visible:border-ring"
-        )}
-      >
-        <Icon aria-hidden />
-        <bdi className="truncate">{file.filename}</bdi>
-        <bdi id={sizeId} className="font-normal text-muted-foreground">
-          {formatBytes(file.size)}
-        </bdi>
-        <Download className="text-muted-foreground" aria-hidden />
-      </a>
-    </TooltipHint>
-  );
-}
-
 /** A stored file: an image as a thumbnail, anything else as a link. */
 function StoredFile({ file, size }: { file: UploadedFile; size: "xs" | "sm" }) {
   const [unreadable, setUnreadable] = React.useState(false);
-  return file.mediaType.startsWith("image/") && !unreadable ? (
+  const fileUrl = useFileUrl();
+  const isImage = file.mediaType.startsWith("image/");
+  return isImage && !unreadable ? (
     <ImageAttachment file={file} onError={() => setUnreadable(true)} />
   ) : (
-    <FileLink file={file} size={size} />
+    <FileLink
+      name={file.filename}
+      bytes={file.size}
+      href={fileUrl(file.id)}
+      image={isImage}
+      size={size}
+    />
   );
 }
 

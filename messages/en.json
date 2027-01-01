@@ -5651,13 +5651,7 @@
     "attachFromIssue": "From an issue",
     "attachedFiles": "Files for this question",
     "madeFiles": "Files in this answer",
-    "downloadFile": "Download {name}",
-    "download": "Download",
-    "viewImage": "View {name}",
-    "removeFile": "Remove {name}",
-    "uploading": "Uploading {name}",
     "modelNoImages": "The configured model can't view images: it will only see their names.",
-    "dropFiles": "Drop files to attach them",
     "fileWarning": "Files can contain participant data (NIK, names, bank accounts). Their content is sent to the configured AI provider. Attach only the files you really need.",
     "greeting": "What can I help with?",
     "temporaryChat": "Temporary chat",
@@ -6607,6 +6601,16 @@
     "empty": "No emoji found.",
     "hint": "Select an emoji…"
   },
+  "files": {
+    "uploading": "Uploading {name}",
+    "removeFile": "Remove {name}",
+    "dropFiles": "Drop files to attach them",
+    "downloadFile": "Download {name}",
+    "download": "Download",
+    "viewImage": "View {name}",
+    "waiting": "Waiting",
+    "retryFile": "Upload {name} again"
+  },
   "chat": {
     "title": "Chat",
     "general": "General",
@@ -6693,6 +6697,15 @@
     "directPrivate": "Private to the people here, but not encrypted: messages are kept in the database and its backups.",
     "messagesWith": "Messages with {name}",
     "waitingDirect": "{count, plural, one {# message waiting} other {# messages waiting}}",
-    "waitingDirectMore": "{count, plural, other {More than # messages waiting}}"
+    "waitingDirectMore": "{count, plural, other {More than # messages waiting}}",
+    "attachFiles": "Attach files",
+    "unsentFiles": "Files for this message",
+    "messageFiles": "Files",
+    "fileCount": "{count, plural, one {# file} other {# files}}",
+    "textAndFiles": "{text}, {files}",
+    "tooManyFiles": "{max, plural, one {A message can carry at most # file.} other {A message can carry at most # files.}}",
+    "uploadFailed": "Couldn't upload this file.",
+    "failedFiles": "Some files didn't upload. Retry or remove them first.",
+    "filesExpired": "A file was kept too long to be sent. Retry uploads it again."
   }
 }

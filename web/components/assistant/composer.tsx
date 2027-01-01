@@ -1,6 +1,7 @@
 import { ArrowUp, Paperclip, Square, Ticket, Upload, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
+import { DropOverlay, useFileDrop } from "@/components/files/file-drop";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -30,12 +31,7 @@ import {
 import { shouldSend } from "./composer-keys";
 import { ContextPicker } from "./context-picker";
 import { useAssistantErrorText } from "./error-text";
-import {
-  DropOverlay,
-  FileChips,
-  useFileDrop,
-  useFileUploads,
-} from "./file-chips";
+import { FileChips, useFileUploads } from "./file-chips";
 import { useMentions } from "./mention-popover";
 import type { PageSubject } from "./page-subject";
 import { SubjectChip, useSubjectName } from "./subject-chip";

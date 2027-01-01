@@ -5651,13 +5651,7 @@
     "attachFromIssue": "Desde una incidencia",
     "attachedFiles": "Archivos de esta pregunta",
     "madeFiles": "Archivos de esta respuesta",
-    "downloadFile": "Descargar {name}",
-    "download": "Descargar",
-    "viewImage": "Ver {name}",
-    "removeFile": "Quitar {name}",
-    "uploading": "Subiendo {name}",
     "modelNoImages": "El modelo configurado no puede ver imágenes: solo verá sus nombres.",
-    "dropFiles": "Suelta los archivos para adjuntarlos",
     "fileWarning": "Los archivos pueden contener datos de participantes (NIK, nombres, cuentas bancarias). Su contenido se envía al proveedor de IA configurado. Adjunta solo los archivos que de verdad necesites.",
     "greeting": "¿En qué puedo ayudarte?",
     "temporaryChat": "Chat temporal",
@@ -6607,6 +6601,16 @@
     "empty": "No se encontraron emojis.",
     "hint": "Elige un emoji…"
   },
+  "files": {
+    "uploading": "Subiendo {name}",
+    "removeFile": "Quitar {name}",
+    "dropFiles": "Suelta los archivos para adjuntarlos",
+    "downloadFile": "Descargar {name}",
+    "download": "Descargar",
+    "viewImage": "Ver {name}",
+    "waiting": "En espera",
+    "retryFile": "Volver a subir {name}"
+  },
   "chat": {
     "title": "Chat",
     "general": "General",
@@ -6693,6 +6697,15 @@
     "directPrivate": "Solo para las personas de aquí, pero sin cifrar: los mensajes se guardan en la base de datos y sus copias de seguridad.",
     "messagesWith": "Mensajes con {name}",
     "waitingDirect": "{count, plural, one {# mensaje pendiente} other {# mensajes pendientes}}",
-    "waitingDirectMore": "{count, plural, other {Más de # mensajes pendientes}}"
+    "waitingDirectMore": "{count, plural, other {Más de # mensajes pendientes}}",
+    "attachFiles": "Adjuntar archivos",
+    "unsentFiles": "Archivos para este mensaje",
+    "messageFiles": "Archivos",
+    "fileCount": "{count, plural, one {# archivo} other {# archivos}}",
+    "textAndFiles": "{text}, {files}",
+    "tooManyFiles": "{max, plural, one {Un mensaje puede llevar como máximo # archivo.} other {Un mensaje puede llevar como máximo # archivos.}}",
+    "uploadFailed": "No se pudo subir este archivo.",
+    "failedFiles": "Algunos archivos no se subieron. Reinténtalo o quítalos primero.",
+    "filesExpired": "Un archivo esperó demasiado para enviarse. Al reintentar se sube de nuevo."
   }
 }

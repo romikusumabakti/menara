@@ -5651,13 +5651,7 @@
     "attachFromIssue": "来自问题单",
     "attachedFiles": "本次提问的文件",
     "madeFiles": "此回答中的文件",
-    "downloadFile": "下载 {name}",
-    "download": "下载",
-    "viewImage": "查看 {name}",
-    "removeFile": "移除 {name}",
-    "uploading": "正在上传 {name}",
     "modelNoImages": "当前配置的模型无法查看图片，只能看到文件名。",
-    "dropFiles": "松开即可附加文件",
     "fileWarning": "文件可能包含参与者数据（NIK、姓名、银行账户）。其内容会发送给已配置的 AI 提供商。只附加确实需要的文件。",
     "greeting": "有什么可以帮你？",
     "temporaryChat": "临时聊天",
@@ -6607,6 +6601,16 @@
     "empty": "未找到表情。",
     "hint": "选择一个表情…"
   },
+  "files": {
+    "uploading": "正在上传 {name}",
+    "removeFile": "移除 {name}",
+    "dropFiles": "松开即可附加文件",
+    "downloadFile": "下载 {name}",
+    "download": "下载",
+    "viewImage": "查看 {name}",
+    "waiting": "等待中",
+    "retryFile": "重新上传 {name}"
+  },
   "chat": {
     "title": "聊天",
     "general": "综合",
@@ -6693,6 +6697,15 @@
     "directPrivate": "仅此处的人可见，但未加密：消息保存在数据库及其备份中。",
     "messagesWith": "与 {name} 的消息",
     "waitingDirect": "{count, plural, other {# 条消息待查看}}",
-    "waitingDirectMore": "{count, plural, other {超过 # 条消息待查看}}"
+    "waitingDirectMore": "{count, plural, other {超过 # 条消息待查看}}",
+    "attachFiles": "附加文件",
+    "unsentFiles": "此消息的文件",
+    "messageFiles": "文件",
+    "fileCount": "{count, plural, other {# 个文件}}",
+    "textAndFiles": "{text}，{files}",
+    "tooManyFiles": "{max, plural, other {一条消息最多可附带 # 个文件。}}",
+    "uploadFailed": "无法上传此文件。",
+    "failedFiles": "有些文件未上传。请先重试或移除。",
+    "filesExpired": "有文件保留过久，无法发送。重试会重新上传。"
   }
 }

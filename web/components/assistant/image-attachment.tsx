@@ -1,22 +1,15 @@
-import { Download } from "lucide-react";
 import { useTranslations } from "use-intl";
+import {
+  DIALOG_IMAGE,
+  ImageDialogContent,
+} from "@/components/files/image-dialog";
 import {
   Attachment,
   AttachmentMedia,
   AttachmentTrigger,
 } from "@/components/ui/attachment";
-import { buttonVariants } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { cn, formatBytes } from "@/lib/utils";
 import type { UploadedFile } from "@/web/api/assistant";
 import { useFileUrl } from "./file-url";
 
@@ -32,7 +25,7 @@ export function ImageAttachment({
   file: UploadedFile;
   onError: () => void;
 }) {
-  const t = useTranslations("assistant");
+  const tFiles = useTranslations("files");
   const src = useFileUrl()(file.id);
   return (
     <Dialog>
@@ -53,38 +46,15 @@ export function ImageAttachment({
           <DialogTrigger
             render={
               <AttachmentTrigger
-                aria-label={t("viewImage", { name: file.filename })}
+                aria-label={tFiles("viewImage", { name: file.filename })}
               />
             }
           />
         </TooltipHint>
       </Attachment>
-      <DialogContent className="sm:w-max sm:max-w-[min(64rem,calc(100%-2rem))] sm:min-w-md">
-        <DialogHeader className="min-w-0 pe-8">
-          <DialogTitle className="leading-snug wrap-anywhere">
-            <bdi>{file.filename}</bdi>
-          </DialogTitle>
-          <DialogDescription>
-            <bdi>{formatBytes(file.size)}</bdi>
-          </DialogDescription>
-        </DialogHeader>
-        <img
-          src={src}
-          alt={file.filename}
-          className="mx-auto max-h-[calc(100dvh-14rem)] max-w-full rounded-md object-contain"
-        />
-        <DialogFooter>
-          <a
-            href={src}
-            download
-            aria-label={t("downloadFile", { name: file.filename })}
-            className={cn(buttonVariants({ variant: "outline" }))}
-          >
-            <Download aria-hidden />
-            {t("download")}
-          </a>
-        </DialogFooter>
-      </DialogContent>
+      <ImageDialogContent name={file.filename} bytes={file.size} href={src}>
+        <img src={src} alt={file.filename} className={DIALOG_IMAGE} />
+      </ImageDialogContent>
     </Dialog>
   );
 }

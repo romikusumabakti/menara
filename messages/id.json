@@ -5651,13 +5651,7 @@
     "attachFromIssue": "Dari issue",
     "attachedFiles": "File untuk pertanyaan ini",
     "madeFiles": "File dalam jawaban ini",
-    "downloadFile": "Unduh {name}",
-    "download": "Unduh",
-    "viewImage": "Lihat {name}",
-    "removeFile": "Hapus {name}",
-    "uploading": "Mengunggah {name}",
     "modelNoImages": "Model yang dipakai tidak bisa melihat gambar: model hanya melihat namanya.",
-    "dropFiles": "Lepaskan file untuk melampirkannya",
     "fileWarning": "File bisa berisi data peserta (NIK, nama, rekening). Isinya dikirim ke penyedia AI yang dikonfigurasi. Lampirkan hanya file yang benar-benar diperlukan.",
     "greeting": "Ada yang bisa saya bantu?",
     "temporaryChat": "Chat sementara",
@@ -6607,6 +6601,16 @@
     "empty": "Emoji tidak ditemukan.",
     "hint": "Pilih emoji…"
   },
+  "files": {
+    "uploading": "Mengunggah {name}",
+    "removeFile": "Hapus {name}",
+    "dropFiles": "Lepaskan file untuk melampirkannya",
+    "downloadFile": "Unduh {name}",
+    "download": "Unduh",
+    "viewImage": "Lihat {name}",
+    "waiting": "Menunggu",
+    "retryFile": "Unggah ulang {name}"
+  },
   "chat": {
     "title": "Chat",
     "general": "Umum",
@@ -6693,6 +6697,15 @@
     "directPrivate": "Hanya bisa dibuka orang-orang di sini, tetapi tidak dienkripsi: pesan tersimpan di database dan cadangannya.",
     "messagesWith": "Pesan dengan {name}",
     "waitingDirect": "{count, plural, other {# pesan menunggu}}",
-    "waitingDirectMore": "{count, plural, other {Lebih dari # pesan menunggu}}"
+    "waitingDirectMore": "{count, plural, other {Lebih dari # pesan menunggu}}",
+    "attachFiles": "Lampirkan file",
+    "unsentFiles": "File untuk pesan ini",
+    "messageFiles": "File",
+    "fileCount": "{count, plural, other {# file}}",
+    "textAndFiles": "{text}, {files}",
+    "tooManyFiles": "{max, plural, other {Satu pesan maksimal # file.}}",
+    "uploadFailed": "File ini gagal diunggah.",
+    "failedFiles": "Ada file yang gagal diunggah. Coba lagi atau hapus dulu.",
+    "filesExpired": "Ada file yang terlalu lama disimpan. Coba lagi untuk mengunggahnya ulang."
   }
 }

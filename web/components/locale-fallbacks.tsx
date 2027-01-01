@@ -70,7 +70,12 @@ export function LocaleErrorContent({ error, reset }: ErrorComponentProps) {
   );
 }
 
-export function LocaleNotFoundContent() {
+/** `action` leads on from here instead of the way home. */
+export function LocaleNotFoundContent({
+  action,
+}: {
+  action?: React.ReactElement;
+}) {
   const t = useTranslations("common");
   return (
     <div className="flex flex-1 items-center justify-center py-12">
@@ -82,14 +87,16 @@ export function LocaleNotFoundContent() {
         <p className="text-sm text-muted-foreground">
           {t("notFoundDescription")}
         </p>
-        <Button
-          render={<Link href="/" />}
-          nativeButton={false}
-          className="mt-2"
-        >
-          <House className="size-4" />
-          {t("backToHome")}
-        </Button>
+        {action ?? (
+          <Button
+            render={<Link href="/" />}
+            nativeButton={false}
+            className="mt-2"
+          >
+            <House className="size-4" />
+            {t("backToHome")}
+          </Button>
+        )}
       </div>
     </div>
   );

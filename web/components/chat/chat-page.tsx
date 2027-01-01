@@ -15,7 +15,7 @@ import {
   WORKSPACE_SIDEBAR_PADDING,
   WorkspaceLayout,
 } from "@/components/workspace-layout";
-import { useRouter } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { defaultReadMarker } from "@/lib/chat/marker";
 import type { ChatConversationSummary } from "@/lib/chat/types";
 import { CHAT_THREADS, chatHref } from "@/lib/nav-path";
@@ -235,7 +235,22 @@ function ConversationPane({
     !impersonated
   );
 
-  if (loaded.notFound) return <LocaleNotFoundContent />;
+  if (loaded.notFound) {
+    return (
+      <LocaleNotFoundContent
+        action={
+          // The list is not beside it on a narrow page.
+          <Button
+            render={<Link href={chatHref(null)} />}
+            nativeButton={false}
+            className="mt-2"
+          >
+            {t("back")}
+          </Button>
+        }
+      />
+    );
+  }
 
   // Read anew: what is kept as the end may lack more than one request brings.
   const openEnd = () => {

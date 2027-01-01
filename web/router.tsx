@@ -24,7 +24,7 @@ export function createAppRouter(client: QueryClient) {
     // the page would, so inside the app shell. Every route that uses them
     // sits below $locale and its IntlProvider.
     defaultErrorComponent: LocaleErrorContent,
-    defaultNotFoundComponent: LocaleNotFoundContent,
+    defaultNotFoundComponent: () => <LocaleNotFoundContent />,
     scrollRestoration: true,
     // In the app shell `<main>`, not the window, scrolls.
     scrollToTopSelectors: ["#main-content"],

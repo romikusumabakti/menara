@@ -1222,5 +1222,10 @@ describe("who may open it", () => {
     expect(rows()).toHaveLength(0);
     expect(box()).toBeNull();
     expect(container.textContent).toContain(messages.common.notFoundTitle);
+    // The way on, where the list is not beside it.
+    const ways = [...container.querySelectorAll("a")].filter(
+      (a) => a.textContent === messages.chat.back
+    );
+    expect(ways.map((a) => a.getAttribute("href"))).toEqual(["/chat"]);
   });
 });

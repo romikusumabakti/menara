@@ -114,7 +114,10 @@ test("opening an environment shows its open section in the sidebar", async ({
   expect(before).toBeGreaterThan(0);
   await link("History").click();
   await expect(page).toHaveURL(/\/history$/);
-  expect(await top()).toBe(before);
+  // Within a pixel: a row that arrives after the first reveal (Assistant) is
+  // made up for by the browser's scroll anchoring, which can end 1 px short of
+  // the end of the scroll range; the next reveal then closes it.
+  expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
 
   // Leaving the environment by another way brings the new item into view.
   await page.locator("[data-slot=sidebar-header] a").click();

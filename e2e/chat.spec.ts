@@ -386,6 +386,7 @@ for (const order of [
             this.addEventListener("chat", async (event) => {
               if (!isHeld) return;
               event.stopImmediatePropagation();
+              document.documentElement.dataset.e2eHeld = "";
               await released;
               const { data } = event as MessageEvent<string>;
               this.dispatchEvent(new MessageEvent("chat", { data }));
@@ -420,9 +421,16 @@ for (const order of [
     answer.open();
     await (await answered).finished();
     if (order === "the answer first, then the event") {
-      const read = page.waitForResponse("**/api/chat/get-message?*");
-      await page.evaluate(() => window.dispatchEvent(new Event("e2e-release")));
-      await (await read).finished();
+      await expect(page.locator("html[data-e2e-held]")).toBeAttached();
+      const asked: string[] = [];
+      page.on("request", (request) => asked.push(request.url()));
+      await page.evaluate(async () => {
+        window.dispatchEvent(new Event("e2e-release"));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+      // The message is there: its event does not ask for it. The pages may be
+      // read again by now, as after every connecting.
+      expect(asked.filter((url) => url.includes("/get-message?"))).toEqual([]);
     }
     // The next one is sent only after the page has dealt with that answer.
     await write(box(page, channel), "And another");
@@ -434,6 +442,25 @@ for (const order of [
     expect(new Set(shown)).toEqual(new Set([1]));
   });
 }
+
+test("Enter on a line of fences opens a code block, and sends from in it", async ({
+  page,
+}) => {
+  const channel = await addChannel();
+  await open(page, channel);
+  const text = box(page, channel);
+  await text.click();
+  await page.keyboard.type("Look:");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("```ts");
+  await page.keyboard.press("Enter");
+  await expect(text.locator("pre")).toHaveCount(1);
+  await page.keyboard.type("const x = 1;");
+  await page.keyboard.press("Enter");
+  const list = messagesIn(page, channel);
+  await expect(storedIn(list, "const x = 1;").locator("pre")).toHaveCount(1);
+  await expect(list.getByRole("article")).toHaveCount(1);
+});
 
 test("a thread reply reaches who follows it, and nobody else", async ({
   page,

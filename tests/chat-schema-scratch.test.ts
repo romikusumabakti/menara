@@ -27,6 +27,9 @@ const enabled = process.env.CHAT_SCRATCH_DB === "1";
 const MIGRATION = readdirSync("drizzle").find((entry) =>
   entry.endsWith("_team_chat")
 );
+const DIRECT_MIGRATION = readdirSync("drizzle").find((entry) =>
+  entry.endsWith("_chat_direct")
+);
 const dbName = `chat_schema_${randomBytes(4).toString("hex")}`;
 
 const state = vi.hoisted(() => ({ userId: "" }));
@@ -180,11 +183,13 @@ describe.skipIf(!enabled)("the team chat tables on a real Postgres", () => {
   });
 
   it("gives up on a busy table instead of queuing behind it", () => {
-    const text = readFileSync(
-      join("drizzle", MIGRATION ?? "missing", "migration.sql"),
-      "utf8"
-    );
-    expect(text.startsWith("SET LOCAL lock_timeout = '5s';")).toBe(true);
+    for (const name of [MIGRATION, DIRECT_MIGRATION]) {
+      const text = readFileSync(
+        join("drizzle", name ?? "missing", "migration.sql"),
+        "utf8"
+      );
+      expect(text.startsWith("SET LOCAL lock_timeout = '5s';")).toBe(true);
+    }
   });
 
   it("refuses a second General", async () => {
@@ -222,11 +227,60 @@ describe.skipIf(!enabled)("the team chat tables on a real Postgres", () => {
       ...refused,
       constraint_name: "chat_conversations_kind_check",
     });
-    // Direct conversations are many, none with a project.
-    const direct = await sql`insert into chat_conversations (kind)
-      values ('direct'), ('direct') returning id`;
+  });
+
+  it("takes many direct conversations, each with its people and one per set", async () => {
+    const direct = await sql`insert into chat_conversations (kind, people_key)
+      values ('direct', 'a,b'), ('direct', 'a,c') returning id`;
     expect(direct).toHaveLength(2);
+    await expect(
+      sql`insert into chat_conversations (kind, people_key)
+        values ('direct', 'a,b')`
+    ).rejects.toMatchObject({
+      code: "23505",
+      constraint_name: "chat_conversations_people_key_key",
+    });
+    const refused = {
+      code: "23514",
+      constraint_name: "chat_conversations_people_check",
+    };
+    await expect(
+      sql`insert into chat_conversations (kind) values ('direct')`
+    ).rejects.toMatchObject(refused);
+    await expect(
+      sql`update chat_conversations set people_key = 'a,d'
+        where kind = 'general'`
+    ).rejects.toMatchObject(refused);
     await sql`delete from chat_conversations where kind = 'direct'`;
+  });
+
+  it("keeps a direct conversation and its key when a member's account goes", async () => {
+    const [author, reader] = [await addUser(), await addUser()];
+    const key = [author, reader].sort().join(",");
+    const id = first(
+      await sql`insert into chat_conversations (kind, people_key)
+        values ('direct', ${key}) returning id`
+    ).id;
+    await sql`insert into chat_members (conversation_id, user_id)
+      values (${id}, ${author}), (${id}, ${reader})`;
+    const { root, reply } = await fill(id, author, reader);
+
+    // As v0.25.0 does, which has no chat.
+    await sql`delete from users where id = ${reader}`;
+
+    expect(
+      await sql`select people_key from chat_conversations where id = ${id}`
+    ).toMatchObject([{ people_key: key }]);
+    expect(
+      await sql`select user_id from chat_members where conversation_id = ${id}`
+    ).toMatchObject([{ user_id: author }]);
+    expect(
+      await sql`select id, author_id from chat_messages
+        where conversation_id = ${id} order by id`
+    ).toMatchObject([
+      { id: root, author_id: author },
+      { id: reply, author_id: null },
+    ]);
   });
 
   it("removes a deleted project's conversation, messages, reads and reactions", async () => {

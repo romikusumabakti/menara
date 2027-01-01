@@ -4500,8 +4500,8 @@ export const agentApprovals = pgTable(
 export type AgentApproval = typeof agentApprovals.$inferSelect;
 
 // Team chat: one conversation for everybody (`general`), one per project, and
-// direct ones. Who may open a channel is the project's own rule, asked on
-// every request and never stored here.
+// direct ones between a few people. Who may open a channel is the project's
+// own rule, asked on every request and never stored here.
 export const chatConversations = pgTable(
   "chat_conversations",
   {
@@ -4513,6 +4513,11 @@ export const chatConversations = pgTable(
         name: "chat_conversations_project_id_fk",
         onDelete: "cascade",
       }),
+    // A direct conversation's members when it was started: their sorted ids,
+    // joined by commas. It makes the conversation the only one of these
+    // people, and it keeps the id of an account deleted since, so those who
+    // remain never open this one by starting one among themselves.
+    peopleKey: text("people_key").unique("chat_conversations_people_key_key"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [
@@ -4524,9 +4529,37 @@ export const chatConversations = pgTable(
       "chat_conversations_project_check",
       sql`(${t.kind} = 'project') = (${t.projectId} is not null)`
     ),
+    check(
+      "chat_conversations_people_check",
+      sql`(${t.kind} = 'direct') = (${t.peopleKey} is not null)`
+    ),
     uniqueIndex("chat_conversations_one_general_idx")
       .on(t.kind)
       .where(sql`${t.kind} = 'general'`),
+  ]
+);
+
+// The members of a direct conversation, all added when it is started; a row
+// goes only with its account. Other kinds have none.
+export const chatMembers = pgTable(
+  "chat_members",
+  {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => chatConversations.id, {
+        name: "chat_members_conversation_id_fk",
+        onDelete: "cascade",
+      }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "chat_members_user_id_fk",
+        onDelete: "cascade",
+      }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.conversationId, t.userId] }),
+    index("chat_members_user_idx").on(t.userId),
   ]
 );
 

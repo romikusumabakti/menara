@@ -2,10 +2,12 @@ import * as React from "react";
 
 // Where a list of messages is scrolled to. The rule is one: what is being
 // read stays where it is, whatever changes above or below it; a reader at the
-// end stays at the end. The shared message scroller does not fit here: it
-// stops following the end at a wheel turn that scrolls nothing, and after
-// older messages come it holds the row, not the text in it, which moves when
-// the row loses its author line.
+// end stays at the end. The shared message scroller does not fit here mainly
+// because it holds the place only for older messages at the start: with the
+// reader further up, an edit, a reaction, a picture that loads or a resize
+// above moves what they read. It also stops following the end at a wheel turn
+// that scrolls nothing, and for older messages it holds the row, not the text
+// in it, which moves when the row loses its author line.
 
 /** Within this many pixels of the end counts as being there. */
 const END_PX = 8;

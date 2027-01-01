@@ -4,8 +4,8 @@ import IORedis from "ioredis";
 // one MULTI), so every app instance shares them. A quota protects the
 // instance from runaway callers; it is not an availability gate, so a
 // Valkey that cannot answer lets the call through and says so once per
-// outage. Used by the MCP quota (lib/mcp/rate-limit.ts) and the device test
-// push.
+// outage. Used by the MCP quota (lib/mcp/rate-limit.ts), the device test push
+// and chat messages sent (server/services/chat.ts).
 
 const WINDOW_SECONDS = 60;
 // Twice the window, so a key outlives its minute whatever the clock skew

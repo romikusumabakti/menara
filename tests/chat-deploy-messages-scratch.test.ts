@@ -258,11 +258,20 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
             component: "acme-backend",
             version: "v1.2.3",
             startedBy: { userId: dana, name: null },
-            projectKey: key,
-            envSlug: "live",
             runId,
           },
         });
+        // No address: the environment may get another.
+        expect(Object.keys(row?.system).sort()).toEqual([
+          "component",
+          "environment",
+          "result",
+          "rollback",
+          "runId",
+          "startedBy",
+          "type",
+          "version",
+        ]);
         expect(await markOf(id)).not.toBeNull();
       }
     );
@@ -501,12 +510,88 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
       await posts.postDeployResult(id);
       const before = await read(eka);
       await sql`delete from environments where id = ${environment}`;
-      expect(await read(eka)).toEqual(before);
+      const [now] = await read(eka);
+      expect(now).toEqual({
+        ...before[0],
+        system: { ...before[0]?.system, href: null },
+      });
       expect(before[0]).toMatchObject({
         author: null,
         nonce: null,
         system: { environment: "Env live" },
       });
+    });
+
+    it("links to where its run is now", async () => {
+      const environment = await addEnvironment();
+      const target = await addTarget(environment);
+      const { id, runId } = await addDeploy(target);
+      await posts.postDeployResult(id);
+      const root = first(await stored());
+      await say(eka, "Oh no", root.id);
+      const hrefs = async () => {
+        const thread = await chat.get(eka, `get-thread?rootId=${root.id}`);
+        const { threads } = (await chat.get(eka, "list-threads"))
+          .body as ChatThreadList;
+        const [message] = await read(eka);
+        return [
+          message,
+          thread.body.root as ChatMessage,
+          threads.find((found) => found.root.id === root.id)?.root,
+        ].map((found) => found?.system?.href);
+      };
+      const at = (path: string) =>
+        Array.from({ length: 3 }, () => `/${path}/history/${runId}`);
+      expect(await hrefs()).toEqual(at(`${key}/live`));
+      await sql`update environments set slug = 'renamed'
+        where id = ${environment}`;
+      await sql`update projects set key = ${`${key}B`}
+        where id = ${channel.project}`;
+      expect(await hrefs()).toEqual(at(`${key}B/renamed`));
+      // The run outlives its deploy target.
+      await sql`delete from deploy_targets where id = ${target}`;
+      expect(await hrefs()).toEqual(at(`${key}B/renamed`));
+      await sql`delete from runs where id = ${runId}`;
+      expect(await hrefs()).toEqual([null, null, null]);
+    });
+
+    it("has no link to a run the reader may not see", async () => {
+      const other = await chat.addChannel(`${key}X`, [dana]);
+      const mine = channel;
+      channel = other;
+      const { id, runId } = await addDeploy(
+        await addTarget(await addEnvironment())
+      );
+      await posts.postDeployResult(id);
+      // As if it were in a channel that more people read.
+      await sql`update chat_messages set conversation_id = ${mine.id}
+        where deployment_id = ${id}`;
+      channel = mine;
+      await sql`insert into project_members (project_id, user_id)
+        values (${mine.project}, ${omar})`;
+      expect((await read(dana))[0]?.system?.href).toBe(
+        `/${key}X/live/history/${runId}`
+      );
+      expect((await read(omar))[0]?.system).toMatchObject({
+        version: "v1.2.3",
+        href: null,
+      });
+    });
+
+    it("has no link when that cannot be looked up, and is there", async () => {
+      const { id } = await addDeploy(await addTarget(await addEnvironment()));
+      await posts.postDeployResult(id);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      await sql`alter table deployments rename to deployments_away`;
+      try {
+        expect((await read(eka))[0]?.system).toMatchObject({
+          version: "v1.2.3",
+          href: null,
+        });
+      } finally {
+        await sql`alter table deployments_away rename to deployments`;
+      }
+      expect(logged).toHaveBeenCalled();
     });
 
     it.each([

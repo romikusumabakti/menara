@@ -439,8 +439,6 @@ test("the result of a deploy is by Menara, links to its run, and is discussed in
     component: "acme-backend",
     version: "v1.2.3",
     startedBy: { userId: dana.id, name: null },
-    projectKey: `C${RUN}${channel.name.slice(-2)}`,
-    envSlug: "live",
     runId,
   };
   await sql`

@@ -1,6 +1,6 @@
 import { useLocale, useTranslations } from "use-intl";
 import type { ChatConversationSummary, ChatMessage } from "@/lib/chat/types";
-import { absoluteHref, messageAddress, runHref } from "@/lib/nav-path";
+import { absoluteHref, messageAddress } from "@/lib/nav-path";
 import { useMe } from "@/web/api/session";
 import { useIssueDialog } from "@/web/routes/$locale/_app/-components/home/home-issue-dialog";
 import { useConversationName } from "./conversation-names";
@@ -35,11 +35,10 @@ export function useCreateIssue(
     const links = [
       { label: t("messageInChat"), url: messageAddress(locale, message) },
     ];
-    if (system) {
-      const { projectKey, envSlug, runId } = system;
+    if (system?.href) {
       links.unshift({
         label: t("viewRun"),
-        url: absoluteHref(locale, runHref(`/${projectKey}/${envSlug}`, runId)),
+        url: absoluteHref(locale, system.href),
       });
     }
     dialog.open({

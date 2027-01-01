@@ -82,11 +82,14 @@ function resultOf(
   return are("superseded").length > 0 ? "superseded" : "success";
 }
 
-/** The deploys among these runs that the scope may see. */
-async function deploysByRun(
+/**
+ * The runs among these that the scope may see: where each one is, and its card
+ * if it is a deploy. One whose deploy target was deleted has none any more.
+ */
+async function runsById(
   scope: AccessScope,
   runIds: ReadonlySet<string>
-): Promise<Map<string, ChatCard>> {
+): Promise<Map<string, { href: string; card: ChatCard | null }>> {
   if (runIds.size === 0) return new Map();
   const rows = await db
     .select({
@@ -95,13 +98,15 @@ async function deploysByRun(
       slug: environments.slug,
       projectKey: projects.key,
       component: deployTargets.componentKey,
-      version: deployments.tag,
-      status: deployments.status,
-      startedAt: deployments.startedAt,
+      deployment: {
+        version: deployments.tag,
+        status: deployments.status,
+        startedAt: deployments.startedAt,
+      },
     })
     .from(runs)
-    .innerJoin(deployments, eq(deployments.runId, runs.id))
-    .innerJoin(deployTargets, eq(deployTargets.id, deployments.targetId))
+    .leftJoin(deployments, eq(deployments.runId, runs.id))
+    .leftJoin(deployTargets, eq(deployTargets.id, deployments.targetId))
     .innerJoin(environments, eq(environments.id, runs.environmentId))
     .innerJoin(projects, eq(projects.id, environments.projectId))
     .where(
@@ -112,31 +117,48 @@ async function deploysByRun(
     )
     .orderBy(deployTargets.componentKey);
   return new Map(
-    [...Map.groupBy(rows, (row) => row.runId)].flatMap(([runId, parts]) => {
-      const [run] = parts;
+    [...Map.groupBy(rows, (row) => row.runId)].flatMap(([runId, found]) => {
+      const [run] = found;
       if (!run) return [];
-      const card: ChatCard = {
-        kind: "deploy",
-        environment: run.environment,
-        version: [...new Set(parts.map((part) => part.version))].join(", "),
-        component: parts.map((part) => part.component),
-        result: resultOf(parts),
-        href: runHref(`/${run.projectKey}/${run.slug}`, runId),
-      };
-      return [[runId, card] as const];
+      const href = runHref(`/${run.projectKey}/${run.slug}`, runId);
+      const parts = found.flatMap((row) => row.deployment ?? []);
+      const card: ChatCard | null =
+        parts.length > 0
+          ? {
+              kind: "deploy",
+              environment: run.environment,
+              version: [...new Set(parts.map((part) => part.version))].join(
+                ", "
+              ),
+              component: found.flatMap((row) => row.component ?? []),
+              result: resultOf(parts),
+              href,
+            }
+          : null;
+      return [[runId, { href, card }] as const];
     })
   );
 }
 
+/** What messages lead to: one without cards is missing, and so is a run. */
+type ChatLinks = {
+  /** By message. */
+  cards: Map<string, ChatCard[]>;
+  /** The page of each run. */
+  runs: Map<string, string>;
+};
+
 /**
- * The cards of these messages for the reader, by message; one without is
- * missing. Three queries at most, whatever the number of messages. They are
- * beside the point of a message, so when they cannot be read there are none.
+ * The cards of these messages for the reader, and the links to these runs, of
+ * Menara's own messages among them. Three queries at most, whatever the number
+ * of messages. They are beside the point of a message, so when they cannot be
+ * read there are none.
  */
-export async function cardsOn(
+export async function linksOn(
   rows: readonly ChatMessageRow[],
+  runIds: readonly string[],
   scope: AccessScope
-): Promise<Map<string, ChatCard[]>> {
+): Promise<ChatLinks> {
   try {
     const origin = instanceOrigin();
     // Chosen before anything is looked up: a hidden one leaves a gap.
@@ -149,13 +171,16 @@ export async function cardsOn(
     const all = targets.flatMap((message) => message.targets);
     const [byKey, byRun] = await Promise.all([
       issuesByKey(scope, keysIn(all)),
-      deploysByRun(
+      runsById(
         scope,
-        new Set(all.flatMap((t) => (t.kind === "run" ? t.runId : [])))
+        new Set([
+          ...runIds,
+          ...all.flatMap((t) => (t.kind === "run" ? t.runId : [])),
+        ])
       ),
     ]);
-    const cardOf = (target: ChatTarget): ChatCard | undefined => {
-      if (target.kind === "run") return byRun.get(target.runId);
+    const cardOf = (target: ChatTarget): ChatCard | null | undefined => {
+      if (target.kind === "run") return byRun.get(target.runId)?.card;
       const issue = byKey.get(target.key);
       if (!issue) return;
       const { projectKey, number, title, status, type } = issue;
@@ -168,18 +193,22 @@ export async function cardsOn(
         href: `/${projectKey}/issues/${number}`,
       };
     };
-    return new Map(
+    const cards = new Map(
       targets.map(({ id, targets }) => {
         const cards = targets.flatMap((target) => cardOf(target) ?? []);
         // By its own key and by its Jira key it is one issue.
         return [id, [...new Map(cards.map((c) => [c.href, c])).values()]];
       })
     );
+    return {
+      cards,
+      runs: new Map([...byRun].map(([id, { href }]) => [id, href])),
+    };
   } catch (error) {
     // Never its message: a database one repeats the keys people wrote.
     const name = error instanceof Error ? error.name : "unknown";
-    console.error("Chat cards failed:", pgErrorCode(error) ?? name);
-    return new Map();
+    console.error("Chat links failed:", pgErrorCode(error) ?? name);
+    return { cards: new Map(), runs: new Map() };
   }
 }
 

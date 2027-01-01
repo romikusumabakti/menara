@@ -417,6 +417,20 @@ describe.skipIf(!chatScratchEnabled)("work in chat", () => {
           body: `${shared.key}-${1 + (i % 3)} NONE-${i + 1} [x](/A1/b/history/${run})`,
         });
       }
+      // Messages by Menara link to their run in the same query.
+      await sql`update chat_messages set deployment_id = gen_random_uuid(),
+          system = ${sql.json({
+            type: "deploy",
+            result: "success",
+            rollback: false,
+            environment: "Production",
+            component: "acme-backend",
+            version: "v1.2.3",
+            startedBy: null,
+            runId: run,
+          })}
+        where id in (select id from chat_messages
+          where conversation_id = ${shared.id} order by id desc limit 10)`;
       const plain = await count(hidden.id);
       expect(plain).toBeGreaterThan(3);
       expect((await count(shared.id)) - plain).toBeLessThanOrEqual(3);

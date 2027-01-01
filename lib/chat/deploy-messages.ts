@@ -13,7 +13,7 @@ import { userIdByEmail } from "@/lib/run-progress";
 import { isInAudience } from "./access";
 import { announceChat } from "./announce";
 import { insertDeployMessage } from "./store";
-import type { ChatSystem } from "./types";
+import type { StoredChatSystem } from "./types";
 
 // The result of a deploy as a message in its project's channel. It follows a
 // result that is stored already: nothing here may delay or fail a deploy, so
@@ -112,8 +112,6 @@ async function post(deploymentId: string): Promise<void> {
         component: found.component,
         version: tag,
         startedBy,
-        projectKey: project.key,
-        envSlug: environment.slug,
         runId: run.id,
       },
       followerId:
@@ -140,10 +138,9 @@ async function readResult(deploymentId: string) {
       component: deployTargets.componentKey,
       environment: {
         name: environments.name,
-        slug: environments.slug,
         kind: environments.kind,
       },
-      project: { id: projects.id, key: projects.key },
+      project: { id: projects.id },
       run: {
         id: runs.id,
         userId: runs.userId,
@@ -170,7 +167,7 @@ async function starterOf(
     triggeredBy,
   }: { userId: string | null; triggeredBy: string | null },
   trigger: Deployment["trigger"]
-): Promise<ChatSystem["startedBy"]> {
+): Promise<StoredChatSystem["startedBy"]> {
   if (userId) return { userId, name: null };
   if (triggeredBy) {
     const matched = await userIdByEmail(triggeredBy);

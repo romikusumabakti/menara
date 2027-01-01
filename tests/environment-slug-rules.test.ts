@@ -191,6 +191,8 @@ describe("only known sites read the environment slug", () => {
       "the page link and the screen name of a question's label",
     "lib/assistant/versions.ts":
       "a version named by its slug within one project, and the slugs it lists",
+    "lib/chat/cards.ts":
+      "the links of the runs that chat messages name, looked up at each read",
     "lib/canonical-path.ts": "the URL casing and the old-slug redirect path",
     "lib/db/schema.ts": "the column and the template placeholder's doc",
     "lib/environment-slug.ts": "the resolver and aliases",

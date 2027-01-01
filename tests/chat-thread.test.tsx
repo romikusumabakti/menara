@@ -871,9 +871,7 @@ describe("the result of a deploy", () => {
       component: "acme-backend",
       version: "v1.2.3",
       startedBy: { userId: ALICE.id, name: "Alice Example" },
-      projectKey: "ACME",
-      envSlug: "live",
-      runId: RUN,
+      href: `/ACME/live/history/${RUN}`,
       ...over,
     },
   });
@@ -897,6 +895,14 @@ describe("the result of a deploy", () => {
     expect(named("View run", shown)?.getAttribute("href")).toBe(
       `/ACME/live/history/${RUN}`
     );
+  });
+
+  it("offers no way to a run that is gone", async () => {
+    const message = store(deploy({ href: null }));
+    await openChannel();
+    const shown = messageOf(message.id) as HTMLElement;
+    expect(named("View run", shown)).toBeUndefined();
+    expect(shown.textContent).toMatch(/Started by Alice Example(?! ·)/);
   });
 
   it.each([
@@ -1290,9 +1296,7 @@ describe("an issue from a message", () => {
         component: "acme-backend",
         version: "v1.2_3",
         startedBy: null,
-        projectKey: "ACME",
-        envSlug: "live",
-        runId: uuid(0xd1),
+        href: `/ACME/live/history/${uuid(0xd1)}`,
       },
     });
     await open(chatHref(ACME));
@@ -1315,6 +1319,33 @@ describe("an issue from a message", () => {
           `[Lihat eksekusi](${at}/ACME/live/history/${uuid(0xd1)})`,
           `[Pesan di chat](${at}${chatHref(ACME, { messageId: message.id })})`,
         ].join("\n\n"),
+      },
+    ]);
+  });
+
+  it("has no link to a run that is gone", async () => {
+    const message = store({
+      conversationId: ACME,
+      author: null,
+      isSystem: true,
+      body: "Production · acme-backend · v1.2.3",
+      system: {
+        type: "deploy",
+        result: "failed",
+        rollback: false,
+        environment: "Production",
+        component: "acme-backend",
+        version: "v1.2.3",
+        startedBy: null,
+        href: null,
+      },
+    });
+    await open(chatHref(ACME));
+    await choose(message.id, CREATE);
+    await click(named(CREATE, dialog()));
+    expect(created()).toMatchObject([
+      {
+        description: `Deploy failed: Production · acme-backend · v1.2.3. Started automatically.\n\n${link(message)}`,
       },
     ]);
   });

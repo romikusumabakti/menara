@@ -3,7 +3,6 @@ import { useTranslations } from "use-intl";
 import { BrandLogo } from "@/components/brand-mark";
 import { Link } from "@/i18n/navigation";
 import type { ChatMessage, ChatSystem } from "@/lib/chat/types";
-import { runHref } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
 
 /**
@@ -52,14 +51,13 @@ export function SystemAvatar() {
   return <BrandLogo className="mt-0.5 [&_.brand-part]:animate-none!" />;
 }
 
-/** The result, what was deployed where, who started it and the way to its run. */
+/** The result, what was deployed where, who started it and the way to its run, if any. */
 export function SystemBody({ system }: { system: ChatSystem }) {
   const t = useTranslations("chat");
   const { resultOf, starterOf } = useSystemWords();
   const hasFailed = system.result === "failed";
   const Icon = hasFailed ? CircleX : CircleCheck;
-  const { environment, component, version, projectKey, envSlug, runId } =
-    system;
+  const { environment, component, version, href } = system;
   return (
     <div className="flex min-w-0 flex-col gap-0.5 text-sm">
       <p
@@ -75,13 +73,18 @@ export function SystemBody({ system }: { system: ChatSystem }) {
         <bdi>{environment}</bdi> · <bdi>{component}</bdi> · <bdi>{version}</bdi>
       </p>
       <p className="text-xs wrap-anywhere text-muted-foreground">
-        {starterOf(system)} ·{" "}
-        <Link
-          href={runHref(`/${projectKey}/${envSlug}`, runId)}
-          className="rounded-sm text-foreground underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          {t("viewRun")}
-        </Link>
+        {starterOf(system)}
+        {href && (
+          <>
+            {" · "}
+            <Link
+              href={href}
+              className="rounded-sm text-foreground underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {t("viewRun")}
+            </Link>
+          </>
+        )}
       </p>
     </div>
   );

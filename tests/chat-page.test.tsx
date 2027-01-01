@@ -640,9 +640,7 @@ describe("messages", () => {
         component: "acme-backend",
         version: "v1.2.3",
         startedBy: null,
-        projectKey: "ACME",
-        envSlug: "live",
-        runId: uuid(1),
+        href: null,
       },
     });
     expect(

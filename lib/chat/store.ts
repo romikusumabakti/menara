@@ -28,7 +28,7 @@ import {
   openConversationsFilter,
   openDirectFilter,
 } from "@/lib/chat/access";
-import { cardsOn } from "@/lib/chat/cards";
+import { linksOn } from "@/lib/chat/cards";
 import {
   attachFiles,
   detachFiles,
@@ -51,6 +51,7 @@ import type {
   ChatPerson,
   ChatSystem,
   ReactionSummary,
+  StoredChatSystem,
 } from "@/lib/chat/types";
 import { UNREAD_CAP } from "@/lib/chat/unread-cap";
 import { type DbExecutor, type DbTransaction, db } from "@/lib/db";
@@ -611,7 +612,7 @@ async function repliesTo(
  * The rows as the viewer sees them, in the same order. The caller has checked
  * that the viewer may open their conversations. A deleted message has no text,
  * files, cards and reactions here, whatever is still stored of it. Who started a
- * deploy has their present name, like an author.
+ * deploy has their present name, like an author, and its run the present link.
  */
 export async function toChatMessages(
   rows: readonly ChatMessageRow[],
@@ -632,11 +633,12 @@ export async function toChatMessages(
     ...rows.map((row) => row.authorId),
     ...[...systems.values()].map((system) => system.startedBy?.userId ?? null),
   ]);
-  const [people, files, cards, reactions, replies, follows] = await Promise.all(
+  const runIds = [...systems.values()].map((system) => system.runId);
+  const [people, files, links, reactions, replies, follows] = await Promise.all(
     [
       listChatPeople([...named].filter((id) => id !== null)),
       filesOn(live),
-      cardsOn(rows, scope),
+      linksOn(rows, runIds, scope),
       reactionsOn(live, viewerId),
       repliesTo(roots),
       db
@@ -654,10 +656,13 @@ export async function toChatMessages(
   const followed = new Set(follows.map((row) => row.rootId));
   const systemOf = (id: string): ChatSystem | null => {
     const system = systems.get(id);
-    const userId = system?.startedBy?.userId;
-    if (!(system && userId)) return system ?? null;
+    if (!system) return null;
+    const { runId, ...said } = system;
+    const href = links.runs.get(runId) ?? null;
+    const userId = said.startedBy?.userId;
+    if (!userId) return { ...said, href };
     const name = personById.get(userId)?.name ?? null;
-    return { ...system, startedBy: { userId, name } };
+    return { ...said, startedBy: { userId, name }, href };
   };
   return rows.map((row) => ({
     id: row.id,
@@ -669,7 +674,7 @@ export async function toChatMessages(
     system: systemOf(row.id),
     body: row.deletedAt ? null : row.body,
     files: files.get(row.id) ?? [],
-    cards: cards.get(row.id) ?? [],
+    cards: links.cards.get(row.id) ?? [],
     createdAt: row.createdAt.toISOString(),
     editedAt: row.editedAt?.toISOString() ?? null,
     deleted: row.deletedAt !== null,
@@ -1322,7 +1327,7 @@ export async function insertDeployMessage(message: {
   deploymentId: string;
   projectId: string;
   body: string;
-  system: ChatSystem;
+  system: StoredChatSystem;
   followerId: string | null;
 }): Promise<ChatMessageRow | null> {
   const { deploymentId, projectId, body, system, followerId } = message;

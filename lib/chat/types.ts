@@ -59,11 +59,15 @@ export type ChatSystem = {
    * Null when no person is known to have.
    */
   startedBy: { userId: string | null; name: string | null } | null;
-  /** Its run's page is `/<projectKey>/<envSlug>/history/<runId>`. */
-  projectKey: string;
-  envSlug: string;
-  runId: string;
+  /**
+   * Its run's page as it is addressed now; null when the run is gone, or the
+   * reader may not see it.
+   */
+  href: string | null;
 };
+
+/** As it is stored: an address made of names would end with a rename. */
+export type StoredChatSystem = Omit<ChatSystem, "href"> & { runId: string };
 
 /**
  * What a message links to, as the reader may see it right now: an issue, or a

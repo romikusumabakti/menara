@@ -75,7 +75,10 @@ export type ChatConversationSummary = {
   people: ChatPerson[];
   /** How many members of a direct conversation had their account deleted. */
   deletedCount: number;
-  /** Why nobody can write here; null when they can. */
+  /**
+   * Why nobody can send, edit or react here; null when they can. One's own
+   * messages can still be deleted.
+   */
   readOnly: "noOneLeft" | null;
   muted: boolean;
   /** Somebody else wrote in it after the marker; false when muted. */
@@ -100,8 +103,8 @@ export type ChatThreadSummary = {
   conversationId: string;
   /**
    * Unread replies; when muted only those that mention the viewer, and in a
-   * direct conversation none. Counting
-   * stops at 100, which means "more than 99".
+   * direct conversation none. Counting stops at 100, which means "more than
+   * 99".
    */
   unread: number;
   lastReplyAt: string;

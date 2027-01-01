@@ -179,14 +179,24 @@ describe.skipIf(!chatScratchEnabled)("chat reads by role", () => {
   it("closes a direct conversation to an agent's scope, a member's too", async () => {
     const { accessScopeForUser } = await import("@/lib/access-scope");
     const { openConversation } = await import("@/lib/chat/access");
-    const { listConversationsFor } = await import("@/server/services/chat");
+    const { listConversationsFor, listThreadsFor } = await import(
+      "@/server/services/chat"
+    );
     const scope = await accessScopeForUser(author);
+    await chat.follow(direct.root, author);
+    const threads = async (isActingAs?: boolean) =>
+      (await listThreadsFor({ ...scope, isActingAs }, null)).threads.map(
+        (thread) => thread.conversationId
+      );
     await expect(openConversation(scope, direct.id)).rejects.toMatchObject({
       status: 404,
     });
     expect((await listConversationsFor(scope)).map((c) => c.id)).not.toContain(
       direct.id
     );
+    expect(await threads()).not.toContain(direct.id);
+    // In the member's own session it is there.
+    expect(await threads(false)).toContain(direct.id);
   });
 
   it("applies a role or membership change to the next request", async () => {

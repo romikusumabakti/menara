@@ -3,9 +3,9 @@ import type { ChatConversationKind } from "./types";
 const UNREAD_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * Where somebody without a read marker is in a channel: the last 7 days are unread. The
- * smallest message id (uuidv7) of that moment; it names no message. The server
- * counts from it and the browser draws the "New" line at it.
+ * Where somebody without a read marker is in a channel: the last 7 days are
+ * unread. The smallest message id (uuidv7) of that moment; it names no message.
+ * The server counts from it and the browser draws the "New" line at it.
  */
 export function defaultReadMarker(now = Date.now()): string {
   const ms = (now - UNREAD_WINDOW_MS).toString(16).padStart(12, "0");

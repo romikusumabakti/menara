@@ -295,6 +295,7 @@ export async function listOpenConversations(
   scope: AccessScope
 ): Promise<ChatConversationSummary[]> {
   const viewerId = scope.userId;
+  const openDirect = openDirectFilter(scope);
   const marker = defaultReadMarker();
   const isRoot = and(
     eq(chatMessages.conversationId, chatConversations.id),
@@ -394,7 +395,7 @@ export async function listOpenConversations(
       .from(chatConversations)
       .leftJoin(chatReadPositions, positionOf(viewerId))
       .crossJoinLateral(unreadDirect)
-      .where(openDirectFilter(scope) ?? sql`false`),
+      .where(openDirect ?? sql`false`),
     db
       .select({
         conversationId: chatConversations.id,
@@ -415,7 +416,7 @@ export async function listOpenConversations(
         )
       )
       .groupBy(chatConversations.id),
-    othersInDirect(viewerId),
+    openDirect ? othersInDirect(viewerId) : new Map(),
   ]);
   const messagesIn = new Map(direct.map((d) => [d.id, d.count]));
   const repliesIn = new Map(replies.map((r) => [r.conversationId, r.count]));
@@ -994,12 +995,12 @@ export async function findSentMessage(
 /**
  * Stores a message, or a reply when `replyTo` is set, and answers its row.
  * `replyTo` may be a reply itself; the new one goes under the same root. The
- * `memberIds`: in a direct conversation its members, who all follow every
- * thread from its first reply on; empty in a channel. The
  * author's earlier message with this nonce is answered instead (`isNew`
  * false), whatever this one says; it may be in another conversation.
  * `readOthers`: it is a reply that marked earlier ones of others read for its
  * author. A message in the channel moves no marker.
+ * `memberIds`: the members of a direct conversation, who all follow every
+ * thread from its first reply on; empty in a channel.
  */
 export async function insertMessage(
   message: {

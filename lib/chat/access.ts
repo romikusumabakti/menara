@@ -54,23 +54,23 @@ function belongsTo(
 }
 
 /**
- * Direct conversations open only in a member's own session: not to an
- * administrator acting as them, nor to an agent, whose scope has no session.
+ * Whether the person is at it themselves: no administrator acting as them, and
+ * no agent, whose scope has no session. Direct conversations exist only then.
  */
-const opensDirect = (scope: AccessScope) => scope.isActingAs === false;
+export const isOwnSession = (scope: AccessScope) => scope.isActingAs === false;
 
 /** The rule for one request: what belongs to the person, in their session. */
 export function mayOpen(
   scope: AccessScope,
   conversation: ConversationAccess
 ): boolean {
-  if (conversation.kind === "direct" && !opensDirect(scope)) return false;
+  if (conversation.kind === "direct" && !isOwnSession(scope)) return false;
   return belongsTo(scope, conversation);
 }
 
 /** The direct conversations mayOpen opens, as a condition; null for none. */
 export function openDirectFilter(scope: AccessScope): SQL | null {
-  if (!opensDirect(scope)) return null;
+  if (!isOwnSession(scope)) return null;
   const mine = db
     .select({ id: chatMembers.conversationId })
     .from(chatMembers)

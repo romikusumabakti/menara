@@ -191,6 +191,22 @@ describe.skipIf(!chatScratchEnabled)("direct conversations", () => {
       expect((await answer)?.body.code).toBe("chatPersonUnavailable");
     });
 
+    it("is started in one's own session only", async () => {
+      const { accessScopeForUser } = await import("@/lib/access-scope");
+      const { startDirectFor } = await import("@/server/services/chat");
+      // An agent's scope has no session.
+      const scope = await accessScopeForUser(dana);
+      await expect(startDirectFor(scope, [eka])).rejects.toMatchObject({
+        status: 404,
+      });
+      await expect(
+        startDirectFor({ ...scope, isActingAs: true }, [eka])
+      ).rejects.toMatchObject({ status: 403, code: "chatImpersonation" });
+      expect(
+        await chat.sql`select 1 from chat_members where user_id = ${dana}`
+      ).toHaveLength(0);
+    });
+
     it("has a quota a minute, and none for an administrator acting as someone", async () => {
       const cookie = await chat.signIn(dana, admin);
       expect(
@@ -410,7 +426,7 @@ describe.skipIf(!chatScratchEnabled)("direct conversations", () => {
         ["send-message", input(id)],
         ["send-message", input(id, "Reply", { rootId: root.id })],
         ["edit-message", { id: root.id, body: "Changed" }],
-        ["delete-message", { id: root.id }],
+        ["delete-message", { id: theirs.id }],
         ["add-reaction", { id: theirs.id, emoji: "👍" }],
         ["remove-reaction", { id: theirs.id, emoji: "👍" }],
       ];
@@ -422,6 +438,14 @@ describe.skipIf(!chatScratchEnabled)("direct conversations", () => {
       }
       // The retry of a message that was stored is no new one.
       expect(await ok(dana, "send-message", kept)).toEqual(stored);
+      // One's own message can go, but nobody deletes it as them.
+      const cookie = await chat.signIn(dana, admin);
+      expect(
+        await chat.post({ cookie }, "delete-message", { id: stored.id })
+      ).toEqual(NOT_FOUND);
+      expect(await ok(dana, "delete-message", { id: stored.id })).toEqual({
+        removed: true,
+      });
       // Reading goes on, and so does what is only one's own.
       await read(dana, `get-thread?rootId=${root.id}`);
       await ok(dana, "mark-read", { conversationId: id, messageId: theirs.id });

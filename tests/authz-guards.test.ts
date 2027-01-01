@@ -209,7 +209,8 @@ const SCOPE_CORES: Record<
       wrapper: "listCandidates",
     },
     startDirectFor: {
-      check: /findOrStartDirect\(others\.add\(scope\.userId\)\)/,
+      check:
+        /if \(!isOwnSession\(scope\)\) notFound\(\);[\s\S]*findOrStartDirect\(others\.add\(scope\.userId\)\)/,
       wrapper: "startDirect",
     },
     sendMessageFor: {

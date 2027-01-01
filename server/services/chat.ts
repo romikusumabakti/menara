@@ -7,6 +7,7 @@ import { requireSession } from "@/lib/auth-session";
 import {
   audienceIn,
   conversationAudience,
+  isOwnSession,
   type OpenConversation,
   openConversation,
   openMessage,
@@ -266,8 +267,8 @@ async function refuseWhileActingAs(open: () => Promise<unknown>) {
 
 /**
  * A direct conversation is read-only while the others are all deactivated or
- * deleted. That holds for its messages and reactions; one's own read markers
- * and mute go on.
+ * deleted: no sending, editing or reacting. Deleting one's own messages, read
+ * markers and mute go on.
  */
 async function refuseWhenAlone(
   scope: AccessScope,
@@ -283,10 +284,7 @@ const STARTS_PER_MINUTE = 20;
 export async function startDirect(
   userIds: readonly string[]
 ): Promise<{ id: string }> {
-  const scope = await accessScopeFromSession();
-  // There is no conversation to open first.
-  await refuseWhileActingAs(async () => {});
-  return startDirectFor(scope, userIds);
+  return startDirectFor(await accessScopeFromSession(), userIds);
 }
 
 /**
@@ -298,6 +296,9 @@ export async function startDirectFor(
   scope: AccessScope,
   userIds: readonly string[]
 ): Promise<{ id: string }> {
+  if (scope.isActingAs) throw await refusal("chatImpersonation");
+  // For an agent there are no direct conversations.
+  if (!isOwnSession(scope)) notFound();
   const others = new Set(userIds.map((id) => id.toLowerCase()));
   if (others.has(scope.userId)) throw await refusal("chatPersonUnavailable");
   const quota = await consumeMinuteQuota(
@@ -515,8 +516,9 @@ export async function deleteMessageFor(
   id: string
 ): Promise<{ removed: boolean }> {
   const { message, conversation } = await openMessage(scope, id);
-  await refuseWhenAlone(scope, conversation);
   const own = message.authorId === scope.userId;
+  // What one wrote can go at any time, a pasted password above all.
+  if (!own) await refuseWhenAlone(scope, conversation);
   const moderates = scope.orgRole === "admin" && conversation.kind !== "direct";
   if (!(own || moderates)) throw await refusal("chatNotAuthor");
   const activity = own

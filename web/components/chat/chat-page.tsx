@@ -148,8 +148,7 @@ function useOpenConversation(id: string | null): OpenConversation | null {
   }
   // It left the list while it is open, and that is all that is known so far.
   if (known) return { status: "open", conversation: known, isListed: false };
-  // Also while it is asked for again.
-  if (unlisted.errorUpdateCount > 0) {
+  if (unlisted.isError && !unlisted.isFetching) {
     return { status: "failed", retry: () => void unlisted.refetch() };
   }
   return { status: "pending" };

@@ -646,14 +646,28 @@ describe("an unstarted conversation", () => {
     );
     // The way back, where the list is not beside it.
     expect(main().querySelector('header a[href="/chat"]')).not.toBeNull();
-    // Asked again, the page stays until there is an answer.
+    // Asked again, it says that it is loading.
     const answer = hold("list-people", [me, ALICE]);
     await click(named(t.retry, main()));
-    expect(main().querySelector('[role="alert"]')).not.toBeNull();
-    expect(skeleton()).toBeNull();
+    expect(main().querySelector('[role="alert"]')).toBeNull();
+    expect(skeleton()).not.toBeNull();
     await answer();
     expect(heading()).toBe("Alice Example");
     expect(box()).not.toBeNull();
+  });
+
+  it("shows no error from before when its address is opened again", async () => {
+    refuse["list-people"] = failing;
+    await open();
+    await tick(3000);
+    expect(main().querySelector('[role="alert"]')).not.toBeNull();
+    await open(GENERAL);
+    const answer = hold("list-people", [me, ALICE]);
+    await open();
+    expect(main().querySelector('[role="alert"]')).toBeNull();
+    expect(skeleton()).not.toBeNull();
+    await answer();
+    expect(heading()).toBe("Alice Example");
   });
 
   it("stays not found while it is asked for again, and opens once it is", async () => {

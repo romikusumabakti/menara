@@ -333,6 +333,56 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     });
   });
 
+  describe("lasts an hour", () => {
+    const HOUR = 60 * 60 * 1000;
+    const held = (adminId: string) =>
+      d
+        .select()
+        .from(schema.sessions)
+        .where(eq(schema.sessions.impersonatedBy, adminId))
+        .then(([row]) => row);
+    /** The browser may send its cookies or leave any of them out. */
+    const jars = (cookie: string) => [
+      cookie,
+      cookie.split("; ").find((c) => c.startsWith(`${cookieName}=`)) ?? "",
+    ];
+
+    it("is not extended by a request, whatever cookies it sends", async () => {
+      const { admin, target, cookie } = await impersonation();
+      const before = await held(admin.id);
+      for (const jar of jars(cookie)) {
+        expect(await userOf(jar)).toBe(target.id);
+        await call("/get-session", jar);
+        expect((await held(admin.id))?.expiresAt).toEqual(before?.expiresAt);
+      }
+    });
+
+    it("is over after the hour, also when its row says otherwise", async () => {
+      const { admin, cookie } = await impersonation();
+      // A row extended before this rule existed.
+      await d
+        .update(schema.sessions)
+        .set({
+          createdAt: new Date(Date.now() - HOUR - 1000),
+          expiresAt: new Date(Date.now() + 100 * HOUR),
+        })
+        .where(eq(schema.sessions.impersonatedBy, admin.id));
+      for (const jar of jars(cookie)) expect(await userOf(jar)).toBeNull();
+    });
+
+    it("leaves the daily extension of an ordinary session", async () => {
+      const someone = await person("staff");
+      const inTwoDays = new Date(Date.now() + 48 * HOUR);
+      await d
+        .update(schema.sessions)
+        .set({ expiresAt: inTwoDays })
+        .where(eq(schema.sessions.userId, someone.id));
+      expect(await userOf(someone.cookie)).toBe(someone.id);
+      const [row] = await sessionsOf(someone.id);
+      expect(row?.expiresAt.getTime()).toBeGreaterThan(Date.now() + 160 * HOUR);
+    });
+  });
+
   describe("leaves no way back in", () => {
     it("registers no passkey for the person", async () => {
       const { target, cookie } = await impersonation();

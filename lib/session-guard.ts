@@ -26,10 +26,14 @@ type Account = {
   banExpires: Date | null;
 };
 type ResolvedSession = {
+  createdAt: Date;
   impersonatedBy?: string | null;
   signInMethod?: string | null;
   user: Account | null;
 };
+
+/** How long an impersonation lasts, counted from its start. */
+export const IMPERSONATION_SECONDS = 60 * 60;
 
 /** Whether an account with this role may impersonate people. */
 export function mayImpersonate(role: string | null | undefined): boolean {
@@ -46,6 +50,10 @@ async function isLive(
     // NULL); what is left is not the person's own session.
     return session.signInMethod !== IMPERSONATION_METHOD;
   }
+  // Its age decides, not `expiresAt`: a row could be extended before
+  // guardSessions refused that.
+  const age = Date.now() - session.createdAt.getTime();
+  if (age >= IMPERSONATION_SECONDS * 1000) return false;
   const holder = await loadAccount(session.impersonatedBy);
   return holder !== null && !isBanned(holder) && mayImpersonate(holder.role);
 }
@@ -67,6 +75,8 @@ function allSessionsOf(where: Where) {
  *   banned, gone or no longer allowed to impersonate, is absent. The user is
  *   already read with the session; only an impersonation costs one more read,
  *   by primary key;
+ * - an impersonation is never extended. better-auth extends a session unless
+ *   the browser sends the `dont_remember` cookie, which a browser can omit;
  * - ending every session of a user (a ban, a delete, a revoke) also ends the
  *   impersonations they hold.
  *
@@ -76,7 +86,7 @@ function allSessionsOf(where: Where) {
 export function guardSessions(create: CreateAdapter): CreateAdapter {
   return (options) => {
     const adapter = create(options);
-    const { findOne, deleteMany } = adapter;
+    const { findOne, update, deleteMany } = adapter;
 
     adapter.findOne = async <T>(query: Parameters<typeof findOne>[0]) => {
       const found = await findOne<T>(query);
@@ -91,6 +101,20 @@ export function guardSessions(create: CreateAdapter): CreateAdapter {
         })
       );
       return live ? found : null;
+    };
+
+    adapter.update = async <T>(query: Parameters<typeof update>[0]) => {
+      if (query.model !== "session" || !("expiresAt" in query.update)) {
+        return update<T>(query);
+      }
+      const extended = await update<T>({
+        ...query,
+        where: [...query.where, { field: "impersonatedBy", value: null }],
+      });
+      if (extended) return extended;
+      // An impersonation, or a session that is gone: the rest of the update.
+      const { expiresAt: _, ...rest } = query.update;
+      return update<T>({ ...query, update: rest });
     };
 
     adapter.deleteMany = ({ model, where }) => {

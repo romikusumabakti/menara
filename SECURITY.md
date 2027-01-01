@@ -54,14 +54,14 @@ What the design defends against:
   check the `amr` claim. TOTP secrets and backup codes are encrypted with
   `BETTER_AUTH_SECRET`. An admin can reset another user's two-factor (never
   their own); this revokes that user's sessions and is logged.
-- **Access that outlives an account.** Banning, offboarding or deleting a
-  user ends their sessions and the impersonations they hold, and every
-  request checks it again: a session is refused while its user is banned, or
-  while the admin behind an impersonation is banned, gone or no longer
-  allowed to impersonate. An event or log stream that is already open closes
-  within 10 minutes. An impersonated session can neither read nor change
-  the person's sign-in methods, passwords, linked accounts or sessions
-  (403 `credentialImpersonation`).
+- **Access that outlives an account.** Banning, offboarding or deleting a user
+  ends their sessions and the impersonations they hold, and every request
+  checks it again: a session is refused while its user is banned, or while the
+  admin behind an impersonation is banned, gone or no longer allowed to
+  impersonate. An event or log stream that is already open closes within 10
+  minutes. An impersonated session ends after an hour and cannot be extended;
+  it can neither read nor change the person's sign-in methods, passwords,
+  linked accounts or sessions (403 `credentialImpersonation`).
 - **Cross-site attacks.** Cookie sessions with an `Origin` check on mutating
   requests, `nosniff`, a strict referrer policy and a Content-Security-Policy
   (`script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none';

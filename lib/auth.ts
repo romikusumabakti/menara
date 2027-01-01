@@ -57,6 +57,7 @@ import { orgAc, orgRoles } from "./permissions";
 import {
   endImpersonationsBy,
   guardSessions,
+  IMPERSONATION_SECONDS,
   mayImpersonate,
 } from "./session-guard";
 import {
@@ -564,6 +565,7 @@ export const auth = betterAuth({
       roles: orgRoles,
       defaultRole: "staff",
       adminRoles: ["admin"],
+      impersonationSessionDuration: IMPERSONATION_SECONDS,
     }),
     // Passkeys are an additional factor a user enrolls from their account page —
     // never a sign-up path. Registration keeps the plugin's default of

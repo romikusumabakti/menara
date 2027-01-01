@@ -1264,6 +1264,24 @@ describe("a save that takes its time", () => {
     await answerIt();
     expect(toast.error).toHaveBeenCalledWith(t.editFailed);
   });
+
+  it("does not tell somebody else who signed in since", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    const answerIt = holdBack("edit-message", 1);
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    // Waits for the one before, and is never sent.
+    await write(editorBox(), "Three");
+    await press(editorBox(), "Enter");
+    await press(editorBox(), "Escape");
+    await signInBob();
+    await answerIt();
+    await tick(100);
+    expect(sent("edit-message")).toHaveLength(1);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 });
 
 describe("what the server did not word", () => {

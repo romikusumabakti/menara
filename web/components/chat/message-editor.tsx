@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { ChatMessage } from "@/lib/chat/types";
 import { chatPeopleQuery } from "@/web/api/chat";
 import { editChatMessage } from "./chat-actions";
+import { currentUser } from "./chat-live";
 import {
   isBlank,
   isComposing,
@@ -67,6 +68,7 @@ export function MessageEditor({
     if (body.length > MAX_CHARS) {
       return setFailure(tErrors("chatMessageTooLong"));
     }
+    const user = currentUser(client)?.id;
     wanted.current = body;
     setFailure(null);
     try {
@@ -82,8 +84,10 @@ export function MessageEditor({
       if (wanted.current !== body) return;
       wanted.current = stored.current;
       const words = refusalText(error) ?? t("editFailed");
-      if (isOpen.current) setFailure(words);
-      else toast.error(words);
+      if (isOpen.current) return setFailure(words);
+      // Not for somebody else who signed in since.
+      const reader = currentUser(client)?.id;
+      if (!reader || reader === user) toast.error(words);
     }
   };
 

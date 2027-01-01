@@ -1,3 +1,5 @@
+import { isTooNested } from "@/lib/chat/nesting";
+
 /**
  * The beginning of a text, at most `max` letters, cut between letters. Ones
  * that take many characters count for more, so the result is never long.
@@ -24,15 +26,33 @@ export function shorten(text: string, max: number): string {
 export const withoutBidi = (text: string) =>
   text.replace(/\p{Bidi_Control}/gu, "");
 
-/** Markdown as one line of plain text: links by their label, no markup. */
+const oneLine = (text: string) => withoutBidi(text).replace(/\s+/g, " ").trim();
+
+// Around an HTML tag among the words of a line, which the parser gives as text
+// like any other. In code it is one.
+const TAG = "\u0001";
+const TAG_END = "\u0002";
+const markTag = (text: string) =>
+  /^<[!?/a-z].*>$/is.test(text) ? TAG + text + TAG_END : text;
+const keepTags = (text: string) =>
+  text.replaceAll(TAG, "").replaceAll(TAG_END, "");
+const MARKED_TAG = new RegExp(`${TAG}[^${TAG_END}]*${TAG_END}`, "g");
+const dropTags = (text: string) => text.replace(MARKED_TAG, "");
+
+/**
+ * Markdown as one line of plain text: links by their label, no markup. One that
+ * is shown as plain text (lib/chat/nesting) is that here too: rendering it
+ * would take long, and could leave nothing.
+ */
 export function plainText(markdown: string): string {
+  if (isTooNested(markdown)) return oneLine(markdown);
   const inline = (text: string) => text;
   const block = (text: string) => ` ${text} `;
   const text = Bun.markdown.render(markdown, {
     heading: block,
     paragraph: block,
     blockquote: block,
-    code: block,
+    code: (text) => block(keepTags(text)),
     list: block,
     listItem: block,
     hr: () => " ",
@@ -43,11 +63,11 @@ export function plainText(markdown: string): string {
     strong: inline,
     emphasis: inline,
     strikethrough: inline,
-    codespan: inline,
+    codespan: keepTags,
     link: inline,
     image: inline,
-    text: inline,
+    text: markTag,
   });
   // After the entities are read, which can stand for any character.
-  return withoutBidi(text).replace(/\s+/g, " ").trim();
+  return oneLine(dropTags(text));
 }

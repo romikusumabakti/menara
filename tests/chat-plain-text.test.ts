@@ -17,6 +17,13 @@ describe("plainText", () => {
     ["| a | b |\n| --- | --- |\n| 1 | 2 |", "a b 1 2"],
     ["1 < 2 &amp; snake_case_name", "1 < 2 & snake_case_name"],
     ["lone ** star and [half](", "lone ** star and [half]("],
+    [
+      "a <b title='x'>z</b><!-- no --> `<i>c</i>` \\<u> x < y >",
+      "a z <i>c</i> <u> x < y >",
+    ],
+    ["```\n<p>\n```\n<hr>", "<p>"],
+    [">".repeat(300), ">".repeat(300)],
+    [`${"- ".repeat(300)}a\nb`, `${"- ".repeat(300)}a b`],
     ["مرحبا **بكم** 你好 🎉", "مرحبا بكم 你好 🎉"],
   ])("%j", (markdown, text) => {
     expect(plainText(markdown)).toBe(text);

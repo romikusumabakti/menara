@@ -3,6 +3,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { IMPERSONATION_METHOD } from "@/lib/sign-in-method";
 
 // A throwaway, migrated database in the local menara-postgres container
 // (superuser password read from the container, never printed) for the team
@@ -81,16 +82,20 @@ export async function createChatScratch() {
         returning id`
     ).id;
 
-  /** A signed-in session of the person, as the cookie a browser sends. */
+  /**
+   * A signed-in session of the person, as the cookie a browser sends; with
+   * `impersonatedBy` the one an administrator gets who acts as them.
+   */
   const signIn = async (
     userId: string,
     impersonatedBy: string | null = null
   ): Promise<string> => {
     const token = randomBytes(24).toString("hex");
     await sql`insert into sessions
-      (id, user_id, token, expires_at, impersonated_by)
+      (id, user_id, token, expires_at, impersonated_by, sign_in_method)
       values (${Bun.randomUUIDv7()}, ${userId}, ${token},
-        now() + interval '1 day', ${impersonatedBy})`;
+        now() + interval '1 day', ${impersonatedBy},
+        ${impersonatedBy ? IMPERSONATION_METHOD : null})`;
     const signature = createHmac("sha256", AUTH_SECRET)
       .update(token)
       .digest("base64");

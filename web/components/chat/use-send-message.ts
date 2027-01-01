@@ -231,8 +231,9 @@ async function showStored(
 }
 
 /**
- * Forgets every unsent text and file: for a deliberate sign-out, since the computer
- * may be shared. A session that ran out keeps them, for the same person.
+ * Forgets every unsent text and file: for a deliberate sign-out, since the
+ * computer may be shared. A session that ran out keeps them, for the same
+ * person.
  */
 export function forgetUnsent(client: QueryClient): void {
   const outbox = outboxOf(client);

@@ -134,7 +134,8 @@ export function PendingItem({
       startsGroup={startsGroup}
       time={
         !failure && (
-          <span title={t("sending")} className="text-muted-foreground">
+          // As high as the time that takes its place.
+          <span title={t("sending")} className="text-xs text-muted-foreground">
             <Clock aria-hidden className="inline size-3" />
             <span className="sr-only">{t("sending")}</span>
           </span>
@@ -253,7 +254,10 @@ function MessageFrame({
         </div>
         {footer}
       </div>
-      {menu}
+      {menu ?? (
+        // The room of its button, or the text wraps anew once it is stored.
+        <span aria-hidden className="w-6 shrink-0" />
+      )}
     </RowContextMenu>
   );
 }

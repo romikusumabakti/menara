@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import { bellBusMessage } from "@/lib/chat/bus";
+import { createLostEvents } from "@/lib/chat/lost-events";
 import { createNotificationHub } from "@/lib/notifications/hub";
 
 // A stand-in for the one ioredis subscriber connection.
@@ -118,16 +119,14 @@ describe("notification hub", () => {
     expect(ok).toHaveBeenCalledTimes(1);
   });
 
-  it("tells every listener to read again once it is back from an outage", async () => {
+  it("says that events were lost once it is back from an outage", async () => {
     const conn = fakeConnection();
-    const hub = createNotificationHub(() => conn as never);
-    const a = vi.fn();
-    const b = vi.fn();
-    hub.subscribe("ua", a);
-    hub.subscribe("ub", b);
+    const lost = vi.fn();
+    const hub = createNotificationHub(() => conn as never, lost);
+    hub.subscribe("ua", vi.fn());
     conn.emit("ready");
     await Promise.resolve();
-    expect(a).not.toHaveBeenCalled();
+    expect(lost).not.toHaveBeenCalled();
 
     conn.emit("close");
     conn.emit("close");
@@ -136,11 +135,43 @@ describe("notification hub", () => {
     conn.subscribe.mockReturnValueOnce(subscribed.promise);
     conn.emit("ready");
     await Promise.resolve();
-    expect(a).not.toHaveBeenCalled();
+    expect(lost).not.toHaveBeenCalled();
     subscribed.resolve(2);
-    await vi.waitFor(() => expect(a).toHaveBeenCalled());
-    expect(a.mock.calls).toEqual([[{ type: "resync" }]]);
-    expect(b.mock.calls).toEqual([[{ type: "resync" }]]);
+    await vi.waitFor(() => expect(lost).toHaveBeenCalledTimes(1));
+  });
+
+  it("has the tabs read at most once per gap, and after every reconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      const conn = fakeConnection();
+      const events = createLostEvents();
+      const hub = createNotificationHub(() => conn as never, events.lost);
+      events.onLost(hub.resync);
+      const at: number[] = [];
+      const start = Date.now();
+      hub.subscribe("ua", () => at.push(Date.now() - start));
+      const reconnect = async () => {
+        conn.emit("close");
+        conn.emit("ready");
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      await reconnect();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(at).toHaveLength(1);
+      // A connection that drops again and again.
+      for (let i = 0; i < 4; i++) {
+        await reconnect();
+        await vi.advanceTimersByTimeAsync(2_000);
+      }
+      expect(at).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      // What was lost at the last of them is read as well.
+      expect(at).toHaveLength(2);
+      expect((at[1] ?? 0) - (at[0] ?? 0)).toBeGreaterThanOrEqual(30_000);
+      expect(at[1]).toBeGreaterThan(8_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("passes on that chat events were lost", () => {

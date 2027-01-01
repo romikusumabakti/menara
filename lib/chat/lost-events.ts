@@ -5,7 +5,7 @@
 
 const SETTLE_MS = 1_000;
 // What an outage may cost: every visible tab reads what it shows once.
-const MIN_GAP_MS = 10_000;
+const MIN_GAP_MS = 30_000;
 
 /**
  * Joins losses: the listeners are told soon after the first one, then at most

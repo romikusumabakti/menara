@@ -1,6 +1,6 @@
 import type IORedis from "ioredis";
 import { CHAT_CHANNEL, parseChatBusMessage } from "@/lib/chat/bus";
-import { onChatEventsLost } from "@/lib/chat/lost-events";
+import { chatEventsLost, onChatEventsLost } from "@/lib/chat/lost-events";
 import type { ChatEvent } from "@/lib/chat/types";
 import { createRedisConnection } from "@/lib/queue";
 import { NOTIFICATIONS_CHANNEL } from "./bus";
@@ -26,8 +26,14 @@ type Listener = (event: HubEvent) => void;
  * For the bell, a listener is only told that "something changed" for its
  * user. The bus carries one message per recipient per row, so a bulk change
  * can fire many times; readers refetch rather than count messages.
+ *
+ * `onMissed` is called once the connection is back from an outage: what was
+ * announced meanwhile reached nobody.
  */
-export function createNotificationHub(connect: () => IORedis) {
+export function createNotificationHub(
+  connect: () => IORedis,
+  onMissed: () => void = chatEventsLost
+) {
   const byUser = new Map<string, Set<Listener>>();
   let connection: IORedis | undefined;
 
@@ -83,7 +89,7 @@ export function createNotificationHub(connect: () => IORedis) {
       // still miss one.
       conn.subscribe(NOTIFICATIONS_CHANNEL, CHAT_CHANNEL).then(
         () => {
-          if (connection === conn) resync();
+          if (connection === conn) onMissed();
         },
         // Down again: the next time it is back.
         () => {}

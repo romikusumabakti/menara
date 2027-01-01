@@ -88,6 +88,11 @@ function AccountPage() {
   const stripRef = useActiveTabInView<HTMLDivElement>(value);
   if (!me) return null;
   const { user } = me;
+  // The server refuses an impersonation every sign-in method and session of
+  // the person (lib/auth-impersonation).
+  const impersonationNotice = me.session.impersonated ? (
+    <p className="text-sm text-muted-foreground">{t("impersonated")}</p>
+  ) : null;
 
   return (
     <>
@@ -164,43 +169,49 @@ function AccountPage() {
         </TabsContent>
 
         <TabsContent value="security" className="flex flex-col gap-6">
-          <TwoFactorCard hasPassword={account.hasPassword} />
-          <Card>
-            <CardHeader>
-              <CardTitle>{tPasskeys("title")}</CardTitle>
-              <CardDescription>{tPasskeys("description")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <PasskeysList />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("security.title")}</CardTitle>
-              <CardDescription>{t("security.description")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ChangePasswordForm />
-            </CardContent>
-          </Card>
+          {impersonationNotice ?? (
+            <>
+              <TwoFactorCard hasPassword={account.hasPassword} />
+              <Card>
+                <CardHeader>
+                  <CardTitle>{tPasskeys("title")}</CardTitle>
+                  <CardDescription>{tPasskeys("description")}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <PasskeysList />
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>{t("security.title")}</CardTitle>
+                  <CardDescription>{t("security.description")}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <ChangePasswordForm />
+                </CardContent>
+              </Card>
+            </>
+          )}
         </TabsContent>
 
         <TabsContent value="sessions">
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("sessions.title")}</CardTitle>
-              <CardDescription>{t("sessions.description")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {authSession ? (
-                <SessionsList currentToken={authSession.session.token} />
-              ) : (
-                <div className="flex items-center justify-center py-10 text-muted-foreground">
-                  <Spinner className="size-5" />
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          {impersonationNotice ?? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("sessions.title")}</CardTitle>
+                <CardDescription>{t("sessions.description")}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {authSession ? (
+                  <SessionsList currentToken={authSession.session.token} />
+                ) : (
+                  <div className="flex items-center justify-center py-10 text-muted-foreground">
+                    <Spinner className="size-5" />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         <TabsContent value="notifications">

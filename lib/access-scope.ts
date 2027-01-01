@@ -1,6 +1,7 @@
 import { type AnyColumn, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 import { HTTPException } from "hono/http-exception";
+import { isBanned } from "@/lib/access";
 import { requireSession } from "@/lib/auth-session";
 import { db } from "@/lib/db";
 import {
@@ -164,15 +165,6 @@ export async function accessScopeFromSession(): Promise<AccessScope> {
     strongSignIn: isStrongSignIn(session.session.signInMethod),
     isActingAs: Boolean(session.session.impersonatedBy),
   };
-}
-
-/** A ban without an expiry, or one that has not expired yet, is in force. */
-export function isBanned(user: {
-  banned: boolean | null;
-  banExpires: Date | null;
-}): boolean {
-  if (!user.banned) return false;
-  return user.banExpires === null || user.banExpires.getTime() > Date.now();
 }
 
 /**

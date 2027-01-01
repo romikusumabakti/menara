@@ -2239,6 +2239,8 @@ export const sessions = pgTable(
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
     // Set by the admin plugin during impersonation; null on normal sessions.
+    // Deleting the administrator clears it: lib/session-guard tells what is
+    // left from a normal session by sign_in_method "impersonation".
     impersonatedBy: uuid("impersonated_by").references(() => users.id, {
       onDelete: "set null",
     }),

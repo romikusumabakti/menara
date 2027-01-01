@@ -84,13 +84,24 @@ beforeEach(() => {
 });
 
 describe("changing a role", () => {
-  it("demoting an admin to qa touches only the users row", async () => {
+  it("demoting an admin to qa touches the users row and ends their impersonations", async () => {
     const result = await updateUserRole({ userId: "u2", role: "qa" });
     expect(result.success).toBe(true);
-    expect(db.writes.map((w) => w.table)).toEqual([schema.users]);
+    expect(db.writes.map((w) => w.table)).toEqual([
+      schema.users,
+      schema.sessions,
+    ]);
     expect(db.writes.some((w) => w.table === schema.projectMembers)).toBe(
       false
     );
+  });
+});
+
+describe("setting admin", () => {
+  it("ends no impersonation: the role may still impersonate", async () => {
+    const result = await updateUserRole({ userId: "u2", role: "admin" });
+    expect(result.success).toBe(true);
+    expect(db.writes.map((w) => w.table)).toEqual([schema.users]);
   });
 });
 
@@ -98,7 +109,10 @@ describe("setting pm", () => {
   it("sets a user to pm", async () => {
     const result = await updateUserRole({ userId: "u2", role: "pm" });
     expect(result.success).toBe(true);
-    expect(db.writes.map((w) => w.table)).toEqual([schema.users]);
+    expect(db.writes.map((w) => w.table)).toEqual([
+      schema.users,
+      schema.sessions,
+    ]);
   });
 });
 
@@ -106,7 +120,10 @@ describe("setting ba and staff", () => {
   it.each(["ba", "staff"])("sets a user to %s", async (role) => {
     const result = await updateUserRole({ userId: "u2", role });
     expect(result.success).toBe(true);
-    expect(db.writes.map((w) => w.table)).toEqual([schema.users]);
+    expect(db.writes.map((w) => w.table)).toEqual([
+      schema.users,
+      schema.sessions,
+    ]);
   });
 });
 

@@ -1408,6 +1408,7 @@
   "account": {
     "title": "账户",
     "subtitle": "管理您的个人资料、安全性和活跃会话。",
+    "impersonated": "你正在以模拟身份登录此用户，因此无法使用其登录方式和会话。",
     "tabs": {
       "profile": "个人资料",
       "security": "安全",

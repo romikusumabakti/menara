@@ -5,6 +5,11 @@
 export type SignInMethod =
   "password" | "password+totp" | "passkey" | "microsoft";
 
+// What an administrator's impersonation of somebody records instead. Nobody
+// signed in, so it is no SignInMethod and counts as weak; it tells such a
+// session apart once the administrator's account is gone (lib/session-guard).
+export const IMPERSONATION_METHOD = "impersonation";
+
 const STRONG: ReadonlySet<string> = new Set<SignInMethod>([
   "password+totp",
   "passkey",

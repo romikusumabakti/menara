@@ -21,7 +21,8 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { type AccessScope, isBanned } from "@/lib/access-scope";
+import { isBanned } from "@/lib/access";
+import type { AccessScope } from "@/lib/access-scope";
 import { openConversationsFilter, openDirectFilter } from "@/lib/chat/access";
 import {
   defaultReadMarker,
@@ -416,7 +417,9 @@ export async function listOpenConversations(
         )
       )
       .groupBy(chatConversations.id),
-    openDirect ? othersInDirect(viewerId) : new Map(),
+    openDirect
+      ? othersInDirect(viewerId)
+      : (new Map() as Awaited<ReturnType<typeof othersInDirect>>),
   ]);
   const messagesIn = new Map(direct.map((d) => [d.id, d.count]));
   const repliesIn = new Map(replies.map((r) => [r.conversationId, r.count]));

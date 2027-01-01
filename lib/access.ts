@@ -15,6 +15,15 @@ export function assertNotLastAdmin(
   return adminIds.some((id) => id !== targetId);
 }
 
+/** A ban without an expiry, or one that has not expired yet, is in force. */
+export function isBanned(user: {
+  banned: boolean | null;
+  banExpires: Date | null;
+}): boolean {
+  if (!user.banned) return false;
+  return user.banExpires === null || user.banExpires.getTime() > Date.now();
+}
+
 export function isInactive(
   lastSeen: Date | null,
   now: Date,

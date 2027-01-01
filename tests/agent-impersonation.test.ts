@@ -14,8 +14,8 @@ vi.mock("@/lib/auth-session", () => ({
 }));
 
 const { refuseWhileImpersonating } = await import("@/server/impersonation");
-const { refuseImpersonatedOAuth, usesBrowserSession } = await import(
-  "@/lib/oauth-impersonation"
+const { isOpenWhileImpersonating, refuseImpersonatedAuth } = await import(
+  "@/lib/auth-impersonation"
 );
 
 describe("refuseWhileImpersonating", () => {
@@ -33,7 +33,7 @@ describe("refuseWhileImpersonating", () => {
   });
 });
 
-describe("the OAuth provider guard", () => {
+describe("the auth endpoint guard", () => {
   const refuse = (): never => {
     throw new Error("refused");
   };
@@ -45,21 +45,26 @@ describe("the OAuth provider guard", () => {
     "refuses %s in an impersonated session and passes a normal one",
     async (path) => {
       await expect(
-        refuseImpersonatedOAuth(path, session("admin-1"), refuse)
+        refuseImpersonatedAuth(path, session("admin-1"), refuse)
       ).rejects.toThrow("refused");
       await expect(
-        refuseImpersonatedOAuth(path, session(null), refuse)
+        refuseImpersonatedAuth(path, session(null), refuse)
       ).resolves.toBeUndefined();
       // No session at all: the endpoint sends the browser to sign in.
       await expect(
-        refuseImpersonatedOAuth(path, async () => null, refuse)
+        refuseImpersonatedAuth(path, async () => null, refuse)
       ).resolves.toBeUndefined();
     }
   );
 
-  it("refuses every other endpoint that reads the browser session", async () => {
+  it.each([
+    "/oauth2/get-client",
+    "/change-password",
+    "/passkey/verify-registration",
+    "/an-endpoint-nobody-listed",
+  ])("refuses %s, which the list does not name", async (path) => {
     await expect(
-      refuseImpersonatedOAuth("/oauth2/get-client", session("a"), refuse)
+      refuseImpersonatedAuth(path, session("a"), refuse)
     ).rejects.toThrow("refused");
   });
 
@@ -73,15 +78,15 @@ describe("the OAuth provider guard", () => {
       "/oauth2/register",
       "/sign-in/email",
     ]) {
-      expect(usesBrowserSession(path), path).toBe(false);
-      await refuseImpersonatedOAuth(path, lookup, refuse);
+      expect(isOpenWhileImpersonating(path), path).toBe(true);
+      await refuseImpersonatedAuth(path, lookup, refuse);
     }
     expect(lookup).not.toHaveBeenCalled();
   });
 
   it("fails closed when the session lookup fails", async () => {
     await expect(
-      refuseImpersonatedOAuth(
+      refuseImpersonatedAuth(
         "/oauth2/continue",
         async () => {
           throw new Error("lookup failed");

@@ -22,6 +22,7 @@ import {
   sessionEndActivityFor,
   withTargetName,
 } from "./auth-activity";
+import { refuseImpersonatedAuth } from "./auth-impersonation";
 import { isAllowedEmail } from "./branding";
 import { db } from "./db";
 import {
@@ -51,10 +52,16 @@ import {
   MCP_SCOPES,
 } from "./mcp/config";
 import { recordGrantApproved } from "./mcp/grants";
-import { refuseImpersonatedOAuth } from "./oauth-impersonation";
 import { nameTaken, pickFreeName } from "./people/names";
 import { orgAc, orgRoles } from "./permissions";
 import {
+  endImpersonationsBy,
+  guardSessions,
+  IMPERSONATION_SECONDS,
+  mayImpersonate,
+} from "./session-guard";
+import {
+  IMPERSONATION_METHOD,
   isStrongSignIn,
   STRONG_SIGN_IN_CODE,
   STRONG_SIGN_IN_MESSAGE,
@@ -98,8 +105,8 @@ const DEV_ORIGINS =
 // the passkey rpName at init, so a rename reaches these three after a restart.
 const INSTANCE_NAME = bootBrandName();
 
-// Admin paths that skip the strong-sign-in rule. Ending an impersonation only
-// returns to the admin's own session (it lowers privileges), and the
+// Admin paths that skip the strong-sign-in rule. Ending an impersonation can
+// only lead back to the admin's own session, if that is still live, and the
 // impersonation session has no sign-in method, so requiring one would trap the
 // admin inside it.
 const STRONG_SIGN_IN_EXEMPT_PATHS: ReadonlySet<string> = new Set([
@@ -143,11 +150,14 @@ export const auth = betterAuth({
     "/oauth2/update-consent",
     "/oauth2/delete-consent",
   ],
-  database: drizzleAdapter(db, {
-    provider: "pg",
-    usePlural: true,
-    schema: authSchema,
-  }),
+  // Guarded: a session ends with the accounts behind it (lib/session-guard).
+  database: guardSessions(
+    drizzleAdapter(db, {
+      provider: "pg",
+      usePlural: true,
+      schema: authSchema,
+    })
+  ),
   emailAndPassword: {
     enabled: true,
     // No public sign-up — users are created only via invitation.
@@ -285,16 +295,34 @@ export const auth = betterAuth({
           code: "mcp_disabled",
         });
       }
-      // No MCP grant is issued in an impersonated session: the agent would
-      // act as the user for an admin.
-      await refuseImpersonatedOAuth(
+      // An impersonation reaches only the endpoints that list names: no
+      // credential of the person is made, changed or read, and no MCP grant
+      // issued. The row is read directly, as getSessionFromCtx answers a
+      // failed read with "no session", which would let the call through.
+      await refuseImpersonatedAuth(
         ctx.path,
-        () => getSessionFromCtx(ctx),
+        async () => {
+          if (ctx.context.session) return ctx.context.session;
+          const token = await ctx.getSignedCookie(
+            ctx.context.authCookies.sessionToken.name,
+            ctx.context.secret
+          );
+          return token ? ctx.context.internalAdapter.findSession(token) : null;
+        },
         () => {
-          throw APIError.from("FORBIDDEN", {
-            message: "Agents cannot act while an admin impersonates a user",
-            code: "agentImpersonation",
-          });
+          throw APIError.from(
+            "FORBIDDEN",
+            ctx.path.startsWith("/oauth2/")
+              ? {
+                  message:
+                    "Agents cannot act while an admin impersonates a user",
+                  code: "agentImpersonation",
+                }
+              : {
+                  message: "Not available while impersonating a user",
+                  code: "credentialImpersonation",
+                }
+          );
         }
       );
       // Name and image are written only by actions/profile.ts and
@@ -381,6 +409,23 @@ export const auth = betterAuth({
         console.error("Auth activity logging failed:", error);
       }
 
+      // Two endpoints that leave the impersonations a user holds open:
+      // ending one's other sessions goes session by session, and a role
+      // change ends none. Awaited, so the answer means they are over.
+      // Revoking one session is handled where its row is deleted (below).
+      if (!isAPIError(ctx.context.returned)) {
+        if (ctx.path === "/revoke-other-sessions" && ctx.context.session) {
+          await endImpersonationsBy(db, ctx.context.session.user.id);
+        } else if (ctx.path === "/admin/set-role") {
+          const { user } = ctx.context.returned as {
+            user: { id: string; role?: string | null };
+          };
+          if (!mayImpersonate(user.role)) {
+            await endImpersonationsBy(db, user.id);
+          }
+        }
+      }
+
       // An approved MCP grant: better-auth stored the consent row, and its
       // consent step has no callback of its own. A denial or a refusal is
       // not logged.
@@ -425,22 +470,41 @@ export const auth = betterAuth({
         before: async (session, ctx) => {
           const path = ctx?.path ?? "";
           const previous = ctx?.context.session?.session.signInMethod ?? null;
-          const signInMethod =
-            path === "/change-password"
-              ? previous
-              : ((ctx?.context.session
-                  ? signInMethodForRotation(path, previous)
-                  : undefined) ?? signInMethodFor(path, ctx?.params));
+          let signInMethod: string | null | undefined;
+          if (path === "/admin/impersonate-user") {
+            signInMethod = IMPERSONATION_METHOD;
+          } else if (path === "/change-password") {
+            signInMethod = previous;
+          } else {
+            signInMethod =
+              (ctx?.context.session
+                ? signInMethodForRotation(path, previous)
+                : undefined) ?? signInMethodFor(path, ctx?.params);
+          }
           return { data: { ...session, signInMethod } };
         },
       },
       // Sign-out, revoking one session (own or, as an admin, someone
       // else's) and stopping an impersonation delete the row inside the
       // endpoint, so the deleted row is where its user is still known
-      // (lib/auth-activity decides which deletes are logged). Not awaited,
-      // and never fails the delete.
+      // (lib/auth-activity decides which deletes are logged). Logging is not
+      // awaited and never fails the delete.
       delete: {
         after: async (session, ctx) => {
+          // Revoking one session also ends the impersonations its user
+          // holds: a session does not record which one started it. The
+          // endpoint answers the same when it revoked nothing, so this
+          // follows the deleted row. Ending an impersonation is no such
+          // revocation (its user is the impersonated person), nor is the
+          // delete of an expired session while it is looked up.
+          if (
+            (ctx?.path === "/revoke-session" ||
+              ctx?.path === "/admin/revoke-user-session") &&
+            !session.impersonatedBy &&
+            session.expiresAt > new Date()
+          ) {
+            await endImpersonationsBy(db, session.userId);
+          }
           try {
             const headers = ctx?.request?.headers;
             const row = sessionEndActivityFor({
@@ -516,6 +580,7 @@ export const auth = betterAuth({
       roles: orgRoles,
       defaultRole: "staff",
       adminRoles: ["admin"],
+      impersonationSessionDuration: IMPERSONATION_SECONDS,
     }),
     // Passkeys are an additional factor a user enrolls from their account page —
     // never a sign-up path. Registration keeps the plugin's default of

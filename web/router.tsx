@@ -25,7 +25,9 @@ export function createAppRouter(client: QueryClient) {
     // sits below $locale and its IntlProvider.
     defaultErrorComponent: LocaleErrorContent,
     defaultNotFoundComponent: () => <LocaleNotFoundContent />,
-    scrollRestoration: true,
+    // Not for a link to a comment: the issue page scrolls to it, and the reset
+    // comes a moment later and would end that.
+    scrollRestoration: ({ location }) => !("comment" in location.search),
     // In the app shell `<main>`, not the window, scrolls.
     scrollToTopSelectors: ["#main-content"],
     parseSearch,

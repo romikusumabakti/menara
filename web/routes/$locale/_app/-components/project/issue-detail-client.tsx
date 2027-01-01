@@ -516,6 +516,8 @@ function IssueDetailView({
     handledLinkRef.current = focusCommentId;
     if (!issue.comments.some((c) => c.id === focusCommentId)) {
       toast.error(tIssues("commentNotFound"));
+      // The router leaves the scrolling of such a link to this page.
+      titleRowRef.current?.scrollIntoView?.({ block: "start" });
       return;
     }
     setRevealId(focusCommentId);

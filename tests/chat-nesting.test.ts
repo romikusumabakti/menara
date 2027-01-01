@@ -23,6 +23,12 @@ describe("a text is too nested", () => {
     ["what grows by a level a line", stairs(100, "- ")],
     ["what grows by many a line", stairs(20, "- ".repeat(20))],
     ["the same in a quote", stairs(20, "- ".repeat(20)).replace(/^/gm, "> ")],
+    ["a lone carriage return before it", `x\r${"- ".repeat(300)}a`],
+    ["Windows line ends before it", `x\r\n${"- ".repeat(300)}a`],
+    [
+      "a code block between carriage returns before it",
+      `\`\`\`\ra\r\`\`\`\r${"- ".repeat(300)}a`,
+    ],
     ["many lines of it", `${"- ".repeat(25)}a\n`.repeat(390)],
     ["what is below a code block", `\`\`\`\na\n\`\`\`\n${"> ".repeat(300)}a`],
   ])("with %s", (_, text) => {
@@ -52,6 +58,10 @@ describe("a text is too nested", () => {
       `~~~\n${"<<<<<<< a\n=======\n>>>>>>> b\n".repeat(134)}~~~`,
     ],
     ["YAML", `- As in:\n  \`\`\`yaml\n${"  - - 1\n".repeat(900)}  \`\`\``],
+    [
+      "Python prompts between Windows line ends",
+      `\`\`\`py\r\n${">>> a\r\n".repeat(1_100)}\`\`\`\r\nb`,
+    ],
     ["a diff", `\`\`\`diff\n${"- - a\n+ - b\n".repeat(401)}\`\`\``],
   ])("but not with %s", (_, text) => {
     expect(isTooNested(text)).toBe(false);

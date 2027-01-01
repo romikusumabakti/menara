@@ -24,7 +24,7 @@ export function isTooNested(markdown: string): boolean {
   /** The columns of the lists and footnotes that a line may be in. */
   let open: number[] = [];
   let fence = "";
-  for (const source of markdown.split("\n")) {
+  for (const source of markdown.split(/\r\n?|\n/)) {
     if (fence) {
       const end = source.replace(/^[ \t>]+/, "").trimEnd();
       if (end.startsWith(fence) && !end.replaceAll(fence.charAt(0), "")) {

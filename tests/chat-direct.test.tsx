@@ -259,6 +259,10 @@ const items = () =>
   [...document.querySelectorAll('[role^="menuitem"]')].map(
     (e) => e.textContent
   );
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const options = () => [
+  ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+];
 const sent = (path: string) => requests.filter((r) => r.path === path);
 
 async function event(over: Partial<ChatEvent>) {
@@ -372,10 +376,12 @@ describe("the list", () => {
     );
   });
 
-  it("has no section for none", async () => {
+  it("has no section for none, and starts none while acting as somebody", async () => {
     conversations = [summary(), acme()];
+    signIn({ impersonated: true, orgRole: "admin" });
     await open(null);
     expect(Object.keys(sections())).toEqual([t.channels]);
+    expect(named(t.newMessage)).toBeUndefined();
   });
 
   it("takes read messages off the number at once", async () => {
@@ -663,5 +669,139 @@ describe("a direct conversation", () => {
     expect(main().querySelector('[role="note"]')).not.toBeNull();
     // The text is still there to be copied or discarded.
     expect(main().textContent).toContain("Hello");
+  });
+});
+
+describe("New message", () => {
+  const picker = () => named(t.addPeople, dialog() as HTMLElement);
+  const pick = async (name: string) => {
+    await click(picker());
+    await click(options().find((o) => o.textContent?.includes(name)));
+  };
+  const chosen = () =>
+    [...(dialog()?.querySelectorAll("li bdi") ?? [])].map((e) => e.textContent);
+  const submit = () => named(t.openConversation, dialog() as HTMLElement);
+
+  it("opens the conversation with everybody who is picked", async () => {
+    await open(null);
+    await click(named(t.newMessage));
+    expect(submit()?.hasAttribute("disabled")).toBe(true);
+    await click(picker());
+    // Names and the status that still holds; no address of anybody.
+    expect(options().map((o) => o.textContent)).toEqual([
+      "AEAlice Example",
+      "BEBob Example 🌴",
+      "CECara Example",
+    ]);
+    expect(
+      document
+        .querySelector('[data-slot="combobox-content"] input')
+        ?.getAttribute("placeholder")
+    ).toBe(t.searchPeople);
+    await click(options()[0]);
+    await pick("Bob Example");
+    expect(chosen()).toEqual(["Alice Example", "Bob Example"]);
+    await click(picker());
+    expect(options().map((o) => o.textContent)).toEqual(["CECara Example"]);
+    await click(options()[0]);
+    await click(
+      named(t.removePerson.replace("{name}", CARA.name), dialog() as Element)
+    );
+    expect(chosen()).toEqual(["Alice Example", "Bob Example"]);
+    await click(submit());
+    expect(sent("start-direct").map((r) => r.json)).toEqual([
+      { userIds: ["alice", "bob"] },
+    ]);
+    expect(push).toHaveBeenCalledExactlyOnceWith(`/chat?c=${DIRECT}`);
+    expect(dialog()).toBeNull();
+  });
+
+  it("stops at seven others, and says why", async () => {
+    candidates = Array.from({ length: 9 }, (_, n) =>
+      person(`p${n}`, `Person ${n}`)
+    );
+    await open(null);
+    await click(named(t.newMessage));
+    for (let n = 0; n < 7; n++) await pick(`Person ${n}`);
+    await click(picker());
+    expect(options()).toHaveLength(2);
+    for (const option of options()) {
+      expect(option.getAttribute("aria-disabled")).toBe("true");
+      expect(option.textContent).toContain("At most 7 people");
+    }
+  });
+
+  it("stays open with the reason when it is refused", async () => {
+    refuse["start-direct"] = () =>
+      refusal("chatPersonUnavailable", "Choose again.");
+    await open(null);
+    await click(named(t.newMessage));
+    await pick("Alice Example");
+    await click(submit());
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "Choose again."
+    );
+    expect(chosen()).toEqual(["Alice Example"]);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("offers to read the people again when that failed", async () => {
+    refuse["list-candidates"] = () => new Response("{}", { status: 400 });
+    await open(null);
+    await click(named(t.newMessage));
+    expect(dialog()?.textContent).toContain(t.peopleLoadFailed);
+    refuse = {};
+    await click(named(t.retry, dialog() as HTMLElement));
+    expect(picker()).toBeDefined();
+  });
+});
+
+describe("somebody's avatar in chat", () => {
+  const menuOf = (name: string) =>
+    named(t.personActions.replace("{name}", name), main());
+
+  it("offers to write to them", async () => {
+    store({ conversationId: GENERAL });
+    await open(GENERAL);
+    await click(menuOf("Alice Example"));
+    expect(items()).toEqual([t.messagePerson, messages.people.viewProfile]);
+    await click(named(t.messagePerson));
+    expect(sent("start-direct").map((r) => r.json)).toEqual([
+      { userIds: ["alice"] },
+    ]);
+    expect(push).toHaveBeenCalledExactlyOnceWith(`/chat?c=${DIRECT}`);
+  });
+
+  it("does not on one's own, nor while acting as somebody", async () => {
+    store({ conversationId: GENERAL });
+    store({ conversationId: GENERAL, author: me });
+    await open(GENERAL);
+    await click(menuOf(me.name));
+    expect(items()).toEqual([messages.people.viewProfile]);
+    await click(document.body);
+    signIn({ impersonated: true });
+    await open(GENERAL);
+    await click(menuOf("Alice Example"));
+    expect(items()).toEqual([messages.people.viewProfile]);
+  });
+
+  it("leads staff to no profile", async () => {
+    store({ conversationId: GENERAL });
+    store({ conversationId: GENERAL, author: me });
+    signIn({ orgRole: "staff" });
+    await open(GENERAL);
+    expect(menuOf(me.name)).toBeUndefined();
+    await click(menuOf("Alice Example"));
+    expect(items()).toEqual([t.messagePerson]);
+  });
+
+  it("says why it could not", async () => {
+    store({ conversationId: GENERAL });
+    refuse["start-direct"] = () =>
+      refusal("chatPersonUnavailable", "Choose again.");
+    await open(GENERAL);
+    await click(menuOf("Alice Example"));
+    await click(named(t.messagePerson));
+    expect(push).not.toHaveBeenCalled();
   });
 });

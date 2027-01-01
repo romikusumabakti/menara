@@ -1,5 +1,11 @@
 import { useInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { Bell, BellOff, Ellipsis, MessageSquareReply } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  Ellipsis,
+  MessageSquareReply,
+  Plus,
+} from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +29,7 @@ import {
   unreadOf,
   useConversationName,
 } from "./conversation-names";
+import { NewMessageDialog } from "./new-message-dialog";
 import { UnreadReplies } from "./threads-view";
 import { useMute } from "./use-mute";
 
@@ -34,10 +41,16 @@ import { useMute } from "./use-mute";
  */
 export function ConversationList({
   selectedId,
+  onOpen,
 }: {
   selectedId: string | null;
+  /** Goes to a direct conversation that was started or found. */
+  onOpen: (conversationId: string) => void;
 }) {
   const t = useTranslations("chat");
+  // An administrator starts none as somebody else.
+  const canStart = !(useMe()?.session.impersonated ?? false);
+  const [isStarting, setIsStarting] = React.useState(false);
   const conversations = useSuspenseQuery(chatConversationsQuery()).data;
   const selected = conversations.find((c) => c.id === selectedId);
   const [open, setOpen] = React.useState({
@@ -72,6 +85,24 @@ export function ConversationList({
     );
   return (
     <nav aria-label={t("conversations")} className="flex flex-col gap-0.5">
+      {canStart && (
+        <>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mb-2.5 shrink-0"
+            onClick={() => setIsStarting(true)}
+          >
+            <Plus className="size-4" />
+            {t("newMessage")}
+          </Button>
+          <NewMessageDialog
+            open={isStarting}
+            onOpenChange={setIsStarting}
+            onOpen={onOpen}
+          />
+        </>
+      )}
       <ThreadsRow isOpen={selectedId === CHAT_THREADS} />
       {section(t("directMessages"), sorted.filter(isDirect))}
       {section(

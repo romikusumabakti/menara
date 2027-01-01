@@ -133,6 +133,13 @@ export const chatUnlistedQuery = (conversationId: string) =>
     ...LIVE,
   });
 
+/** Everybody else with an active account, to start a conversation with. */
+export const chatCandidatesQuery = () =>
+  queryOptions({
+    queryKey: ["chat", "candidates"],
+    queryFn: () => parseResponse(routes["list-candidates"].$get()),
+  });
+
 // A connection that died without a word would leave a message "sending", a
 // dialog waiting or an editor open for minutes, and would hold up everything
 // that waits for the pages to be read. Giving up is safe: a retry of a message
@@ -199,6 +206,16 @@ export async function sendMessage(
 ): Promise<ChatMessage> {
   return parseResponse(
     routes["send-message"].$post({ json: input }, writing())
+  );
+}
+
+/**
+ * The direct conversation with exactly these others, a new one if there is
+ * none. It is in nobody's list before its first message.
+ */
+export async function startDirect(userIds: string[]): Promise<{ id: string }> {
+  return parseResponse(
+    routes["start-direct"].$post({ json: { userIds } }, writing())
   );
 }
 

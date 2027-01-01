@@ -182,6 +182,10 @@ export function ChatPage({
     if (id === threadId) threadPane.current?.focus();
     else router.push(chatHref(conversationId, { threadId: id }));
   });
+  const openDirect = useStable((id: string) => {
+    if (id === conversationId && !threadId) channelPane.current?.focus();
+    else router.push(chatHref(id));
+  });
   // The thread closed with what had the focus: back to its message.
   const closed = React.useRef(threadId);
   React.useEffect(() => {
@@ -204,7 +208,7 @@ export function ChatPage({
             WORKSPACE_SIDEBAR_PADDING
           )}
         >
-          <ConversationList selectedId={conversationId} />
+          <ConversationList selectedId={conversationId} onOpen={openDirect} />
         </div>
       }
       aside={

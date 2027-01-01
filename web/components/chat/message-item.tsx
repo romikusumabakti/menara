@@ -1,9 +1,16 @@
-import { Clock } from "lucide-react";
+import { Clock, MessageSquare, User } from "lucide-react";
 import * as React from "react";
+import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
 import { Markdown } from "@/components/markdown";
 import { useTimeAgoText } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { RowContextMenu } from "@/components/ui/row-context-menu";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
@@ -19,6 +26,7 @@ import { MessageEditor } from "./message-editor";
 import { MessageMenu, useAfterMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
 import type { SendFailure } from "./use-send-message";
+import { useStartDirect } from "./use-start-direct";
 
 const TIME = {
   hour: "2-digit",
@@ -206,7 +214,7 @@ function MessageFrame({
       <div className="flex w-10 shrink-0 justify-center">
         {startsGroup ? (
           author ? (
-            <UserAvatar user={author} size="md" className="mt-0.5" />
+            <AuthorAvatar author={author} hasMenu={id !== undefined} />
           ) : (
             <span
               aria-hidden
@@ -237,6 +245,66 @@ function MessageFrame({
       </div>
       {menu}
     </RowContextMenu>
+  );
+}
+
+/**
+ * The author's picture, in a stored message with a menu: write to them, or
+ * see their profile, except for staff. Plain where the menu would be empty.
+ */
+function AuthorAvatar({
+  author,
+  hasMenu,
+}: {
+  author: ChatPerson;
+  hasMenu: boolean;
+}) {
+  const t = useTranslations("chat");
+  const tPeople = useTranslations("people");
+  const me = useMe();
+  const after = useAfterMenu();
+  const { mutate, isPending } = useStartDirect({
+    onError: (words) => toast.error(words),
+  });
+  const canMessage =
+    author.id !== me?.user.id && !(me?.session.impersonated ?? false);
+  const hasProfile = hasProjects(me?.orgRole);
+  if (!(hasMenu && (canMessage || hasProfile))) {
+    return <UserAvatar user={author} size="md" className="mt-0.5" />;
+  }
+  return (
+    <DropdownMenu onOpenChangeComplete={after.onOpenChangeComplete}>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label={t("personActions", { name: author.name })}
+            className="mt-0.5 size-8 rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          />
+        }
+      >
+        <UserAvatar user={author} size="md" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-40">
+        {canMessage && (
+          <DropdownMenuItem
+            disabled={isPending}
+            // Once the menu has given the focus back: the conversation's box
+            // takes it from there.
+            onClick={after.run(() => mutate([author.id]))}
+          >
+            <MessageSquare />
+            {t("messagePerson")}
+          </DropdownMenuItem>
+        )}
+        {hasProfile && (
+          <DropdownMenuItem render={<Link href={`/people/${author.id}`} />}>
+            <User />
+            {tPeople("viewProfile")}
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

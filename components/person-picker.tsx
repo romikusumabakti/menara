@@ -60,6 +60,7 @@ export function PersonPicker({
   className,
   trigger,
   firstNameOnly = false,
+  searchPlaceholder,
 }: (
   | { value: string | null; actionLabel?: undefined }
   | { actionLabel: string; value?: undefined }
@@ -81,6 +82,8 @@ export function PersonPicker({
    * the full name as its title (narrow table cells).
    */
   firstNameOnly?: boolean;
+  /** Where people come without their email, which cannot be searched then. */
+  searchPlaceholder?: string;
 }) {
   const t = useTranslations("personPicker");
   const tp = useTranslations("people");
@@ -191,7 +194,10 @@ export function PersonPicker({
           compact || trigger || actionLabel !== undefined ? "w-72" : undefined
         }
       >
-        <ComboboxInput showTrigger={false} placeholder={t("search")} />
+        <ComboboxInput
+          showTrigger={false}
+          placeholder={searchPlaceholder ?? t("search")}
+        />
         <ComboboxEmpty>{t("empty")}</ComboboxEmpty>
         <ComboboxList>
           {(item: string | null) => {

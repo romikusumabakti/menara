@@ -105,8 +105,8 @@ const DEV_ORIGINS =
 // the passkey rpName at init, so a rename reaches these three after a restart.
 const INSTANCE_NAME = bootBrandName();
 
-// Admin paths that skip the strong-sign-in rule. Ending an impersonation only
-// returns to the admin's own session (it lowers privileges), and the
+// Admin paths that skip the strong-sign-in rule. Ending an impersonation can
+// only lead back to the admin's own session, if that is still live, and the
 // impersonation session has no sign-in method, so requiring one would trap the
 // admin inside it.
 const STRONG_SIGN_IN_EXEMPT_PATHS: ReadonlySet<string> = new Set([
@@ -412,6 +412,7 @@ export const auth = betterAuth({
       // Two endpoints that leave the impersonations a user holds open:
       // ending one's other sessions goes session by session, and a role
       // change ends none. Awaited, so the answer means they are over.
+      // Revoking one session is handled where its row is deleted (below).
       if (!isAPIError(ctx.context.returned)) {
         if (ctx.path === "/revoke-other-sessions" && ctx.context.session) {
           await endImpersonationsBy(db, ctx.context.session.user.id);
@@ -486,10 +487,24 @@ export const auth = betterAuth({
       // Sign-out, revoking one session (own or, as an admin, someone
       // else's) and stopping an impersonation delete the row inside the
       // endpoint, so the deleted row is where its user is still known
-      // (lib/auth-activity decides which deletes are logged). Not awaited,
-      // and never fails the delete.
+      // (lib/auth-activity decides which deletes are logged). Logging is not
+      // awaited and never fails the delete.
       delete: {
         after: async (session, ctx) => {
+          // Revoking one session also ends the impersonations its user
+          // holds: a session does not record which one started it. The
+          // endpoint answers the same when it revoked nothing, so this
+          // follows the deleted row. Ending an impersonation is no such
+          // revocation (its user is the impersonated person), nor is the
+          // delete of an expired session while it is looked up.
+          if (
+            (ctx?.path === "/revoke-session" ||
+              ctx?.path === "/admin/revoke-user-session") &&
+            !session.impersonatedBy &&
+            session.expiresAt > new Date()
+          ) {
+            await endImpersonationsBy(db, session.userId);
+          }
           try {
             const headers = ctx?.request?.headers;
             const row = sessionEndActivityFor({

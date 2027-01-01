@@ -23,8 +23,10 @@ const memory = vi.hoisted(() => {
     verification: [] as Record<string, unknown>[],
     passkey: [] as Record<string, unknown>[],
     twoFactor: [] as Record<string, unknown>[],
-    // Seeded by the OAuth provider when it starts.
+    // Read by the OAuth provider at start and when a session ends.
     oauthResource: [] as Record<string, unknown>[],
+    oauthAccessToken: [] as Record<string, unknown>[],
+    oauthRefreshToken: [] as Record<string, unknown>[],
   };
 });
 
@@ -214,4 +216,53 @@ describe("lib/auth, when the administrator's sessions end", () => {
       expect(await userOf(target.cookie)).toBe(target.id);
     }
   );
+
+  it("/revoke-session ends it with the session it names, and only then", async () => {
+    const { admin, target, cookie } = await impersonation();
+    const other = person("staff");
+    // Somebody else's session, and one that does not exist: nothing ends.
+    for (const token of [other.token, "missing"]) {
+      const { status } = await call("/revoke-session", admin.cookie, { token });
+      expect(status).toBe(200);
+      expect(await userOf(other.cookie)).toBe(other.id);
+      expect(await userOf(cookie)).toBe(target.id);
+    }
+    // An expired session revokes nothing either; looking it up deletes it.
+    const expired = signIn(admin.id);
+    const row = memory.session.find((s) => s.token === expired.token);
+    Object.assign(row ?? {}, { expiresAt: new Date(Date.now() - 1000) });
+    const refused = await call("/revoke-session", expired.cookie, {
+      token: admin.token,
+    });
+    expect(refused.status).toBe(401);
+    expect(memory.session.some((s) => s.token === expired.token)).toBe(false);
+    expect(await userOf(cookie)).toBe(target.id);
+
+    await call("/revoke-session", admin.cookie, { token: admin.token });
+    expect(await userOf(admin.cookie)).toBeNull();
+    expect(heldBy(admin.id)).toEqual([]);
+    expect(await userOf(cookie)).toBeNull();
+  });
+
+  it("/admin/revoke-user-session does the same for another administrator", async () => {
+    const owner = person("admin");
+    const { admin, cookie } = await impersonation();
+    await call("/admin/revoke-user-session", owner.cookie, {
+      sessionToken: admin.token,
+    });
+    expect(heldBy(admin.id)).toEqual([]);
+    expect(await userOf(cookie)).toBeNull();
+  });
+
+  it("ending an impersonation of an administrator leaves theirs", async () => {
+    const owner = person("admin");
+    const { admin, cookie } = await impersonation();
+    await call("/admin/impersonate-user", owner.cookie, { userId: admin.id });
+    const [row] = heldBy(owner.id);
+    await call("/admin/revoke-user-session", owner.cookie, {
+      sessionToken: row?.token,
+    });
+    expect(heldBy(owner.id)).toEqual([]);
+    expect(await userOf(cookie)).not.toBeNull();
+  });
 });

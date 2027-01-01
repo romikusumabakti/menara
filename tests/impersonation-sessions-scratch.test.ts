@@ -283,6 +283,14 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
       }
     );
 
+    it("when they revoke the session it was started from", async () => {
+      const { admin, target, cookie } = await impersonation();
+      const [session] = await sessionsOf(admin.id);
+      await post("/revoke-session", admin.cookie, { token: session?.token });
+      expect(await userOf(cookie)).toBeNull();
+      expect(await sessionsOf(target.id)).toHaveLength(1);
+    });
+
     it("when another administrator ends their sessions", async () => {
       const { admin, target, cookie } = await impersonation();
       const body = { userId: admin.id };

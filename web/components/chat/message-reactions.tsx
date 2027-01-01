@@ -11,10 +11,16 @@ import type { ChatMessage } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
 import { reactToChatMessage } from "./chat-actions";
+import { currentUser } from "./chat-live";
 import { MessageActionsContext } from "./message-actions";
 
 /** What the user asked for and the message does not show yet. */
-type Wanted = { emoji: string; add: boolean; run: number };
+type Wanted = {
+  emoji: string;
+  add: boolean;
+  run: number;
+  userId: string | undefined;
+};
 
 /**
  * A message's reactions, with the button that adds one once there are any;
@@ -42,9 +48,11 @@ export function MessageReactions({
   const toggle = useMutation({
     // In click order: a quick second click must not overtake the first.
     scope: { id: `chat-reactions-${message.id}` },
-    mutationFn: ({ emoji, add }: Wanted) =>
-      reactToChatMessage(client, message, emoji, add),
-    onError: () => {
+    mutationFn: ({ emoji, add, userId }: Wanted) =>
+      reactToChatMessage(client, message, emoji, add, userId),
+    onError: (_error, { userId }) => {
+      // Not for whoever signed in since.
+      if (currentUser(client)?.id !== userId) return;
       toast.error(t("reactionFailed"));
     },
     // By now the message shows it.
@@ -52,7 +60,8 @@ export function MessageReactions({
       setWanted((all) => all.filter((w) => w.run !== run)),
   });
   const react = (emoji: string, add: boolean) => {
-    const next = { emoji, add, run: runs.current++ };
+    const userId = currentUser(client)?.id;
+    const next = { emoji, add, run: runs.current++, userId };
     setWanted((all) => [...all, next]);
     toggle.mutate(next);
   };

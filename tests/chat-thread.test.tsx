@@ -370,6 +370,16 @@ function signIn({ orgRole = "engineer", impersonated = false } = {}) {
   });
 }
 
+/** In the same tab, without a reload. */
+const signInBob = () =>
+  act(async () => {
+    client.setQueryData(ME_QUERY_KEY, {
+      user: { ...BOB, email: "bob@example.com" },
+      session: { impersonated: false },
+      orgRole: "engineer",
+    });
+  });
+
 const main = () => container.querySelector("main") as HTMLElement;
 const pane = () =>
   container.querySelector<HTMLElement>('section[data-slot="chat-thread"]');
@@ -907,6 +917,26 @@ describe("reactions", () => {
     expect(pill()).toBeNull();
   });
 
+  it("are not sent for the next person after a sign-out", async () => {
+    const message = store({
+      reactions: [
+        { emoji: "👍", count: 1, mine: false, names: ["Bob"] },
+        { emoji: "🎉", count: 1, mine: false, names: ["Bob"] },
+      ],
+    });
+    await openChannel();
+    const answerIt = holdBack("add-reaction", 1);
+    const pills = messageOf(message.id)?.querySelectorAll(
+      '[data-slot="reaction-pill"]'
+    );
+    await click(pills?.[0]);
+    await click(pills?.[1]);
+    await signInBob();
+    await answerIt();
+    expect(sent("add-reaction").map((r) => r.emoji)).toEqual(["👍"]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it("go back when they cannot be saved", async () => {
     const message = store({
       reactions: [{ emoji: "👍", count: 1, mine: false, names: ["Bob"] }],
@@ -1188,13 +1218,7 @@ describe("a save that takes its time", () => {
     await press(editorBox(), "Enter");
     await write(editorBox(), "Three");
     await press(editorBox(), "Enter");
-    await act(async () => {
-      client.setQueryData(ME_QUERY_KEY, {
-        user: { ...BOB, email: "bob@example.com" },
-        session: { impersonated: false },
-        orgRole: "engineer",
-      });
-    });
+    await signInBob();
     await answerIt();
     expect(sent("edit-message").map((r) => r.body)).toEqual(["Two"]);
   });
@@ -1263,6 +1287,80 @@ describe("what the server did not word", () => {
 });
 
 describe("a request that is never answered", () => {
+  /** The server does what it was asked; only its answer is lost. */
+  const loseAnswer = (path: string) =>
+    refusals.set(path, () => {
+      refusals.delete(path);
+      const { json } = requests.at(-1) as (typeof requests)[number];
+      answer(path, new URLSearchParams(), json);
+      throw new TypeError("Failed to fetch");
+    });
+
+  it("may have been done: the message is read again", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    loseAnswer("edit-message");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await press(editorBox(), "Escape");
+    expect(messageOf(own.id)?.textContent).toContain("Two");
+    loseAnswer("delete-message");
+    await choose(own.id, t.delete);
+    await click(named(t.delete, document, '[role="alertdialog"] button'));
+    await tick(300);
+    expect(messageOf(own.id)).toBeNull();
+  });
+
+  it("leaves unknown what is stored: the next Enter always sends", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    loseAnswer("edit-message");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await write(editorBox(), "One");
+    await press(editorBox(), "Enter");
+    expect(own.body).toBe("One");
+    expect(editorBox()).toBeNull();
+  });
+
+  it("leaves it unknown also when a later one is refused", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    loseAnswer("edit-message");
+    const answerIt = holdBack("edit-message", 1);
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await write(editorBox(), "Three");
+    await press(editorBox(), "Enter");
+    const working = globalThis.fetch;
+    let edits = 0;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) =>
+      input.includes("edit-message") && edits++ === 0
+        ? refusal()
+        : working(input, init)
+    );
+    await answerIt();
+    await write(editorBox(), "One");
+    await press(editorBox(), "Enter");
+    expect(own.body).toBe("One");
+    expect(editorBox()).toBeNull();
+  });
+
+  it("does not keep an editor open when it only reads", async () => {
+    const own = store({ author: me, body: "One" });
+    await openChannel();
+    neverAnswer("get-message?");
+    await choose(own.id, t.edit);
+    await write(editorBox(), "Two");
+    await press(editorBox(), "Enter");
+    await tick(31_000);
+    expect(editorBox()).toBeNull();
+    expect(messageOf(own.id)?.textContent).toContain("Two");
+  });
+
   it("is given up, and said like any other failure", async () => {
     const own = store({
       author: me,
@@ -1293,12 +1391,6 @@ describe("a request that is never answered", () => {
     );
     await press(editorBox(), "Escape");
 
-    await choose(own.id, t.delete);
-    await click(named(t.delete, document, '[role="alertdialog"] button'));
-    await tick(31_000);
-    expect(toast.error).toHaveBeenLastCalledWith(t.deleteFailed);
-    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
-
     await click(
       messageOf(own.id)?.querySelector('[data-slot="reaction-pill"]')
     );
@@ -1310,6 +1402,12 @@ describe("a request that is never answered", () => {
     await click(named(t.mute, main()));
     await tick(31_000);
     expect(toast.error).toHaveBeenLastCalledWith(t.muteFailed);
+
+    await choose(own.id, t.delete);
+    await click(named(t.delete, document, '[role="alertdialog"] button'));
+    await tick(31_000);
+    expect(toast.error).toHaveBeenLastCalledWith(t.deleteFailed);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   });
 });
 

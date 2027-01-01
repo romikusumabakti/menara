@@ -11,7 +11,6 @@ import {
   removeReaction,
   setMuted,
 } from "@/web/api/chat";
-import { ApiError } from "@/web/api/client";
 import {
   currentUser,
   removeMessage,
@@ -25,7 +24,10 @@ import {
 // resolves once the change shows, without waiting for its live event, which
 // does not come while Valkey is down. Each rejects with the ApiError.
 
-/** After a refusal the message is read again: it may have changed or gone. */
+/**
+ * After a failure the message is read again: it may have changed or gone, or
+ * the write was done and only its answer is missing.
+ */
 async function changing<T>(
   client: QueryClient,
   message: ChatMessage,
@@ -34,9 +36,7 @@ async function changing<T>(
   try {
     return await write();
   } catch (error) {
-    if (error instanceof ApiError && error.status < 500) {
-      void syncMessage(client, message);
-    }
+    void syncMessage(client, message);
     throw error;
   }
 }
@@ -53,13 +53,13 @@ export async function editChatMessage(
   const { id } = message;
   const user = currentUser(client)?.id;
   const before = edits.get(id);
-  const edit = changing(client, message, async () => {
+  const edit = (async () => {
     // Whoever asked for the one before hears of its failure.
     await before?.catch(() => {});
     // Signed out meanwhile: nothing is sent for them in another session.
     if (currentUser(client)?.id !== user) throw new Error("Signed out");
-    return editMessage({ id, body });
-  });
+    await changing(client, message, () => editMessage({ id, body }));
+  })();
   edits.set(id, edit);
   try {
     await edit;
@@ -82,13 +82,18 @@ export async function deleteChatMessage(
   ]);
 }
 
-/** Adds the user's reaction, or takes it back. */
+/**
+ * Adds the user's reaction, or takes it back. It may have waited for others:
+ * it is sent only while `userId`, who asked for it, is still signed in.
+ */
 export async function reactToChatMessage(
   client: QueryClient,
   message: ChatMessage,
   emoji: string,
-  on: boolean
+  on: boolean,
+  userId: string | undefined
 ): Promise<void> {
+  if (currentUser(client)?.id !== userId) throw new Error("Signed out");
   const write = on ? addReaction : removeReaction;
   await changing(client, message, () => write({ id: message.id, emoji }));
   await syncMessage(client, message);

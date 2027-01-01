@@ -8,7 +8,13 @@ import { Button } from "@/components/ui/button";
 import type { ChatMessage } from "@/lib/chat/types";
 import { chatPeopleQuery } from "@/web/api/chat";
 import { editChatMessage } from "./chat-actions";
-import { isBlank, isComposing, MAX_CHARS, refusalText } from "./chat-text";
+import {
+  isBlank,
+  isComposing,
+  isRefused,
+  MAX_CHARS,
+  refusalText,
+} from "./chat-text";
 
 /**
  * Edits one's own message in its place. Enter saves (on a touch screen the
@@ -33,9 +39,13 @@ export function MessageEditor({
   const [text, setText] = React.useState(opened);
   const [failure, setFailure] = React.useState<string | null>(null);
   const editor = React.useRef<EditorHandle>(null);
-  /** The text as last stored, and as last sent: the same but while saving. */
-  const stored = React.useRef(opened);
-  const wanted = React.useRef(opened);
+  /**
+   * The text as last stored, and as last sent: the same but while saving.
+   * Null when a save got no answer: what is stored is unknown then, and the
+   * next Enter sends whatever the text is.
+   */
+  const stored = React.useRef<string | null>(opened);
+  const wanted = React.useRef<string | null>(opened);
   // Left while it is being saved: what is open by then is not this one.
   const isOpen = React.useRef(true);
   React.useEffect(() => {
@@ -67,6 +77,7 @@ export function MessageEditor({
         onClose();
       }
     } catch (error) {
+      if (!isRefused(error)) stored.current = null;
       // A later save has the whole text, and its own answer.
       if (wanted.current !== body) return;
       wanted.current = stored.current;

@@ -115,18 +115,19 @@ export const chatPeopleQuery = (conversationId: string) =>
       parseResponse(routes["list-people"].$get({ query: { conversationId } })),
   });
 
-export async function getMessage(id: string): Promise<ChatMessage> {
-  return parseResponse(routes["get-message"].$get({ query: { id } }));
-}
+// A connection that died without a word would leave a message "sending", a
+// dialog waiting or an editor open for minutes. Giving up is safe: a retry of
+// a message with the same nonce never posts twice, and the rest can be
+// repeated.
+const TIMEOUT_MS = 30_000;
+const limited = () => ({ init: { signal: AbortSignal.timeout(TIMEOUT_MS) } });
+const writing = () => ({ ...NO_REFETCH, ...limited() });
 
-// A connection that died without a word would leave a message "sending", or a
-// dialog waiting, for minutes. Giving up is safe: a retry of a message with
-// the same nonce never posts twice, and the other writes can be repeated.
-const WRITE_TIMEOUT_MS = 30_000;
-const writing = () => ({
-  ...NO_REFETCH,
-  init: { signal: AbortSignal.timeout(WRITE_TIMEOUT_MS) },
-});
+export async function getMessage(id: string): Promise<ChatMessage> {
+  return parseResponse(
+    routes["get-message"].$get({ query: { id } }, limited())
+  );
+}
 
 export async function sendMessage(
   input: Body<"send-message">

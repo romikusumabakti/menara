@@ -17,6 +17,13 @@ export const refusalText = (error: unknown): string | null =>
   error instanceof ApiError && error.code ? error.message : null;
 
 /**
+ * The server answered that it did not do it. After any other failure it may
+ * have: the answer got lost, or came from a proxy.
+ */
+export const isRefused = (error: unknown): boolean =>
+  error instanceof ApiError && error.status < 500;
+
+/**
  * A key of an input method at work, not for us. Safari sends the one that
  * ends a composition after it, told only by its code.
  */

@@ -6678,6 +6678,8 @@
     "searchPeople": "按姓名搜索…",
     "chosenPeople": "已选人员",
     "removePerson": "移除 {name}",
+    "personAdded": "已添加 {name}。",
+    "personRemoved": "已移除 {name}。",
     "peopleFull": "{count, plural, other {最多 # 人}}",
     "peopleLoadFailed": "无法加载人员。",
     "openConversation": "打开会话",

@@ -593,7 +593,7 @@ function EdgeSpinner({ className }: { className: string }) {
   );
 }
 
-function LoadError({ onRetry }: { onRetry: () => void }) {
+export function LoadError({ onRetry }: { onRetry: () => void }) {
   const t = useTranslations("chat");
   return (
     <div

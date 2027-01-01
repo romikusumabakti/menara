@@ -62,6 +62,8 @@ type LiveState = {
   gone: Set<string>;
   /** How many fetches of pages have started. */
   fetches: number;
+  /** Up to which message a conversation is being marked read right now. */
+  reading: Map<string, string>;
   /** Refetch a list soon. */
   conversations: () => void;
   threads: () => void;
@@ -77,17 +79,36 @@ function stateOf(client: QueryClient): LiveState {
     tails: new Map(),
     gone: new Set(),
     fetches: 0,
+    reading: new Map(),
     conversations: createRefresh(client, chatConversationsQuery().queryKey),
     threads: createRefresh(client, chatThreadsQuery().queryKey),
   };
   states.set(client, state);
   client.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated" || !isWindow(event.query)) return;
-    if (event.action.type === "fetch") state.fetches++;
-    if (event.action.type === "error" && isNotFound(event.action.error)) {
-      const id = conversationOf(event.query);
+    if (event.type !== "updated") return;
+    const { query, action } = event;
+    if (action.type === "success" && !action.manual) {
+      const [module, kind, id] = query.queryKey;
+      if (module === "chat" && kind === "conversations") {
+        // Read before the mark was stored: nobody waits for what is read.
+        for (const [id, messageId] of state.reading) {
+          patchRead(client, id, messageId);
+        }
+      }
+      if (
+        module === "chat" &&
+        kind === "unlisted" &&
+        action.data === "closed"
+      ) {
+        forgetConversation(client, String(id));
+      }
+    }
+    if (!isWindow(query)) return;
+    if (action.type === "fetch") state.fetches++;
+    if (action.type === "error" && isNotFound(action.error)) {
+      const id = conversationOf(query);
       if (id) forgetConversation(client, id);
-      if (event.query.queryKey[1] === "messages") unlist(client, id);
+      if (query.queryKey[1] === "messages") unlist(client, id);
       refreshLists(client);
     }
   });
@@ -217,11 +238,11 @@ function loaded(queries: WindowQuery[]) {
 }
 
 /**
- * Shows in the lists that the channel is read up to this message, as far as
- * the loaded messages tell; the lists' own refetch settles the rest. In a
- * direct conversation every message of the others counts, like a mention.
+ * Shows in the list that the channel is read up to this message, as far as
+ * the loaded messages tell. In a direct conversation every message of the
+ * others counts, like a mention.
  */
-export function showRead(
+function patchRead(
   client: QueryClient,
   conversationId: string,
   messageId: string
@@ -255,8 +276,32 @@ export function showRead(
       count: less(summary.count, counted.length),
     };
   });
+}
+
+/** It is read up to this message; the list's own refetch settles the rest. */
+export function showRead(
+  client: QueryClient,
+  conversationId: string,
+  messageId: string
+): void {
+  patchRead(client, conversationId, messageId);
   // Its threads have their own markers.
   refreshAfterReading(client, "conversations");
+}
+
+/**
+ * The channel is about to be marked read up to this message: a list that is
+ * read until that is done does not count what is on screen as waiting. Null
+ * when it is done, or will not be: then the list tells.
+ */
+export function setReading(
+  client: QueryClient,
+  conversationId: string,
+  messageId: string | null
+): void {
+  const { reading, conversations } = stateOf(client);
+  if (messageId) reading.set(conversationId, messageId);
+  else if (reading.delete(conversationId)) conversations();
 }
 
 /**
@@ -271,8 +316,12 @@ export function showWritten(
   const entry = summaryOf(client, conversationId);
   if (!entry) void client.invalidateQueries({ queryKey });
   if (entry?.kind !== "direct" || rootId) return;
-  patchConversation(client, conversationId, () => ({
-    lastMessageAt: createdAt,
+  patchConversation(client, conversationId, ({ lastMessageAt }) => ({
+    // A newer one of somebody else may be listed already.
+    lastMessageAt:
+      lastMessageAt && Date.parse(lastMessageAt) > Date.parse(createdAt)
+        ? lastMessageAt
+        : createdAt,
   }));
   refreshAfterReading(client, "conversations");
 }
@@ -911,5 +960,9 @@ export async function catchUpChat(
   await new Promise((resolve) => {
     setTimeout(resolve, Math.random() * CATCH_UP_SPREAD_MS);
   });
-  await client.invalidateQueries({ predicate: isWindow });
+  await client.invalidateQueries({
+    predicate: (query) =>
+      isWindow(query) ||
+      (query.queryKey[0] === "chat" && query.queryKey[1] === "unlisted"),
+  });
 }

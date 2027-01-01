@@ -11,7 +11,7 @@ import type {
   ChatMessagePage,
   ChatThreadPage,
 } from "@/lib/chat/types";
-import { api, NO_REFETCH, type PostJson } from "@/web/api/client";
+import { ApiError, api, NO_REFETCH, type PostJson } from "@/web/api/client";
 
 // Team chat. Every call returns plain data, so a refusal rejects with an
 // ApiError (rule 2 of web/api/client.ts's error contract). Every write is
@@ -112,7 +112,9 @@ export const chatPeopleQuery = (conversationId: string) =>
 /**
  * Who is in an open conversation that is not in the list: a direct one
  * without messages. The list is read along with them and tells, so a channel
- * somebody just got into is never taken for one: null then, and it is listed.
+ * somebody just got into is never taken for one: it is "listed" then. "closed"
+ * for one that does not exist, or not for this person: an answer like the
+ * others, which stays while it is asked for again.
  */
 export const chatUnlistedQuery = (conversationId: string) =>
   queryOptions({
@@ -122,11 +124,16 @@ export const chatUnlistedQuery = (conversationId: string) =>
         parseResponse(routes["list-conversations"].$get()),
         parseResponse(
           routes["list-people"].$get({ query: { conversationId } })
-        ),
+        ).catch((error) => {
+          if (error instanceof ApiError && error.status === 404) {
+            return "closed" as const;
+          }
+          throw error;
+        }),
       ]);
       if (!conversations.some(({ id }) => id === conversationId)) return people;
       client.setQueryData(chatConversationsQuery().queryKey, conversations);
-      return null;
+      return "listed" as const;
     },
     // Asked anew each time: it may have been listed in between.
     staleTime: 0,

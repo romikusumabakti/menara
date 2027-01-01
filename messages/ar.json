@@ -6678,6 +6678,8 @@
     "searchPeople": "ابحث بالاسم…",
     "chosenPeople": "الأشخاص المختارون",
     "removePerson": "إزالة {name}",
+    "personAdded": "تمت إضافة {name}.",
+    "personRemoved": "تمت إزالة {name}.",
     "peopleFull": "{count, plural, one {شخص واحد كحد أقصى} two {شخصان كحد أقصى} few {# أشخاص كحد أقصى} many {# شخصًا كحد أقصى} other {# شخص كحد أقصى}}",
     "peopleLoadFailed": "تعذّر تحميل الأشخاص.",
     "openConversation": "فتح المحادثة",

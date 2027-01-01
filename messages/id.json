@@ -6678,6 +6678,8 @@
     "searchPeople": "Cari nama…",
     "chosenPeople": "Orang yang dipilih",
     "removePerson": "Hapus {name}",
+    "personAdded": "{name} ditambahkan.",
+    "personRemoved": "{name} dihapus.",
     "peopleFull": "{count, plural, other {Maksimal # orang}}",
     "peopleLoadFailed": "Gagal memuat daftar orang.",
     "openConversation": "Buka percakapan",

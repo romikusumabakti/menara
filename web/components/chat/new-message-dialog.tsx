@@ -54,6 +54,11 @@ export function NewMessageDialog({
         // The popup, until the people are read and the picker takes over.
         initialFocus={() => document.getElementById(pickerId) ?? popup.current}
         finalFocus={() => opened.current === null}
+        // Chosen before the people were in, it can get the focus after that.
+        onFocus={(event) => {
+          if (event.target !== event.currentTarget) return;
+          document.getElementById(pickerId)?.focus();
+        }}
       >
         <DialogHeader>
           <DialogTitle>{t("newMessage")}</DialogTitle>
@@ -62,6 +67,7 @@ export function NewMessageDialog({
           </DialogDescription>
         </DialogHeader>
         <ChoosePeople
+          open={open}
           pickerId={pickerId}
           onStarted={(id) => {
             opened.current = id;
@@ -74,9 +80,12 @@ export function NewMessageDialog({
 }
 
 function ChoosePeople({
+  open,
   pickerId,
   onStarted,
 }: {
+  /** False while the dialog fades out. */
+  open: boolean;
   pickerId: string;
   onStarted: (id: string) => void;
 }) {
@@ -84,18 +93,15 @@ function ChoosePeople({
   const [chosen, setChosen] = React.useState<readonly ChatPerson[]>([]);
   const [failure, setFailure] = React.useState<string | null>(null);
   const { data, error, isFetching, refetch } = useQuery(chatCandidatesQuery());
-  const start = useStartDirect({
-    // Closed while it was on its way: nobody waits for it any more.
-    onOpen: (id) => isShown.current && onStarted(id),
+  const [said, setSaid] = React.useState("");
+  const { start, cancel, isPending } = useStartDirect({
+    onOpen: onStarted,
     onError: setFailure,
   });
-  const isShown = React.useRef(true);
+  // Closed while it was on its way: nobody waits for it any more.
   React.useEffect(() => {
-    isShown.current = true;
-    return () => {
-      isShown.current = false;
-    };
-  }, []);
+    if (!open) cancel();
+  }, [open, cancel]);
 
   const isRead = data !== undefined;
   React.useEffect(() => {
@@ -144,6 +150,7 @@ function ChoosePeople({
     if (!person || isFull) return;
     setFailure(null);
     setChosen([...chosen, person]);
+    setSaid(t("personAdded", { name: person.name }));
   };
   const remove = (person: ChatPerson, button: HTMLElement) => {
     // The button goes with its row: the focus moves on first.
@@ -153,6 +160,7 @@ function ChoosePeople({
     (next ?? document.getElementById(pickerId))?.focus();
     setFailure(null);
     setChosen(chosen.filter(({ id }) => id !== person.id));
+    setSaid(t("personRemoved", { name: person.name }));
   };
   return (
     <>
@@ -200,15 +208,18 @@ function ChoosePeople({
             {failure}
           </p>
         )}
+        <p role="status" className="sr-only">
+          {said}
+        </p>
       </div>
       <DialogFooter>
         <Button
-          disabled={chosen.length === 0 || start.isPending}
+          disabled={chosen.length === 0 || isPending}
           // Keeps the focus while it is asked for.
-          focusableWhenDisabled={start.isPending}
-          onClick={() => start.mutate(chosen.map(({ id }) => id))}
+          focusableWhenDisabled={isPending}
+          onClick={() => start(chosen.map(({ id }) => id))}
         >
-          {start.isPending && <Spinner aria-hidden />}
+          {isPending && <Spinner aria-hidden />}
           {t("openConversation")}
         </Button>
       </DialogFooter>

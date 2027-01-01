@@ -33,10 +33,11 @@ import {
 import { useMe } from "@/web/api/session";
 import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
 import { markChatRead } from "./chat-actions";
+import { setReading } from "./chat-live";
 import { ConversationList } from "./conversation-list";
 import { useConversationName } from "./conversation-names";
 import { useStable } from "./message-actions";
-import { MessagesSkeleton, type OpenAt } from "./message-list";
+import { LoadError, MessagesSkeleton, type OpenAt } from "./message-list";
 import { MessagePane, type MessagePaneHandle } from "./message-pane";
 import { PaneHeader } from "./pane-header";
 import { ThreadPane } from "./thread-pane";
@@ -90,16 +91,26 @@ function useChannelOpening({ conversationId, threadId, messageId }: Address) {
   return next;
 }
 
+type OpenConversation =
+  | {
+      status: "open";
+      conversation: ChatConversationSummary;
+      /** False for a direct one without messages. */
+      isListed: boolean;
+    }
+  /** Not known yet. */
+  | { status: "pending" }
+  /** It does not exist, or not for this person. */
+  | { status: "closed" }
+  | { status: "failed"; retry: () => void };
+
 /**
- * The conversation at this address. A direct one without messages is in no
- * list: what it is made of is read on its own then, or kept from when it was
- * listed. Undefined as long as it is not known, and for a closed one.
+ * The conversation at this address; null without one. A direct one without
+ * messages is in no list: what it is made of is read on its own then. What was
+ * known when it was listed stays for as long as the page shows it, as who is
+ * not active any more or deleted is told only there.
  */
-function useOpenConversation(id: string | null): {
-  conversation: ChatConversationSummary | undefined;
-  isListed: boolean;
-  isPending: boolean;
-} {
+function useOpenConversation(id: string | null): OpenConversation | null {
   const myId = useMe()?.user.id;
   const list = useSuspenseQuery(chatConversationsQuery()).data;
   const listed = list.find((c) => c.id === id);
@@ -109,37 +120,38 @@ function useOpenConversation(id: string | null): {
   });
   const [last, setLast] = React.useState(listed);
   if (listed && listed !== last) setLast(listed);
-  if (listed) return { conversation: listed, isListed: true, isPending: false };
-  if (id === null) {
-    return { conversation: undefined, isListed: false, isPending: false };
+  if (id === null) return null;
+  if (listed) return { status: "open", conversation: listed, isListed: true };
+  const known = last?.id === id ? last : undefined;
+  const answer = unlisted.data;
+  if (answer === "closed") return { status: "closed" };
+  if (answer && answer !== "listed") {
+    const people = answer.filter((person) => person.id !== myId);
+    const readOnly = people.length > 0 ? null : "noOneLeft";
+    const conversation: ChatConversationSummary = known
+      ? { ...known, readOnly: known.kind === "direct" ? readOnly : null }
+      : {
+          id,
+          kind: "direct",
+          project: null,
+          people,
+          deletedCount: 0,
+          readOnly,
+          muted: false,
+          unread: false,
+          count: 0,
+          lastReadId: null,
+          lastMessageAt: null,
+        };
+    return { status: "open", conversation, isListed: false };
   }
-  if (unlisted.data) {
-    const people = unlisted.data.filter((person) => person.id !== myId);
-    const conversation: ChatConversationSummary = {
-      id,
-      kind: "direct",
-      project: null,
-      people,
-      deletedCount: 0,
-      readOnly: people.length > 0 ? null : "noOneLeft",
-      muted: false,
-      unread: false,
-      count: 0,
-      lastReadId: null,
-      lastMessageAt: null,
-    };
-    return { conversation, isListed: false, isPending: false };
+  // It left the list while it is open, and that is all that is known so far.
+  if (known) return { status: "open", conversation: known, isListed: false };
+  // Also while it is asked for again.
+  if (unlisted.errorUpdateCount > 0) {
+    return { status: "failed", retry: () => void unlisted.refetch() };
   }
-  // It left the list while it is open. A direct one whose last message went is
-  // still the same; what is closed now, its messages tell.
-  const wasListed = last?.id === id;
-  const isKept = wasListed && last.kind === "direct" && !unlisted.error;
-  return {
-    conversation: isKept ? last : undefined,
-    isListed: false,
-    // Null is from when it was listed.
-    isPending: !wasListed && !unlisted.error && unlisted.isFetching,
-  };
+  return { status: "pending" };
 }
 
 /** The open conversation's name before the app's in the tab, while it is. */
@@ -168,12 +180,14 @@ export function ChatPage({
   const router = useRouter();
   const nameOf = useConversationName();
   const isChannel = conversationId !== null && conversationId !== CHAT_THREADS;
-  const { conversation, isListed, isPending } = useOpenConversation(
-    isChannel ? conversationId : null
-  );
+  const opened = useOpenConversation(isChannel ? conversationId : null);
+  const conversation =
+    opened?.status === "open" ? opened.conversation : undefined;
   const name = conversation ? nameOf(conversation) : t("title");
   useTabTitle(conversation && name);
   const threadId = isChannel ? thread : null;
+  // Nothing to read or write beside what is not known.
+  const aside = conversation && threadId;
   const channel = useChannelOpening({ conversationId, threadId, messageId });
 
   const channelPane = React.useRef<MessagePaneHandle>(null);
@@ -200,7 +214,7 @@ export function ChatPage({
 
   return (
     <WorkspaceLayout
-      pane={threadId ? "aside" : conversationId ? "main" : "sidebar"}
+      pane={aside ? "aside" : conversationId ? "main" : "sidebar"}
       sidebar={
         <div
           className={cn(
@@ -212,21 +226,20 @@ export function ChatPage({
         </div>
       }
       aside={
-        isChannel &&
-        threadId && (
+        aside && (
           <ThreadPane
             key={`${threadId}/${messageId ?? ""}`}
             ref={threadPane}
-            conversationId={conversationId}
+            conversationId={conversation.id}
             conversation={conversation}
             name={name}
-            rootId={threadId}
+            rootId={aside}
             messageId={messageId}
           />
         )
       }
     >
-      {isChannel && isPending ? (
+      {opened?.status === "pending" ? (
         // Its name, and whether it is private, first.
         <>
           <PaneHeader>
@@ -234,13 +247,21 @@ export function ChatPage({
           </PaneHeader>
           <MessagesSkeleton label={t("title")} />
         </>
-      ) : isChannel ? (
+      ) : opened?.status === "failed" ? (
+        <>
+          <PaneHeader>
+            <h1 className="text-sm font-semibold">{t("title")}</h1>
+          </PaneHeader>
+          <LoadError onRetry={opened.retry} />
+        </>
+      ) : opened?.status === "closed" ? (
+        <ConversationNotFound />
+      ) : opened ? (
         <ConversationPane
           key={channel.count}
           ref={channelPane}
-          conversationId={conversationId}
-          conversation={conversation}
-          isListed={isListed}
+          conversation={opened.conversation}
+          isListed={opened.isListed}
           name={name}
           messageId={channel.at}
           // The thread's own box takes it then.
@@ -271,15 +292,30 @@ export function ChatPage({
  * missed. A muted channel never counts as unread, so whether something was
  * missed there shows only in its messages.
  */
-function readMarkerOf(
-  conversation: ChatConversationSummary | undefined
-): string | null {
-  if (!(conversation?.unread || conversation?.muted)) return null;
+function readMarkerOf(conversation: ChatConversationSummary): string | null {
+  if (!(conversation.unread || conversation.muted)) return null;
   return conversation.lastReadId ?? unreadSince(conversation.kind);
 }
 
+function ConversationNotFound() {
+  const t = useTranslations("chat");
+  return (
+    <LocaleNotFoundContent
+      action={
+        // The list is not beside it on a narrow page.
+        <Button
+          render={<Link href={chatHref(null)} />}
+          nativeButton={false}
+          className="mt-2"
+        >
+          {t("back")}
+        </Button>
+      }
+    />
+  );
+}
+
 function ConversationPane({
-  conversationId,
   conversation,
   isListed,
   name,
@@ -288,9 +324,7 @@ function ConversationPane({
   openThread,
   ref,
 }: {
-  conversationId: string;
-  /** Undefined when it is closed, or what it is could not be read. */
-  conversation: ChatConversationSummary | undefined;
+  conversation: ChatConversationSummary;
   /** False for a direct one without messages. */
   isListed: boolean;
   name: string;
@@ -299,12 +333,13 @@ function ConversationPane({
   openThread: (rootId: string) => void;
   ref?: React.Ref<MessagePaneHandle>;
 }) {
+  const conversationId = conversation.id;
   const t = useTranslations("chat");
   const client = useQueryClient();
   const impersonated = useMe()?.session.impersonated ?? false;
   // As it was when the conversation opened: reading moves the marker.
   const [missedAfter] = React.useState(() => readMarkerOf(conversation));
-  const [lastReadId] = React.useState(conversation?.lastReadId ?? missedAfter);
+  const [lastReadId] = React.useState(conversation.lastReadId ?? missedAfter);
   const [opening, setOpening] = React.useState<{
     /** Every opening is a new list. */
     count: number;
@@ -324,27 +359,13 @@ function ConversationPane({
     markChatRead,
     conversationId,
     lastReadId,
-    !impersonated
+    !impersonated,
+    setReading
   );
 
-  if (loaded.notFound) {
-    return (
-      <LocaleNotFoundContent
-        action={
-          // The list is not beside it on a narrow page.
-          <Button
-            render={<Link href={chatHref(null)} />}
-            nativeButton={false}
-            className="mt-2"
-          >
-            {t("back")}
-          </Button>
-        }
-      />
-    );
-  }
+  if (loaded.notFound) return <ConversationNotFound />;
 
-  const isDirect = conversation?.kind === "direct";
+  const isDirect = conversation.kind === "direct";
   // Read anew: what is kept as the end may lack more than one request brings.
   const openEnd = () => {
     const { queryKey } = chatMessagesQuery(conversationId);
@@ -357,12 +378,12 @@ function ConversationPane({
         <h1 className="min-w-0 truncate text-sm font-semibold" title={name}>
           <bdi>{name}</bdi>
         </h1>
-        {conversation?.project && (
+        {conversation.project && (
           <span className="shrink-0 font-mono text-xs text-muted-foreground">
             {conversation.project.key}
           </span>
         )}
-        {conversation && isListed && !impersonated && (
+        {isListed && !impersonated && (
           <MuteButton conversation={conversation} />
         )}
       </PaneHeader>
@@ -411,7 +432,7 @@ function MuteButton({
 function NothingYet({
   conversation,
 }: {
-  conversation: ChatConversationSummary | undefined;
+  conversation: ChatConversationSummary;
 }) {
   const t = useTranslations("chat");
   return (
@@ -421,15 +442,15 @@ function NothingYet({
           <MessagesSquare />
         </EmptyMedia>
         <EmptyTitle>{t("empty")}</EmptyTitle>
-        {conversation?.project && (
+        {conversation.project && (
           <EmptyDescription>
             {t("emptyProject", { project: conversation.project.name })}
           </EmptyDescription>
         )}
-        {conversation?.kind === "general" && (
+        {conversation.kind === "general" && (
           <EmptyDescription>{t("emptyGeneral")}</EmptyDescription>
         )}
-        {conversation?.kind === "direct" && (
+        {conversation.kind === "direct" && (
           <EmptyDescription>{t("directPrivate")}</EmptyDescription>
         )}
       </EmptyHeader>

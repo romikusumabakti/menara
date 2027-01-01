@@ -67,8 +67,7 @@ export function MessagePane({
   ref,
 }: {
   conversationId: string;
-  /** Undefined while it is not known. */
-  conversation: ChatConversationSummary | undefined;
+  conversation: ChatConversationSummary;
   rootId?: string;
   window: ChatWindow;
   /** Of a thread, once it is loaded. */
@@ -95,13 +94,18 @@ export function MessagePane({
   const client = useQueryClient();
   const me = useMe();
   const impersonated = me?.session.impersonated ?? false;
-  const isAlone = conversation?.readOnly === "noOneLeft";
+  const isAlone = conversation.readOnly === "noOneLeft";
   const canWrite = !(impersonated || isAlone);
   const canDelete: MessageActions["canDelete"] = impersonated
     ? "none"
-    : me?.orgRole === "admin" && conversation && conversation.kind !== "direct"
+    : me?.orgRole === "admin" && conversation.kind !== "direct"
       ? "any"
       : "own";
+  const { people, deletedCount } = conversation;
+  const directWith =
+    conversation.kind === "direct" && people.length + deletedCount === 1
+      ? (people[0]?.id ?? null)
+      : null;
   const notice = impersonated
     ? t("impersonated")
     : isAlone
@@ -167,8 +171,15 @@ export function MessagePane({
     else focusMessage(left.id);
   }, [editing, focus, focusMessage]);
   const context = React.useMemo(
-    () => ({ ...actions, canWrite, canDelete, openThread, closeEditor }),
-    [actions, canWrite, canDelete, openThread, closeEditor]
+    () => ({
+      ...actions,
+      canWrite,
+      canDelete,
+      directWith,
+      openThread,
+      closeEditor,
+    }),
+    [actions, canWrite, canDelete, directWith, openThread, closeEditor]
   );
 
   const editable = (message?: ChatMessage | null) =>

@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import * as React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { toast } from "sonner";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -11,9 +12,14 @@ import type {
   ChatMessage,
   ChatPerson,
 } from "@/lib/chat/types";
-import { CHAT_THREADS } from "@/lib/nav-path";
+import { CHAT_THREADS, chatHref } from "@/lib/nav-path";
+import { chatConversationsQuery } from "@/web/api/chat";
 import { markChatRead } from "@/web/components/chat/chat-actions";
-import { applyChatEvent } from "@/web/components/chat/chat-live";
+import {
+  applyChatEvent,
+  catchUpChat,
+  showWritten,
+} from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
 import { sortConversations } from "@/web/components/chat/conversation-names";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
@@ -104,7 +110,7 @@ let conversations: ChatConversationSummary[];
 let people: Record<string, ChatPerson[]>;
 let candidates: ChatPerson[];
 let requests: { path: string; json: Record<string, unknown> }[];
-let refuse: Record<string, () => Response>;
+let refuse: Record<string, () => Response | Promise<Response>>;
 
 function store(over: Partial<ChatMessage> = {}) {
   const id = uuid(nextId++);
@@ -189,6 +195,7 @@ async function open(
   conversationId: string | null = DIRECT,
   threadId: string | null = null
 ) {
+  window.history.replaceState(null, "", chatHref(conversationId, { threadId }));
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -249,6 +256,8 @@ const rowOf = (name: string) =>
   [...nav().querySelectorAll("li")].find(
     (li) => li.querySelector("bdi")?.textContent === name
   );
+const skeleton = () =>
+  container.querySelector('[data-slot="messages-skeleton"]');
 const main = () => container.querySelector("main") as HTMLElement;
 const heading = () => main().querySelector("h1")?.textContent;
 const box = (within: ParentNode = main()) =>
@@ -263,6 +272,17 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const options = () => [
   ...document.querySelectorAll<HTMLElement>('[role="option"]'),
 ];
+/** Holds the answers to a path back until the returned function is called. */
+function hold(path: string, answer: unknown) {
+  const held = Promise.withResolvers<Response>();
+  refuse[path] = () => held.promise;
+  return () =>
+    act(async () => {
+      held.resolve(Response.json(answer));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+}
+const failing = () => new Response("{}", { status: 500 });
 const sent = (path: string) => requests.filter((r) => r.path === path);
 
 async function event(over: Partial<ChatEvent>) {
@@ -297,7 +317,7 @@ beforeEach(() => {
     const path = url.pathname.replace("/api/chat/", "");
     const json = init?.body ? JSON.parse(String(init.body)) : {};
     requests.push({ path, json });
-    const refused = refuse[path]?.();
+    const refused = await refuse[path]?.();
     if (refused) return refused;
     const body = answer(path, url.searchParams, json);
     return new Response(JSON.stringify(body ?? { error: "Not found" }), {
@@ -441,6 +461,18 @@ describe("live", () => {
     expect(sections()[t.directMessages]).toEqual(["Alice Example"]);
   });
 
+  it("never sets the newest message back after writing", async () => {
+    await open(GENERAL);
+    const { queryKey } = chatConversationsQuery();
+    const newest = () =>
+      client.getQueryData(queryKey)?.find(({ id }) => id === DIRECT)
+        ?.lastMessageAt;
+    showWritten(client, store({ createdAt: "2027-01-04T09:00:00.000Z" }));
+    expect(newest()).toBe("2027-01-04T10:00:00.000Z");
+    showWritten(client, store({ createdAt: "2027-01-04T10:30:00.000Z" }));
+    expect(newest()).toBe("2027-01-04T10:30:00.000Z");
+  });
+
   it.each(["created", "removed"] as const)(
     "follows the order after a message was %s",
     async (change) => {
@@ -546,6 +578,110 @@ describe("an unstarted conversation", () => {
     expect(container.textContent).not.toContain(t.directPrivate);
     expect(box()).toBeNull();
     expect(named(t.back, main())).toBeDefined();
+  });
+
+  it("keeps the names list-people does not tell when its last message is deleted", async () => {
+    // Bob is not active any more, somebody else is deleted.
+    conversations = [
+      summary(),
+      direct({ people: [ALICE, BOB], deletedCount: 1 }),
+    ];
+    people = { [DIRECT]: [me, ALICE] };
+    const only = store({ author: me });
+    await open();
+    const editor = box();
+    const name = "Alice Example, Bob Example, Deleted user";
+    expect(heading()).toBe(name);
+    conversations = [summary()];
+    stored = [];
+    await event({ messageId: only.id, change: "removed" });
+    await tick(3000);
+    expect(sections()).not.toHaveProperty(t.directMessages);
+    expect(heading()).toBe(name);
+    expect(box()).toBe(editor);
+    expect(main().textContent).toContain(t.directPrivate);
+    // Whether anybody is left is what the new answer tells.
+    people = { [DIRECT]: [me] };
+    await act(() => catchUpChat(client));
+    await tick();
+    expect(heading()).toBe(name);
+    expect(box()).toBeNull();
+    expect(main().querySelector('[role="note"]')).not.toBeNull();
+  });
+
+  it("keeps all of it while it cannot be read, until the next catch-up", async () => {
+    conversations = [summary(), direct({ people: [ALICE, BOB] })];
+    const only = store({ author: me });
+    await open();
+    const editor = box();
+    refuse["list-people"] = failing;
+    conversations = [summary()];
+    stored = [];
+    await event({ messageId: only.id, change: "removed" });
+    await tick(6000);
+    expect(heading()).toBe("Alice Example, Bob Example");
+    expect(main().textContent).toContain(t.directPrivate);
+    expect(box()).toBe(editor);
+    // The connection is back: with nobody else left by now.
+    refuse = {};
+    people = { [DIRECT]: [me] };
+    await act(async () => {
+      void catchUpChat(client, { spread: true });
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(heading()).toBe("Alice Example, Bob Example");
+    expect(box()).toBeNull();
+    expect(main().querySelector('[role="note"]')).not.toBeNull();
+  });
+
+  it("offers to load it again when nothing is known of it", async () => {
+    refuse["list-people"] = failing;
+    await open();
+    await tick(3000);
+    expect(box()).toBeNull();
+    expect(document.title).toBe("Menara");
+    expect(main().querySelector('[role="alert"]')?.textContent).toContain(
+      t.loadFailed
+    );
+    // The way back, where the list is not beside it.
+    expect(main().querySelector('header a[href="/chat"]')).not.toBeNull();
+    // Asked again, the page stays until there is an answer.
+    const answer = hold("list-people", [me, ALICE]);
+    await click(named(t.retry, main()));
+    expect(main().querySelector('[role="alert"]')).not.toBeNull();
+    expect(skeleton()).toBeNull();
+    await answer();
+    expect(heading()).toBe("Alice Example");
+    expect(box()).not.toBeNull();
+  });
+
+  it("stays not found while it is asked for again, and opens once it is", async () => {
+    people = {};
+    await open();
+    expect(main().textContent).toContain(messages.common.notFoundTitle);
+    const answer = hold("list-people", [me, ALICE]);
+    people = { [DIRECT]: [me, ALICE] };
+    await act(async () => {
+      void catchUpChat(client);
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(skeleton()).toBeNull();
+    expect(main().textContent).toContain(messages.common.notFoundTitle);
+    await answer();
+    expect(heading()).toBe("Alice Example");
+  });
+
+  it("is given up once it is closed", async () => {
+    conversations = [summary(), direct()];
+    store();
+    await open();
+    conversations = [summary()];
+    people = {};
+    await act(() => client.invalidateQueries({ queryKey: ["chat"] }));
+    await tick(100);
+    expect(main().textContent).toContain(messages.common.notFoundTitle);
+    expect(box()).toBeNull();
+    expect(document.title).toBe("Menara");
   });
 
   it("keeps its name and box when its last message is deleted", async () => {
@@ -716,6 +852,74 @@ describe("New message", () => {
     expect(dialog()).toBeNull();
   });
 
+  it("gives the focus to the picker, whichever of the two comes first", async () => {
+    await open(null);
+    const answer = hold("list-candidates", [ALICE]);
+    await click(named(t.newMessage));
+    expect(document.activeElement).toBe(dialog());
+    await answer();
+    expect(document.activeElement).toBe(picker());
+    // The dialog takes it only after the people are in.
+    await act(async () => dialog()?.focus());
+    expect(document.activeElement).toBe(picker());
+  });
+
+  it("tells screen readers who was added and removed", async () => {
+    await open(null);
+    await click(named(t.newMessage));
+    const said = () => dialog()?.querySelector('p[role="status"]')?.textContent;
+    expect(said()).toBe("");
+    await pick("Alice Example");
+    expect(said()).toBe("Alice Example added.");
+    await click(
+      named(t.removePerson.replace("{name}", ALICE.name), dialog() as Element)
+    );
+    expect(said()).toBe("Alice Example removed.");
+  });
+
+  it("opens nothing once it was closed, also while it still fades out", async () => {
+    await open(null);
+    await click(named(t.newMessage));
+    await pick("Alice Example");
+    const answer = hold("start-direct", { id: DIRECT });
+    await click(submit());
+    expect(sent("start-direct")).toHaveLength(1);
+    // An exit animation that goes on.
+    const fade = Promise.withResolvers<void>();
+    const popup = dialog() as HTMLElement;
+    popup.getAnimations = () =>
+      [
+        { finished: fade.promise, pending: false, playState: "running" },
+      ] as never;
+    await act(async () => {
+      popup.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(dialog()?.hasAttribute("data-closed")).toBe(true);
+    await answer();
+    await act(async () => {
+      fade.resolve();
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(dialog()).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("stays where the person went meanwhile", async () => {
+    await open(GENERAL);
+    await click(named(t.newMessage));
+    await pick("Alice Example");
+    const answer = hold("start-direct", { id: DIRECT });
+    await click(submit());
+    expect(sent("start-direct")).toHaveLength(1);
+    // Back in the browser, under the open dialog.
+    await open(ACME);
+    await answer();
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("stops at seven others, and says why", async () => {
     candidates = Array.from({ length: 9 }, (_, n) =>
       person(`p${n}`, `Person ${n}`)
@@ -772,6 +976,59 @@ describe("somebody's avatar in chat", () => {
     expect(push).toHaveBeenCalledExactlyOnceWith(`/chat?c=${DIRECT}`);
   });
 
+  it.each([
+    ["another conversation", () => open(ACME)],
+    ["a thread", () => open(GENERAL, stored[0]?.id)],
+    [
+      "another page",
+      async () => {
+        window.history.replaceState(null, "", "/en/projects");
+        await act(async () => root.render(null));
+      },
+    ],
+  ])(
+    "does not take the person away from %s they went to meanwhile",
+    async (_, go) => {
+      store({ conversationId: GENERAL });
+      await open(GENERAL);
+      const answer = hold("start-direct", { id: DIRECT });
+      await click(menuOf("Alice Example"));
+      await click(named(t.messagePerson));
+      expect(sent("start-direct")).toHaveLength(1);
+      await go();
+      await answer();
+      expect(push).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not in one's conversation with them alone, threads included", async () => {
+    const first = store();
+    store({ rootId: first.id });
+    await open(DIRECT, first.id);
+    const menus = () => [
+      ...container.querySelectorAll(
+        `button[aria-label="${t.personActions.replace("{name}", ALICE.name)}"]`
+      ),
+    ];
+    expect(menus()).toHaveLength(3);
+    for (const menu of menus()) {
+      await click(menu);
+      expect(items()).toEqual([messages.people.viewProfile]);
+      await click(document.body);
+    }
+  });
+
+  it.each([{ people: [ALICE, BOB] }, { people: [ALICE], deletedCount: 1 }])(
+    "does in a group",
+    async (over) => {
+      conversations = [summary(), direct(over)];
+      store();
+      await open();
+      await click(menuOf("Alice Example"));
+      expect(items()).toContain(t.messagePerson);
+    }
+  );
+
   it("does not on one's own, nor while acting as somebody", async () => {
     store({ conversationId: GENERAL });
     store({ conversationId: GENERAL, author: me });
@@ -799,9 +1056,11 @@ describe("somebody's avatar in chat", () => {
     store({ conversationId: GENERAL });
     refuse["start-direct"] = () =>
       refusal("chatPersonUnavailable", "Choose again.");
+    const said = vi.spyOn(toast, "error");
     await open(GENERAL);
     await click(menuOf("Alice Example"));
     await click(named(t.messagePerson));
+    expect(said).toHaveBeenCalledExactlyOnceWith("Choose again.");
     expect(push).not.toHaveBeenCalled();
   });
 });

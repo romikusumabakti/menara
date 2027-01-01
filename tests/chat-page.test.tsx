@@ -12,6 +12,7 @@ import type {
   ChatMessage,
   ChatPerson,
 } from "@/lib/chat/types";
+import { chatConversationsQuery } from "@/web/api/chat";
 import { ChatComposer } from "@/web/components/chat/chat-composer";
 import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
 import { applyChatEvent, catchUpChat } from "@/web/components/chat/chat-live";
@@ -1092,6 +1093,88 @@ describe("marking as read", () => {
     await open();
     await tick(1000);
     expect(marks()).toEqual([]);
+  });
+
+  describe("in an open conversation that is watched", () => {
+    const DIRECT = uuid(0xd1);
+    const listed = (over: Partial<ChatConversationSummary> = {}) =>
+      conversation({ id: DIRECT, kind: "direct", people: [BOB], ...over });
+    const count = () =>
+      client
+        .getQueryData(chatConversationsQuery().queryKey)
+        ?.find(({ id }) => id === DIRECT)?.count;
+    let answerMark: (status: number) => Promise<void>;
+    let first: ChatMessage;
+
+    beforeEach(async () => {
+      const working = globalThis.fetch;
+      const held = Promise.withResolvers<Response>();
+      answerMark = (status) =>
+        act(async () => {
+          held.resolve(new Response("{}", { status }));
+          await vi.advanceTimersByTimeAsync(10);
+        });
+      vi.stubGlobal("fetch", (input: string, init?: RequestInit) =>
+        input.includes("mark-read") ? held.promise : working(input, init)
+      );
+      first = store({ conversationId: DIRECT, author: me });
+      conversations = [conversation(), listed({ lastReadId: first.id })];
+      await open(DIRECT);
+    });
+    /** The list is read after the message came, before it is marked read. */
+    const receive = async () => {
+      await arrive({ conversationId: DIRECT }, "created");
+      conversations = [
+        conversation(),
+        listed({ lastReadId: first.id, unread: true, count: 1 }),
+      ];
+      await act(() =>
+        client.refetchQueries({ queryKey: chatConversationsQuery().queryKey })
+      );
+    };
+
+    it("shows no number for what is being read, in the list or the sidebar", async () => {
+      await receive();
+      // What both of them show.
+      expect(count()).toBe(0);
+      expect(container.querySelector("nav")?.textContent).not.toContain(
+        "waiting"
+      );
+      await answerMark(200);
+      expect(count()).toBe(0);
+    });
+
+    it("shows it when marking it read fails", async () => {
+      await receive();
+      await tick(400);
+      await answerMark(500);
+      await tick(5000);
+      expect(count()).toBe(1);
+    });
+
+    it("shows it when the conversation is left before it is marked", async () => {
+      await receive();
+      await open(GENERAL);
+      await tick(5000);
+      expect(count()).toBe(1);
+    });
+
+    it("shows it in a tab that is not visible", async () => {
+      await setVisibility("hidden");
+      await receive();
+      expect(count()).toBe(1);
+    });
+
+    it("shows it to a reader further up", async () => {
+      for (let i = 0; i < 30; i++) {
+        store({ conversationId: DIRECT, author: me });
+      }
+      await act(() => client.refetchQueries());
+      await tick();
+      await scrollTo(0);
+      await receive();
+      expect(count()).toBe(1);
+    });
   });
 
   it("stays quiet when it fails, and tries again", async () => {

@@ -16,6 +16,8 @@ export type MessageActions = {
    * in a direct conversation.
    */
   canDelete: "any" | "own" | "none";
+  /** Who the conversation is with, if it is with one person alone. */
+  directWith: string | null;
   /**
    * Opens the message's thread, or goes to its reply box when it is open
    * already. Null in a thread: there is only one level.
@@ -50,6 +52,7 @@ export function useStable<A extends unknown[]>(
 export const MessageActionsContext = React.createContext<MessageActions>({
   canWrite: false,
   canDelete: "none",
+  directWith: null,
   openThread: null,
   edit: () => {},
   closeEditor: () => {},

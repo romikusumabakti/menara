@@ -36,8 +36,7 @@ export function ThreadPane({
   ref,
 }: {
   conversationId: string;
-  /** Undefined while it is not known. */
-  conversation: ChatConversationSummary | undefined;
+  conversation: ChatConversationSummary;
   /** The channel's. */
   name: string;
   rootId: string;
@@ -143,7 +142,7 @@ function ThreadMessages({
   ref,
 }: {
   conversationId: string;
-  conversation: ChatConversationSummary | undefined;
+  conversation: ChatConversationSummary;
   rootId: string;
   messageId: string | null;
   thread: ReturnType<typeof useChatThread>;

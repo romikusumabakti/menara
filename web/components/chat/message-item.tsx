@@ -251,6 +251,7 @@ function MessageFrame({
 /**
  * The author's picture, in a stored message with a menu: write to them, or
  * see their profile, except for staff. Plain where the menu would be empty.
+ * In the conversation with them alone one is writing to them already.
  */
 function AuthorAvatar({
   author,
@@ -263,11 +264,14 @@ function AuthorAvatar({
   const tPeople = useTranslations("people");
   const me = useMe();
   const after = useAfterMenu();
-  const { mutate, isPending } = useStartDirect({
+  const { directWith } = React.use(MessageActionsContext);
+  const { start, isPending } = useStartDirect({
     onError: (words) => toast.error(words),
   });
   const canMessage =
-    author.id !== me?.user.id && !(me?.session.impersonated ?? false);
+    author.id !== me?.user.id &&
+    author.id !== directWith &&
+    !(me?.session.impersonated ?? false);
   const hasProfile = hasProjects(me?.orgRole);
   if (!(hasMenu && (canMessage || hasProfile))) {
     return <UserAvatar user={author} size="md" className="mt-0.5" />;
@@ -291,7 +295,7 @@ function AuthorAvatar({
             disabled={isPending}
             // Once the menu has given the focus back: the conversation's box
             // takes it from there.
-            onClick={after.run(() => mutate([author.id]))}
+            onClick={after.run(() => start([author.id]))}
           >
             <MessageSquare />
             {t("messagePerson")}

@@ -6678,6 +6678,8 @@
     "searchPeople": "Buscar por nombre…",
     "chosenPeople": "Personas elegidas",
     "removePerson": "Quitar a {name}",
+    "personAdded": "Se añadió a {name}.",
+    "personRemoved": "Se quitó a {name}.",
     "peopleFull": "{count, plural, one {Como máximo # persona} other {Como máximo # personas}}",
     "peopleLoadFailed": "No se pudieron cargar las personas.",
     "openConversation": "Abrir conversación",

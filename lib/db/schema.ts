@@ -4692,6 +4692,49 @@ export const chatMentions = pgTable(
   ]
 );
 
+// A file of a message, stored as `chat-files/<id>` (lib/chat/files). The row is
+// the only record of its object, so nothing takes it along: what deletes a
+// message, conversation, project or account only empties its columns. A row
+// without a conversation is dead, and the daily sweep removes its object, then
+// the row. `position` is the place among the message's files, null until the
+// file is sent: a file with one and no message lost its message.
+export const chatFiles = pgTable(
+  "chat_files",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    conversationId: uuid("conversation_id").references(
+      () => chatConversations.id,
+      { name: "chat_files_conversation_id_fk", onDelete: "set null" }
+    ),
+    messageId: uuid("message_id").references(() => chatMessages.id, {
+      name: "chat_files_message_id_fk",
+      onDelete: "set null",
+    }),
+    uploaderId: uuid("uploader_id").references(() => users.id, {
+      name: "chat_files_uploader_id_fk",
+      onDelete: "set null",
+    }),
+    name: text("name").notNull(),
+    contentType: text("content_type").notNull(),
+    size: integer("size").notNull(),
+    // Of an image, as it is shown; null when unknown.
+    width: integer("width"),
+    height: integer("height"),
+    position: integer("position"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "chat_files_sent_check",
+      sql`${t.messageId} is null or ${t.position} is not null`
+    ),
+    // Each also serves the set null of its reference.
+    index("chat_files_conversation_idx").on(t.conversationId),
+    index("chat_files_message_idx").on(t.messageId),
+    index("chat_files_uploader_idx").on(t.uploaderId),
+  ]
+);
+
 export const chatReactions = pgTable(
   "chat_reactions",
   {
@@ -4718,3 +4761,4 @@ export const chatReactions = pgTable(
 
 export type ChatConversation = InferSelectModel<typeof chatConversations>;
 export type ChatMessageRow = InferSelectModel<typeof chatMessages>;
+export type ChatFileRow = InferSelectModel<typeof chatFiles>;

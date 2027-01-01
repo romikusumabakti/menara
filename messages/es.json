@@ -6208,7 +6208,7 @@
       "list": "Listar proyectos",
       "add": "Crear un proyecto",
       "edit": "Cambiar un proyecto",
-      "remove": "Eliminar un proyecto"
+      "remove": "Eliminar un proyecto y su chat"
     },
     "files": {
       "list": "Listar archivos del repositorio"

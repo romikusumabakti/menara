@@ -6208,7 +6208,7 @@
       "list": "Daftar project",
       "add": "Buat project",
       "edit": "Ubah project",
-      "remove": "Hapus project"
+      "remove": "Hapus project beserta chat-nya"
     },
     "files": {
       "list": "Daftar file repository"

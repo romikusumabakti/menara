@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
 import type { OrgRole, ProjectRole } from "@/lib/permissions";
+import en from "@/messages/en.json";
 
 // Projects, groups, members and sources for agents (batch 12b Task 6): the
 // actions run the scope-taking cores the project routes call
@@ -281,6 +282,9 @@ describe("the project actions' definitions", () => {
       reasons("projects.edit", { projectId: P, defaultServerId: null })
     ).toEqual(["strong"]);
     expect(reasons("projects.remove")).toEqual(["irreversible", "strong"]);
+    // What the agent reads, and what the person who approves reads.
+    expect(action("projects.remove").description).toContain("chat");
+    expect(en.actions.projects.remove).toContain("chat");
     expect(reasons("projectGroups.merge")).toEqual(["irreversible"]);
     expect(reasons("projectGroups.delete")).toEqual(["irreversible"]);
     for (const id of [

@@ -279,7 +279,7 @@ const removeProject = projectAction({
   mcpName: "delete_project",
   mcpTitle: "Delete a project",
   description:
-    "Delete a project for good with its environments, runs, variables and issues (cannot be undone; waits for a strong approval). Refused while it has releases, an Assistant or DB client database login, or escrowed variables; an admin can set confirmEscrowedDeletion to delete the escrowed variables too (they exist nowhere else).",
+    "Delete a project for good with its environments, runs, variables, issues and chat messages (cannot be undone; waits for a strong approval). Refused while it has releases, an Assistant or DB client database login, or escrowed variables; an admin can set confirmEscrowedDeletion to delete the escrowed variables too (they exist nowhere else).",
   input: z.object({
     projectId,
     confirmEscrowedDeletion: z

@@ -6208,7 +6208,7 @@
       "list": "List projects",
       "add": "Create a project",
       "edit": "Change a project",
-      "remove": "Delete a project"
+      "remove": "Delete a project and its chat"
     },
     "files": {
       "list": "List repository files"

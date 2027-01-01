@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/lib/db/schema";
-import type { ServerView } from "@/lib/server-view";
+import type { ServerWithProxmox } from "@/server/services/servers";
 
 // The issue, people, server and activity read cores (xxxFor(scope, …))
 // against their session wrappers on a real Postgres, as
@@ -149,8 +149,11 @@ describe.skipIf(!enabled)(
         hostKeyMismatch: _mismatch,
         offeredFingerprint: _offered,
         keyMarker: _marker,
+        proxmox: _proxmox,
+        resolvedAddresses: _addresses,
+        resolvedAt: _resolvedAt,
         ...safe
-      }: ServerView) => safe;
+      }: ServerWithProxmox) => safe;
 
       const user = async (id: string, role: string, banned = false) =>
         one(

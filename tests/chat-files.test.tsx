@@ -45,10 +45,22 @@ vi.mock("@/i18n/navigation", () => ({
 vi.mock("@/lib/auth-client", () => ({
   authClient: { signOut: async () => ({}) },
 }));
+/** How often a list of messages was rendered. */
+const lists = vi.hoisted(() => ({ rendered: 0 }));
+vi.mock("@/web/components/chat/message-list", async (original) => {
+  const actual =
+    await original<typeof import("@/web/components/chat/message-list")>();
+  const MessageList: typeof actual.MessageList = (props) => {
+    lists.rendered++;
+    return <actual.MessageList {...props} />;
+  };
+  return { ...actual, MessageList };
+});
 vi.mock("@/web/push-device", () => ({ forgetDevicePush: async () => {} }));
 
 const t = messages.chat;
 const tErrors = messages.actionErrors;
+const tCancel = messages.common.cancel;
 const MiB = 1024 * 1024;
 const uuid = (n: number) =>
   `01900000-0000-7000-8000-${n.toString(16).padStart(12, "0")}`;
@@ -411,6 +423,14 @@ async function dispatch(
 }
 const paste = (list: File[], text?: string) =>
   dispatch(box(), "paste", "clipboardData", transfer(list, text));
+/** A drag that goes from one element to another; null is out of the window. */
+const dragLeave = (from: Element, to: Element | null) =>
+  act(async () => {
+    const event = new Event("dragleave", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: transfer([]) });
+    Object.defineProperty(event, "relatedTarget", { value: to });
+    from.dispatchEvent(event);
+  });
 const drop = (target: Element, list: File[]) =>
   dispatch(target, "drop", "dataTransfer", transfer(list));
 const names = (within?: ParentNode) =>
@@ -562,6 +582,84 @@ describe("attaching files", () => {
     expect(names()).toEqual(["a.pdf", "b.pdf", "c.pdf"]);
   });
 
+  it("takes none dropped in a dialog that was opened from a message", async () => {
+    store({ files: [fileOf({ name: "plan.png", contentType: "image/png" })] });
+    await open();
+    await click(button("View plan.png"));
+    const dialog = document.querySelector('[role="dialog"]') as Element;
+    await dispatch(dialog, "dragenter", "dataTransfer", transfer([]));
+    expect(main().textContent).not.toContain(messages.files.dropFiles);
+    await drop(dialog, [pdf()]);
+    expect(Upload.all).toEqual([]);
+    expect(dialog.querySelector("img")?.getAttribute("draggable")).toBe(
+      "false"
+    );
+  });
+
+  it("takes none of a drag that started in the page", async () => {
+    const first = store();
+    await open();
+    const target = messageOf(first.id);
+    target.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    await dispatch(target, "dragenter", "dataTransfer", transfer([]));
+    expect(main().textContent).not.toContain(messages.files.dropFiles);
+    await drop(target, [png()]);
+    expect(Upload.all).toEqual([]);
+    target.dispatchEvent(new Event("dragend", { bubbles: true }));
+    await drop(target, [pdf()]);
+    expect(names()).toEqual(["notes.pdf"]);
+
+    // One whose element went away meanwhile never says that it ended.
+    target.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    target.dispatchEvent(new Event("pointermove", { bubbles: true }));
+    await drop(target, [pdf("next.pdf")]);
+    expect(names()).toEqual(["notes.pdf", "next.pdf"]);
+  });
+
+  it("shows where to drop until the drag leaves, whatever goes meanwhile", async () => {
+    const [first, second] = [store(), store()];
+    await open();
+    const overlay = () =>
+      main().textContent?.includes(messages.files.dropFiles) ?? false;
+    const enterAt = (target: Element) =>
+      dispatch(target, "dragenter", "dataTransfer", transfer([]));
+    const under = document.createElement("i");
+    messageOf(first.id).append(under);
+    await enterAt(under);
+    // It goes while the pointer is on it: nothing says that it was left.
+    under.remove();
+    await enterAt(messageOf(second.id));
+    expect(overlay()).toBe(true);
+    await enterAt(box());
+    await dragLeave(messageOf(second.id), box());
+    expect(overlay()).toBe(true);
+    await dragLeave(box(), null);
+    expect(overlay()).toBe(false);
+  });
+
+  it("does not render the messages again for the progress", async () => {
+    store();
+    await open();
+    await attach([pdf()]);
+    const before = lists.rendered;
+    await uploadOf("notes.pdf").progress(0.3);
+    await uploadOf("notes.pdf").progress(0.6);
+    expect(lists.rendered).toBe(before);
+  });
+
+  it("does not open the keyboard of a touch screen for a file", async () => {
+    await open();
+    await attach([pdf("a.pdf"), pdf("b.pdf")]);
+    await uploadOf("a.pdf").drop();
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) => ({ matches: query === "(pointer: coarse)" }) as MediaQueryList
+    );
+    await click(button("Upload a.pdf again"));
+    expect(document.activeElement).not.toBe(box());
+    await click(button("Remove b.pdf"));
+    expect(document.activeElement).not.toBe(box());
+  });
+
   it("uploads three at a time, and the rest wait in sight", async () => {
     await open();
     await attach([1, 2, 3, 4, 5].map((n) => pdf(`${n}.pdf`)));
@@ -683,6 +781,14 @@ describe("attaching files", () => {
     expect(composer().textContent).not.toContain("at most 20 files");
   });
 
+  it("does not count one that is too large toward the twenty", async () => {
+    await open();
+    await attach([pdf("big.pdf", 25 * MiB + 1)]);
+    await attach(Array.from({ length: 20 }, (_, n) => pdf(`${n}.pdf`)));
+    expect(chips()).toHaveLength(21);
+    expect(composer().textContent).not.toContain("at most 20 files");
+  });
+
   it("offers nothing to somebody who cannot write", async () => {
     signIn({ impersonated: true });
     const first = store();
@@ -753,6 +859,24 @@ describe("the box a file is in", () => {
     expect(uploadOf("a.pdf").aborted).toBe(true);
     expect(previews.size).toBe(0);
     expect(chips()).toEqual([]);
+  });
+
+  it("leaves no upload of a message on its way behind at sign-out", async () => {
+    await open();
+    await attach([1, 2, 3, 4].map((n) => pdf(`${n}.pdf`)));
+    await enter();
+    expect(running()).toHaveLength(3);
+    await act(() => signOut());
+    await tick();
+    expect(Upload.all.map((u) => u.aborted)).toEqual([true, true, true]);
+
+    me = person(`uploader-${nextUser++}`, "Noa Example");
+    signIn();
+    await open();
+    await attach([pdf("next.pdf")]);
+    expect(running().map((u) => u.name)).toEqual(["next.pdf"]);
+    expect(sent("send-message")).toEqual([]);
+    expect(unsent()).toEqual([]);
   });
 
   it("does not upload for the next person in the same tab", async () => {
@@ -933,6 +1057,115 @@ describe("sending files", () => {
     expect(sent("send-message")).toHaveLength(before);
     expect(chips()).toHaveLength(30);
     expect(composer().textContent).toContain("at most 20 files");
+  });
+
+  it("cancels a message whose files upload, and sends the one behind it", async () => {
+    await open();
+    await write("first");
+    await attach([pdf("a.pdf"), pdf("b.pdf")]);
+    const a = await uploadOf("a.pdf").done();
+    await enter();
+    await write("second");
+    await enter();
+    await write("typed since");
+    await click(button(tCancel, unsent()[0]));
+    expect(uploadOf("b.pdf").aborted).toBe(true);
+    expect(deletedFiles()).toEqual([`/api/chat-files/${a.id}`]);
+    expect(sent("send-message")).toMatchObject([{ body: "second" }]);
+    expect(unsent()).toEqual([]);
+    expect(chips()).toEqual([]);
+    expect(box().editor.getText()).toBe("typed since");
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("gives a canceled one back to an empty box, where its files go on", async () => {
+    await open();
+    await write("look");
+    await attach([pdf()]);
+    await enter();
+    await click(button(tCancel, unsent()[0]));
+    await tick(50);
+    expect(unsent()).toEqual([]);
+    expect(box().editor.getText()).toBe("look");
+    expect(names()).toEqual(["notes.pdf"]);
+    const file = await uploadOf("notes.pdf").done();
+    expect(sent("send-message")).toEqual([]);
+    await enter();
+    expect(sent("send-message")).toMatchObject([
+      { body: "look", fileIds: [file.id] },
+    ]);
+  });
+
+  it("cancels one whose files wait for their turn", async () => {
+    await open();
+    await attach([1, 2, 3].map((n) => pdf(`${n}.pdf`)));
+    await enter();
+    await attach([pdf("late.pdf")]);
+    await enter();
+    await attach([pdf("box.pdf")]);
+    await click(button(tCancel, unsent()[1]));
+    expect(unsent()).toHaveLength(1);
+    for (const n of [1, 2, 3]) await uploadOf(`${n}.pdf`).done();
+    expect(Upload.all.map((u) => u.name)).not.toContain("late.pdf");
+    expect(sent("send-message")).toHaveLength(1);
+  });
+
+  it("cancels one that only waits behind another", async () => {
+    await open();
+    await attach([pdf()]);
+    await enter();
+    await write("behind");
+    await enter();
+    await write("typed since");
+    await click(button(tCancel, unsent()[1]));
+    await uploadOf("notes.pdf").done();
+    expect(sent("send-message")).toMatchObject([{ body: "" }]);
+  });
+
+  it("offers no Cancel once the message itself is sent, and keeps the focus", async () => {
+    await open();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    refuseSend = async () => {
+      await held;
+      return Response.json({ error: "Words" }, { status: 500 });
+    };
+    await attach([pdf()]);
+    await enter();
+    const cancel = button(tCancel, unsent()[0]);
+    expect(cancel).toBeTruthy();
+    await act(async () => cancel?.focus());
+    await uploadOf("notes.pdf").done();
+    expect(sent("send-message")).toHaveLength(1);
+    expect(button(tCancel, unsent()[0])).toBeUndefined();
+    expect(document.activeElement).toBe(box());
+    release();
+    await tick();
+
+    // Nor for a text that has nothing to wait for.
+    await write("hello");
+    await enter();
+    expect(unsent()).toHaveLength(2);
+    expect(button(tCancel)).toBeUndefined();
+  });
+
+  it("keeps the pictures of the last messages only", async () => {
+    await open();
+    for (const _ of [1, 2]) {
+      await attach(Array.from({ length: 20 }, (_, n) => png(`${n}.png`)));
+      while (running()[0]) await running()[0]?.done();
+      await tick();
+      // None of what is still in the box has gone.
+      for (const shown of composer().querySelectorAll("img")) {
+        expect(previews.has(shown.src)).toBe(true);
+      }
+      await enter();
+      await tick(300);
+    }
+    expect(sent("send-message")).toHaveLength(2);
+    expect(previews.size).toBe(30);
   });
 
   it("deletes the files of a message that is discarded", async () => {

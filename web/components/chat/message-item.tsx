@@ -21,7 +21,7 @@ import { chatHref } from "@/lib/nav-path";
 import { hasProjects } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
-import { MessageActionsContext } from "./message-actions";
+import { MessageActionsContext, useStable } from "./message-actions";
 import { MessageEditor } from "./message-editor";
 import { MessageFiles, UnsentFiles } from "./message-files";
 import { MessageMenu, useAfterMenu } from "./message-menu";
@@ -103,7 +103,8 @@ export const MessageItem = React.memo(function MessageItem({
 });
 
 /**
- * A message on its way or not sent. A failed one offers to send it again
+ * A message on its way or not sent. One that waits for its files can be
+ * canceled. A failed one offers to send it again
  * when that can help, else to take its text back into the box.
  */
 export function PendingItem({
@@ -114,6 +115,8 @@ export function PendingItem({
   failure,
   onRetry,
   onDiscard,
+  onCancel,
+  onFocusLost,
   onEdit,
 }: {
   nonce: string;
@@ -124,6 +127,10 @@ export function PendingItem({
   failure: SendFailure | null;
   onRetry: () => void;
   onDiscard: () => void;
+  /** While it can still be stopped. */
+  onCancel?: () => void;
+  /** That button goes by itself once the message is sent. */
+  onFocusLost: () => void;
   /** Missing where there is no box to take it back into. */
   onEdit?: () => void;
 }) {
@@ -142,31 +149,35 @@ export function PendingItem({
         )
       }
       footer={
-        failure && (
-          // Stays in view under a text taller than the screen.
-          <div className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 bg-background py-1">
-            <p role="alert" className="text-xs text-destructive">
-              {failure.code === "chatFileInvalid"
-                ? t("filesExpired")
-                : (failure.message ?? t("sendFailed"))}
-            </p>
-            <div className="flex gap-1">
-              {failure.canRetry ? (
-                <Button variant="outline" size="xs" onClick={onRetry}>
-                  {t("retry")}
-                </Button>
-              ) : (
-                onEdit && (
-                  <Button variant="outline" size="xs" onClick={onEdit}>
-                    {t("editUnsent")}
+        onCancel ? (
+          <CancelButton onClick={onCancel} onFocusLost={onFocusLost} />
+        ) : (
+          failure && (
+            // Stays in view under a text taller than the screen.
+            <div className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-1 bg-background py-1">
+              <p role="alert" className="text-xs text-destructive">
+                {failure.code === "chatFileInvalid"
+                  ? t("filesExpired")
+                  : (failure.message ?? t("sendFailed"))}
+              </p>
+              <div className="flex gap-1">
+                {failure.canRetry ? (
+                  <Button variant="outline" size="xs" onClick={onRetry}>
+                    {t("retry")}
                   </Button>
-                )
-              )}
-              <Button variant="ghost" size="xs" onClick={onDiscard}>
-                {t("discard")}
-              </Button>
+                ) : (
+                  onEdit && (
+                    <Button variant="outline" size="xs" onClick={onEdit}>
+                      {t("editUnsent")}
+                    </Button>
+                  )
+                )}
+                <Button variant="ghost" size="xs" onClick={onDiscard}>
+                  {t("discard")}
+                </Button>
+              </div>
             </div>
-          </div>
+          )
         )
       }
     >
@@ -180,6 +191,36 @@ export function PendingItem({
       )}
       <UnsentFiles nonce={nonce} />
     </MessageFrame>
+  );
+}
+
+function CancelButton({
+  onClick,
+  onFocusLost,
+}: {
+  onClick: () => void;
+  onFocusLost: () => void;
+}) {
+  const t = useTranslations("common");
+  const button = React.useRef<HTMLButtonElement>(null);
+  const lost = useStable(onFocusLost);
+  React.useLayoutEffect(() => {
+    const element = button.current;
+    return () => {
+      // Once it is gone, and the focus with it.
+      if (document.activeElement === element) queueMicrotask(lost);
+    };
+  }, [lost]);
+  return (
+    <Button
+      ref={button}
+      variant="outline"
+      size="xs"
+      className="self-start"
+      onClick={onClick}
+    >
+      {t("cancel")}
+    </Button>
   );
 }
 

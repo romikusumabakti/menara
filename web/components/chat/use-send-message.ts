@@ -38,7 +38,8 @@ export type SendFailure = {
 export type PendingMessage = {
   nonce: string;
   body: string;
-  state: "sending" | "failed";
+  /** `waiting`: for its files, or behind one that does. */
+  state: "waiting" | "sending" | "failed";
   /** Set when failed. */
   failure: SendFailure | null;
 };
@@ -147,6 +148,23 @@ function failureOf(error: unknown): SendFailure {
   };
 }
 
+/** How a message starts out behind those of its place. */
+function firstState(
+  outbox: Outbox,
+  { conversationId, rootId }: Place,
+  nonce: string
+): "waiting" | "sending" {
+  const waits =
+    outbox.files.isBusy(messagePlace(nonce)) ||
+    outbox.entries.some(
+      (entry) =>
+        entry.conversationId === conversationId &&
+        entry.rootId === rootId &&
+        entry.message.state === "waiting"
+    );
+  return waits ? "waiting" : "sending";
+}
+
 function enqueue(client: QueryClient, nonce: string): void {
   const outbox = outboxOf(client);
   const entry = outbox.entries.find((e) => e.message.nonce === nonce);
@@ -188,6 +206,7 @@ async function post(
     patch(outbox, nonce, { state: "failed", failure });
     return;
   }
+  patch(outbox, nonce, { state: "sending", failure: null });
   const fileIds = files.read(place).flatMap(({ stored }) => stored?.id ?? []);
   try {
     const stored = await sendMessage({
@@ -241,6 +260,12 @@ export function forgetUnsent(client: QueryClient): void {
   outbox.files.forget();
 }
 
+/** Whether it is only in this tab: the server may have one under way. */
+const isHere = (outbox: Outbox, nonce: string) =>
+  outbox.entries.some(
+    ({ message }) => message.nonce === nonce && message.state !== "sending"
+  );
+
 const NONE: PendingMessage[] = [];
 
 /**
@@ -279,13 +304,14 @@ export function useSendMessage(conversationId: string, rootId?: string) {
       const user = currentUserId(client);
       const box = boxPlace({ userId: user, conversationId }, rootId ?? null);
       outbox.files.move(box, messagePlace(nonce));
+      const place = { conversationId, rootId: rootId ?? null };
+      const state = firstState(outbox, place, nonce);
       write(outbox, (all) => [
         ...all,
         {
-          conversationId,
-          rootId: rootId ?? null,
+          ...place,
           userId: user,
-          message: { nonce, body, state: "sending", failure: null },
+          message: { nonce, body, state, failure: null },
         },
       ]);
       enqueue(client, nonce);
@@ -297,30 +323,33 @@ export function useSendMessage(conversationId: string, rootId?: string) {
       const entry = outbox.entries.find((e) => e.message.nonce === nonce);
       if (entry?.message.state !== "failed") return;
       outbox.files.retry(messagePlace(nonce));
-      patch(outbox, nonce, { state: "sending", failure: null });
+      const state = firstState(outbox, entry, nonce);
+      patch(outbox, nonce, { state, failure: null });
       enqueue(client, nonce);
     },
     [client, outbox]
   );
+  /** Gives up one that the server has not been sent. */
   const discard = React.useCallback(
     (nonce: string) => {
-      const entry = outbox.entries.find((e) => e.message.nonce === nonce);
-      if (entry?.message.state !== "failed") return;
+      if (!isHere(outbox, nonce)) return;
       // Before it is released as a stored one's.
       outbox.files.drop(messagePlace(nonce));
       drop(outbox, nonce);
     },
     [outbox]
   );
-  /** Takes a failed one apart: its files go back into the box. */
+  /** The same, but its files go back into the box. False when it is too late. */
   const takeBack = React.useCallback(
     (nonce: string) => {
+      if (!isHere(outbox, nonce)) return false;
       const box = boxPlace(
         { userId: currentUserId(client), conversationId },
         rootId ?? null
       );
       outbox.files.move(messagePlace(nonce), box);
       drop(outbox, nonce);
+      return true;
     },
     [client, outbox, conversationId, rootId]
   );

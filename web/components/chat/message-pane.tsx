@@ -18,8 +18,8 @@ import { useMe } from "@/web/api/session";
 import { deleteChatMessage } from "./chat-actions";
 import { ChatComposer, type ChatComposerHandle } from "./chat-composer";
 import { useChatDraft } from "./chat-drafts";
-import { useBoxFiles } from "./chat-files";
-import { refusalText } from "./chat-text";
+import { useFileBox } from "./chat-files";
+import { isBlank, refusalText } from "./chat-text";
 import {
   type MessageActions,
   MessageActionsContext,
@@ -31,7 +31,7 @@ import {
   type OpenAt,
 } from "./message-list";
 import type { ChatWindow } from "./use-chat-window";
-import { useSendMessage } from "./use-send-message";
+import { type PendingMessage, useSendMessage } from "./use-send-message";
 
 export type MessagePaneHandle = {
   /** To the box, or where there is none (or a touch keyboard) the pane. */
@@ -139,7 +139,7 @@ export function MessagePane({
     focusMessage,
   ]);
 
-  const files = useBoxFiles(conversationId, rootId);
+  const files = useFileBox(conversationId, rootId);
   // On the whole pane: beside the box the browser would leave the page for
   // the file.
   const drop = useFileDrop((list) => {
@@ -224,6 +224,13 @@ export function MessagePane({
   const closeDialog = () =>
     setDeleting((now) => now && { ...now, isOpen: false });
 
+  /** Puts an unsent message back into the box. */
+  const takeIntoBox = (message: PendingMessage) => {
+    if (!takeBack(message.nonce)) return false;
+    if (message.body) draft.restore(message.body);
+    return true;
+  };
+
   return (
     <MessageActionsContext value={context}>
       <div
@@ -252,11 +259,20 @@ export function MessagePane({
               discard(nonce);
               focus();
             },
+            cancel: (message) => {
+              // Nothing is lost, unless something else is being written.
+              const isFree =
+                notice === null && isBlank(draft.text) && files.isEmpty();
+              if (isFree) takeIntoBox(message);
+              else discard(message.nonce);
+              // The caret goes after what came back.
+              requestAnimationFrame(focus);
+            },
+            onFocusLost: focus,
             edit:
               notice === null
                 ? (message) => {
-                    if (message.body) draft.restore(message.body);
-                    takeBack(message.nonce);
+                    if (!takeIntoBox(message)) return;
                     // To type in it, on a touch screen too. Once the text is
                     // there: the caret goes after it.
                     requestAnimationFrame(() => box.current?.focus());

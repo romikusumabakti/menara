@@ -276,6 +276,7 @@ function FullImage({
       alt={name}
       width={width}
       height={height}
+      draggable={false}
       onError={() => setIsUnreadable(true)}
       className={cn(DIALOG_IMAGE, "h-auto bg-muted")}
       style={{

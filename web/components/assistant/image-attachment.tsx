@@ -53,7 +53,12 @@ export function ImageAttachment({
         </TooltipHint>
       </Attachment>
       <ImageDialogContent name={file.filename} bytes={file.size} href={src}>
-        <img src={src} alt={file.filename} className={DIALOG_IMAGE} />
+        <img
+          src={src}
+          alt={file.filename}
+          draggable={false}
+          className={DIALOG_IMAGE}
+        />
       </ImageDialogContent>
     </Dialog>
   );

@@ -39,6 +39,10 @@ type Unsent = {
   pending: readonly PendingMessage[];
   retry: (nonce: string) => void;
   discard: (nonce: string) => void;
+  /** Stops one that waits for its files. */
+  cancel: (message: PendingMessage) => void;
+  /** Takes the focus of a button that went away. */
+  onFocusLost: () => void;
   /** Takes the text back into the box, if there is one. */
   edit?: (message: PendingMessage) => void;
 };
@@ -422,6 +426,8 @@ function PendingRows({
   after,
   retry,
   discard,
+  cancel,
+  onFocusLost,
   edit,
 }: Unsent & {
   /** The message above the first one. */
@@ -445,6 +451,10 @@ function PendingRows({
         failure={message.failure}
         onRetry={() => retry(message.nonce)}
         onDiscard={() => discard(message.nonce)}
+        onCancel={
+          message.state === "waiting" ? () => cancel(message) : undefined
+        }
+        onFocusLost={onFocusLost}
         onEdit={edit && (() => edit(message))}
       />
     </li>

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Paperclip } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
-import { useFileDrop } from "@/components/files/file-drop";
+import { pasteFiles } from "@/components/files/file-drop";
 import type { EditorHandle } from "@/components/knowledge-editor";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import {
@@ -84,15 +84,15 @@ export function ChatComposer({
     };
   }, []);
 
-  const attach = (list: readonly File[]) => {
+  const changeFiles = (change: () => void) => {
     setIsHeld(false);
-    files.add(list);
+    change();
+    // The keyboard of a touch screen would come up unasked.
     if (!window.matchMedia("(pointer: coarse)").matches) {
       editor.current?.focus();
     }
   };
-  // Dropping is the pane's.
-  const { onPaste } = useFileDrop(attach, false);
+  const attach = (list: readonly File[]) => changeFiles(() => files.add(list));
 
   const submit = () => {
     const typed = (editor.current?.flush() ?? draft.text).trim();
@@ -149,16 +149,8 @@ export function ChatComposer({
                 >
                   <UnsentChip
                     unsent={unsent}
-                    onRemove={() => {
-                      setIsHeld(false);
-                      files.remove(unsent.key);
-                      editor.current?.focus();
-                    }}
-                    onRetry={() => {
-                      setIsHeld(false);
-                      files.retry(unsent.key);
-                      editor.current?.focus();
-                    }}
+                    onRemove={() => changeFiles(() => files.remove(unsent.key))}
+                    onRetry={() => changeFiles(() => files.retry(unsent.key))}
                   />
                 </li>
               ))}
@@ -169,7 +161,7 @@ export function ChatComposer({
         <div
           className="w-full min-w-0"
           // Before the editor, which would wait for what is pasted.
-          onPasteCapture={onPaste}
+          onPasteCapture={pasteFiles(attach)}
           onKeyDown={(event) => {
             if (event.key !== "ArrowUp" || isComposing(event)) return;
             if (event.shiftKey || event.altKey) return;

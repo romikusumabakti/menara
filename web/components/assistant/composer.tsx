@@ -1,7 +1,11 @@
 import { ArrowUp, Paperclip, Square, Ticket, Upload, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
-import { DropOverlay, useFileDrop } from "@/components/files/file-drop";
+import {
+  DropOverlay,
+  pasteFiles,
+  useFileDrop,
+} from "@/components/files/file-drop";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -300,7 +304,7 @@ export function Composer({
           {...mentions.inputProps}
           onChange={mentions.onChange}
           onSelect={mentions.onSelect}
-          onPaste={drop.onPaste}
+          onPaste={pasteFiles(uploads.add)}
           onKeyDown={(e) => {
             if (mentions.onKeyDown(e)) return;
             if (

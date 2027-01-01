@@ -67,10 +67,15 @@ export const messagePlace = (nonce: string) => `message/${nonce}`;
 const MAX_UPLOADS = 3;
 /** An upload that stands still for so long has lost its connection. */
 const STALLED_MS = 60_000;
+/** Previews kept of one's own images; more only while they are not sent. */
+const MAX_PREVIEWS = 30;
 
 const NONE: readonly UnsentFile[] = [];
 const isBusy = ({ status }: UnsentFile) =>
   status === "waiting" || status === "uploading";
+
+/** Not one that is refused for good: it is never sent. */
+const takesRoom = ({ failure }: UnsentFile) => failure?.canRetry !== false;
 
 function failureOf(error: unknown): UploadFailure {
   if (!(error instanceof ApiError)) {
@@ -169,6 +174,16 @@ function createFiles(client: QueryClient) {
     // Removed or sent meanwhile: what is shown of it has its own.
     if (find(key)?.file.stored?.id !== id) return;
     previews.set(id, image && URL.createObjectURL(image));
+    // The oldest go. What shows one has it loaded, unless it is not sent yet.
+    const unsent = new Set(
+      [...places.values()].flatMap(({ files }) =>
+        files.map(({ stored }) => stored?.id)
+      )
+    );
+    for (const old of [...previews.keys()]) {
+      if (previews.size <= MAX_PREVIEWS) break;
+      if (!unsent.has(old)) dropPreview(old);
+    }
     emit();
   };
 
@@ -231,11 +246,15 @@ function createFiles(client: QueryClient) {
         listeners.delete(listener);
       };
     },
+    /** Whether some of them wait or upload. */
+    isBusy: (id: string) => places.get(id)?.files.some(isBusy) ?? false,
     read: (id: string): readonly UnsentFile[] => places.get(id)?.files ?? NONE,
     isOverfull: (id: string): boolean => {
       const place = places.get(id);
       return (
-        !!place && (place.leftOut || place.files.length > MAX_MESSAGE_FILES)
+        !!place &&
+        (place.leftOut ||
+          place.files.filter(takesRoom).length > MAX_MESSAGE_FILES)
       );
     },
     /** Undefined until it is known, null when there is none. */
@@ -244,8 +263,7 @@ function createFiles(client: QueryClient) {
     add(id: string, owner: Owner, list: readonly File[]) {
       if (list.length === 0) return;
       const place = places.get(id) ?? { ...owner, files: NONE, leftOut: false };
-      // One that is refused for good takes no room: it is never sent.
-      const taken = place.files.filter((f) => f.failure?.canRetry !== false);
+      const taken = place.files.filter(takesRoom);
       const room = Math.max(0, MAX_MESSAGE_FILES - taken.length);
       const added = list.slice(0, room).map((file): UnsentFile => {
         const isTooLarge = file.size > MAX_CHAT_FILE_BYTES;
@@ -310,7 +328,7 @@ function createFiles(client: QueryClient) {
 
     /** Resolves once nothing of the place waits or uploads any more. */
     async settled(id: string): Promise<void> {
-      const isDone = () => !places.get(id)?.files.some(isBusy);
+      const isDone = () => !this.isBusy(id);
       if (isDone()) return;
       await new Promise<void>((resolve) => {
         const look = () => {
@@ -365,31 +383,44 @@ function createFiles(client: QueryClient) {
 
     /** At sign-out, when the session to delete them with is gone. */
     forget() {
-      const all = [...places.values()].flatMap((place) => place.files);
       places.clear();
       queue = [];
-      for (const { key } of all) uploads.get(key)?.abort();
+      // All of them, also those no place has any more.
+      for (const upload of uploads.values()) upload.abort();
       for (const id of [...previews.keys()]) dropPreview(id);
       emit();
     },
   };
 }
 
-/** The files in the box of a channel, or of a thread in it with `rootId`. */
-export function useBoxFiles(conversationId: string, rootId?: string) {
+/**
+ * The box of a channel, or of a thread in it with `rootId`, without what is in
+ * it: whoever only adds need not render for every step of an upload.
+ */
+export function useFileBox(conversationId: string, rootId?: string) {
   const store = filesOf(useQueryClient());
   const userId = useMe()?.user.id ?? null;
   const place = boxPlace({ userId, conversationId }, rootId ?? null);
+  return React.useMemo(
+    () => ({
+      store,
+      place,
+      add: (list: readonly File[]) =>
+        store.add(place, { userId, conversationId }, list),
+      isEmpty: () => store.read(place).length === 0,
+    }),
+    [store, place, userId, conversationId]
+  );
+}
+
+/** The files in that box. */
+export function useBoxFiles(conversationId: string, rootId?: string) {
+  const { store, place, add } = useFileBox(conversationId, rootId);
   const files = React.useSyncExternalStore(store.subscribe, () =>
     store.read(place)
   );
   const isOverfull = React.useSyncExternalStore(store.subscribe, () =>
     store.isOverfull(place)
-  );
-  const add = React.useCallback(
-    (list: readonly File[]) =>
-      store.add(place, { userId, conversationId }, list),
-    [store, place, userId, conversationId]
   );
   const remove = (key: string) => store.remove(place, key);
   const retry = (key: string) => store.retry(place, key);

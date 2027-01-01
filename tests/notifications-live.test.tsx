@@ -10,9 +10,11 @@ import { NotificationsLive } from "@/components/notifications-live";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 class FakeEventSource {
+  static CLOSED = 2;
   static instances: FakeEventSource[] = [];
   url: string;
   closed = false;
+  readyState = 1;
   handlers = new Map<string, Array<() => void>>();
   onopen: (() => void) | null = null;
   constructor(url: string) {
@@ -111,6 +113,24 @@ describe("NotificationsLive", () => {
     await flush();
     expect(es?.closed).toBe(true);
     expect(bellRefetches()).toEqual([]);
+    root = createRoot(container);
+  });
+
+  it("opens a stream that ended again when the window gets the focus", async () => {
+    const es = FakeEventSource.instances[0] as FakeEventSource;
+    es.emit("open");
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(FakeEventSource.instances).toHaveLength(1);
+    // Beside another window the tab was visible all the time.
+    es.readyState = FakeEventSource.CLOSED;
+    es.emit("error");
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => root.unmount());
+    (FakeEventSource.instances[1] as FakeEventSource).readyState =
+      FakeEventSource.CLOSED;
+    window.dispatchEvent(new Event("focus"));
+    expect(FakeEventSource.instances).toHaveLength(2);
     root = createRoot(container);
   });
 });

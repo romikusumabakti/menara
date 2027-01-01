@@ -125,11 +125,14 @@ export function NotificationsLive() {
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", reopen);
+    // A tab beside another window is visible all the time.
+    window.addEventListener("focus", reopen);
 
     return () => {
       isOver = true;
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", reopen);
+      window.removeEventListener("focus", reopen);
       clearTimeout(timer);
       clearTimeout(reopenTimer);
       es.close();

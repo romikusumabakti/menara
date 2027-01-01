@@ -91,15 +91,15 @@ export const notificationsRouter = sessionRouter()
       });
       channel.write(": connected\n\n");
       off = notificationHub.subscribe(user.id, (event) => {
-        if (event.type !== "chat") {
-          channel.send(event.type, {});
-          // What was lost may have been about the bell.
-          if (event.type === "resync") channel.send("notification", {});
-        }
-        // No direct conversation exists for an administrator acting as them.
-        else if (!(event.event.direct && session.impersonatedBy)) {
-          channel.send("chat", event.event);
-        }
+        // No direct conversation exists for an administrator acting as them:
+        // even an empty frame would tell when there was a message.
+        const isDirect =
+          (event.type === "chat" && event.event.direct) ||
+          (event.type === "notification" && event.direct);
+        if (isDirect && session.impersonatedBy) return;
+        channel.send(event.type, event.type === "chat" ? event.event : {});
+        // What was lost may have been about the bell.
+        if (event.type === "resync") channel.send("notification", {});
       });
       if (channel.closed) off();
       await channel.done;

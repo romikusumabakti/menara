@@ -7,10 +7,12 @@ import { NOTIFICATIONS_CHANNEL } from "./bus";
 
 /**
  * The bell only hears that something changed; chat hears what, by id.
- * `resync`: chat events were lost, whose is not known.
+ * `direct`: it is only about direct conversations, which an administrator
+ * acting as the person knows nothing of. `resync`: chat events were lost,
+ * whose is not known.
  */
 export type HubEvent =
-  | { type: "notification" }
+  | { type: "notification"; direct?: true }
   | { type: "chat"; event: ChatEvent }
   | { type: "resync" };
 type Listener = (event: HubEvent) => void;
@@ -33,13 +35,10 @@ export function createNotificationHub(connect: () => IORedis) {
     if (channel === CHAT_CHANNEL) {
       const message = parseChatBusMessage(raw);
       if (!message) return;
-      const { userIds, event } = message;
-      for (const userId of userIds) {
-        tell(
-          userId,
-          event ? { type: "chat", event } : { type: "notification" }
-        );
-      }
+      const event: HubEvent = message.event
+        ? { type: "chat", event: message.event }
+        : { type: "notification", ...(message.direct && { direct: true }) };
+      for (const userId of message.userIds) tell(userId, event);
       return;
     }
     let userId: unknown;

@@ -41,7 +41,16 @@ const fake = vi.hoisted(() => ({
     options: { urgency: string; topic: string };
   }[],
   statuses: new Map<string, number>(),
+  /** The next push finds no keys, or its worker dies as it sends. */
+  broken: null as null | "keys" | "send",
+  /** Runs once, after a push job read what is unread. */
+  onUnread: null as null | (() => PromiseLike<unknown>),
 }));
+const isBroken = (step: "keys" | "send") => {
+  if (fake.broken !== step) return false;
+  fake.broken = null;
+  return true;
+};
 vi.mock("@/lib/chat/bus", async (original) => ({
   ...(await original<typeof import("@/lib/chat/bus")>()),
   publishChatEvent: async () => {},
@@ -66,16 +75,33 @@ vi.mock("@/lib/push/send", async (original) => ({
     payload: string,
     options: { urgency: string; topic: string }
   ) => {
+    if (isBroken("send")) return new Promise(() => {});
     fake.sent.push({ endpoint, message: JSON.parse(payload), options });
     return { status: fake.statuses.get(endpoint) ?? 201 };
   },
 }));
+vi.mock("@/lib/chat/notices", async (original) => {
+  const real = await original<typeof import("@/lib/chat/notices")>();
+  return {
+    ...real,
+    unreadForPush: async (...args: Parameters<typeof real.unreadForPush>) => {
+      const waiting = await real.unreadForPush(...args);
+      const then = fake.onUnread;
+      fake.onUnread = null;
+      await then?.();
+      return waiting;
+    },
+  };
+});
 vi.mock("@/lib/push/vapid", () => ({
-  getVapidKeys: async () => ({
-    publicKey: "pub",
-    privateKey: "priv",
-    subject: "https://menara.example.com",
-  }),
+  getVapidKeys: async () => {
+    if (isBroken("keys")) throw new Error("no keys");
+    return {
+      publicKey: "pub",
+      privateKey: "priv",
+      subject: "https://menara.example.com",
+    };
+  },
 }));
 
 const MISSING = "01900000-0000-7000-8000-00000000dead";
@@ -116,6 +142,8 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
     fake.sent.length = 0;
     fake.statuses.clear();
     fake.enqueue = null;
+    fake.broken = null;
+    fake.onUnread = null;
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -590,6 +618,23 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
       expect(await bell(dana)).toEqual([]);
     });
 
+    it("tells nobody who can no longer open the channel", async () => {
+      const both = async () =>
+        `Look ${await mention(eka)} and ${await mention(finn)}`;
+      const deleted = await send(dana, channel, await both());
+      const edited = await send(dana, channel, await both());
+      await leave(eka);
+      fake.bell.length = 0;
+      await ok(dana, "delete-message", { id: deleted.id });
+      await vi.waitFor(() => expect(fake.bell).toContain(finn));
+      await ok(dana, "edit-message", { id: edited.id, body: "Look" });
+      await vi.waitFor(() => expect(fake.bell).toEqual([finn, finn]));
+      fake.bell.length = 0;
+      await bellRequest(eka, "mark-all-notifications-read", {});
+      await settle();
+      expect(fake.bell).not.toContain(eka);
+    });
+
     it("an edit that adds a mention makes a row and no push", async () => {
       const message = await send(dana, channel);
       const body = `Look ${await mention(eka)}`;
@@ -759,6 +804,23 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
       expect([...(push?.body ?? "")].length).toBeLessThanOrEqual(200);
     });
 
+    it("shows no character that turns the direction of the text around it", async () => {
+      await chat.sql`update users set name = ${"Dana\u202E evil"}
+        where id = ${dana}`;
+      await chat.sql`update projects set name = ${"AC\u2066ME"}
+        where id = ${project}`;
+      await send(
+        dana,
+        channel,
+        `${await mention(eka)} a\u202Eb &#8238;c &#x2067;d \u0645\u06CC\u200C\u062E`
+      );
+      const [push] = await deliver(eka);
+      expect(push?.title).toBe("Dana evil · ACME");
+      expect(push?.body).toBe(
+        `@${await nameOf(eka)} ab c d \u0645\u06CC\u200C\u062E`
+      );
+    });
+
     it("of a thread opens it and has a tag of its own", async () => {
       const root = await send(dana, channel);
       const reply = await send(eka, channel, "Reply", root.id);
@@ -799,6 +861,9 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
       };
       expect(await withFiles(channel, ["totals.csv"], root.id)).toEqual([
         "totals.csv",
+      ]);
+      expect(await withFiles(channel, ["a\u202Evsc.exe"], root.id)).toEqual([
+        "avsc.exe",
       ]);
       expect(await withFiles(channel, ["a.csv", "b.csv"], root.id)).toEqual([
         "2 files",
@@ -941,6 +1006,120 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
       await attempt(first.kept.data, 2).result;
       expect(fake.sent).toEqual([]);
     });
+
+    it("repeats for a failed device what was pushed, and leaves a newer one to its own job", async () => {
+      const second = await addDevice(eka);
+      const message = await send(dana, direct);
+      const [data] = pushesFor(eka);
+      if (!data) throw new Error("no job");
+      fake.statuses.set(second, 503);
+      const first = attempt(data);
+      await expect(first.result).rejects.toThrow(/retried for 1/);
+      fake.statuses.clear();
+      const next = await send(dana, direct);
+      fake.sent.length = 0;
+      await attempt(first.kept.data, 1).result;
+      expect(fake.sent.map((s) => s.message.href)).toEqual([
+        expect.stringContaining(message.id),
+      ]);
+      fake.sent.length = 0;
+      await attempt({ ...data, messageId: next.id }).result;
+      expect(fake.sent).toHaveLength(2);
+    });
+
+    describe("is not lost when", () => {
+      /** The jobs of three messages. */
+      const three = async () => {
+        for (let i = 0; i < 3; i++) await send(dana, direct);
+        const [data, ...others] = pushesFor(eka);
+        if (!data) throw new Error("no job");
+        return { data, others };
+      };
+      /** A worker takes the job and is gone in the middle of a send. */
+      const die = async (data: Push, attemptsMade = 0) => {
+        fake.broken = "send";
+        void attempt(data, attemptsMade).result;
+        await vi.waitFor(() => expect(fake.broken).toBeNull());
+      };
+
+      it("the keys cannot be read: no claim was made yet", async () => {
+        const { data, others } = await three();
+        fake.broken = "keys";
+        await expect(attempt(data).result).rejects.toThrow("no keys");
+        expect((await stored(eka))[0]?.pushed_id).toBeNull();
+        for (const other of [...others, data]) await attempt(other, 1).result;
+        expect(fake.sent).toHaveLength(1);
+      });
+
+      it("the worker dies after the claim, and the job runs again as it was", async () => {
+        const { data, others } = await three();
+        await die(data);
+        expect((await stored(eka))[0]?.pushed_id).not.toBeNull();
+        // The others find themselves covered by it.
+        for (const other of others) await attempt(other).result;
+        expect(fake.sent).toEqual([]);
+        await attempt(data, 1).result;
+        expect(fake.sent).toHaveLength(1);
+        for (const other of others) await attempt(other, 1).result;
+        expect(fake.sent).toHaveLength(1);
+      });
+
+      it("the newest is deleted just as its text is read", async () => {
+        const { data } = await three();
+        const [newest] = await stored(eka);
+        fake.onUnread = () =>
+          chat.sql`update chat_messages set deleted_at = now()
+            where id = ${newest?.message_id}`;
+        await expect(attempt(data).result).rejects.toThrow("deleted");
+        await attempt(data, 1).result;
+        expect(fake.sent).toHaveLength(1);
+      });
+
+      it("its own message is read meanwhile, and not the others it covers", async () => {
+        const { data, others } = await three();
+        await die(data);
+        for (const other of others) await attempt(other).result;
+        await markRead(eka, direct, data.messageId);
+        await attempt(data, 1).result;
+        expect(fake.sent).toHaveLength(1);
+      });
+
+      it("the queue refuses to keep which devices are left", async () => {
+        const { data } = await three();
+        fake.statuses.set(
+          (
+            await chat.sql`select endpoint from push_subscriptions
+            where user_id = ${eka}`
+          )[0]?.endpoint,
+          503
+        );
+        const job = {
+          attemptsMade: 0,
+          opts: { attempts: 5 },
+          updateData: () => Promise.reject(new Error("no queue")),
+        };
+        await expect(runPush(data, job)).rejects.toThrow("no queue");
+        fake.statuses.clear();
+        fake.sent.length = 0;
+        await attempt(data, 1).result;
+        expect(fake.sent).toHaveLength(1);
+      });
+
+      it("the worker dies while it repeats for some devices", async () => {
+        const second = await addDevice(eka);
+        await send(dana, direct);
+        const [data] = pushesFor(eka);
+        if (!data) throw new Error("no job");
+        fake.statuses.set(second, 503);
+        const first = attempt(data);
+        await expect(first.result).rejects.toThrow(/retried for 1/);
+        fake.statuses.clear();
+        fake.sent.length = 0;
+        await die(first.kept.data, 1);
+        await attempt(first.kept.data, 2).result;
+        expect(fake.sent.map((s) => s.endpoint)).toEqual([second]);
+      });
+    });
   });
 
   describe("a failure", () => {
@@ -974,13 +1153,17 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
     });
   });
 
-  describe("what older versions leave", () => {
-    it("is swept: rows of accounts that are gone, and read ones", async () => {
+  describe("the daily sweep", () => {
+    /** As if what is there were from yesterday. */
+    const age = () =>
+      chat.sql`update chat_notices set updated_at = updated_at - interval '1 day'`;
+
+    it("removes rows of accounts that are gone, and read ones", async () => {
       await send(dana, direct);
       await send(eka, direct);
       await chat.sql`delete from users where id = ${eka}`;
       expect(await stored(eka)).toHaveLength(1);
-      expect(await stored(dana)).toHaveLength(1);
+      await age();
       await sweep();
       expect(await stored(eka)).toHaveLength(0);
       expect(await stored(dana)).toHaveLength(1);
@@ -990,6 +1173,75 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
       expect(await stored(dana)).toHaveLength(0);
     });
 
+    it("removes one whose newest message is deleted and the rest read", async () => {
+      const first = await send(dana, direct);
+      const last = await send(dana, direct);
+      await age();
+      await ok(dana, "delete-message", { id: last.id });
+      await sweep();
+      expect(await stored(eka)).toHaveLength(1);
+      await markRead(eka, direct, first.id);
+      await age();
+      await sweep();
+      expect(await stored(eka)).toHaveLength(0);
+    });
+
+    it("removes a mention that fell out of the week of somebody without a marker", async () => {
+      const notice = async (hoursAgo: number, user: string) => {
+        const message = await chat.addMessage(channel, {
+          author: dana,
+          hoursAgo,
+          mentions: [user],
+        });
+        await chat.sql`insert into chat_notices
+          (user_id, conversation_id, message_id)
+          values (${user}, ${channel}, ${message})`;
+      };
+      await notice(24 * 8, eka);
+      await notice(24 * 6, finn);
+      await age();
+      await sweep();
+      expect(await stored(eka)).toHaveLength(0);
+      expect(await stored(finn)).toHaveLength(1);
+    });
+
+    it("keeps what is unread of somebody who lost the project, until it is read or deleted", async () => {
+      const message = await send(dana, channel, `Look ${await mention(eka)}`);
+      await leave(eka);
+      await age();
+      await sweep();
+      expect(await stored(eka)).toHaveLength(1);
+      await ok(dana, "delete-message", { id: message.id });
+      await sweep();
+      expect(await stored(eka)).toHaveLength(0);
+    });
+
+    it("keeps what is unread in a muted place, for when it is heard again", async () => {
+      const root = await send(eka, channel);
+      await send(dana, channel, "Reply", root.id);
+      await send(dana, direct);
+      await mute(eka, channel);
+      await mute(eka, direct);
+      await age();
+      await sweep();
+      expect(await stored(eka)).toHaveLength(2);
+      await mute(eka, direct, false);
+      expect(await bell(eka)).toHaveLength(1);
+    });
+
+    it("leaves a row that moved just now, whatever it finds of it", async () => {
+      const message = await send(dana, direct);
+      await chat.sql`update chat_messages set deleted_at = now()
+        where id = ${message.id}`;
+      await sweep();
+      expect(await stored(eka)).toHaveLength(1);
+      await age();
+      await sweep();
+      expect(await stored(eka)).toHaveLength(0);
+    });
+  });
+
+  describe("a row", () => {
     it("goes with its project or its thread", async () => {
       const root = await send(dana, channel, `Look ${await mention(eka)}`);
       await send(eka, channel, "Reply", root.id);

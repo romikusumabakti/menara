@@ -169,11 +169,14 @@ export async function findOrStartDirect(
 // The default marker is a parameter of the queries on purpose: `uuidv7(...)`
 // inside one is volatile, so Postgres would not use it to narrow an index scan.
 
+/** A person by id, or the column that names the person of each row. */
+export type Viewer = string | AnyColumn;
+
 /** Written by somebody other than the viewer; a deleted account counts. */
-export const byOthers = (author: AnyColumn, viewerId: string) =>
+export const byOthers = (author: AnyColumn, viewerId: Viewer) =>
   sql`${author} is distinct from ${viewerId}`;
 
-export const positionOf = (viewerId: string) =>
+export const positionOf = (viewerId: Viewer) =>
   and(
     eq(chatReadPositions.conversationId, chatConversations.id),
     eq(chatReadPositions.userId, viewerId)
@@ -195,7 +198,7 @@ export const reply = alias(chatMessages, "reply");
  * The unread replies of a followed thread (`chat_thread_follows`). Every
  * follow this app stores has a marker; the default is for one without.
  */
-export const isUnreadReply = (viewerId: string, marker: string) =>
+export const isUnreadReply = (viewerId: Viewer, marker: string) =>
   and(
     eq(reply.rootId, chatThreadFollows.rootId),
     sql`${reply.id} > coalesce(${chatThreadFollows.lastReadId}, ${marker}::uuid)`,

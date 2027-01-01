@@ -15,7 +15,13 @@ import {
 import { announceChat } from "@/lib/chat/announce";
 import { publishBellChange } from "@/lib/chat/bus";
 import { clearFiles, filesOn } from "@/lib/chat/files";
-import { clearReadNotice, noticeChat, noticeHolders } from "@/lib/chat/notices";
+import {
+  bellChange,
+  clearReadNotice,
+  noticeChat,
+  noticeHolders,
+  tellBells,
+} from "@/lib/chat/notices";
 import {
   deleteReaction,
   ensureConversations,
@@ -452,10 +458,7 @@ export async function sendMessageFor(
         noticeChat({ conversation, message: row, push: true });
       }
       if (readOthers) {
-        void clearReadNotice(authorId, {
-          conversationId: conversation.id,
-          rootId: row.rootId,
-        });
+        void clearReadNotice(authorId, conversation, row.rootId);
       }
     }
   }
@@ -527,7 +530,7 @@ export async function editMessageFor(
         if (added.length > 0) {
           noticeChat({ conversation, message: row, only: added, push: false });
         }
-        void publishBellChange(dropped);
+        void tellBells(conversation, dropped);
       }
     }
   }
@@ -575,7 +578,7 @@ export async function deleteMessageFor(
   // Behind the answer: nobody can open them any more, and what a slow storage
   // leaves is the sweep's.
   void clearFiles(deadFiles);
-  void publishBellChange(holders);
+  void tellBells(conversation, holders);
   announceChat({
     conversation,
     message,
@@ -671,7 +674,7 @@ export async function markReadFor(
   if (result === "gone") notFound();
   if (result === "changed") {
     announceOwn(userId, "read", conversation);
-    await clearReadNotice(userId, { conversationId, rootId: null });
+    await clearReadNotice(userId, conversation, null);
   }
   return { success: true };
 }
@@ -702,10 +705,7 @@ export async function markThreadReadFor(
   if (result === "gone") notFound();
   if (result === "changed") {
     announceOwn(userId, "read", conversation, root.id);
-    await clearReadNotice(userId, {
-      conversationId: conversation.id,
-      rootId: root.id,
-    });
+    await clearReadNotice(userId, conversation, root.id);
   }
   return { success: true };
 }
@@ -730,7 +730,7 @@ export async function setMutedFor(
   if (result === "gone") notFound();
   if (result === "changed") {
     announceOwn(userId, "muted", conversation);
-    void publishBellChange([userId]);
+    void publishBellChange([userId], bellChange(conversation.kind));
   }
   return { success: true };
 }

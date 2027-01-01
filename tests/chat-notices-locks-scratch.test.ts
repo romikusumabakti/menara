@@ -92,9 +92,10 @@ describe.skipIf(!chatScratchEnabled)("locks around the bell's rows", () => {
     await chat.sql`insert into chat_notices
       (user_id, conversation_id, root_id, message_id, updated_at)
       select person, ${channel}, m.id, m.id,
-        now() + row_number() over (order by m.id) * interval '1 second'
+        now() - interval '1 day'
+          + row_number() over (order by m.id) * interval '1 second'
       from chat_messages m, unnest(${people}::uuid[]) person
-      where m.conversation_id = ${channel} order by m.id, person`;
+      where m.conversation_id = ${channel} order by m.id desc, person`;
     await chat.sql`vacuum analyze chat_notices`;
     const roots = await chat.sql`select id from chat_messages
       where conversation_id = ${channel} order by id`;
@@ -149,7 +150,11 @@ describe.skipIf(!chatScratchEnabled)("locks around the bell's rows", () => {
 
   it("a project deleted while the person clears their bell", async () => {
     const roots = await addThreads(21, [admin]);
-    const own = { userId: admin, isActingAs: false } as never;
+    const own = {
+      userId: admin,
+      isActingAs: false,
+      seesAllProjects: true,
+    } as never;
     await whileHeld({ user: admin, root: roots[10] as string }, () => [
       pool`delete from projects where id = ${project}`,
       notices.dismissChatNotices(own),
@@ -228,7 +233,11 @@ describe.skipIf(!chatScratchEnabled)("locks around the bell's rows", () => {
         });
       const later = (run: () => PromiseLike<unknown>) =>
         Bun.sleep(Math.random() * 120).then(run);
-      const own = { userId: reader, isActingAs: false } as never;
+      const own = {
+        userId: reader,
+        isActingAs: false,
+        seesAllProjects: true,
+      } as never;
       const answers = await Promise.all([
         ...roots.slice(0, 20).map((root) => later(() => reply(writer, root))),
         ...roots.slice(0, 20).map((root) => later(() => reply(reader, root))),

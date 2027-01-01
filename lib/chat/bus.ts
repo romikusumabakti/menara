@@ -7,30 +7,43 @@ import type { ChatEvent } from "./types";
  * The Valkey pub/sub channel of team chat's live events. A message names the
  * people it is for, so the hub (lib/notifications/hub) can pass the event,
  * and only the event, to their open tabs. Without an event it says that their
- * bell changed.
+ * bell changed, and whether only in direct conversations.
  */
 export const CHAT_CHANNEL = "chat";
 
-const busMessageSchema = z.object({
+const eventMessageSchema = z.object({
   userIds: z.array(z.string()),
-  event: z
-    .object({
-      conversationId: z.string(),
-      rootId: z.string().nullable(),
-      messageId: z.string().nullable(),
-      change: z.enum(["created", "message", "removed", "read", "muted"]),
-      affectsUnread: z.boolean(),
-      direct: z.literal(true).optional(),
-    })
-    .nullable() satisfies z.ZodType<ChatEvent | null>,
+  event: z.object({
+    conversationId: z.string(),
+    rootId: z.string().nullable(),
+    messageId: z.string().nullable(),
+    change: z.enum(["created", "message", "removed", "read", "muted"]),
+    affectsUnread: z.boolean(),
+    direct: z.literal(true).optional(),
+  }) satisfies z.ZodType<ChatEvent>,
 });
+const bellMessageSchema = z.object({
+  userIds: z.array(z.string()),
+  event: z.null(),
+  // Not known counts as direct, which fewer may hear of.
+  direct: z.boolean().catch(true),
+});
+const busMessageSchema = z.union([eventMessageSchema, bellMessageSchema]);
 export type ChatBusMessage = z.infer<typeof busMessageSchema>;
 
-export function chatBusMessage(
-  userIds: string[],
-  event: ChatEvent | null
-): string {
+export function chatBusMessage(userIds: string[], event: ChatEvent): string {
   return JSON.stringify({ userIds, event } satisfies ChatBusMessage);
+}
+
+/** What chat has in somebody's bell changed; `direct`: only direct rows. */
+export type BellChange = { direct: boolean };
+
+export function bellBusMessage(
+  userIds: string[],
+  { direct }: BellChange
+): string {
+  const message: ChatBusMessage = { userIds, event: null, direct };
+  return JSON.stringify(message);
 }
 
 /** The message, or null when it is malformed; unknown fields are dropped. */
@@ -58,11 +71,18 @@ export function createChatPublisher(
   let connection: PublishConnection | undefined;
   let outageLogged = false;
 
-  return async (userIds: string[], event: ChatEvent | null): Promise<void> => {
+  return async (
+    userIds: string[],
+    change: ChatEvent | BellChange
+  ): Promise<void> => {
     if (userIds.length === 0) return;
+    const message =
+      "conversationId" in change
+        ? chatBusMessage(userIds, change)
+        : bellBusMessage(userIds, change);
     try {
       connection ??= connect();
-      await connection.publish(CHAT_CHANNEL, chatBusMessage(userIds, event));
+      await connection.publish(CHAT_CHANNEL, message);
       outageLogged = false;
     } catch (error) {
       onLost();
@@ -108,5 +128,7 @@ export const publishChatEvent = (
 ): Promise<void> => publish(userIds, event);
 
 /** publishChatEvent for a change of what chat has in these people's bells. */
-export const publishBellChange = (userIds: string[]): Promise<void> =>
-  publish(userIds, null);
+export const publishBellChange = (
+  userIds: string[],
+  change: BellChange
+): Promise<void> => publish(userIds, change);

@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
-import { chatBusMessage } from "@/lib/chat/bus";
+import { bellBusMessage } from "@/lib/chat/bus";
 import { createNotificationHub } from "@/lib/notifications/hub";
 
 // A stand-in for the one ioredis subscriber connection.
@@ -49,9 +49,28 @@ describe("notification hub", () => {
     const b = vi.fn();
     hub.subscribe("ua", a);
     hub.subscribe("ub", b);
-    conn.emit("message", "chat", chatBusMessage(["ua", "uc"], null));
+    conn.emit(
+      "message",
+      "chat",
+      bellBusMessage(["ua", "uc"], { direct: false })
+    );
     expect(a.mock.calls).toEqual([[{ type: "notification" }]]);
     expect(b).not.toHaveBeenCalled();
+  });
+
+  it("says of a bell change that it is direct, also when that is not known", () => {
+    const conn = fakeConnection();
+    const hub = createNotificationHub(() => conn as never);
+    const a = vi.fn();
+    hub.subscribe("ua", a);
+    conn.emit("message", "chat", bellBusMessage(["ua"], { direct: true }));
+    for (const direct of [{}, { direct: null }, { direct: "no" }]) {
+      const message = { userIds: ["ua"], event: null, ...direct };
+      conn.emit("message", "chat", JSON.stringify(message));
+    }
+    expect(a.mock.calls).toEqual(
+      Array.from({ length: 4 }, () => [{ type: "notification", direct: true }])
+    );
   });
 
   it("ignores malformed messages", () => {

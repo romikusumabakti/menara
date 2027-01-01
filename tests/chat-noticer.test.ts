@@ -104,4 +104,26 @@ describe("the noticer", () => {
     await wait();
     expect(t.queued()).toEqual([["m1"], ["m2"]]);
   });
+
+  it("queues what it wrote when a round takes too long, and what came after", async () => {
+    const t = setup();
+    const answer =
+      Promise.withResolvers<{ userId: string; hasDevice: boolean }[]>();
+    t.notice(input("m0"));
+    for (const id of ["m1", "m2", "m3"]) t.notice(input(id));
+    t.write
+      .mockResolvedValueOnce([{ userId: "ub", hasDevice: true }])
+      .mockResolvedValueOnce([{ userId: "ub", hasDevice: true }])
+      .mockReturnValueOnce(answer.promise);
+    await wait();
+    expect(t.queued()).toEqual([["m0"]]);
+    await wait(10_000);
+    expect(t.queued()).toEqual([["m0"], ["m1"]]);
+    // The database had the row all along.
+    answer.resolve([{ userId: "ub", hasDevice: true }]);
+    await wait();
+    expect(t.queued()).toEqual([["m0"], ["m1"], ["m2"]]);
+    // The round was given up, so the rest of it is lost.
+    expect(t.write).toHaveBeenCalledTimes(3);
+  });
 });

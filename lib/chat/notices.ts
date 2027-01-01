@@ -7,7 +7,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lte,
   not,
   notExists,
   or,
@@ -44,7 +43,7 @@ import {
   type OpenConversation,
   openConversationsFilter,
 } from "./access";
-import { publishBellChange } from "./bus";
+import { type BellChange, publishBellChange } from "./bus";
 import { defaultReadMarker } from "./marker";
 import { createRounds } from "./rounds";
 import {
@@ -58,6 +57,7 @@ import {
   positionOf,
   readUpTo,
   reply,
+  type Viewer,
 } from "./store";
 import type { ChatNotice } from "./types";
 import { UNREAD_CAP } from "./unread-cap";
@@ -180,25 +180,27 @@ const ENQUEUE_WAIT_MS = 3_000;
 export function createNoticer(deps: {
   scopes: () => Promise<Map<string, AccessScope>>;
   write: typeof noticeStatement;
-  tell: (userIds: string[]) => Promise<void>;
+  tell: (userIds: string[], change: BellChange) => Promise<void>;
   enqueue: (jobs: PushJobInput[]) => Promise<void>;
 }) {
-  // The queue keeps every job until Valkey is back, so it gets no second
-  // round of them while it still owes an answer to one.
-  let isQueueStuck = false;
+  // The queue keeps every job until Valkey is back, so it gets no more of them
+  // while it owes an answer for too long.
+  let overdue = 0;
 
   async function enqueue(jobs: PushJobInput[]): Promise<void> {
-    if (jobs.length === 0 || isQueueStuck) return;
-    isQueueStuck = true;
+    if (jobs.length === 0 || overdue > 0) return;
+    let isLate = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const taken = Promise.try(deps.enqueue, jobs)
       .catch((error: unknown) => logFailure("push", error))
       .finally(() => {
-        isQueueStuck = false;
+        if (isLate) overdue -= 1;
         clearTimeout(timer);
       });
     const late = new Promise<void>((resolve) => {
       timer = setTimeout(() => {
+        isLate = true;
+        overdue += 1;
         logFailure("push", new Error("no answer from the queue"));
         resolve();
       }, ENQUEUE_WAIT_MS);
@@ -210,8 +212,11 @@ export function createNoticer(deps: {
     async (round, limit) => {
       const scopes = await deps.scopes();
       const jobs: PushJobInput[] = [];
+      const queueWritten = () => enqueue(jobs.splice(0));
+      // A row that hangs must not take along the pushes of those before it.
+      limit.addEventListener("abort", () => void queueWritten());
       for (const { conversation, message, only, push } of round) {
-        if (limit.aborted) return;
+        if (limit.aborted) break;
         const audience = audienceIn(scopes, conversation);
         const people = only
           ? audience.filter((id) => only.includes(id))
@@ -219,7 +224,10 @@ export function createNoticer(deps: {
         try {
           const written = await deps.write({ conversation, message }, people);
           // Not awaited: it gives up by itself.
-          void deps.tell(written.map((row) => row.userId));
+          void deps.tell(
+            written.map((row) => row.userId),
+            bellChange(conversation.kind)
+          );
           if (!push) continue;
           for (const { userId, hasDevice } of written) {
             if (hasDevice) jobs.push(pushJob(userId, conversation.id, message));
@@ -228,11 +236,18 @@ export function createNoticer(deps: {
           logFailure("row", error);
         }
       }
-      await enqueue(jobs);
+      await queueWritten();
     },
     (error) => logFailure("round", error ?? new Error("too many waiting"))
   );
 }
+
+/** A change of rows in conversations of these kinds; null is an unknown one. */
+export const bellChange = (
+  ...kinds: (OpenConversation["kind"] | null)[]
+): BellChange => ({
+  direct: !kinds.some((kind) => kind === "general" || kind === "project"),
+});
 
 function pushJob(
   userId: string,
@@ -270,13 +285,38 @@ export const noticeChat = createNoticer({
 });
 
 /**
+ * Tells these people that their rows in the conversation changed, without
+ * those who can no longer open it. Never fails.
+ */
+export async function tellBells(
+  conversation: NoticeInput["conversation"],
+  userIds: readonly string[]
+): Promise<void> {
+  if (userIds.length === 0) return;
+  try {
+    const there = audienceIn(await accessScopesAskedTogether(), conversation);
+    await publishBellChange(
+      there.filter((id) => userIds.includes(id)),
+      bellChange(conversation.kind)
+    );
+  } catch (error) {
+    logFailure("event", error);
+  }
+}
+
+/**
  * The newest unread messages that concern the viewer at the row's place, up to
  * `limit` (a lateral join on `chat_notices`, `chat_conversations`,
  * `chat_read_positions` and `chat_thread_follows`). Only one of the three
  * parts has any: mentions in a channel, messages of a direct conversation, or
- * replies of a thread.
+ * replies of a thread. `evenMuted`: also what a mute silences.
  */
-function unreadAtPlace(viewerId: string, limit: number) {
+function unreadAtPlace(
+  viewerId: Viewer,
+  limit: number,
+  { evenMuted = false } = {}
+) {
+  const isHeard = evenMuted ? undefined : isNotMuted;
   const marker = defaultReadMarker();
   const isConversation = isNull(chatNotices.rootId);
   const mentionsViewer = exists(
@@ -323,7 +363,7 @@ function unreadAtPlace(viewerId: string, limit: number) {
       and(
         isConversation,
         isDirect,
-        isNotMuted,
+        isHeard,
         eq(chatMessages.conversationId, chatConversations.id),
         isNull(chatMessages.rootId),
         isNull(chatMessages.deletedAt),
@@ -346,7 +386,7 @@ function unreadAtPlace(viewerId: string, limit: number) {
       and(
         isNotNull(chatNotices.rootId),
         isUnreadReply(viewerId, marker),
-        or(isNotMuted, and(not(isDirect), mentionsViewer))
+        isHeard && or(isHeard, and(not(isDirect), mentionsViewer))
       )
     )
     .orderBy(desc(reply.id))
@@ -355,7 +395,7 @@ function unreadAtPlace(viewerId: string, limit: number) {
 }
 
 /** How far the viewer has read the row's thread. */
-const followOf = (viewerId: string) =>
+const followOf = (viewerId: Viewer) =>
   and(
     eq(chatThreadFollows.rootId, chatNotices.rootId),
     eq(chatThreadFollows.userId, viewerId)
@@ -503,20 +543,23 @@ export async function countChatNotices(scope: AccessScope): Promise<number> {
 }
 
 /**
- * What is unread for the person at this place, the newest first, and how far
- * it was pushed; null without a row. It does not ask who may open it.
+ * What is unread for the person at this place, the newest first, how far it
+ * was pushed, and for which message's job; null without a row. It does not ask
+ * who may open it.
  */
 export async function unreadForPush(
   userId: string,
   place: Place
 ): Promise<{
   pushedId: string | null;
+  pushedBy: string | null;
   unread: { id: string; type: ChatNoticeType }[];
 } | null> {
   const unread = unreadAtPlace(userId, UNREAD_CAP);
   const rows = await db
     .select({
       pushedId: chatNotices.pushedId,
+      pushedBy: chatNotices.pushedBy,
       kind: chatConversations.kind,
       id: unread.id,
       isMention: unread.isMention,
@@ -535,6 +578,7 @@ export async function unreadForPush(
   if (!first) return null;
   return {
     pushedId: first.pushedId,
+    pushedBy: first.pushedBy,
     unread: rows.map(({ id, kind, isMention }) => ({
       id,
       type: noticeType(kind, isMention),
@@ -543,8 +587,9 @@ export async function unreadForPush(
 }
 
 /**
- * Takes the push of everything up to `upTo` for the job of `messageId`; false
- * when an earlier push covers that message, or the row is gone.
+ * Takes the push of everything up to `upTo` for the job of `messageId`, again
+ * if it had it; false when another job's push covers that message, or the row
+ * is gone.
  */
 export async function claimPush(
   userId: string,
@@ -553,13 +598,17 @@ export async function claimPush(
 ): Promise<boolean> {
   const claimed = await db
     .update(chatNotices)
-    .set({ pushedId: sql`greatest(${chatNotices.pushedId}, ${upTo}::uuid)` })
+    .set({
+      pushedId: sql`greatest(${chatNotices.pushedId}, ${upTo}::uuid)`,
+      pushedBy: messageId,
+    })
     .where(
       and(
         eq(chatNotices.userId, userId),
         isPlace(place),
         or(
           isNull(chatNotices.pushedId),
+          eq(chatNotices.pushedBy, messageId),
           sql`${chatNotices.pushedId} < ${messageId}::uuid`
         )
       )
@@ -576,8 +625,10 @@ export async function claimPush(
  */
 export async function clearReadNotice(
   userId: string,
-  place: Place
+  conversation: Pick<OpenConversation, "id" | "kind">,
+  rootId: string | null
 ): Promise<void> {
+  const place = { conversationId: conversation.id, rootId };
   try {
     const marker = place.rootId
       ? sql`select last_read_id from ${chatThreadFollows}
@@ -591,7 +642,7 @@ export async function clearReadNotice(
       .where(and(mine, sql`${chatNotices.messageId} <= (${marker})`))
       .returning({ id: chatNotices.id });
     if (removed.length > 0 || (await db.$count(chatNotices, mine)) > 0) {
-      void publishBellChange([userId]);
+      void publishBellChange([userId], bellChange(conversation.kind));
     }
   } catch (error) {
     logFailure("clearing", error);
@@ -613,87 +664,96 @@ export async function noticeHolders(place: Place): Promise<string[]> {
 }
 
 /**
- * Removes one of the person's rows, or all, as "mark as read" in the bell; the
- * chat itself stays unread. For their own session only. Somebody acting as
- * them gets "refused" for a row they see, and for one they do not see what
- * everybody gets for one that does not exist.
+ * Removes one of the rows the person sees, or all, as "mark as read" in the
+ * bell; the chat itself stays unread. For their own session only. Somebody
+ * acting as them gets "refused" for a row they see, and for one they do not see
+ * what everybody gets for one that does not exist.
  */
 export async function dismissChatNotices(
   scope: AccessScope,
   id?: string
 ): Promise<"done" | "refused"> {
   const { userId } = scope;
-  const wanted = and(
+  const isOwn = isOwnSession(scope);
+  if (!(isOwn || id)) return "done";
+  const seen = and(
     eq(chatNotices.userId, userId),
-    id ? eq(chatNotices.id, id) : undefined
+    id ? eq(chatNotices.id, id) : undefined,
+    openConversationsFilter(scope)
   );
-  if (!isOwnSession(scope)) {
-    if (!id) return "done";
-    const seen = await db
+  if (!isOwn) {
+    const rows = await db
       .select({ id: chatNotices.id })
       .from(chatNotices)
       .innerJoin(
         chatConversations,
         eq(chatConversations.id, chatNotices.conversationId)
       )
-      .where(and(wanted, openConversationsFilter(scope)));
-    return seen.length > 0 ? "refused" : "done";
+      .where(seen);
+    return rows.length > 0 ? "refused" : "done";
   }
-  const removed = await removeRows(wanted);
-  if (removed > 0) void publishBellChange([userId]);
+  const removed = await removeRows(seen);
+  if (removed.length > 0) {
+    void publishBellChange([userId], bellChange(...removed));
+  }
   return "done";
 }
 
-/** Several rows at once, without waiting for one that somebody holds. */
-async function removeRows(where: SQL | undefined): Promise<number> {
+/**
+ * Several rows at once, without waiting for one that somebody holds. Answers
+ * the kind of conversation of each that went, null for one that is gone.
+ */
+async function removeRows(
+  where: SQL | undefined
+): Promise<(OpenConversation["kind"] | null)[]> {
+  const kind = db
+    .select({ kind: chatConversations.kind })
+    .from(chatConversations)
+    .where(eq(chatConversations.id, chatNotices.conversationId));
   const free = db
     .select({ id: chatNotices.id })
     .from(chatNotices)
+    .innerJoin(
+      chatConversations,
+      eq(chatConversations.id, chatNotices.conversationId)
+    )
+    .leftJoin(chatReadPositions, positionOf(chatNotices.userId))
+    .leftJoin(chatThreadFollows, followOf(chatNotices.userId))
     .where(where)
-    .for("update", { skipLocked: true });
+    .for("update", { of: chatNotices, skipLocked: true });
   const removed = await db
     .delete(chatNotices)
     .where(inArray(chatNotices.id, free))
-    .returning({ id: chatNotices.id });
-  return removed.length;
+    .returning({
+      kind: sql<OpenConversation["kind"] | null>`(${kind})`,
+    });
+  return removed.map((row) => row.kind);
 }
 
 /**
- * The daily sweep: rows of accounts that are gone, and rows an older version
- * left after its person read on. Answers how many went.
+ * The daily sweep: rows of accounts that are gone, and rows with nothing
+ * unread left, which can show nothing any more. A mute or lost access does not
+ * count: both can end, and what is unread then comes back. Answers how many
+ * went.
  */
-export function sweepChatNotices(): Promise<number> {
+export async function sweepChatNotices(): Promise<number> {
   const one = { one: sql`1` };
-  return removeRows(
-    or(
-      notExists(
-        db.select(one).from(users).where(eq(users.id, chatNotices.userId))
-      ),
-      exists(
-        db
-          .select(one)
-          .from(chatReadPositions)
-          .where(
-            and(
-              isNull(chatNotices.rootId),
-              eq(chatReadPositions.conversationId, chatNotices.conversationId),
-              eq(chatReadPositions.userId, chatNotices.userId),
-              lte(chatNotices.messageId, chatReadPositions.lastReadId)
-            )
-          )
-      ),
-      exists(
-        db
-          .select(one)
-          .from(chatThreadFollows)
-          .where(
-            and(
-              eq(chatThreadFollows.rootId, chatNotices.rootId),
-              eq(chatThreadFollows.userId, chatNotices.userId),
-              lte(chatNotices.messageId, chatThreadFollows.lastReadId)
-            )
-          )
+  const removed = await removeRows(
+    and(
+      // One that moves while this runs is asked again by this alone: of the
+      // message that moved it the statement knows nothing.
+      sql`${chatNotices.updatedAt} < now() - interval '1 hour'`,
+      or(
+        notExists(
+          db.select(one).from(users).where(eq(users.id, chatNotices.userId))
+        ),
+        notExists(
+          db
+            .select(one)
+            .from(unreadAtPlace(chatNotices.userId, 1, { evenMuted: true }))
+        )
       )
     )
   );
+  return removed.length;
 }

@@ -4779,7 +4779,8 @@ export const chatReactions = pgTable(
 
 // What waits for a person in the bell: one row per conversation (`root_id`
 // null) or thread, with ids only. `message_id` is the newest message that
-// concerns them, `pushed_id` how far it was pushed. What is unread is counted
+// concerns them, `pushed_id` how far it was pushed, `pushed_by` the message
+// whose job pushed or is pushing that. What is unread is counted
 // from the read markers (lib/chat/notices), so a row may be there with nothing
 // left to show. `user_id` is no foreign key, like a file's uploader: deleting a
 // project and an account at the same moment would delete a person's rows in the
@@ -4802,6 +4803,7 @@ export const chatNotices = pgTable(
     }),
     messageId: uuid("message_id").notNull(),
     pushedId: uuid("pushed_id"),
+    pushedBy: uuid("pushed_by"),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [

@@ -13,8 +13,12 @@ vi.mock("@/lib/notifications/hub", () => ({
     },
   },
 }));
+let impersonatedBy: string | null = null;
 vi.mock("@/lib/auth-session", () => ({
-  requireSession: async () => ({ user: { id: "ua" } }),
+  requireSession: async () => ({
+    user: { id: "ua" },
+    session: { impersonatedBy },
+  }),
 }));
 vi.mock("@/server/services/notifications", () => ({}));
 
@@ -58,4 +62,27 @@ describe("GET /stream", () => {
     await reader.cancel();
     await vi.waitFor(() => expect(listeners.get("ua")?.size).toBe(0));
   });
+
+  it.each([
+    ["their own session", null, 2],
+    ["an administrator acting as them", "ux", 1],
+  ])(
+    "passes a direct conversation's bell change to %s",
+    async (_who, by, n) => {
+      impersonatedBy = by;
+      const res = await notificationsRouter.request("/stream");
+      impersonatedBy = null;
+      const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+      await readUntil(reader, ": connected");
+      for (const cb of listeners.get("ua") ?? []) {
+        cb({ type: "notification", direct: true });
+        cb({ type: "notification" });
+        cb({ type: "resync" });
+      }
+      const text = await readUntil(reader, "event: resync");
+      const before = text.slice(0, text.indexOf("event: resync"));
+      expect(before.match(/event: notification\ndata: {}\n/g)).toHaveLength(n);
+      await reader.cancel();
+    }
+  );
 });

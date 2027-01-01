@@ -9,6 +9,7 @@ import {
 } from "@/lib/notifications/push-job";
 import { loadUserPushTarget } from "@/lib/notifications/push-store";
 import { pushLocale } from "@/lib/notifications/render";
+import { getVapidKeys } from "@/lib/push/vapid";
 import type { JobMap } from "@/lib/queue";
 import { getTranslatorFor } from "@/server/i18n";
 import {
@@ -18,7 +19,7 @@ import {
 } from "./access";
 import { conversationName } from "./conversation-name";
 import { claimPush, unreadForPush } from "./notices";
-import { plainText, shorten } from "./plain-text";
+import { plainText, shorten, withoutBidi } from "./plain-text";
 import { directDetails, listChatPeople } from "./store";
 
 // The `chat/push` job: one push for what a conversation or thread has waiting
@@ -32,10 +33,14 @@ const BODY_MAX = 200;
 /**
  * Pushes the newest unread message that concerns the person, unless the job's
  * own message no longer calls for it: read, deleted, muted, its kind switched
- * off, the conversation closed to them, or covered by an earlier push. So ten
- * messages in a row are one push, and one after it is another. A retry for the
- * devices that failed (`subscriptionIds`) repeats the same message, if it
- * still holds and nothing newer was pushed.
+ * off, the conversation closed to them, or covered by another job's push. So
+ * ten messages in a row are one push, and one after it is another.
+ *
+ * A job claims the push before it sends, and the others it covers end. So when
+ * it runs again (its worker died, or `subscriptionIds` failed) it goes on with
+ * its own claim, for whatever of it is still unread, until another job's push
+ * replaces it. That may repeat a push, which replaces itself on the device,
+ * but loses none.
  */
 export async function handleChatPush(
   data: JobMap["chat/push"],
@@ -56,19 +61,29 @@ export async function handleChatPush(
   const wanted = waiting.unread.filter(({ type }) =>
     pushEnabled(target.prefs, type)
   );
-  const isOwn = ({ id }: { id: string }) => id === messageId;
-  const pushed = subscriptionIds ? wanted.find(isOwn) : wanted[0];
-  if (!(pushed && wanted.some(isOwn))) return none;
+  const { pushedId, pushedBy } = waiting;
+  const isClaimed = pushedBy === messageId;
+  if (!(isClaimed || wanted.some(({ id }) => id === messageId))) return none;
+  // To some devices only what the others got: a newer message has a job of its
+  // own, which reaches them all.
+  const pushed = subscriptionIds
+    ? wanted.find(({ id }) => isClaimed && pushedId && id <= pushedId)
+    : wanted[0];
+  if (!pushed) return none;
 
+  // What can fail comes before the claim.
   const text = await pushText(conversation, pushed.id, userId, target.locale);
-  if (!text) return none;
-  const isOurs = subscriptionIds
-    ? waiting.pushedId === messageId
-    : await claimPush(userId, place, { messageId, upTo: pushed.id });
+  // Deleted this moment. Another message may be waiting, so look again.
+  if (!text) throw new Error(`Chat message ${pushed.id} was deleted meanwhile`);
+  const vapid = await getVapidKeys();
+  const isOurs =
+    subscriptionIds ||
+    (await claimPush(userId, place, { messageId, upTo: pushed.id }));
   if (!isOurs) return none;
 
   return sendToSubscriptions({
     subscriptions: target.subscriptions,
+    vapid,
     urgency: "normal",
     text,
     href: chatHref(conversation.id, {
@@ -78,11 +93,7 @@ export async function handleChatPush(
     tag: ["chat", conversation.id, ...(rootId ? [rootId] : [])].join(":"),
     job,
     label: `of chat message ${pushed.id}`,
-    retryWith: (ids) => ({
-      ...data,
-      messageId: pushed.id,
-      subscriptionIds: ids,
-    }),
+    retryWith: (ids) => ({ ...data, subscriptionIds: ids }),
   });
 }
 
@@ -105,7 +116,7 @@ async function pushText(
   const { t } = await getTranslatorFor(pushLocale(locale));
   const sender = message.author ?? t("people.deletedUser");
   const title = (place: string | null) =>
-    shorten(place ? `${sender} · ${place}` : sender, TITLE_MAX);
+    shorten(withoutBidi(place ? `${sender} · ${place}` : sender), TITLE_MAX);
   const place = await placeName(conversation, userId, t);
   if (conversation.kind === "direct") {
     return { title: title(place), body: t("notifications.push_chat_direct") };
@@ -155,7 +166,9 @@ async function filesText(messageId: string, t: Translate): Promise<string> {
     .from(chatFiles)
     .where(eq(chatFiles.messageId, messageId));
   const [file] = files;
-  if (files.length === 1 && file) return file.name.replace(/\s+/g, " ");
+  if (files.length === 1 && file) {
+    return withoutBidi(file.name).replace(/\s+/g, " ");
+  }
   return files.length === 0
     ? ""
     : t("notifications.push_chat_files", { count: files.length });

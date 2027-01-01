@@ -217,8 +217,7 @@ export type JobMap = {
   // Push what a message of team chat left unread in a conversation or thread
   // (lib/chat/push-job), CHAT_PUSH_DELAY_MS after it was sent. Ids only: who
   // may still hear of it and what it says is decided when it runs. A retry
-  // names the message that was pushed and carries the subscriptions still to
-  // reach.
+  // carries the subscriptions still to reach.
   "chat/push": {
     userId: string;
     conversationId: string;

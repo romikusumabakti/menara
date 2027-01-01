@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "45bc65cd-829e-4a7f-8c60-e1f531a111cc",
+  "prevIds": [
+    "32292591-faf3-4317-bc4d-f4f1e08a5d5b"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_notices",
+        "pushed_by"
+      ],
+      "writes": [
+        "s|col|public.chat_notices.pushed_by",
+        "n|col|public.chat_notices.pushed_by",
+        "e|col|public.chat_notices.pushed_by"
+      ],
+      "reads": [
+        "n|tbl|public.chat_notices",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "pushed_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

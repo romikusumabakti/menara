@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainText, shorten } from "@/lib/chat/plain-text";
+import { plainText, shorten, withoutBidi } from "@/lib/chat/plain-text";
 import { mentionLink } from "@/lib/mentions";
 
 // What a push shows of a message.
@@ -37,5 +37,26 @@ describe("shorten", () => {
     const stacked = `e${"\u0301".repeat(5_000)}`;
     expect(shorten(stacked, 20).length).toBeLessThanOrEqual(41);
     expect(shorten("x".repeat(20_000), 200)).toHaveLength(200);
+  });
+});
+
+describe("withoutBidi", () => {
+  it("removes what turns the direction around, and no joiner", () => {
+    const controls =
+      "\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069";
+    expect(withoutBidi(`a${controls}b`)).toBe("ab");
+    // Persian and Hindi words need these, and so do emoji.
+    for (const text of [
+      "\u0645\u06CC\u200C\u062E",
+      "\u0915\u094D\u200D\u0937",
+      "👩‍👩‍👧",
+    ]) {
+      expect(withoutBidi(text)).toBe(text);
+    }
+  });
+
+  it("is part of plain text, entities included", () => {
+    expect(plainText("a\u202Eb &#8238;c &#x2067;d")).toBe("ab c d");
+    expect(plainText("&#8238;")).toBe("");
   });
 });

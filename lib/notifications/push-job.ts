@@ -70,6 +70,7 @@ export async function handleNotificationPush(
   const href = notification.href ?? "/";
   return sendToSubscriptions({
     subscriptions: target.subscriptions,
+    vapid: await getVapidKeys(),
     urgency: HIGH_URGENCY.has(notification.type) ? "high" : "normal",
     text: await renderPush(notification, target.locale),
     href,
@@ -101,6 +102,7 @@ export async function handleSummaryPush(
   if (target.subscriptions.length === 0) return { sent: 0 };
   return sendToSubscriptions({
     subscriptions: target.subscriptions,
+    vapid: await getVapidKeys(),
     urgency: "normal",
     text: await renderSummaryPush(summary.type, summary.count, target.locale),
     href: summary.href,
@@ -114,6 +116,7 @@ export async function handleSummaryPush(
 /** Sends one push to these browsers; what it does on a failure is above. */
 export async function sendToSubscriptions<D>(input: {
   subscriptions: PushTarget["subscriptions"];
+  vapid: SendWebPushOptions["vapid"];
   urgency: SendWebPushOptions["urgency"];
   text: { title: string; body: string };
   href: string;
@@ -127,7 +130,7 @@ export async function sendToSubscriptions<D>(input: {
 }): Promise<{ sent: number }> {
   const { text, href, tag, job } = input;
   const opts: SendWebPushOptions = {
-    vapid: await getVapidKeys(),
+    vapid: input.vapid,
     ttl: PUSH_TTL_SECONDS,
     urgency: input.urgency,
     topic: topicFor(tag),

@@ -68,7 +68,12 @@ describe("the noticer", () => {
     t.notice(input("m1"));
     await wait();
     expect(t.queued()).toEqual([["m1"]]);
-    expect(error.mock.calls).toEqual([["Chat notice row failed:", "40P01"]]);
+    // better-auth may log in between that it finds no database at startup.
+    const ours = error.mock.calls.filter((call: unknown[]) =>
+      String(call[0]).startsWith("Chat")
+    );
+    expect(ours).toEqual([["Chat notice row failed:", "40P01"]]);
+    expect(error.mock.calls.flat().map(String).join()).not.toContain("Secret");
   });
 
   it("goes on writing rows while the queue does not answer, and piles nothing up", async () => {

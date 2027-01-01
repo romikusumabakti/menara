@@ -68,6 +68,8 @@ let requests: Request[];
 let onRequest: (request: Request) => Promise<unknown> | undefined;
 /** Runs after it was handled, before the answer goes out. */
 let onAnswer: (request: Request) => Promise<unknown> | undefined;
+/** What `/api/me` answers while the stream is down. */
+let session: () => Answer;
 let closed: Set<string>;
 let conversations: ChatConversationSummary[];
 let threads: ChatThreadSummary[];
@@ -141,6 +143,8 @@ const notFound: Answer = { status: 404, body: { error: "Not found" } };
 function handle({ path, query, json }: Request): Answer {
   const ok = (body: unknown): Answer => ({ status: 200, body });
   switch (path) {
+    case "/api/me":
+      return session();
     case "list-conversations":
       return ok(conversations.filter((c) => !closed.has(c.id)));
     case "list-threads":
@@ -279,6 +283,7 @@ beforeEach(() => {
   closed = new Set();
   conversations = [];
   threads = [];
+  session = () => ({ status: 200, body: { user: { id: "me" } } });
   onRequest = () => undefined;
   onAnswer = () => undefined;
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
@@ -290,7 +295,7 @@ beforeEach(() => {
     };
     requests.push(request);
     await onRequest(request);
-    const { status, body } = handle(request);
+    const { status, body } = await handle(request);
     const answer = JSON.stringify(body);
     await onAnswer(request);
     return new Response(answer, {
@@ -1715,6 +1720,71 @@ describe("the stream", () => {
       await tick(60_000);
       expect(FakeEventSource.all).toHaveLength(i);
     }
+  });
+
+  const giveUp = async () => {
+    const stream = FakeEventSource.all.at(-1);
+    if (stream) stream.readyState = FakeEventSource.CLOSED;
+    await stream?.emit("error");
+  };
+
+  it("stops trying once nobody is signed in, until the tab is used again", async () => {
+    await mount();
+    const user = client.getQueryData(ME_QUERY_KEY);
+    session = () => ({ status: 200, body: null });
+    requests = [];
+    await giveUp();
+    await tick(60_000);
+    // What may be typed here stays: the next action finds out as always.
+    expect(client.getQueryData(ME_QUERY_KEY)).toBe(user);
+    await tick(30 * 60_000);
+    expect(FakeEventSource.all).toHaveLength(1);
+    expect(reads("/api/me")).toHaveLength(1);
+
+    // Signed in again in another tab.
+    session = () => ({ status: 200, body: { user: { id: "me" } } });
+    await setVisible("visible");
+    expect(FakeEventSource.all).toHaveLength(2);
+    await giveUp();
+    await tick(60_000);
+    expect(FakeEventSource.all).toHaveLength(3);
+  });
+
+  it("keeps trying through an outage, however long, and catches up after it", async () => {
+    await mount();
+    session = () => ({ status: 502, body: {} });
+    await giveUp();
+    await tick(30 * 60_000);
+    onRequest = ({ path }) =>
+      path === "/api/me"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : undefined;
+    await tick(30 * 60_000);
+    // Once a minute.
+    expect(reads("/api/me").length).toBeGreaterThan(50);
+    expect(reads("/api/me").length).toBeLessThan(70);
+    onRequest = () => undefined;
+    session = () => ({ status: 200, body: { user: { id: "me" } } });
+    store();
+    await tick(60_000);
+    expect(FakeEventSource.all).toHaveLength(2);
+    await FakeEventSource.all.at(-1)?.emit("open");
+    await tick(2000);
+    expect(ids()).toEqual(storedIds());
+  });
+
+  it("leaves one stream when the tab is used while it asks who is signed in", async () => {
+    await mount();
+    const slow = gate();
+    onAnswer = ({ path }) => (path === "/api/me" ? slow.held : undefined);
+    await giveUp();
+    await tick(60_000);
+    expect(reads("/api/me")).toHaveLength(1);
+    await setVisible("visible");
+    expect(FakeEventSource.all).toHaveLength(2);
+    slow.open();
+    await tick(60_000);
+    expect(FakeEventSource.all).toHaveLength(2);
   });
 
   it.each(["visible", "online"])(

@@ -11,8 +11,26 @@ const SETTLE_MS = 250;
 // browser does not reconnect by itself.
 const REOPEN_MS = 10_000;
 const MAX_REOPEN_MS = 60_000;
+const ASK_LIMIT_MS = 10_000;
 
 const isVisible = () => document.visibilityState === "visible";
+
+/**
+ * Why a stream ended for good is not told: the server may be away, or the
+ * session over. Plain fetch, not the API client: nobody did anything here, so
+ * an ended session must not take the page, and what is typed in it, away.
+ */
+async function askSession(): Promise<"signedIn" | "signedOut" | "unknown"> {
+  try {
+    const response = await fetch("/api/me", {
+      signal: AbortSignal.timeout(ASK_LIMIT_MS),
+    });
+    if (!response.ok) return "unknown";
+    return (await response.json()) === null ? "signedOut" : "signedIn";
+  } catch {
+    return "unknown";
+  }
+}
 
 /**
  * Keeps the bell and team chat live: one EventSource per tab on the
@@ -20,7 +38,9 @@ const isVisible = () => document.visibilityState === "visible";
  * sleeping laptop or the server's ten-minute cap) refetches the notification
  * queries. Messages carry no row, so a repeat or a missed one cannot
  * duplicate anything: the lists are replaced by what the API returns. Chat
- * events and what chat may have missed go to chat-live. Renders nothing.
+ * events and what chat may have missed go to chat-live. A stream the browser
+ * gave up on is opened again, for as long as somebody is signed in; after that
+ * once the tab is used again. Renders nothing.
  */
 export function NotificationsLive() {
   const queryClient = useQueryClient();
@@ -30,6 +50,7 @@ export function NotificationsLive() {
     let reopenTimer: ReturnType<typeof setTimeout> | undefined;
     let reopenDelay = REOPEN_MS;
     let opened = false; // or tried to
+    let isOver = false;
     let es: EventSource;
 
     const refresh = () => {
@@ -70,13 +91,23 @@ export function NotificationsLive() {
       source.addEventListener("error", () => {
         opened = true;
         if (source.readyState !== EventSource.CLOSED) return;
-        clearTimeout(reopenTimer);
-        reopenTimer = setTimeout(
-          connect,
-          reopenDelay * (0.5 + Math.random() / 2)
-        );
-        reopenDelay = Math.min(reopenDelay * 2, MAX_REOPEN_MS);
+        reopenLater();
       });
+    };
+    const reopenLater = () => {
+      clearTimeout(reopenTimer);
+      const closed = es;
+      reopenTimer = setTimeout(
+        async () => {
+          const session = await askSession();
+          // Opened meanwhile, because the tab is used again.
+          if (isOver || es !== closed) return;
+          if (session === "signedIn") connect();
+          if (session === "unknown") reopenLater();
+        },
+        reopenDelay * (0.5 + Math.random() / 2)
+      );
+      reopenDelay = Math.min(reopenDelay * 2, MAX_REOPEN_MS);
     };
     connect();
 
@@ -96,6 +127,7 @@ export function NotificationsLive() {
     window.addEventListener("online", reopen);
 
     return () => {
+      isOver = true;
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", reopen);
       clearTimeout(timer);

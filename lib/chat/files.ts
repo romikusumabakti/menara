@@ -71,6 +71,11 @@ const isUnsent = and(
 /** What makes a row dead. */
 const DEAD = { conversationId: null, messageId: null };
 
+/**
+ * The unsent files of a person from the last hour. Older ones are mostly
+ * what a closed tab or a sign-out left behind: nobody can send those any more,
+ * and they must not stand in the way until the sweep takes them.
+ */
 export async function countUnsentFiles(
   uploaderId: string,
   executor: DbExecutor = db
@@ -78,7 +83,13 @@ export async function countUnsentFiles(
   const [row] = await executor
     .select({ n: count() })
     .from(chatFiles)
-    .where(and(isUnsent, eq(chatFiles.uploaderId, uploaderId)));
+    .where(
+      and(
+        isUnsent,
+        eq(chatFiles.uploaderId, uploaderId),
+        sql`${chatFiles.createdAt} > now() - interval '1 hour'`
+      )
+    );
   return row?.n ?? 0;
 }
 

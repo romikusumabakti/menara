@@ -335,6 +335,23 @@ describe.skipIf(!chatScratchEnabled)("chat files", () => {
       expect(names).toEqual([expect.stringContaining(`chat:upload:${dana}:`)]);
     });
 
+    it("counts toward the 60 only what was uploaded in the last hour", async () => {
+      await chat.sql`insert into chat_files
+        (conversation_id, uploader_id, name, content_type, size, created_at)
+        select ${channel}, ${dana}, 'x', 'text/plain', 1,
+          now() - interval '59 minutes'
+        from generate_series(1, 60)`;
+      expect(await post(dana, direct)).toMatchObject({
+        status: 409,
+        body: { code: "chatTooManyFiles" },
+      });
+      await chat.sql`update chat_files
+        set created_at = now() - interval '61 minutes'
+        where id in (select id from chat_files limit 1)`;
+      await upload(dana, direct);
+      expect((await post(dana, direct)).status).toBe(409);
+    });
+
     it("does not count an upload toward the minute that finds no place", async () => {
       let counted = 0;
       const chain = {

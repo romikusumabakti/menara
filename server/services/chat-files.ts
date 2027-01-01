@@ -44,8 +44,8 @@ import {
 // lib/chat/files.
 
 /**
- * Unsent files one person may hold: a few messages' worth, so that closed tabs
- * do not block new ones before the daily sweep.
+ * Unsent files of the last hour that one person may hold: a few messages'
+ * worth.
  */
 export const MAX_UNSENT_FILES = MAX_MESSAGE_FILES * 3;
 

@@ -11,13 +11,13 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Link } from "@/i18n/navigation";
+import { defaultReadMarker } from "@/lib/chat/marker";
 import { chatHref } from "@/lib/nav-path";
 import { chatThreadQuery } from "@/web/api/chat";
 import { useMe } from "@/web/api/session";
 import { markChatThreadRead } from "./chat-actions";
 import type { OpenAt } from "./message-list";
 import { MessagePane, type MessagePaneHandle } from "./message-pane";
-import { weekAgoMarker } from "./read-marker";
 import { useChatThread } from "./use-chat-window";
 import { useMarkRead } from "./use-mark-read";
 
@@ -151,7 +151,7 @@ function ThreadMessages({
   // one does not know what was missed.
   if (!opening && root && !isFetching) {
     const lastReadId = root.following
-      ? (thread.lastReadId ?? weekAgoMarker())
+      ? (thread.lastReadId ?? defaultReadMarker())
       : null;
     // A link to the first message is one to the thread.
     const target = messageId && messageId > rootId ? messageId : null;

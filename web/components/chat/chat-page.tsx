@@ -16,6 +16,7 @@ import {
   WorkspaceLayout,
 } from "@/components/workspace-layout";
 import { useRouter } from "@/i18n/navigation";
+import { defaultReadMarker } from "@/lib/chat/marker";
 import type { ChatConversationSummary } from "@/lib/chat/types";
 import { CHAT_THREADS, chatHref } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
@@ -29,7 +30,6 @@ import { useStable } from "./message-actions";
 import type { OpenAt } from "./message-list";
 import { MessagePane, type MessagePaneHandle } from "./message-pane";
 import { PaneHeader } from "./pane-header";
-import { weekAgoMarker } from "./read-marker";
 import { ThreadPane } from "./thread-pane";
 import { ThreadsView } from "./threads-view";
 import { useChatMessages } from "./use-chat-window";
@@ -186,7 +186,7 @@ function readMarkerOf(
   conversation: ChatConversationSummary | undefined
 ): string | null {
   if (!(conversation?.unread || conversation?.muted)) return null;
-  return conversation.lastReadId ?? weekAgoMarker();
+  return conversation.lastReadId ?? defaultReadMarker();
 }
 
 function ConversationPane({

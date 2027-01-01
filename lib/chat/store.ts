@@ -21,6 +21,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import type { AccessScope } from "@/lib/access-scope";
 import { openConversationsFilter } from "@/lib/chat/access";
+import { defaultReadMarker } from "@/lib/chat/marker";
 import type {
   ChatConversationSummary,
   ChatMessage,
@@ -94,17 +95,8 @@ export async function ensureConversations(
     on conflict do nothing`);
 }
 
-const UNREAD_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * The marker of somebody who has none: the smallest message id of 7 days ago.
- * A parameter on purpose: `uuidv7(...)` inside the query is volatile, so
- * Postgres would not use it to narrow an index scan.
- */
-function defaultMarker(now = Date.now()): string {
-  const ms = (now - UNREAD_WINDOW_MS).toString(16).padStart(12, "0");
-  return `${ms.slice(0, 8)}-${ms.slice(8)}-7000-8000-000000000000`;
-}
+// The default marker is a parameter of the queries on purpose: `uuidv7(...)`
+// inside one is volatile, so Postgres would not use it to narrow an index scan.
 
 /** Written by somebody other than the viewer; a deleted account counts. */
 const byOthers = (author: AnyColumn, viewerId: string) =>
@@ -178,7 +170,7 @@ export async function listOpenConversations(
   scope: AccessScope
 ): Promise<ChatConversationSummary[]> {
   const viewerId = scope.userId;
-  const marker = defaultMarker();
+  const marker = defaultReadMarker();
   const isRoot = and(
     eq(chatMessages.conversationId, chatConversations.id),
     isNull(chatMessages.rootId),
@@ -653,7 +645,7 @@ export async function listFollowedThreads(
   }[]
 > {
   const viewerId = scope.userId;
-  const unreadReplies = unreadRepliesOf(viewerId, defaultMarker());
+  const unreadReplies = unreadRepliesOf(viewerId, defaultReadMarker());
   const last = db
     .select({ id: reply.id, createdAt: reply.createdAt })
     .from(reply)
@@ -915,7 +907,7 @@ export async function insertMessage(
       const unread = await tx
         .select({ id: reply.id })
         .from(chatThreadFollows)
-        .innerJoin(reply, isUnreadReply(authorId, defaultMarker()))
+        .innerJoin(reply, isUnreadReply(authorId, defaultReadMarker()))
         .where(
           and(
             eq(chatThreadFollows.rootId, root.id),
@@ -1147,7 +1139,7 @@ const newestUpTo = (
 
 /** Where a marker stands now: without one, the last 7 days are unread. */
 const markerOr7Days = (marker: AnyColumn) =>
-  sql`coalesce(${marker}, ${defaultMarker()}::uuid)`;
+  sql`coalesce(${marker}, ${defaultReadMarker()}::uuid)`;
 
 /** What a change to one's own read state did; "gone" is the conversation. */
 type OwnStateChange = "gone" | "changed" | "unchanged";

@@ -1,4 +1,5 @@
 import { type Job, Worker } from "bullmq";
+import { handleChatPush } from "@/lib/chat/push-job";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import { registerShutdown } from "@/lib/jobs/shutdown";
 import {
@@ -24,6 +25,8 @@ export async function processNotificationJob(job: Job): Promise<unknown> {
       return handleNotificationPush(parseJobPayload(name, job.data), job);
     case "notifications/push.summary":
       return handleSummaryPush(parseJobPayload(name, job.data), job);
+    case "chat/push":
+      return handleChatPush(parseJobPayload(name, job.data), job);
     default:
       throw new Error(
         `Job "${name}" does not belong on the notifications queue`

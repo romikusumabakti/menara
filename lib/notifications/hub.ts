@@ -33,8 +33,12 @@ export function createNotificationHub(connect: () => IORedis) {
     if (channel === CHAT_CHANNEL) {
       const message = parseChatBusMessage(raw);
       if (!message) return;
-      for (const userId of message.userIds) {
-        tell(userId, { type: "chat", event: message.event });
+      const { userIds, event } = message;
+      for (const userId of userIds) {
+        tell(
+          userId,
+          event ? { type: "chat", event } : { type: "notification" }
+        );
       }
       return;
     }

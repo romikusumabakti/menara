@@ -14,6 +14,7 @@ import {
 } from "@/lib/backup-listing";
 import { upsertBackupRecord } from "@/lib/backups/metadata";
 import { sweepChatFiles } from "@/lib/chat/files";
+import { sweepChatNotices } from "@/lib/chat/notices";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { forgetDatabaseGrantsAt } from "@/lib/db-client/grants";
 import { revokeMysqlDatabaseGrants } from "@/lib/db-client/provision";
@@ -2353,7 +2354,8 @@ export async function processJob(job: Job): Promise<unknown> {
       return pruneUnsentUploads();
     case "chat/files.sweep":
       parseJobPayload(name, raw);
-      return sweepChatFiles();
+      await sweepChatFiles();
+      return sweepChatNotices();
     case "issues/comment-drafts.prune":
       parseJobPayload(name, raw);
       return deleteStaleDrafts(new Date());
@@ -2369,6 +2371,7 @@ export async function processJob(job: Job): Promise<unknown> {
     // Delivered on their own queue (lib/notifications/worker), never here.
     case "notifications/push":
     case "notifications/push.summary":
+    case "chat/push":
       throw new Error(`Job "${name}" belongs on the notifications queue`);
     case "instance/backup.run":
       return handleInstanceBackup(parseJobPayload(name, raw).trigger);

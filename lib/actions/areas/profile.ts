@@ -201,6 +201,11 @@ const markAllRead = ownAction({
   },
 });
 
+/** Without the kinds of team chat, of which agents know nothing. */
+const agentPreferences = ({
+  push: { chat_direct, chat_mention, chat_reply, ...push },
+}: Awaited<ReturnType<typeof getNotificationPreferencesFor>>) => ({ push });
+
 const getPreferences = ownAction({
   id: "notifications.getPreferences",
   mcpName: "get_notification_preferences",
@@ -209,7 +214,8 @@ const getPreferences = ownAction({
     "Read the person's push choice for every notification kind (the inbox itself is always on).",
   input: z.object({}),
   risk: "read",
-  run: (scope) => getNotificationPreferencesFor(scope),
+  run: async (scope) =>
+    agentPreferences(await getNotificationPreferencesFor(scope)),
 });
 
 const pushChoices = z
@@ -239,7 +245,8 @@ const setPreferences = ownAction({
   }),
   risk: "write",
   idempotent: true,
-  run: (scope, input) => setNotificationPreferencesFor(scope, input.push),
+  run: async (scope, input) =>
+    agentPreferences(await setNotificationPreferencesFor(scope, input.push)),
 });
 
 // --- profile ----------------------------------------------------------------------

@@ -21,6 +21,7 @@ import {
   real,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -2096,9 +2097,27 @@ export const notificationTypeEnum = pgEnum(
   NOTIFICATION_TYPES
 );
 
+/**
+ * What the bell shows of team chat. Never a row in `notifications`, so not in
+ * the database enum: those rows are in `chat_notices`.
+ */
+export const CHAT_NOTICE_TYPES = [
+  "chat_direct",
+  "chat_mention",
+  "chat_reply",
+] as const;
+export type ChatNoticeType = (typeof CHAT_NOTICE_TYPES)[number];
+
+/** The kinds a person chooses push for. */
+export const NOTIFICATION_KINDS = [
+  ...NOTIFICATION_TYPES,
+  ...CHAT_NOTICE_TYPES,
+] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
 // Per-kind delivery preferences stored on `users.notification_prefs`.
 export type NotificationPrefs = Partial<
-  Record<NotificationType, { push: boolean }>
+  Record<NotificationKind, { push: boolean }>
 >;
 
 // Per-user inbox items. Text is NOT stored — only a `type` + structured `data`
@@ -4755,6 +4774,47 @@ export const chatReactions = pgTable(
   (t) => [
     primaryKey({ columns: [t.messageId, t.userId, t.emoji] }),
     index("chat_reactions_user_idx").on(t.userId),
+  ]
+);
+
+// What waits for a person in the bell: one row per conversation (`root_id`
+// null) or thread, with ids only. `message_id` is the newest message that
+// concerns them, `pushed_id` how far it was pushed. What is unread is counted
+// from the read markers (lib/chat/notices), so a row may be there with nothing
+// left to show. `user_id` is no foreign key, like a file's uploader: deleting a
+// project and an account at the same moment would delete a person's rows in the
+// project from two sides and deadlock. The daily sweep removes the rows of an
+// account that is gone.
+export const chatNotices = pgTable(
+  "chat_notices",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: uuid("user_id").notNull(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => chatConversations.id, {
+        name: "chat_notices_conversation_id_fk",
+        onDelete: "cascade",
+      }),
+    rootId: uuid("root_id").references(() => chatMessages.id, {
+      name: "chat_notices_root_id_fk",
+      onDelete: "cascade",
+    }),
+    messageId: uuid("message_id").notNull(),
+    pushedId: uuid("pushed_id"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("chat_notices_place_key")
+      .on(t.userId, t.conversationId, t.rootId)
+      .nullsNotDistinct(),
+    // Read backwards: the newest rows of one person.
+    index("chat_notices_user_updated_idx").on(t.userId, t.updatedAt),
+    // Serve the deletes of their references.
+    index("chat_notices_conversation_idx").on(t.conversationId),
+    index("chat_notices_root_idx")
+      .on(t.rootId)
+      .where(sql`${t.rootId} is not null`),
   ]
 );
 

@@ -1,3 +1,4 @@
+import type { ChatNoticeType } from "@/lib/db/schema";
 import type { ReactionSummary } from "@/server/services/issues";
 
 // Team chat types shared by the server and the browser.
@@ -132,6 +133,37 @@ export type ChatThreadList = {
   threads: ChatThreadSummary[];
   /** The next page's `before`; null on the last page. */
   next: string | null;
+};
+
+/**
+ * What waits for a person in one conversation or thread, as the bell shows it.
+ * Counted by the rules of the sidebar; one with nothing unread is not listed.
+ * It stands among the other notifications, so `id`, `type`, `href` and
+ * `createdAt` mean the same as there. There is no read one.
+ */
+export type ChatNotice = {
+  id: string;
+  /** A mention as long as an unread mention is in it. */
+  type: ChatNoticeType;
+  /** Where it opens: the conversation or, with `rootId`, the thread. */
+  href: string;
+  /** When something last happened there for the person. */
+  createdAt: string;
+  conversation: Pick<
+    ChatConversationSummary,
+    "id" | "kind" | "project" | "people" | "deletedCount"
+  >;
+  /** The thread; null for the conversation's own messages. */
+  rootId: string | null;
+  /**
+   * Who wrote what is unread, the latest first, at most three, without those
+   * whose account was deleted; `peopleCount` counts all, the deleted ones
+   * together as one.
+   */
+  people: ChatPerson[];
+  peopleCount: number;
+  /** Unread messages that concern the person; 100 means "more than 99". */
+  count: number;
 };
 
 /**

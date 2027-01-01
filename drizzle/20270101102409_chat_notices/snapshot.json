@@ -1,0 +1,409 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "32292591-faf3-4317-bc4d-f4f1e08a5d5b",
+  "prevIds": [
+    "cbb11667-430c-4eeb-9dd3-10445d7c3876"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_notices"
+      ],
+      "writes": [
+        "s|tbl|public.chat_notices",
+        "n|tbl|public.chat_notices",
+        "e|tbl|public.chat_notices",
+        "n|rel|public.chat_notices",
+        "n|type|public.chat_notices",
+        "n|rel|public.chat_notices_pkey",
+        "n|rel|public.chat_notices_place_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_notices",
+        "chat_notices_user_updated_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_notices_user_updated_idx",
+        "n|idx|public.chat_notices_user_updated_idx",
+        "e|idx|public.chat_notices_user_updated_idx",
+        "n|rel|public.chat_notices_user_updated_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_notices",
+        "n|sch|public",
+        "n|col|public.chat_notices.user_id",
+        "n|col|public.chat_notices.updated_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_notices",
+        "chat_notices_conversation_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_notices_conversation_idx",
+        "n|idx|public.chat_notices_conversation_idx",
+        "e|idx|public.chat_notices_conversation_idx",
+        "n|rel|public.chat_notices_conversation_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_notices",
+        "n|sch|public",
+        "n|col|public.chat_notices.conversation_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_notices",
+        "chat_notices_root_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_notices_root_idx",
+        "n|idx|public.chat_notices_root_idx",
+        "e|idx|public.chat_notices_root_idx",
+        "n|rel|public.chat_notices_root_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_notices",
+        "n|sch|public",
+        "n|col|public.chat_notices.root_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_notices"
+      ],
+      "writes": [
+        "s|fk|public.chat_notices.chat_notices_conversation_id_fk",
+        "n|fk|public.chat_notices.chat_notices_conversation_id_fk",
+        "e|fk|public.chat_notices.chat_notices_conversation_id_fk",
+        "n|con|public.chat_notices.chat_notices_conversation_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.chat_notices",
+        "n|sch|public",
+        "n|tbl|public.chat_conversations",
+        "n|sch|public",
+        "n|col|public.chat_notices.conversation_id",
+        "n|col|public.chat_conversations.id",
+        "e|uniqueness|public.chat_conversations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_notices"
+      ],
+      "writes": [
+        "s|fk|public.chat_notices.chat_notices_root_id_fk",
+        "n|fk|public.chat_notices.chat_notices_root_id_fk",
+        "e|fk|public.chat_notices.chat_notices_root_id_fk",
+        "n|con|public.chat_notices.chat_notices_root_id_fk"
+      ],
+      "reads": [
+        "n|tbl|public.chat_notices",
+        "n|sch|public",
+        "n|tbl|public.chat_messages",
+        "n|sch|public",
+        "n|col|public.chat_notices.root_id",
+        "n|col|public.chat_messages.id",
+        "e|uniqueness|public.chat_messages.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "chat_notices",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "conversation_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "root_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "message_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "pushed_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "updated_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "chat_notices_user_updated_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "updated_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "chat_notices_conversation_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "conversation_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "chat_notices_root_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "root_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"root_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "chat_notices_conversation_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "conversation_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat_conversations",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "chat_notices_root_id_fk",
+        "nameExplicit": true,
+        "columns": [
+          "root_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat_messages",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "chat_notices_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_notices",
+        "name": "chat_notices_place_key",
+        "nameExplicit": true,
+        "columns": [
+          "user_id",
+          "conversation_id",
+          "root_id"
+        ],
+        "nullsNotDistinct": true,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}

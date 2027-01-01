@@ -50,8 +50,9 @@ describe("GET /stream", () => {
     const text = await readUntil(reader, "event: notification");
     expect(text).toContain("event: notification");
     for (const cb of listeners.get("ua") ?? []) cb({ type: "resync" });
-    expect(await readUntil(reader, "data: {}")).toBe(
-      "event: resync\ndata: {}\n\n"
+    // The bell reads again too: what was lost may have been about it.
+    expect(await readUntil(reader, "event: notification\ndata: {}\n\n")).toBe(
+      "event: resync\ndata: {}\n\nevent: notification\ndata: {}\n\n"
     );
 
     await reader.cancel();

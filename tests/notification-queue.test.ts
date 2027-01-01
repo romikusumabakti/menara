@@ -20,6 +20,9 @@ vi.mock("bullmq", () => ({
     async add(name: string) {
       bull.added.push({ queue: this.queueName, name });
     }
+    async addBulk(jobs: { name: string }[]) {
+      for (const { name } of jobs) await this.add(name);
+    }
   },
   Worker: class {
     constructor(
@@ -38,14 +41,23 @@ const push = vi.hoisted(() => ({
   handleSummaryPush: vi.fn(async () => ({ sent: 1 })),
 }));
 vi.mock("@/lib/notifications/push-job", () => push);
+const chat = vi.hoisted(() => ({ handleChatPush: vi.fn(async () => ({})) }));
+vi.mock("@/lib/chat/push-job", () => chat);
 vi.mock("@/lib/db", () => ({ db: {} }));
 
 process.env.REDIS_URL ??= "redis://test";
-const { enqueue, NOTIFICATIONS_QUEUE, TASKS_QUEUE } = await import(
+const { enqueue, enqueueAll, NOTIFICATIONS_QUEUE, TASKS_QUEUE } = await import(
   "@/lib/queue"
 );
 
 const ID = "0197f3a0-1b2c-7def-8000-0123456789ab";
+
+const CHAT_PUSH = {
+  userId: ID,
+  conversationId: ID,
+  rootId: null,
+  messageId: ID,
+};
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -57,7 +69,7 @@ describe("the notifications queue", () => {
     expect(NOTIFICATIONS_QUEUE).not.toBe(TASKS_QUEUE);
   });
 
-  it("carries both push jobs; every other job stays on the tasks queue", async () => {
+  it("carries the push jobs; every other job stays on the tasks queue", async () => {
     bull.added = [];
     await enqueue("notifications/push", { notificationId: ID });
     await enqueue("notifications/push.summary", {
@@ -66,10 +78,12 @@ describe("the notifications queue", () => {
       count: 2,
       href: "/issues",
     });
+    await enqueueAll("chat/push", [{ data: CHAT_PUSH }]);
     await enqueue("deploy/lock-sweep", {});
     expect(bull.added).toEqual([
       { queue: NOTIFICATIONS_QUEUE, name: "notifications/push" },
       { queue: NOTIFICATIONS_QUEUE, name: "notifications/push.summary" },
+      { queue: NOTIFICATIONS_QUEUE, name: "chat/push" },
       { queue: TASKS_QUEUE, name: "deploy/lock-sweep" },
     ]);
   });
@@ -88,7 +102,7 @@ describe("startNotificationWorker", () => {
     expect(bull.workers[0]?.queue).toBe(NOTIFICATIONS_QUEUE);
     expect(bull.workers[0]?.opts.concurrency).toBe(10);
 
-    // Its processor delivers both push jobs.
+    // Its processor delivers the push jobs.
     const processor = bull.workers[0]?.processor;
     await processor?.({
       name: "notifications/push",
@@ -103,6 +117,11 @@ describe("startNotificationWorker", () => {
       data: { userId: ID, type: "issue_assigned", count: 2, href: "/x" },
     });
     expect(push.handleSummaryPush).toHaveBeenCalledTimes(1);
+    await processor?.({ name: "chat/push", data: CHAT_PUSH });
+    expect(chat.handleChatPush).toHaveBeenCalledWith(
+      CHAT_PUSH,
+      expect.anything()
+    );
     await expect(
       processor?.({ name: "deploy/lock-sweep", data: {} })
     ).rejects.toThrow(/notifications queue/);

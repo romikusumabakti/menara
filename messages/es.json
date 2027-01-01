@@ -213,6 +213,8 @@
     "approval_requested": "{channel, select, assistant {El Asistente pide tu aprobación} other {{client} pide tu aprobación}}",
     "chat_shared": "{actor} compartió un chat contigo",
     "settings": "Ajustes de notificaciones",
+    "push_chat_direct": "Mensaje nuevo",
+    "push_chat_files": "{count, plural, one {# archivo} other {# archivos}}",
     "test_title": "Notificación de prueba",
     "test_body": "Las notificaciones push funcionan en este dispositivo."
   },

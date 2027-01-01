@@ -170,32 +170,32 @@ export async function findOrStartDirect(
 // inside one is volatile, so Postgres would not use it to narrow an index scan.
 
 /** Written by somebody other than the viewer; a deleted account counts. */
-const byOthers = (author: AnyColumn, viewerId: string) =>
+export const byOthers = (author: AnyColumn, viewerId: string) =>
   sql`${author} is distinct from ${viewerId}`;
 
-const positionOf = (viewerId: string) =>
+export const positionOf = (viewerId: string) =>
   and(
     eq(chatReadPositions.conversationId, chatConversations.id),
     eq(chatReadPositions.userId, viewerId)
   );
 
-const isDirect = eq(chatConversations.kind, "direct");
+export const isDirect = eq(chatConversations.kind, "direct");
 
 /**
  * How far the viewer has read the conversation (`chat_conversations` with its
  * `chat_read_positions`), for an index scan after it. `marker` is the default
  * of a channel; unreadSince is the same in one conversation.
  */
-const readUpTo = (marker: string) =>
+export const readUpTo = (marker: string) =>
   sql`coalesce(${chatReadPositions.lastReadId}, case when ${isDirect} then ${NOTHING_READ}::uuid else ${marker}::uuid end)`;
 
-const reply = alias(chatMessages, "reply");
+export const reply = alias(chatMessages, "reply");
 
 /**
  * The unread replies of a followed thread (`chat_thread_follows`). Every
  * follow this app stores has a marker; the default is for one without.
  */
-const isUnreadReply = (viewerId: string, marker: string) =>
+export const isUnreadReply = (viewerId: string, marker: string) =>
   and(
     eq(reply.rootId, chatThreadFollows.rootId),
     sql`${reply.id} > coalesce(${chatThreadFollows.lastReadId}, ${marker}::uuid)`,
@@ -203,7 +203,7 @@ const isUnreadReply = (viewerId: string, marker: string) =>
     byOthers(reply.authorId, viewerId)
   );
 
-const isNotMuted = sql`${chatReadPositions.muted} is not true`;
+export const isNotMuted = sql`${chatReadPositions.muted} is not true`;
 
 /**
  * Per followed thread (a lateral join on `chat_thread_follows`,
@@ -246,7 +246,7 @@ function unreadRepliesOf(viewerId: string, marker: string) {
 }
 
 /** The other members of the viewer's direct conversations, by name. */
-async function othersInDirect(
+export async function othersInDirect(
   viewerId: string
 ): Promise<Map<string, { person: ChatPerson; isActive: boolean }[]>> {
   const mine = alias(chatMembers, "mine");
@@ -278,7 +278,7 @@ async function othersInDirect(
 }
 
 /** Who a direct conversation is with; nobody for the other kinds. */
-function directDetails(
+export function directDetails(
   peopleKey: string | null,
   others: { person: ChatPerson; isActive: boolean }[] = []
 ): Pick<ChatConversationSummary, "people" | "deletedCount" | "readOnly"> {
@@ -1154,11 +1154,23 @@ export async function updateMessage(
   message: ChatMessageRow,
   body: string,
   mentioned: readonly string[]
-): Promise<{ row: ChatMessageRow; changed: boolean } | "gone" | "deleted"> {
+): Promise<
+  | {
+      row: ChatMessageRow;
+      changed: boolean;
+      /** Whom it mentions now and did not before, and the other way round. */
+      added: string[];
+      dropped: string[];
+    }
+  | "gone"
+  | "deleted"
+> {
   return db.transaction(async (tx) => {
     const current = await lockedMessage(tx, message);
     if (typeof current === "string") return current;
-    if (current.body === body) return { row: current, changed: false };
+    if (current.body === body) {
+      return { row: current, changed: false, added: [], dropped: [] };
+    }
     const { id, rootId, authorId } = current;
     const people = await lockUsers(tx, [authorId, ...mentioned]);
     if (!(authorId && people.delete(authorId))) return "gone";
@@ -1170,7 +1182,11 @@ export async function updateMessage(
         .returning(),
       "message"
     );
-    await tx.delete(chatMentions).where(eq(chatMentions.messageId, id));
+    const removed = await tx
+      .delete(chatMentions)
+      .where(eq(chatMentions.messageId, id))
+      .returning({ userId: chatMentions.userId });
+    const before = new Set(removed.map((mention) => mention.userId));
     await insertMentions(tx, row, [...people]);
     if (rootId) {
       await followFrom(tx, { id, rootId }, [...people]);
@@ -1180,7 +1196,12 @@ export async function updateMessage(
       const newest = await newestReplyId(tx, id);
       if (newest) await followThread(tx, id, [...people], newest);
     }
-    return { row, changed: true };
+    return {
+      row,
+      changed: true,
+      added: [...people.difference(before)],
+      dropped: [...before.difference(people)],
+    };
   });
 }
 

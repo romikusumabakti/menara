@@ -1,11 +1,11 @@
-import type { NotificationPrefs, NotificationType } from "@/lib/db/schema";
+import type { NotificationKind, NotificationPrefs } from "@/lib/db/schema";
 
 /**
  * Whether a kind is pushed when the user stored no choice for it. Failures
  * and work handed to the user push; routine outcomes stay in the inbox.
  * The inbox itself is always on.
  */
-export const PUSH_DEFAULTS: Record<NotificationType, boolean> = {
+export const PUSH_DEFAULTS: Record<NotificationKind, boolean> = {
   issue_assigned: true,
   issue_mention: true,
   issue_commented: true,
@@ -19,12 +19,15 @@ export const PUSH_DEFAULTS: Record<NotificationType, boolean> = {
   run_succeeded: false,
   issue_status_changed: false,
   server_disk_recovered: false,
+  chat_direct: true,
+  chat_mention: true,
+  chat_reply: true,
 };
 
 /** The user's push choice for a kind; a kind they never set keeps the default. */
 export function pushEnabled(
   prefs: NotificationPrefs | null | undefined,
-  kind: NotificationType
+  kind: NotificationKind
 ): boolean {
   const stored = prefs?.[kind]?.push;
   return typeof stored === "boolean" ? stored : PUSH_DEFAULTS[kind];

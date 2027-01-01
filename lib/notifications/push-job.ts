@@ -67,11 +67,13 @@ export async function handleNotificationPush(
     return { sent: 0, skipped: "disabled" };
   }
   if (target.subscriptions.length === 0) return { sent: 0 };
+  const href = notification.href ?? "/";
   return sendToSubscriptions({
     subscriptions: target.subscriptions,
-    type: notification.type,
+    urgency: HIGH_URGENCY.has(notification.type) ? "high" : "normal",
     text: await renderPush(notification, target.locale),
-    href: notification.href ?? "/",
+    href,
+    tag: `${notification.type}:${href}`,
     job,
     label: `notification ${data.notificationId}`,
     retryWith: (subscriptionIds) => ({
@@ -99,32 +101,35 @@ export async function handleSummaryPush(
   if (target.subscriptions.length === 0) return { sent: 0 };
   return sendToSubscriptions({
     subscriptions: target.subscriptions,
-    type: summary.type,
+    urgency: "normal",
     text: await renderSummaryPush(summary.type, summary.count, target.locale),
     href: summary.href,
+    tag: `${summary.type}:${summary.href}`,
     job,
     label: `summary for user ${summary.userId}`,
     retryWith: (ids) => ({ ...summary, subscriptionIds: ids }),
   });
 }
 
-async function sendToSubscriptions<D>(input: {
+/** Sends one push to these browsers; what it does on a failure is above. */
+export async function sendToSubscriptions<D>(input: {
   subscriptions: PushTarget["subscriptions"];
-  type: NotificationType;
+  urgency: SendWebPushOptions["urgency"];
   text: { title: string; body: string };
   href: string;
+  /** A push with the same tag replaces this one, on the device too. */
+  tag: string;
   job: PushJob<D>;
   /** Names the push in the retry error. */
   label: string;
   /** The job data a retry carries: the subscriptions still to reach. */
   retryWith: (subscriptionIds: string[]) => D;
 }): Promise<{ sent: number }> {
-  const { text, href, job } = input;
-  const tag = `${input.type}:${href}`;
+  const { text, href, tag, job } = input;
   const opts: SendWebPushOptions = {
     vapid: await getVapidKeys(),
     ttl: PUSH_TTL_SECONDS,
-    urgency: HIGH_URGENCY.has(input.type) ? "high" : "normal",
+    urgency: input.urgency,
     topic: topicFor(tag),
   };
   const payload = (title: string, body: string) =>

@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
+import { chatBusMessage } from "@/lib/chat/bus";
 import { createNotificationHub } from "@/lib/notifications/hub";
 
 // A stand-in for the one ioredis subscriber connection.
@@ -38,6 +39,18 @@ describe("notification hub", () => {
     conn.deliver({ userId: "ua", id: "n1" });
     expect(a1).toHaveBeenCalledTimes(1);
     expect(a2).toHaveBeenCalledTimes(1);
+    expect(b).not.toHaveBeenCalled();
+  });
+
+  it("passes on a bell change from chat, to all it names", () => {
+    const conn = fakeConnection();
+    const hub = createNotificationHub(() => conn as never);
+    const a = vi.fn();
+    const b = vi.fn();
+    hub.subscribe("ua", a);
+    hub.subscribe("ub", b);
+    conn.emit("message", "chat", chatBusMessage(["ua", "uc"], null));
+    expect(a.mock.calls).toEqual([[{ type: "notification" }]]);
     expect(b).not.toHaveBeenCalled();
   });
 

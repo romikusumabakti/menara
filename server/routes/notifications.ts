@@ -1,7 +1,7 @@
 import { ECDH } from "node:crypto";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth-session";
-import { NOTIFICATION_TYPES } from "@/lib/db/schema";
+import { NOTIFICATION_KINDS, type NotificationKind } from "@/lib/db/schema";
 import { notificationHub } from "@/lib/notifications/hub";
 import { getVapidKeys } from "@/lib/push/vapid";
 import { uuidSchema } from "@/lib/validation";
@@ -63,11 +63,8 @@ const preferencesSchema = z.object({
   push: z
     .strictObject(
       Object.fromEntries(
-        NOTIFICATION_TYPES.map((kind) => [kind, z.boolean().optional()])
-      ) as Record<
-        (typeof NOTIFICATION_TYPES)[number],
-        z.ZodOptional<z.ZodBoolean>
-      >
+        NOTIFICATION_KINDS.map((kind) => [kind, z.boolean().optional()])
+      ) as Record<NotificationKind, z.ZodOptional<z.ZodBoolean>>
     )
     .refine((push) => Object.values(push).some((v) => v !== undefined)),
 });
@@ -94,7 +91,11 @@ export const notificationsRouter = sessionRouter()
       });
       channel.write(": connected\n\n");
       off = notificationHub.subscribe(user.id, (event) => {
-        if (event.type !== "chat") channel.send(event.type, {});
+        if (event.type !== "chat") {
+          channel.send(event.type, {});
+          // What was lost may have been about the bell.
+          if (event.type === "resync") channel.send("notification", {});
+        }
         // No direct conversation exists for an administrator acting as them.
         else if (!(event.event.direct && session.impersonatedBy)) {
           channel.send("chat", event.event);
@@ -104,6 +105,8 @@ export const notificationsRouter = sessionRouter()
       await channel.done;
     });
   })
+  // With the newest rows of team chat (ChatNotice) among them, which the agents'
+  // action leaves out. Their ids are marked read like the others.
   .get("/list-notifications", async (c) => c.json(await listNotifications()))
   .get("/get-unread-notification-count", async (c) =>
     c.json(await getUnreadNotificationCount())

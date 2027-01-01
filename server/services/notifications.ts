@@ -1,16 +1,23 @@
 import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
-import type { AccessScope } from "@/lib/access-scope";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
 import { requireSession } from "@/lib/auth-session";
+import {
+  countChatNotices,
+  dismissChatNotices,
+  listChatNotices,
+} from "@/lib/chat/notices";
+import type { ChatNotice } from "@/lib/chat/types";
 import { db } from "@/lib/db";
 import {
-  NOTIFICATION_TYPES,
+  NOTIFICATION_KINDS,
   type Notification,
+  type NotificationKind,
   type NotificationPrefs,
-  type NotificationType,
   notifications,
   users,
 } from "@/lib/db/schema";
 import { pushEnabled } from "@/lib/notifications/prefs";
+import { refusal } from "@/server/services/chat";
 
 /** The caller of an own-data core: their id is all it needs. */
 type Own = Pick<AccessScope, "userId">;
@@ -21,7 +28,9 @@ const ownOf = async (): Promise<Own> => ({
 
 // The caller's own notifications. Every core filters on the scope's user id,
 // so another person's row is never read or changed; the session wrappers below
-// are what the routes call, the cores what the agent actions call too.
+// are what the routes call, the cores what the agent actions call too. Team
+// chat is only in the wrappers: an agent's list, count, and marks know
+// nothing of it.
 
 /** The caller's most recent notifications, newest first. */
 export async function listNotificationsFor(
@@ -40,9 +49,35 @@ export async function listNotificationsFor(
   }
 }
 
-/** The current user's most recent notifications, newest first. */
-export async function listNotifications(): Promise<Notification[]> {
-  return listNotificationsFor(await ownOf());
+/**
+ * What the current user's bell shows, newest first: their 30 most recent
+ * notifications and, beside them, the 10 newest rows of team chat.
+ */
+export async function listNotifications(): Promise<
+  (Notification | ChatNotice)[]
+> {
+  const scope = await accessScopeFromSession();
+  const [others, chat] = await Promise.all([
+    listNotificationsFor(scope),
+    withoutChat("list", [], () => listChatNotices(scope)),
+  ]);
+  const at = ({ createdAt }: Notification | ChatNotice) =>
+    new Date(createdAt).getTime();
+  return [...others, ...chat].sort((a, b) => at(b) - at(a));
+}
+
+/** A failure of chat costs the bell its chat rows, never the others. */
+async function withoutChat<T>(
+  what: string,
+  fallback: T,
+  read: () => Promise<T>
+): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    console.error(`Failed to ${what} chat notices:`, error);
+    return fallback;
+  }
 }
 
 /** Count of the caller's unread notifications, for the bell badge. */
@@ -66,9 +101,14 @@ export async function getUnreadNotificationCountFor(
   }
 }
 
-/** Count of the current user's unread notifications, for the bell badge. */
+/** Count of what waits in the current user's bell, for its badge. */
 export async function getUnreadNotificationCount(): Promise<number> {
-  return getUnreadNotificationCountFor(await ownOf());
+  const scope = await accessScopeFromSession();
+  const [others, chat] = await Promise.all([
+    getUnreadNotificationCountFor(scope),
+    withoutChat("count", 0, () => countChatNotices(scope)),
+  ]);
+  return others + chat;
 }
 
 /**
@@ -94,10 +134,19 @@ export async function markNotificationReadFor(
   }
 }
 
+/**
+ * Marks a notification read, or takes a row of team chat away. Chat itself
+ * stays unread, and an administrator acting as the person is refused.
+ */
 export async function markNotificationRead(
   id: string
 ): Promise<{ success: boolean }> {
-  const { success } = await markNotificationReadFor(await ownOf(), id);
+  const scope = await accessScopeFromSession();
+  const { success, found } = await markNotificationReadFor(scope, id);
+  if (found || !success) return { success };
+  if ((await dismissChatNotices(scope, id)) === "refused") {
+    throw await refusal("chatImpersonation");
+  }
   return { success };
 }
 
@@ -124,12 +173,16 @@ export async function markAllNotificationsReadFor(
 export async function markAllNotificationsRead(): Promise<{
   success: boolean;
 }> {
-  return markAllNotificationsReadFor(await ownOf());
+  const scope = await accessScopeFromSession();
+  const marked = await markAllNotificationsReadFor(scope);
+  // Of somebody acting as the person it leaves the rows of chat.
+  await dismissChatNotices(scope);
+  return marked;
 }
 
 /** The caller's push choice for every kind, defaults filled in. */
 export async function getNotificationPreferencesFor(scope: Own): Promise<{
-  push: Record<NotificationType, boolean>;
+  push: Record<NotificationKind, boolean>;
 }> {
   const [row] = await db
     .select({ prefs: users.notificationPrefs })
@@ -140,7 +193,7 @@ export async function getNotificationPreferencesFor(scope: Own): Promise<{
 }
 
 export async function getNotificationPreferences(): Promise<{
-  push: Record<NotificationType, boolean>;
+  push: Record<NotificationKind, boolean>;
 }> {
   return getNotificationPreferencesFor(await ownOf());
 }
@@ -152,10 +205,10 @@ export async function getNotificationPreferences(): Promise<{
  */
 export async function setNotificationPreferencesFor(
   scope: Own,
-  push: Partial<Record<NotificationType, boolean>>
-): Promise<{ push: Record<NotificationType, boolean> }> {
+  push: Partial<Record<NotificationKind, boolean>>
+): Promise<{ push: Record<NotificationKind, boolean> }> {
   const patch: NotificationPrefs = {};
-  for (const kind of NOTIFICATION_TYPES) {
+  for (const kind of NOTIFICATION_KINDS) {
     const value = push[kind];
     if (typeof value === "boolean") patch[kind] = { push: value };
   }
@@ -170,15 +223,15 @@ export async function setNotificationPreferencesFor(
 }
 
 export async function setNotificationPreferences(
-  push: Partial<Record<NotificationType, boolean>>
-): Promise<{ push: Record<NotificationType, boolean> }> {
+  push: Partial<Record<NotificationKind, boolean>>
+): Promise<{ push: Record<NotificationKind, boolean> }> {
   return setNotificationPreferencesFor(await ownOf(), push);
 }
 
 function effectivePush(
   prefs: NotificationPrefs | null
-): Record<NotificationType, boolean> {
+): Record<NotificationKind, boolean> {
   return Object.fromEntries(
-    NOTIFICATION_TYPES.map((kind) => [kind, pushEnabled(prefs, kind)])
-  ) as Record<NotificationType, boolean>;
+    NOTIFICATION_KINDS.map((kind) => [kind, pushEnabled(prefs, kind)])
+  ) as Record<NotificationKind, boolean>;
 }

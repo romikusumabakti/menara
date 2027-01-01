@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type ConnectionOptions, Queue } from "bullmq";
+import { type ConnectionOptions, type JobsOptions, Queue } from "bullmq";
 import IORedis from "ioredis";
 import { migrateLegacyPayload } from "@/lib/jobs/legacy-payload";
 import type { ServiceAction, ServiceRole } from "@/lib/services";
@@ -17,6 +17,7 @@ export const NOTIFICATIONS_QUEUE = "menara-notifications";
 export const NOTIFICATION_JOB_NAMES = [
   "notifications/push",
   "notifications/push.summary",
+  "chat/push",
 ] as const;
 export type NotificationJobName = (typeof NOTIFICATION_JOB_NAMES)[number];
 
@@ -213,6 +214,18 @@ export type JobMap = {
     href: string;
     subscriptionIds?: string[];
   };
+  // Push what a message of team chat left unread in a conversation or thread
+  // (lib/chat/push-job), CHAT_PUSH_DELAY_MS after it was sent. Ids only: who
+  // may still hear of it and what it says is decided when it runs. A retry
+  // names the message that was pushed and carries the subscriptions still to
+  // reach.
+  "chat/push": {
+    userId: string;
+    conversationId: string;
+    rootId: string | null;
+    messageId: string;
+    subscriptionIds?: string[];
+  };
   // --- Instance self-backup ---
   // One backup of Menara itself (lib/instance-backup/archive). The
   // destination and retention are read from instance_settings in the worker.
@@ -306,8 +319,25 @@ export async function enqueue<N extends JobName>(
   data: JobMap[N],
   options: EnqueueOptions = {}
 ): Promise<void> {
-  const queue = isNotificationJob(name) ? getNotificationsQueue() : getQueue();
-  await queue.add(name, data, {
+  await queueOf(name).add(name, data, jobOptions(options));
+}
+
+/** enqueue for several jobs of one kind, in one round trip. */
+export async function enqueueAll<N extends JobName>(
+  name: N,
+  jobs: readonly { data: JobMap[N]; options?: EnqueueOptions }[]
+): Promise<void> {
+  await queueOf(name).addBulk(
+    jobs.map(({ data, options }) => ({ name, data, opts: jobOptions(options) }))
+  );
+}
+
+function queueOf(name: JobName): Queue {
+  return isNotificationJob(name) ? getNotificationsQueue() : getQueue();
+}
+
+function jobOptions(options: EnqueueOptions = {}): JobsOptions {
+  return {
     attempts: options.attempts ?? 1,
     ...(options.delayMs ? { delay: options.delayMs } : {}),
     ...(options.backoffMs
@@ -325,7 +355,7 @@ export async function enqueue<N extends JobName>(
           removeOnComplete: { count: 100 },
           removeOnFail: { count: 500 },
         }),
-  });
+  };
 }
 
 /**
@@ -393,6 +423,8 @@ export async function jobExists(jobId: string): Promise<boolean> {
 // doubling (30 s … 4 min), well inside the message's 24 h TTL.
 export const NOTIFICATION_PUSH_ATTEMPTS = 5;
 export const NOTIFICATION_PUSH_BACKOFF_MS = 30_000;
+/** So long a chat push waits for its message to be read or deleted. */
+export const CHAT_PUSH_DELAY_MS = 10_000;
 
 // How often the reconcile sweep runs per linked project. Frequent enough that a
 // missed webhook is corrected within a coffee break, sparse enough that a dozen

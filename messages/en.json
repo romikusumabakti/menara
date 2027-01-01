@@ -213,6 +213,8 @@
     "approval_requested": "{channel, select, assistant {The Assistant asks for your approval} other {{client} asks for your approval}}",
     "chat_shared": "{actor} shared a chat with you",
     "settings": "Notification settings",
+    "push_chat_direct": "New message",
+    "push_chat_files": "{count, plural, one {# file} other {# files}}",
     "test_title": "Test notification",
     "test_body": "Push notifications work on this device."
   },

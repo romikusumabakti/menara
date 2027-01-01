@@ -13,7 +13,9 @@ import {
   openMessage,
 } from "@/lib/chat/access";
 import { announceChat } from "@/lib/chat/announce";
+import { publishBellChange } from "@/lib/chat/bus";
 import { clearFiles, filesOn } from "@/lib/chat/files";
+import { clearReadNotice, noticeChat, noticeHolders } from "@/lib/chat/notices";
 import {
   deleteReaction,
   ensureConversations,
@@ -417,6 +419,7 @@ export async function sendMessageFor(
       retryAfterSeconds: quota.retryAfterSeconds,
     });
   }
+  const mentioned = await mentionsIn(body, conversation, authorId);
   const stored = await insertMessage(
     {
       conversationId: conversation.id,
@@ -427,7 +430,7 @@ export async function sendMessageFor(
       replyTo: rootId,
       fileIds: [...new Set(fileIds.map((id) => id.toLowerCase()))],
     },
-    await mentionsIn(body, conversation, authorId)
+    mentioned
   );
   if (stored === "gone") notFound();
   if (stored === "rootDeleted") throw await refusal("chatRootDeleted");
@@ -444,6 +447,16 @@ export async function sendMessageFor(
         change: "created",
         affects: { exceptAuthor: readOthers ? null : authorId },
       });
+      // A message in a channel concerns only whom it mentions.
+      if (conversation.kind === "direct" || row.rootId || mentioned.length) {
+        noticeChat({ conversation, message: row, push: true });
+      }
+      if (readOthers) {
+        void clearReadNotice(authorId, {
+          conversationId: conversation.id,
+          rootId: row.rootId,
+        });
+      }
     }
   }
 }
@@ -498,7 +511,7 @@ export async function editMessageFor(
   );
   if (stored === "gone") notFound();
   if (stored === "deleted") throw await refusal("chatMessageDeleted");
-  const { row, changed } = stored;
+  const { row, changed, added, dropped } = stored;
   try {
     return await asSeenBy(scope, row);
   } finally {
@@ -509,6 +522,13 @@ export async function editMessageFor(
         change: "message",
         affects: { exceptAuthor: scope.userId },
       });
+      // In a direct conversation a mention is nothing more.
+      if (conversation.kind !== "direct") {
+        if (added.length > 0) {
+          noticeChat({ conversation, message: row, only: added, push: false });
+        }
+        void publishBellChange(dropped);
+      }
     }
   }
 }
@@ -543,6 +563,11 @@ export async function deleteMessageFor(
         entityId: conversation.id,
         data: await messageNames(message, conversation),
       };
+  // Read before: with the last reply of a deleted message its rows go too.
+  const holders = await noticeHolders({
+    conversationId: conversation.id,
+    rootId: message.rootId,
+  });
   const result = await removeMessage(message, activity);
   if (result === "gone") notFound();
   if (result === "deleted") throw await refusal("chatMessageDeleted");
@@ -550,6 +575,7 @@ export async function deleteMessageFor(
   // Behind the answer: nobody can open them any more, and what a slow storage
   // leaves is the sweep's.
   void clearFiles(deadFiles);
+  void publishBellChange(holders);
   announceChat({
     conversation,
     message,
@@ -643,7 +669,10 @@ export async function markReadFor(
   const { userId } = scope;
   const result = await moveReadMarker(conversation, userId, messageId);
   if (result === "gone") notFound();
-  if (result === "changed") announceOwn(userId, "read", conversation);
+  if (result === "changed") {
+    announceOwn(userId, "read", conversation);
+    await clearReadNotice(userId, { conversationId, rootId: null });
+  }
   return { success: true };
 }
 
@@ -671,7 +700,13 @@ export async function markThreadReadFor(
     messageId
   );
   if (result === "gone") notFound();
-  if (result === "changed") announceOwn(userId, "read", conversation, root.id);
+  if (result === "changed") {
+    announceOwn(userId, "read", conversation, root.id);
+    await clearReadNotice(userId, {
+      conversationId: conversation.id,
+      rootId: root.id,
+    });
+  }
   return { success: true };
 }
 
@@ -693,6 +728,9 @@ export async function setMutedFor(
   const { userId } = scope;
   const result = await storeMuted(conversation.id, userId, muted);
   if (result === "gone") notFound();
-  if (result === "changed") announceOwn(userId, "muted", conversation);
+  if (result === "changed") {
+    announceOwn(userId, "muted", conversation);
+    void publishBellChange([userId]);
+  }
   return { success: true };
 }

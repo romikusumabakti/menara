@@ -213,6 +213,8 @@
     "approval_requested": "{channel, select, assistant {Asisten meminta persetujuan Anda} other {{client} meminta persetujuan Anda}}",
     "chat_shared": "{actor} membagikan chat kepada Anda",
     "settings": "Pengaturan notifikasi",
+    "push_chat_direct": "Pesan baru",
+    "push_chat_files": "{count, plural, other {# file}}",
     "test_title": "Notifikasi uji",
     "test_body": "Notifikasi push berfungsi di perangkat ini."
   },

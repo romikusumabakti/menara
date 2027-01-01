@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { type InferRequestType, parseResponse } from "hono/client";
+import type { ChatNotice } from "@/lib/chat/types";
 import type { NotificationType } from "@/lib/db/schema";
 import { api, NO_REFETCH, orFailure, type PostJson } from "@/web/api/client";
 import { queryClient } from "@/web/query-client";
@@ -17,7 +18,13 @@ export const listNotificationsQuery = (
   queryOptions({
     queryKey: ["notifications", "listNotifications", args],
     queryFn: () => listNotifications(...args),
+    select: withoutChat,
   });
+
+/** The rows of team chat are left out until the bell can show them. */
+function withoutChat(rows: Awaited<ReturnType<typeof listNotifications>>) {
+  return rows.filter((row): row is Notification => !("conversation" in row));
+}
 
 export async function getUnreadNotificationCount() {
   return parseResponse(routes["get-unread-notification-count"].$get());
@@ -48,9 +55,10 @@ export async function markAllNotificationsRead() {
   );
 }
 
-export type Notification = Awaited<
-  ReturnType<typeof listNotifications>
->[number];
+export type Notification = Exclude<
+  Awaited<ReturnType<typeof listNotifications>>[number],
+  ChatNotice
+>;
 
 /** The caller's push choice for every kind (defaults filled in). */
 export async function getNotificationPreferences() {

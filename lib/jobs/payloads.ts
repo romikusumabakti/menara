@@ -173,6 +173,16 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
       .max(PUSH_RETRY_SUBSCRIPTIONS_MAX)
       .optional(),
   }),
+  "chat/push": z.object({
+    userId: uuidSchema,
+    conversationId: uuidSchema,
+    rootId: uuidSchema.nullable(),
+    messageId: uuidSchema,
+    subscriptionIds: z
+      .array(uuidSchema)
+      .max(PUSH_RETRY_SUBSCRIPTIONS_MAX)
+      .optional(),
+  }),
   "instance/backup.run": z.object({ trigger: z.enum(["schedule", "manual"]) }),
   "instance/update.check": z.object({}).strict(),
   "server-key-move-all": z.object({ keyJobId: uuidSchema }),

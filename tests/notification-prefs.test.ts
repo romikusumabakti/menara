@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { NOTIFICATION_TYPES } from "@/lib/db/schema";
+import { NOTIFICATION_KINDS } from "@/lib/db/schema";
 import { PUSH_DEFAULTS, pushEnabled } from "@/lib/notifications/prefs";
 
 describe("pushEnabled", () => {
   it("uses the defaults when nothing is stored", () => {
-    const on = NOTIFICATION_TYPES.filter((kind) => pushEnabled(null, kind));
+    const on = NOTIFICATION_KINDS.filter((kind) => pushEnabled(null, kind));
     expect(on.sort()).toEqual(
       [
         "issue_assigned",
@@ -17,6 +17,9 @@ describe("pushEnabled", () => {
         "chat_shared",
         "environment_down",
         "environment_recovered",
+        "chat_direct",
+        "chat_mention",
+        "chat_reply",
       ].sort()
     );
     for (const kind of [
@@ -30,7 +33,7 @@ describe("pushEnabled", () => {
 
   it("covers every kind", () => {
     expect(Object.keys(PUSH_DEFAULTS).sort()).toEqual(
-      [...NOTIFICATION_TYPES].sort()
+      [...NOTIFICATION_KINDS].sort()
     );
   });
 

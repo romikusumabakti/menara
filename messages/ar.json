@@ -213,6 +213,8 @@
     "approval_requested": "{channel, select, assistant {يطلب المساعد موافقتك} other {يطلب {client} موافقتك}}",
     "chat_shared": "شارك {actor} دردشة معك",
     "settings": "إعدادات الإشعارات",
+    "push_chat_direct": "رسالة جديدة",
+    "push_chat_files": "{count, plural, one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}",
     "test_title": "إشعار تجريبي",
     "test_body": "الإشعارات الفورية تعمل على هذا الجهاز."
   },

@@ -213,6 +213,8 @@
     "approval_requested": "{channel, select, assistant {助手请求你的批准} other {{client} 请求你的批准}}",
     "chat_shared": "{actor} 与你共享了一个聊天",
     "settings": "通知设置",
+    "push_chat_direct": "新消息",
+    "push_chat_files": "{count, plural, other {# 个文件}}",
     "test_title": "测试通知",
     "test_body": "此设备可以接收推送通知。"
   },

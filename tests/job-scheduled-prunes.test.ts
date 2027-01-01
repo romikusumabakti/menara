@@ -11,6 +11,7 @@ const prunes = vi.hoisted(() => ({
   approvals: vi.fn(async () => 0),
   commentDrafts: vi.fn(async (_now: Date) => 0),
   chatFiles: vi.fn(async () => 0),
+  chatNotices: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/assistant/upload-prune", () => ({
   pruneUnsentUploads: prunes.uploads,
@@ -32,6 +33,9 @@ vi.mock("@/server/services/comment-attachments", () => ({
   deleteStaleDrafts: prunes.commentDrafts,
 }));
 vi.mock("@/lib/chat/files", () => ({ sweepChatFiles: prunes.chatFiles }));
+vi.mock("@/lib/chat/notices", () => ({
+  sweepChatNotices: prunes.chatNotices,
+}));
 vi.mock("@/lib/approvals/store", () => ({
   expireStaleApprovals: prunes.approvals,
 }));
@@ -74,6 +78,7 @@ describe("scheduled prunes run with the payload the scheduler stores", () => {
   it("chat/files.sweep", async () => {
     await processJob(job("chat/files.sweep", {}));
     expect(prunes.chatFiles).toHaveBeenCalledOnce();
+    expect(prunes.chatNotices).toHaveBeenCalledOnce();
   });
 
   it("issues/comment-push.sweep", async () => {

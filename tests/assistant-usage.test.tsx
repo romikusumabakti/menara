@@ -49,11 +49,9 @@ vi.mock("@/web/api/profile", () => ({
     queryFn: () => new Promise(() => {}),
   }),
 }));
+const session = vi.hoisted(() => ({ impersonated: false }));
 vi.mock("@/web/api/session", () => ({
-  useMe: () => ({
-    user: { id: "u1", name: "Ayu Lestari" },
-    session: { impersonated: false },
-  }),
+  useMe: () => ({ user: { id: "u1", name: "Ayu Lestari" }, session }),
   useBootstrap: () => ({ appTimeZone: "UTC" }),
 }));
 vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
@@ -106,6 +104,7 @@ beforeEach(() => {
     hasMicrosoftAccount: false,
   });
   nav.search = {};
+  session.impersonated = false;
   nav.replace.mockReset();
 });
 
@@ -205,6 +204,26 @@ describe("the Usage tab in Account", () => {
       container.querySelector("[data-slot=progress]")?.className
     ).toContain("amber");
   });
+});
+
+describe("Account while impersonating", () => {
+  it.each(["security", "sessions"])(
+    "says why the %s tab is empty instead of offering refused controls",
+    async (tab) => {
+      nav.search = { tab };
+      await renderPage(allowance);
+      expect(text()).not.toContain(ta.impersonated);
+      const title = ta[tab as "security" | "sessions"].title;
+      expect(text()).toContain(title);
+      act(() => root.unmount());
+      container.remove();
+
+      session.impersonated = true;
+      await renderPage(allowance);
+      expect(text()).toContain(ta.impersonated);
+      expect(container.querySelectorAll('[data-slot="card"]')).toHaveLength(0);
+    }
+  );
 });
 
 describe("when the allowance can't load", () => {

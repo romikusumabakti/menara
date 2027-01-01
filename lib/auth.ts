@@ -22,6 +22,7 @@ import {
   sessionEndActivityFor,
   withTargetName,
 } from "./auth-activity";
+import { refuseImpersonatedAuth } from "./auth-impersonation";
 import { isAllowedEmail } from "./branding";
 import { db } from "./db";
 import {
@@ -51,7 +52,6 @@ import {
   MCP_SCOPES,
 } from "./mcp/config";
 import { recordGrantApproved } from "./mcp/grants";
-import { refuseImpersonatedOAuth } from "./oauth-impersonation";
 import { nameTaken, pickFreeName } from "./people/names";
 import { orgAc, orgRoles } from "./permissions";
 import {
@@ -294,16 +294,34 @@ export const auth = betterAuth({
           code: "mcp_disabled",
         });
       }
-      // No MCP grant is issued in an impersonated session: the agent would
-      // act as the user for an admin.
-      await refuseImpersonatedOAuth(
+      // An impersonation reaches only the endpoints that list names: no
+      // credential of the person is made, changed or read, and no MCP grant
+      // issued. The row is read directly, as getSessionFromCtx answers a
+      // failed read with "no session", which would let the call through.
+      await refuseImpersonatedAuth(
         ctx.path,
-        () => getSessionFromCtx(ctx),
+        async () => {
+          if (ctx.context.session) return ctx.context.session;
+          const token = await ctx.getSignedCookie(
+            ctx.context.authCookies.sessionToken.name,
+            ctx.context.secret
+          );
+          return token ? ctx.context.internalAdapter.findSession(token) : null;
+        },
         () => {
-          throw APIError.from("FORBIDDEN", {
-            message: "Agents cannot act while an admin impersonates a user",
-            code: "agentImpersonation",
-          });
+          throw APIError.from(
+            "FORBIDDEN",
+            ctx.path.startsWith("/oauth2/")
+              ? {
+                  message:
+                    "Agents cannot act while an admin impersonates a user",
+                  code: "agentImpersonation",
+                }
+              : {
+                  message: "Not available while impersonating a user",
+                  code: "credentialImpersonation",
+                }
+          );
         }
       );
       // Name and image are written only by actions/profile.ts and

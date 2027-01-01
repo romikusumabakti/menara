@@ -1408,6 +1408,7 @@
   "account": {
     "title": "Cuenta",
     "subtitle": "Gestiona tu perfil, tu seguridad y tus sesiones activas.",
+    "impersonated": "Has iniciado sesión como este usuario mediante suplantación, así que sus métodos de inicio de sesión y sus sesiones no están disponibles.",
     "tabs": {
       "profile": "Perfil",
       "security": "Seguridad",

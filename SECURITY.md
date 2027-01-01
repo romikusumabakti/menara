@@ -59,7 +59,9 @@ What the design defends against:
   request checks it again: a session is refused while its user is banned, or
   while the admin behind an impersonation is banned, gone or no longer
   allowed to impersonate. An event or log stream that is already open closes
-  within 10 minutes.
+  within 10 minutes. An impersonated session can neither read nor change
+  the person's sign-in methods, passwords, linked accounts or sessions
+  (403 `credentialImpersonation`).
 - **Cross-site attacks.** Cookie sessions with an `Origin` check on mutating
   requests, `nosniff`, a strict referrer policy and a Content-Security-Policy
   (`script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none';

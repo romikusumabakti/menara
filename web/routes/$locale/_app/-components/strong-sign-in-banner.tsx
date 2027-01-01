@@ -39,7 +39,12 @@ export function StrongSignInBanner() {
   const me = useMe();
   const sessionId = me?.session.id;
   const [dismissed, setDismissed] = useState(true);
-  const weak = me != null && !isStrongSignIn(me.session.signInMethod);
+  // An impersonation is no sign-in of the person's, so there is none to
+  // strengthen.
+  const weak =
+    me != null &&
+    !me.session.impersonated &&
+    !isStrongSignIn(me.session.signInMethod);
   // Only a weak session needs to know whether the user has a password.
   const account = useQuery({ ...getAccountQuery(), enabled: weak }).data;
 
@@ -49,8 +54,7 @@ export function StrongSignInBanner() {
     }
   }, [sessionId]);
 
-  if (!me || dismissed) return null;
-  if (isStrongSignIn(me.session.signInMethod)) return null;
+  if (!me || dismissed || !weak) return null;
   const affected = STRONG_ONLY_SAMPLES.some(
     (perms) => requiresStrongSignIn(perms) && canOrgAccess(me.orgRole, perms)
   );

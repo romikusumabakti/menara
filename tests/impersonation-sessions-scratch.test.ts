@@ -1,11 +1,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
+import { base32 } from "@better-auth/utils/base32";
+import { createOTP } from "@better-auth/utils/otp";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
+import { isOpenWhileImpersonating } from "@/lib/auth-impersonation";
 import * as schema from "@/lib/db/schema";
+import { softwarePasskey } from "./support/software-passkey";
 
 // An impersonation session belongs to the impersonated person but is held by
 // the administrator: it must end with the administrator's own access. Driven
@@ -91,6 +95,27 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     return response;
   }
 
+  const PASSWORD = "Probe-Pass-123";
+
+  async function addPassword(userId: string) {
+    const { password } = await auth.$context;
+    await d.insert(schema.accounts).values({
+      id: Bun.randomUUIDv7(),
+      userId,
+      accountId: userId,
+      providerId: "credential",
+      password: await password.hash(PASSWORD),
+    });
+  }
+
+  /** The cookies a response sets, without the ones it clears. */
+  const cookiesOf = (response: Response) =>
+    response.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0] ?? "")
+      .filter((c) => !c.endsWith("="))
+      .join("; ");
+
   /** An administrator who is impersonating somebody, and both cookies. */
   async function impersonation(targetRole = "staff") {
     const admin = await person("admin");
@@ -98,11 +123,7 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     const response = await post("/admin/impersonate-user", admin.cookie, {
       userId: target.id,
     });
-    const cookie = response.headers
-      .getSetCookie()
-      .map((c) => c.split(";")[0] ?? "")
-      .filter((c) => !c.endsWith("="))
-      .join("; ");
+    const cookie = cookiesOf(response);
     expect(await userOf(cookie)).toBe(target.id);
     return { admin, target, cookie };
   }
@@ -112,9 +133,11 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
     const session = await auth.api.getSession({
       headers: new Headers({ cookie }),
     });
-    // better-auth's own endpoints resolve the session on another path.
+    // better-auth's own endpoints resolve the session on another path; this
+    // one is closed to an impersonation.
     const { status } = await call("/list-sessions", cookie);
-    expect(status).toBe(session ? 200 : 401);
+    const open = session?.session.impersonatedBy ? 403 : 200;
+    expect(status).toBe(session ? open : 401);
     return session?.user.id ?? null;
   }
 
@@ -307,6 +330,191 @@ describe.skipIf(!enabled)("impersonation sessions", () => {
       expect(rows.map((s) => s.impersonatedBy)).toEqual([null, null]);
       expect(await userOf(cookie)).toBeNull();
       expect(await userOf(target.cookie)).toBe(target.id);
+    });
+  });
+
+  describe("leaves no way back in", () => {
+    it("registers no passkey for the person", async () => {
+      const { target, cookie } = await impersonation();
+      const device = softwarePasskey(BASE);
+      const refused = await call("/passkey/generate-register-options", cookie);
+      expect(refused.status).toBe(403);
+      // Nor with a challenge the person's own session got.
+      const own = await call(
+        "/passkey/generate-register-options",
+        target.cookie
+      );
+      const { status, response } = await call(
+        "/passkey/verify-registration",
+        `${cookie}; ${cookiesOf(own.response)}`,
+        { response: device.register(await own.response.json()) }
+      );
+      expect(status).toBe(403);
+      expect(await response.json()).toMatchObject({
+        code: "credentialImpersonation",
+      });
+      const rows = await d
+        .select()
+        .from(schema.passkeys)
+        .where(eq(schema.passkeys.userId, target.id));
+      expect(rows).toEqual([]);
+    });
+
+    it("refuses every auth endpoint the list does not open", async () => {
+      await d
+        .insert(schema.instanceSettings)
+        .values({ id: 1, mcpEnabled: true })
+        .onConflictDoUpdate({
+          target: schema.instanceSettings.id,
+          set: { mcpEnabled: true },
+        });
+      const { invalidateMcpEnabled } = await import("@/lib/mcp/config");
+      invalidateMcpEnabled();
+      const { target, cookie } = await impersonation();
+      await addPassword(target.id);
+      const disabled = auth.options.disabledPaths as string[];
+      const endpoints = Object.values(auth.api) as unknown as {
+        path?: string;
+        options: {
+          method: string | string[];
+          metadata?: { SERVER_ONLY?: boolean };
+        };
+      }[];
+      const closed: string[] = [];
+      for (const { path, options } of endpoints) {
+        // Without a route, or the discovery documents, which are public.
+        if (!path || options.metadata?.SERVER_ONLY) continue;
+        if (path.startsWith("/.well-known/")) continue;
+        if (isOpenWhileImpersonating(path) || disabled.includes(path)) continue;
+        const [method = "GET"] = [options.method].flat();
+        const response = await auth.handler(
+          new Request(`${BASE}/api/auth${path}`, {
+            method,
+            headers: {
+              "content-type": path.startsWith("/oauth2/end-session")
+                ? "application/x-www-form-urlencoded"
+                : "application/json",
+              origin: BASE,
+              cookie,
+            },
+            ...(method !== "GET" && {
+              body: path.startsWith("/oauth2/end-session")
+                ? ""
+                : JSON.stringify({
+                    password: PASSWORD,
+                    currentPassword: PASSWORD,
+                    newPassword: "Probe-New-456",
+                    userId: target.id,
+                  }),
+            }),
+          })
+        );
+        const code = path.startsWith("/oauth2/")
+          ? "agentImpersonation"
+          : "credentialImpersonation";
+        expect(
+          [
+            response.status,
+            ((await response.json().catch(() => ({}))) as { code?: string })
+              .code,
+          ],
+          path
+        ).toEqual([403, code]);
+        closed.push(path);
+      }
+      expect(closed).toEqual(
+        expect.arrayContaining([
+          "/change-password",
+          "/two-factor/enable",
+          "/two-factor/get-totp-uri",
+          "/two-factor/generate-backup-codes",
+          "/link-social",
+          "/unlink-account",
+          "/get-access-token",
+          "/list-sessions",
+          "/oauth2/consent",
+        ])
+      );
+      expect(await userOf(cookie)).toBe(target.id);
+    });
+  });
+
+  // The same endpoints, and signing in, for somebody who is themselves.
+  describe("does not touch ordinary sessions", () => {
+    it("registers a passkey and signs in with it, also over an impersonation", async () => {
+      const someone = await person("staff");
+      const device = softwarePasskey(BASE);
+      const options = await call(
+        "/passkey/generate-register-options",
+        someone.cookie
+      );
+      expect(options.status).toBe(200);
+      await post(
+        "/passkey/verify-registration",
+        `${someone.cookie}; ${cookiesOf(options.response)}`,
+        { response: device.register(await options.response.json()) }
+      );
+      for (const before of ["", (await impersonation()).cookie]) {
+        const challenge = await call(
+          "/passkey/generate-authenticate-options",
+          before
+        );
+        const signedIn = await post(
+          "/passkey/verify-authentication",
+          [before, cookiesOf(challenge.response)].filter(Boolean).join("; "),
+          { response: device.signIn(await challenge.response.json()) }
+        );
+        expect(await userOf(cookiesOf(signedIn))).toBe(someone.id);
+      }
+    });
+
+    it("turns on an authenticator and signs in with a code", async () => {
+      const someone = await person("staff");
+      await addPassword(someone.id);
+      const enabled = (await (
+        await post("/two-factor/enable", someone.cookie, { password: PASSWORD })
+      ).json()) as { totpURI: string };
+      const secret = new TextDecoder().decode(
+        base32.decode(new URL(enabled.totpURI).searchParams.get("secret") ?? "")
+      );
+      const code = () => createOTP(secret).totp();
+      await post("/two-factor/verify-totp", someone.cookie, {
+        code: await code(),
+      });
+
+      // Over an impersonation: the password step ends it, so the code step
+      // runs without a session.
+      const jar = new Map(
+        (await impersonation()).cookie
+          .split("; ")
+          .map((c) => [c.split("=")[0] ?? "", c])
+      );
+      const first = await post("/sign-in/email", [...jar.values()].join("; "), {
+        email: `${someone.id}@example.com`,
+        password: PASSWORD,
+      });
+      for (const set of first.headers.getSetCookie()) {
+        const pair = set.split(";")[0] ?? "";
+        const name = pair.split("=")[0] ?? "";
+        if (pair.endsWith("=")) jar.delete(name);
+        else jar.set(name, pair);
+      }
+      const second = await post(
+        "/two-factor/verify-totp",
+        [...jar.values()].join("; "),
+        { code: await code() }
+      );
+      expect(await userOf(cookiesOf(second))).toBe(someone.id);
+    });
+
+    it("changes a password", async () => {
+      const someone = await person("staff");
+      await addPassword(someone.id);
+      await post("/change-password", someone.cookie, {
+        currentPassword: PASSWORD,
+        newPassword: "Probe-New-456",
+      });
+      expect(await userOf(someone.cookie)).toBe(someone.id);
     });
   });
 

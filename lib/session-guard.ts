@@ -80,8 +80,12 @@ function allSessionsOf(where: Where) {
  * - ending every session of a user (a ban, a delete, a revoke) also ends the
  *   impersonations they hold.
  *
- * The adapter is changed in place: better-auth hands the same object to its
- * transactions.
+ * The adapter is changed in place, which covers better-auth's transactions only
+ * because lib/auth leaves the Drizzle adapter's `transaction` option off:
+ * better-auth then hands this same object to the work inside one. With the
+ * option on, Drizzle builds a new adapter for each transaction, without these
+ * rules. Turning it on means wrapping `adapter.transaction` here as well, to
+ * apply them to the adapter its callback gets.
  */
 export function guardSessions(create: CreateAdapter): CreateAdapter {
   return (options) => {

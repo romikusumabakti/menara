@@ -23,6 +23,11 @@ const BLOCKS = "p, li, pre, tr, h1, h2, h3, h4, h5, h6";
 export type MessageView = {
   /** At the newest message. */
   atEnd: boolean;
+  /**
+   * Past the newest stored message, with all of it read: at the end, or in
+   * what the user has not sent, which may fill the screen.
+   */
+  pastNewest: boolean;
   /** Less than a screen away from the first or the last loaded message. */
   nearStart: boolean;
   nearEnd: boolean;
@@ -158,18 +163,22 @@ export function useMessageScroll({
       if (!(found && state.current.placed)) return;
       const { viewport, content } = found;
       const { top, bottom } = viewport.getBoundingClientRect();
-      const newest = [
+      const rows = [
         ...content.querySelectorAll<HTMLElement>("[data-message-id]"),
-      ].findLast((row) => {
+      ];
+      const newest = rows.findLast((row) => {
         const box = row.getBoundingClientRect();
         // Not one above the screen: the user's own unsent text may fill it.
         if (box.bottom <= top) return false;
         // One taller than the screen counts from where it fills it.
         return box.bottom <= bottom + END_PX || box.top <= top;
       });
+      const last = rows.at(-1)?.getBoundingClientRect();
       const { scrollTop, clientHeight, scrollHeight } = viewport;
       latest.current.onView({
         atEnd: latest.current.atNewest && isAtEnd(viewport),
+        pastNewest:
+          latest.current.atNewest && (!last || last.bottom <= bottom + END_PX),
         nearStart: scrollTop < clientHeight,
         nearEnd: scrollHeight - scrollTop - clientHeight < clientHeight,
         newestId: newest?.dataset.messageId ?? null,

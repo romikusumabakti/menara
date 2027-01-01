@@ -940,6 +940,22 @@ describe("a message not sent that is taller than the screen", () => {
     expect(marks().at(-1)).toBe(stored[33]?.id);
   });
 
+  it("draws the line for more than one request's worth missed by who is reading it", async () => {
+    await fail();
+    // Further up in it, with what was read above the screen.
+    await scrollTo(region().scrollTop - 200);
+    expect(isOnScreen(stored[29]?.id)).toBe(false);
+    for (let i = 0; i < 400; i++) store({ author: BOB });
+    await act(async () => {
+      void catchUpChat(client);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    await tick(1000);
+    expect(container.querySelector("[data-first-unread]")).toBe(
+      rowOf(stored[30]?.id ?? "")
+    );
+  });
+
   it("does not have what arrives above the screen marked read", async () => {
     await fail();
     const message = await arrive();

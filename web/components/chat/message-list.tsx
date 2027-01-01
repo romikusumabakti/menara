@@ -142,6 +142,7 @@ function LoadedList({
   // At the end as far as the person knows, and what they had seen there.
   const [atEnd, setAtEnd] = React.useState(true);
   const [seenId, setSeenId] = React.useState(lastId);
+  const [pastNewest, setPastNewest] = React.useState(true);
   // What a page brings was there all along: only what comes after is new.
   const [known, setKnown] = React.useState({ lastId, hasNewer });
   if (known.lastId !== lastId || known.hasNewer !== hasNewer) {
@@ -166,8 +167,9 @@ function LoadedList({
         const row = openAt === "unread" && unreadRow();
         return row ? void toMessage(row, "start") : toEnd();
       },
-      onView: ({ atEnd: isAtEnd, nearStart, nearEnd, newestId }) => {
+      onView: ({ atEnd: isAtEnd, nearStart, nearEnd, newestId, ...view }) => {
         setAtEnd(isAtEnd);
+        setPastNewest(view.pastNewest);
         if (isAtEnd) setSeenId(lastId);
         // After a failure it is the person who tries again.
         if (nearStart && hasOlder && !error) void loaded.loadOlder();
@@ -280,10 +282,10 @@ function LoadedList({
   // A connection that was down with the tab visible misses messages too. Up
   // to one request's worth they come in at the end like any other; with more
   // than that the list stops, so they get the line as well.
-  const lastAtEnd = React.useRef<string | null>(null);
+  const lastRead = React.useRef<string | null>(null);
   React.useLayoutEffect(() => {
-    if (hasNewer) awayId.current ??= lastAtEnd.current;
-    lastAtEnd.current = hasNewer || !atEnd ? null : lastId;
+    if (hasNewer) awayId.current ??= lastRead.current;
+    lastRead.current = hasNewer || !pastNewest ? null : lastId;
     showMissed();
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: the line moved

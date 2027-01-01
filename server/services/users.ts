@@ -40,6 +40,11 @@ import {
 } from "@/lib/db/schema";
 import { sendInvitationEmail } from "@/lib/email/send";
 import { isOrgRole, normalizeOrgRole, type OrgRole } from "@/lib/permissions";
+import {
+  endImpersonationsBy,
+  mayImpersonate,
+  sessionsHeldBy,
+} from "@/lib/session-guard";
 import type { ActionResponse, UserRef } from "@/lib/types";
 import { activeStatus } from "@/lib/user-display";
 import { getLocale } from "@/server/context";
@@ -467,11 +472,15 @@ export async function updateUserRoleFor(
   // built-in role names in TypeScript types, but our roles are custom.
   // Updating our own users table avoids that mismatch and is what `setRole`
   // does internally anyway.
-  const result = await db
-    .update(userTable)
-    .set({ role, updatedAt: new Date() })
-    .where(eq(userTable.id, input.userId))
-    .returning({ id: userTable.id });
+  const result = await db.transaction(async (tx) => {
+    const updated = await tx
+      .update(userTable)
+      .set({ role, updatedAt: new Date() })
+      .where(eq(userTable.id, input.userId))
+      .returning({ id: userTable.id });
+    if (!mayImpersonate(role)) await endImpersonationsBy(tx, input.userId);
+    return updated;
+  });
 
   if (result.length === 0) return refusedPeople("errorGeneric");
 
@@ -527,7 +536,7 @@ export async function resetTwoFactor(userId: string): Promise<void> {
       .update(userTable)
       .set({ twoFactorEnabled: false, updatedAt: new Date() })
       .where(eq(userTable.id, userId));
-    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await tx.delete(sessions).where(sessionsHeldBy(userId));
   });
 
   await recordActivity({

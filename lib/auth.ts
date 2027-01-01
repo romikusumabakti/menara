@@ -55,6 +55,12 @@ import { refuseImpersonatedOAuth } from "./oauth-impersonation";
 import { nameTaken, pickFreeName } from "./people/names";
 import { orgAc, orgRoles } from "./permissions";
 import {
+  endImpersonationsBy,
+  guardSessions,
+  mayImpersonate,
+} from "./session-guard";
+import {
+  IMPERSONATION_METHOD,
   isStrongSignIn,
   STRONG_SIGN_IN_CODE,
   STRONG_SIGN_IN_MESSAGE,
@@ -143,11 +149,14 @@ export const auth = betterAuth({
     "/oauth2/update-consent",
     "/oauth2/delete-consent",
   ],
-  database: drizzleAdapter(db, {
-    provider: "pg",
-    usePlural: true,
-    schema: authSchema,
-  }),
+  // Guarded: a session ends with the accounts behind it (lib/session-guard).
+  database: guardSessions(
+    drizzleAdapter(db, {
+      provider: "pg",
+      usePlural: true,
+      schema: authSchema,
+    })
+  ),
   emailAndPassword: {
     enabled: true,
     // No public sign-up — users are created only via invitation.
@@ -381,6 +390,22 @@ export const auth = betterAuth({
         console.error("Auth activity logging failed:", error);
       }
 
+      // Two endpoints that leave the impersonations a user holds open:
+      // ending one's other sessions goes session by session, and a role
+      // change ends none. Awaited, so the answer means they are over.
+      if (!isAPIError(ctx.context.returned)) {
+        if (ctx.path === "/revoke-other-sessions" && ctx.context.session) {
+          await endImpersonationsBy(db, ctx.context.session.user.id);
+        } else if (ctx.path === "/admin/set-role") {
+          const { user } = ctx.context.returned as {
+            user: { id: string; role?: string | null };
+          };
+          if (!mayImpersonate(user.role)) {
+            await endImpersonationsBy(db, user.id);
+          }
+        }
+      }
+
       // An approved MCP grant: better-auth stored the consent row, and its
       // consent step has no callback of its own. A denial or a refusal is
       // not logged.
@@ -425,12 +450,17 @@ export const auth = betterAuth({
         before: async (session, ctx) => {
           const path = ctx?.path ?? "";
           const previous = ctx?.context.session?.session.signInMethod ?? null;
-          const signInMethod =
-            path === "/change-password"
-              ? previous
-              : ((ctx?.context.session
-                  ? signInMethodForRotation(path, previous)
-                  : undefined) ?? signInMethodFor(path, ctx?.params));
+          let signInMethod: string | null | undefined;
+          if (path === "/admin/impersonate-user") {
+            signInMethod = IMPERSONATION_METHOD;
+          } else if (path === "/change-password") {
+            signInMethod = previous;
+          } else {
+            signInMethod =
+              (ctx?.context.session
+                ? signInMethodForRotation(path, previous)
+                : undefined) ?? signInMethodFor(path, ctx?.params);
+          }
           return { data: { ...session, signInMethod } };
         },
       },

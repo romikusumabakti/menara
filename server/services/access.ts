@@ -16,6 +16,7 @@ import {
   sessions,
   users,
 } from "@/lib/db/schema";
+import { sessionsHeldBy } from "@/lib/session-guard";
 import type { ActionResponse } from "@/lib/types";
 import { uuidSchema } from "@/lib/validation";
 import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
@@ -64,8 +65,8 @@ export async function getAccessMatrix(): Promise<AccessMatrix> {
 }
 
 // Remove a leaver's access in one step: ban (blocks every sign-in path, via the
-// admin plugin's session hook), drop their sessions, memberships and pending
-// invitations. The user row stays so issues and history keep their author.
+// admin plugin's session hook), drop their sessions and the impersonations they
+// hold, memberships and pending invitations. The user row stays so issues and history keep their author.
 export async function offboardUserFor(
   scope: AccessScope,
   userId: string,
@@ -101,7 +102,7 @@ export async function offboardUserFor(
         updatedAt: new Date(),
       })
       .where(eq(users.id, userId));
-    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await tx.delete(sessions).where(sessionsHeldBy(userId));
     const memberships = await tx
       .delete(projectMembers)
       .where(eq(projectMembers.userId, userId))

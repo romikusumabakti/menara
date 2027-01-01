@@ -138,6 +138,23 @@ What it does not defend against:
   manages. The activity log records who did what, but it lives in the same
   database.
 
+## Team chat
+
+Everybody with an account reads General, and those who can see a project read
+its channel. A direct conversation opens for its members only: the app shows it
+neither to an administrator nor to one acting as a member, and answers as if it
+did not exist. The access is asked again on every request.
+
+That is a rule of the app, not encryption. Messages, direct ones included, are
+stored as plain text in the database and its backups, and files as they were
+uploaded in the object storage and its backups. Whoever can read those can read
+them all. Don't send credentials in chat.
+
+A file opens for those who can open its conversation, and only through the app,
+never by a link to the storage. It is always a download, served with `nosniff`
+and a sandboxing Content-Security-Policy; only the previews of pictures show in
+place, drawn anew by imgproxy. Files are not scanned for malware.
+
 ## Audit trail
 
 The activity log (Admin → Activity) records changes to environments,

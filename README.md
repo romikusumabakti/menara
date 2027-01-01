@@ -126,6 +126,11 @@ Work is organized as **projects**, each with **environments** (Dev, QA, Demo,
 
 - Job-based access roles, per-project membership, and a people directory with
   local time and working hours.
+- Team chat: a General channel, one channel per project for those who can see
+  it, and direct conversations of up to eight people, with threads, mentions,
+  files and notifications. Direct messages are closed to administrators in the
+  app, but they are not end-to-end encrypted: see
+  [Team chat](SECURITY.md#team-chat).
 - An activity log, scheduled instance backups, branding, and self-update from
   GitHub Releases.
 

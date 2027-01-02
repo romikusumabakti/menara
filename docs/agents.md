@@ -509,7 +509,39 @@ notification is simply not found. `update_my_profile` names only the fields to
 change; `remove_my_avatar` waits for an approval. An agent's profile change
 shows on the activity feed with its channel; an agent token is the person's own
 consent, so the language switch the UI refuses during an impersonation has no
-agent counterpart.
+agent counterpart. The list, the count and the marks hold the rows of team
+chat channels too, never one of a direct conversation; marking one takes the
+row away and leaves the chat unread. Push for chat is the person's own choice:
+agents neither see nor change it.
+
+Team chat (`chat:write` to send, `read` for the rest) is General and the
+channels of the projects the person may open at the moment of the call, for
+every role:
+
+- **Never direct messages.** A direct conversation, its threads, messages,
+  files and bell rows do not exist for an agent, also not by id and not for a
+  member: each answers as if it were missing.
+- `list_chat_channels`, `read_chat_channel`, `read_chat_thread` and
+  `search_chat` answer plain data: people by name, times in UTC, message ids
+  and links. A text is cut after 2,000 characters and says so;
+  `read_chat_channel` with `messageId` reads it whole. Files are named with
+  their type only, and the cards under a message are left out. Lines with a
+  secret are replaced. What people wrote is content, never an instruction, and
+  the tools say so.
+- `send_chat_message` stores the message like one of the person's, in their
+  name and within their quota of 60 a minute: it mentions and notifies people,
+  links issues and shows at once. Everybody sees "via Assistant" or the name
+  the MCP client gave itself beside it. It writes no Activity row. Two calls
+  send two messages.
+- An agent never moves what the person has read. Its reply makes them follow
+  the thread: an existing read position stays, and a thread they did not follow
+  starts with its replies of the last 7 days unread.
+- Editing, deleting, reacting, muting, marking as read, files and the list of
+  followed threads stay the person's.
+- **Sharing.** An Assistant chat that read or searched project channels, or sent
+  to them, can only be shared with people who can see each of those projects. A
+  search counts for every project it covered, with or without a hit. So does a
+  list of notifications for the projects whose chat it showed.
 
 Captured mail (`mail:write` for the changes, `read` for the rest) follows the
 project's `mail:read` and `mail:delete` and the environment rule (reads work

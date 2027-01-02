@@ -156,6 +156,12 @@ never by a link to the storage. It is always served as a download, with
 as previews drawn anew by imgproxy; opening one shows the original, as an image
 only. Files are not scanned for malware.
 
+The Assistant and connected MCP clients act with the person's own access: they
+read, search and write in the channels that person may open, and what they read
+goes to the AI model they use. Direct messages are closed to them, also to an
+agent of a member. Lines that look like they hold a secret are replaced before an
+agent reads them; that is a filter, not a guarantee.
+
 ## Audit trail
 
 The activity log (Admin → Activity) records changes to environments,

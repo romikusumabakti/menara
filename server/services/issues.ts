@@ -7,6 +7,7 @@ import {
   eq,
   exists,
   getTableColumns,
+  gt,
   gte,
   ilike,
   inArray,
@@ -19,7 +20,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
@@ -1709,6 +1710,32 @@ export async function countIssuesByProjectFor(
 }
 
 /**
+ * ILIKE's pattern for a text anywhere, literally: `%`, `_` and `\` are escaped
+ * (`\` is ILIKE's default escape character), so "user_id" does not also find
+ * "userXid".
+ */
+const containsPattern = (text: string) =>
+  `%${text.replace(/[\\%_]/g, "\\$&")}%`;
+
+/**
+ * By the key the user sees. "CMEM-42" exists only as a composite, so match it
+ * as one: searching "CMEM-42" should find exactly that issue.
+ */
+const keyMatches = (pattern: string) =>
+  or(
+    sql`(${projects.key} || '-' || ${issues.number}) ILIKE ${pattern}`,
+    ilike(issues.jiraKey, pattern)
+  );
+
+/** A comment on the issue, not a deleted one, by its text. */
+const commentMatches = (pattern: string) =>
+  and(
+    eq(issueComments.issueId, issues.id),
+    isNull(issueComments.deletedAt),
+    ilike(issueComments.body, pattern)
+  );
+
+/**
  * The WHERE of the issue list for `query` over the scope's projects (joined
  * with `projects`, which the search reads). `byStatus: false` leaves the
  * status out: the board's counts group by it instead.
@@ -1723,31 +1750,20 @@ function issueListWhere(
   if (visible) conditions.push(visible);
   const q = query.q?.trim();
   if (q) {
-    // Literal text: `%`, `_` and `\` are escaped (`\` is ILIKE's default
-    // escape character), so "user_id" does not also find "userXid".
-    const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+    const pattern = containsPattern(q);
     const search = or(
       ilike(issues.title, pattern),
       // Bug reports bury the searchable detail (an error string, a route, a
       // ticket ref) in the body, so the description is part of the haystack.
       ilike(issues.description, pattern),
-      // The key the user sees ("CMEM-42") exists only as a composite, so match
-      // it as one — searching "CMEM-42" should find exactly that issue.
-      sql`(${projects.key} || '-' || ${issues.number}) ILIKE ${pattern}`,
-      ilike(issues.jiraKey, pattern),
+      keyMatches(pattern),
       // What was only written in the discussion. EXISTS, so several matching
       // comments still count their issue once; a deleted one is not searched.
       exists(
         db
           .select({ one: sql`1` })
           .from(issueComments)
-          .where(
-            and(
-              eq(issueComments.issueId, issues.id),
-              isNull(issueComments.deletedAt),
-              ilike(issueComments.body, pattern)
-            )
-          )
+          .where(commentMatches(pattern))
       )
     );
     if (search) conditions.push(search);
@@ -1824,6 +1840,59 @@ function issueListWhere(
   return conditions.length ? and(...conditions) : undefined;
 }
 
+export type IssueListOptions = {
+  /**
+   * The text without what its reader may not see. The search then finds
+   * nothing by the rest, which could be guessed letter by letter otherwise.
+   */
+  hide?: (text: string) => string;
+};
+
+/** So many issues' texts are read at a time. */
+const SEARCH_BATCH = 500;
+
+/** The issues of `where` that `q` finds by their key or by what `hide` leaves. */
+async function findByShownText(
+  where: SQL | undefined,
+  q: string,
+  hide: (text: string) => string
+): Promise<string[]> {
+  const pattern = containsPattern(q);
+  const wanted = q.toLowerCase();
+  const isShown = (text: string | null) =>
+    text !== null && hide(text).toLowerCase().includes(wanted);
+  /** The text, only where it has to be looked at. */
+  const ifFound = (text: AnyPgColumn) =>
+    sql<string | null>`case when ${text} ilike ${pattern} then ${text} end`;
+  const found: string[] = [];
+  let last: string | undefined;
+  while (true) {
+    const rows = await db
+      .select({
+        id: issues.id,
+        byKey: sql<boolean>`coalesce(${keyMatches(pattern)}, false)`,
+        title: ifFound(issues.title),
+        description: ifFound(issues.description),
+        comments: sql<string[]>`array(${db
+          .select({ body: issueComments.body })
+          .from(issueComments)
+          .where(commentMatches(pattern))})`,
+      })
+      .from(issues)
+      .innerJoin(projects, eq(projects.id, issues.projectId))
+      .where(and(where, last ? gt(issues.id, last) : undefined))
+      .orderBy(issues.id)
+      .limit(SEARCH_BATCH);
+    for (const { id, byKey, title, description, comments } of rows) {
+      if (byKey || [title, description, ...comments].some(isShown)) {
+        found.push(id);
+      }
+    }
+    last = rows.at(-1)?.id;
+    if (rows.length < SEARCH_BATCH) return found;
+  }
+}
+
 /**
  * listAllIssues for an explicit scope (the assistant worker has no session):
  * the global Issues page's list and search over the scope's projects. A
@@ -1831,12 +1900,18 @@ function issueListWhere(
  */
 export async function listAllIssuesFor(
   scope: AccessScope,
-  query: IssueQuery = {}
+  query: IssueQuery = {},
+  { hide }: IssueListOptions = {}
 ): Promise<IssuePage> {
   const assigneeUser = alias(userTable, "assignee_user");
   const creatorUser = alias(userTable, "creator_user");
 
-  const where = issueListWhere(scope, query);
+  let where = issueListWhere(scope, query);
+  const q = query.q?.trim();
+  if (q && hide) {
+    const ids = await findByShownText(where, q, hide);
+    where = and(where, sql`${issues.id} = any(${sql.param(ids)}::uuid[])`);
+  }
 
   const ascending = query.desc === false;
   const dir = ascending ? "asc" : "desc";

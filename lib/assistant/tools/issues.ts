@@ -19,6 +19,7 @@ import {
   shownWhole,
   unknownEnvironment,
   unknownProjectError,
+  withoutSecretLines,
   withWithheld,
 } from "./data-shared";
 import { issueUrl, type PersonRef, personRef } from "./links";
@@ -218,7 +219,9 @@ export async function listIssuesTool(
     query.offset = Math.trunc(input.offset);
   }
 
-  const page = await ctx.data.cores.listIssues(ctx.viewer.scope, query);
+  const page = await ctx.data.cores.listIssues(ctx.viewer.scope, query, {
+    hide: withoutSecretLines,
+  });
   let withheld = 0;
   const issues = page.rows.slice(0, ISSUE_LIST_LIMIT).map((i): IssueRow => {
     const title = safeText(i.title);

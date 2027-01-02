@@ -4,6 +4,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
 import * as schema from "@/lib/db/schema";
+import type { IssueListOptions } from "@/server/services/issues";
 
 // The issue search in comment bodies (issueListWhere) against a real
 // Postgres through listAllIssuesFor and countIssuesByStatusFor. Same setup as
@@ -65,9 +66,17 @@ describe.skipIf(!enabled)("issue search in comments on Postgres", () => {
   // Sees one project, BETA; the searched comments are all on ACME's issues.
   let outsider: AccessScope;
 
-  const search = async (q: string, scope: AccessScope = admin) => {
+  const search = async (
+    q: string,
+    scope: AccessScope = admin,
+    options?: IssueListOptions
+  ) => {
     const { listAllIssuesFor } = await import("@/server/services/issues");
-    const page = await listAllIssuesFor(scope, { status: "all", q });
+    const page = await listAllIssuesFor(
+      scope,
+      { status: "all", q, limit: 200 },
+      options
+    );
     return { total: page.total, titles: page.rows.map((r) => r.title).sort() };
   };
 
@@ -129,14 +138,19 @@ describe.skipIf(!enabled)("issue search in comments on Postgres", () => {
 
     let number = 0;
     const issue = async (
-      title: string,
+      title: string | { title: string; description: string },
       ...comments: Array<{ body: string; deletedAt?: Date }>
     ) => {
       number += 1;
       const { id } = one(
         await d
           .insert(schema.issues)
-          .values({ projectId: acme, number, title, createdById: ADMIN })
+          .values({
+            projectId: acme,
+            number,
+            ...(typeof title === "string" ? { title } : title),
+            createdById: ADMIN,
+          })
           .returning()
       );
       await d
@@ -188,5 +202,78 @@ describe.skipIf(!enabled)("issue search in comments on Postgres", () => {
 
   it("matches a comment's text literally", async () => {
     expect(await search("100%_x")).toEqual({ total: 1, titles: ["literal"] });
+  });
+
+  describe("for a reader who may not see all of the text", () => {
+    const hide = (text: string) => text.replace(/^.*hunter2.*$/gm, "");
+    const searchShown = (q: string, scope?: AccessScope) =>
+      search(q, scope, { hide });
+
+    beforeAll(async () => {
+      const [project] = await d
+        .insert(schema.projects)
+        .values({ name: "GAMMA", key: "GAMMA" })
+        .returning();
+      if (!project) throw new Error("expected a row");
+      const secret = "Steps\nlogin: hunter2\nSee the Invoice page";
+      const rows = await d
+        .insert(schema.issues)
+        .values(
+          [
+            { title: "in the description", description: secret },
+            { title: "in a comment" },
+            { title: "login: hunter2" },
+            // More than are read at a time.
+            ...Array.from({ length: 600 }, (_, i) => ({
+              title: `filler ${i}`,
+              description:
+                i === 599 ? "the last Invoice again" : "hunter2 again",
+            })),
+          ].map((row, i) => ({
+            ...row,
+            projectId: project.id,
+            number: i + 1,
+            createdById: ADMIN,
+          }))
+        )
+        .returning();
+      await d.insert(schema.issueComments).values([
+        { issueId: rows[1]?.id ?? "", authorId: ADMIN, body: secret },
+        { issueId: rows[1]?.id ?? "", authorId: ADMIN, body: "no more" },
+      ]);
+    });
+
+    it.each(["hunter2", "hunt", "login: h", "HUNTER"])(
+      "finds and counts nothing by what is hidden: %s",
+      async (q) => {
+        expect((await search(q)).total).toBeGreaterThan(2);
+        expect(await searchShown(q)).toEqual({ total: 0, titles: [] });
+      }
+    );
+
+    it("still finds the same issues by the rest", async () => {
+      expect(await searchShown("invoice page")).toEqual({
+        total: 2,
+        titles: ["in a comment", "in the description"],
+      });
+      expect(await searchShown("the last invoice")).toEqual({
+        total: 1,
+        titles: ["filler 599"],
+      });
+      // Past the first texts that are read, which all hide it.
+      expect((await searchShown("again")).titles).toEqual([
+        "filler 599",
+        "twice",
+      ]);
+      for (const q of ["100%_x", "gateway timed out", "ledger export"]) {
+        expect(await searchShown(q)).toEqual(await search(q));
+      }
+    });
+
+    it("finds by the key, and only in the scope", async () => {
+      expect(await searchShown("gamma-3")).toEqual(await search("gamma-3"));
+      expect((await searchShown("gamma-603")).titles).toEqual(["filler 599"]);
+      expect((await searchShown("invoice", outsider)).total).toBe(0);
+    });
   });
 });

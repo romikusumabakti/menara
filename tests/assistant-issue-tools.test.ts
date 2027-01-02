@@ -172,12 +172,11 @@ describe("list_issues", () => {
     const cores = fakeCores();
     cores.listIssues.mockResolvedValue({ rows: [issueRow()], total: 1 });
     const result = await listIssuesTool(contextFor(cores), NO_FILTERS);
-    expect(cores.listIssues).toHaveBeenCalledWith(viewer.scope, {
-      status: "all",
-      sort: "updatedAt",
-      desc: true,
-      limit: 20,
-    });
+    expect(cores.listIssues).toHaveBeenCalledWith(
+      viewer.scope,
+      { status: "all", sort: "updatedAt", desc: true, limit: 20 },
+      { hide: expect.any(Function) }
+    );
     expect(result).toEqual({
       ok: true,
       data: {
@@ -201,6 +200,15 @@ describe("list_issues", () => {
       },
       meta: { issueKeys: ["ACME-12"] },
     });
+  });
+
+  it("searches by nothing that get_issue hides", async () => {
+    const cores = fakeCores();
+    await listIssuesTool(contextFor(cores), { ...NO_FILTERS, query: "hunt" });
+    const hide = cores.listIssues.mock.calls[0]?.[2]?.hide;
+    expect(hide?.("Login fails\npassword=hunter2\nsince Monday")).toBe(
+      "Login fails\n\nsince Monday"
+    );
   });
 
   it("shows the Jira key of a mirrored issue and redacts titles", async () => {
@@ -270,7 +278,8 @@ describe("list_issues", () => {
       expect(result.ok).toBe(true);
       expect(cores.listIssues).toHaveBeenCalledWith(
         viewer.scope,
-        expect.objectContaining(expected)
+        expect.objectContaining(expected),
+        { hide: expect.any(Function) }
       );
     }
   );
@@ -287,7 +296,8 @@ describe("list_issues", () => {
       expect.objectContaining({
         updatedFrom: new Date("2026-11-19T17:00:00Z"),
         updatedTo: new Date("2026-11-20T17:00:00Z"),
-      })
+      }),
+      { hide: expect.any(Function) }
     );
   });
 
@@ -319,7 +329,8 @@ describe("list_issues", () => {
     });
     expect(cores.listIssues).toHaveBeenCalledWith(
       viewer.scope,
-      expect.objectContaining({ limit: 50 })
+      expect.objectContaining({ limit: 50 }),
+      { hide: expect.any(Function) }
     );
     expect(result.ok && result.data.total).toBe(134);
   });

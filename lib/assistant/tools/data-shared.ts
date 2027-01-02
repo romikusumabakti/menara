@@ -1,5 +1,5 @@
 import type { EnvironmentListItem } from "@/lib/db/schema";
-import { redactSecretLines } from "../secret-filter";
+import { REDACTED_LINE, redactSecretLines } from "../secret-filter";
 import type { AssistantViewer, ProjectEntry } from "../viewer";
 import type { ToolMeta, ToolResult } from "./code";
 import { capBytes } from "./context";
@@ -62,6 +62,10 @@ export function safeText(
     redacted: redacted.redacted,
   };
 }
+
+/** The text without lines that hold a secret, for a search: no mark either. */
+export const withoutSecretLines = (text: string) =>
+  redactSecretLines(text).text.replaceAll(REDACTED_LINE, "");
 
 /** Whether safeText gives `text` back whole: nothing redacted, nothing cut. */
 export function shownWhole(text: string, maxBytes = MAX_SHORT_TEXT): boolean {

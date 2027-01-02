@@ -638,6 +638,17 @@ describe.skipIf(!chatScratchEnabled)("deploy results in the channel", () => {
       await posts.postDeployResult(id);
       await posts.postMissedDeployResults(new Date());
       expect(await stored()).toEqual([]);
+      // Nor by one that looked before it was posted and stores it only now.
+      const { insertDeployMessage } = await import("@/lib/chat/store");
+      const late = await insertDeployMessage({
+        deploymentId: id,
+        projectId: channel.project,
+        body: message.body,
+        system: message.system,
+        followerId: null,
+      });
+      expect(late).toBeNull();
+      expect(await stored()).toEqual([]);
     });
 
     it("is by the app in Activity, also when its words are lost", async () => {

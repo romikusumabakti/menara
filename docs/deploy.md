@@ -398,9 +398,10 @@ when they may open the channel, so replies reach them; the message itself
 notifies nobody else, and the bell and email of a deploy stay as they are.
 
 Chat never delays or fails a deploy: the result is stored first and nothing
-waits for the message. What could not be posted, because the app stopped or chat
-could not be written to, follows within a minute of the next start. That look
-goes back one hour, so an update does not post old deploys.
+waits for the message. What could not be posted follows by itself, without a
+restart: every minute the app looks for results that are missing, and posts them
+once it runs and chat can be written to again. That look goes back one hour, so
+an update does not post old deploys.
 
 ## Runtime config for static artifacts
 

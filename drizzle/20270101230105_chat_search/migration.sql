@@ -1,6 +1,8 @@
 SET LOCAL lock_timeout = '5s';--> statement-breakpoint
--- Chat waits until the columns are filled and the indexes built. The default
--- is 64 MB.
+-- Chat waits until the columns are filled and the indexes built. So do running
+-- deploys with their heartbeat and result: all pending migrations are one
+-- transaction, and chat_deploy_messages has locked "deployments" by then. The
+-- default is 64 MB.
 SET LOCAL maintenance_work_mem = '256MB';--> statement-breakpoint
 CREATE EXTENSION IF NOT EXISTS pg_trgm;--> statement-breakpoint
 -- EXTERNAL: not compressed, as unpacking takes half the time of a search among

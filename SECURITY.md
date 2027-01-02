@@ -156,11 +156,12 @@ never by a link to the storage. It is always served as a download, with
 as previews drawn anew by imgproxy; opening one shows the original, as an image
 only. Files are not scanned for malware.
 
-A finished deploy posts its result in its project's channel, so everybody who
-can see the project reads which component and version went to which environment,
-how it ended and who started it. For a deploy from a build that is the account
-with the commit's email address, or that address or the CI login itself when no
-account has it. The log stays behind the run's link and its own rules.
+A finished deploy posts its result in its project's channel, except for a
+success in an environment of kind `dev`. So everybody who can see the project
+reads which component and version went to which environment, how it ended and who
+started it. For a deploy from a build that is the account with the commit's email
+address, or that address or the CI login itself when no account has it. The log
+stays behind the run's link and its own rules.
 
 Issue keys and links in a message turn into cards for each reader on their own:
 an issue, run or environment that somebody may not see looks to them like one

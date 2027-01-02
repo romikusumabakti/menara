@@ -48,6 +48,31 @@ describe("MCP tool access", () => {
     expect(requiredScope("no_such_tool")).toBe("read");
   });
 
+  it("reads team chat with a scope of its own, and the bell with read", () => {
+    for (const name of [
+      "list_chat_channels",
+      "read_chat_channel",
+      "read_chat_thread",
+      "search_chat",
+    ]) {
+      expect(requiredScope(name), name).toBe("chat:read");
+      expect(missingScopes([name], new Set(["read"])), name).toEqual([
+        "chat:read",
+      ]);
+      // Sending does not include reading.
+      expect(missingScopes([name], new Set(["read", "chat:write"]))).toEqual([
+        "chat:read",
+      ]);
+    }
+    expect(requiredScope("send_chat_message")).toBe("chat:write");
+    for (const name of [
+      "list_notifications",
+      "get_unread_notification_count",
+    ]) {
+      expect(requiredScope(name), name).toBe("read");
+    }
+  });
+
   it("gives every write tool its area's scope", () => {
     const expected = {
       create_issue: "issues:write",

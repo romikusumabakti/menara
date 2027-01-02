@@ -158,9 +158,11 @@ only. Files are not scanned for malware.
 
 The Assistant and connected MCP clients act with the person's own access: they
 read, search and write in the channels that person may open, and what they read
-goes to the AI model they use. Direct messages are closed to them, also to an
-agent of a member. Lines that look like they hold a secret are replaced before an
-agent reads them; that is a filter, not a guarantee.
+goes to the AI model they use. An MCP client needs the person's consent for
+reading (`chat:read`) and for writing (`chat:write`). Direct messages are closed
+to them, also to an agent of a member. Lines that look like they hold a secret
+are replaced before an agent reads them, and its searches find nothing by them;
+that is a filter, not a guarantee.
 
 ## Audit trail
 

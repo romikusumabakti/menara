@@ -24,6 +24,13 @@ export { mayWrite };
 //     refused at the HTTP layer with a step-up challenge (server/routes/mcp),
 //     and the agent runner still checks the permission on the call's target.
 
+/** The scope a read of an area needs when that is more than `read`. */
+const READ_SCOPES: Partial<Record<ActionArea, McpScope>> = {
+  dbClient: "database:read",
+  // The bell's rows of team chat hold no text; they are `read`.
+  chat: "chat:read",
+};
+
 /** The scope a non-read action of each area needs. */
 const WRITE_SCOPES: Partial<Record<ActionArea, McpScope>> = {
   issues: "issues:write",
@@ -61,15 +68,13 @@ const WRITE_SCOPES: Partial<Record<ActionArea, McpScope>> = {
 const EDITOR_DATA_WRITES: ReadonlySet<string> = new Set(EDITOR_DATA_WRITE_IDS);
 
 /**
- * The scope a call of the action needs: `read` for a read, except a DB
- * client read (`database:read`); its area's write scope otherwise (a saved
- * query's write: `database:read`).
+ * The scope a call of the action needs: `read` for a read, except one of the
+ * DB client (`database:read`) or of team chat (`chat:read`); its area's write
+ * scope otherwise (a saved query's write: `database:read`).
  */
 export function actionScope(def: AnyActionDefinition): McpScope {
   if (EDITOR_DATA_WRITES.has(def.id)) return "database:read";
-  if (!mayWrite(def)) {
-    return def.area === "dbClient" ? "database:read" : "read";
-  }
+  if (!mayWrite(def)) return READ_SCOPES[def.area] ?? "read";
   const scope = WRITE_SCOPES[def.area];
   if (!scope) {
     throw new Error(`Action ${def.id} writes in area ${def.area}: no scope`);

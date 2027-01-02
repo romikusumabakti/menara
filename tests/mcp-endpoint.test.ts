@@ -1111,6 +1111,35 @@ describe("MCP read tools", () => {
     expect(queryGate.calls).toBe(0);
   });
 
+  it("asks a grant without chat:read for it, and lists the chat tools all the same", async () => {
+    const bearer = await token({ scope: "read chat:write offline_access" });
+    state.grant = {
+      ...(state.grant as Grant),
+      scopes: ["read", "chat:write", "offline_access"],
+    };
+    const names = await toolNames(bearer);
+    for (const name of [
+      "list_chat_channels",
+      "read_chat_channel",
+      "read_chat_thread",
+      "search_chat",
+    ]) {
+      expect(names).toContain(name);
+      const response = await post(
+        {
+          authorization: `Bearer ${bearer}`,
+          "mcp-method": "tools/call",
+          "mcp-name": name,
+        },
+        callBody(name)
+      );
+      expect(response.status, name).toBe(403);
+      expect(response.headers.get("www-authenticate")).toContain(
+        'scope="read chat:write offline_access chat:read"'
+      );
+    }
+  });
+
   it("a demotion takes effect on the next call", async () => {
     const bearer = await token();
     const before = await toolNames(bearer);

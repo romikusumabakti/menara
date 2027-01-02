@@ -321,6 +321,7 @@ describe("scopes", () => {
       "commands:run",
       "people:write",
       "profile:write",
+      "chat:read",
       "chat:write",
       "mail:write",
       "admin:write",

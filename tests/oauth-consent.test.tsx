@@ -105,7 +105,7 @@ describe("ConsentCard", () => {
     await render(info(["read", "issues:write"]));
     const row = document.querySelector('[data-scope-row="read"]');
     expect(row?.textContent).toContain(
-      "See projects, issues, environments, deploys, servers, code, knowledge and team chat channels you can see, never your direct messages"
+      "See projects, issues, environments, deploys, servers, code and knowledge you can see, and your notifications; those of team chat name the channel and who wrote, not what"
     );
     expect(row?.textContent).toContain("Always included");
     // No checkbox to untick: read is part of every grant.

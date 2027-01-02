@@ -179,6 +179,7 @@ describe("MCP authorization server", () => {
       expect(body.scopes_supported).toEqual([
         "read",
         "database:read",
+        "chat:read",
         "issues:write",
         "deploys:write",
         "knowledge:write",

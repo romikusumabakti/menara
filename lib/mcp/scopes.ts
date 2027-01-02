@@ -10,6 +10,7 @@
 export const MCP_SCOPES = [
   "read",
   "database:read",
+  "chat:read",
   "issues:write",
   "deploys:write",
   "knowledge:write",
@@ -33,6 +34,7 @@ export type McpScope = (typeof MCP_SCOPES)[number];
 export const MCP_SCOPE_MESSAGES = {
   read: "scopeRead",
   "database:read": "scopeDatabaseRead",
+  "chat:read": "scopeChatRead",
   "issues:write": "scopeIssuesWrite",
   "deploys:write": "scopeDeploysWrite",
   "knowledge:write": "scopeKnowledgeWrite",

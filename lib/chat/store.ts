@@ -890,8 +890,15 @@ export async function listFollowedThreads(
 > {
   const viewerId = scope.userId;
   const unreadReplies = unreadRepliesOf(viewerId, defaultReadMarker());
+  // With the conversation, which is its root's too: the roots are read last, and
+  // only those of the page. Joined on theirs, Postgres may begin with all the
+  // messages of the open conversations, far more than it expects.
   const last = db
-    .select({ id: reply.id, createdAt: reply.createdAt })
+    .select({
+      id: reply.id,
+      createdAt: reply.createdAt,
+      conversationId: reply.conversationId,
+    })
     .from(reply)
     .where(
       and(eq(reply.rootId, chatThreadFollows.rootId), isNull(reply.deletedAt))
@@ -900,21 +907,17 @@ export async function listFollowedThreads(
     .limit(1)
     .as("last_reply");
   const isUnread = gt(unreadReplies.unread, 0);
-  return db
+  const page = db
     .select({
-      root: chatMessageColumns,
+      rootId: chatThreadFollows.rootId,
       unread: unreadReplies.unread,
-      lastReplyId: last.id,
+      lastReplyId: sql<string>`${last.id}`.as("last_reply_id"),
       lastReplyAt: last.createdAt,
     })
     .from(chatThreadFollows)
-    .innerJoin(chatMessages, eq(chatMessages.id, chatThreadFollows.rootId))
-    .innerJoin(
-      chatConversations,
-      eq(chatConversations.id, chatMessages.conversationId)
-    )
-    .leftJoin(chatReadPositions, positionOf(viewerId))
     .crossJoinLateral(last)
+    .innerJoin(chatConversations, eq(chatConversations.id, last.conversationId))
+    .leftJoin(chatReadPositions, positionOf(viewerId))
     .crossJoinLateral(unreadReplies)
     .where(
       and(
@@ -926,7 +929,18 @@ export async function listFollowedThreads(
       )
     )
     .orderBy(desc(isUnread), desc(last.id))
-    .limit(limit);
+    .limit(limit)
+    .as("page");
+  return db
+    .select({
+      root: chatMessageColumns,
+      unread: page.unread,
+      lastReplyId: page.lastReplyId,
+      lastReplyAt: page.lastReplyAt,
+    })
+    .from(page)
+    .innerJoin(chatMessages, eq(chatMessages.id, page.rootId))
+    .orderBy(desc(gt(page.unread, 0)), desc(page.lastReplyId));
 }
 
 /** As much of a message as two lines can show. */

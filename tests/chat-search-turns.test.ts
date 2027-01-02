@@ -85,4 +85,18 @@ describe("the turns of searches", () => {
     expect(started).toEqual(["first"]);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("are refused at once when fifty wait already", async () => {
+    const first = search("a", "first");
+    const waiting = Array.from({ length: 50 }, (_, n) => search("a", `a${n}`));
+    expect(await search("a", "one more").result).toBeNull();
+    // Whoever has none running and finds a place does not wait at all.
+    const b = search("b");
+    await settle();
+    expect(started).toEqual(["first", "b"]);
+    for (const one of [first, b, ...waiting]) one.end();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await waiting.at(-1)?.result).toBe("a49");
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

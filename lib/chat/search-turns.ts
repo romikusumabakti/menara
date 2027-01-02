@@ -4,6 +4,8 @@
 
 const MAX_AT_ONCE = 3;
 const MAX_WAIT_MS = 2000;
+// The quota of a minute holds only while Valkey is up. This does always.
+const MAX_WAITING = 50;
 
 type Waiting = { userId: string; start: () => void };
 
@@ -22,7 +24,10 @@ function startNext() {
   }
 }
 
-/** Whether their turn came, before too long and before `signal` gave up. */
+/**
+ * Whether their turn came: before too long, before `signal` gave up, and not
+ * behind too many others.
+ */
 function turnOf(userId: string, signal?: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve(false);
@@ -38,6 +43,7 @@ function turnOf(userId: string, signal?: AbortSignal): Promise<boolean> {
     signal?.addEventListener("abort", giveUp);
     line.add(waiting);
     startNext();
+    if (line.size > MAX_WAITING && line.has(waiting)) giveUp();
   });
 }
 

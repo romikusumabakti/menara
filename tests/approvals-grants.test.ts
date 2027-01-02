@@ -290,6 +290,7 @@ describe("scopes", () => {
       people: "people:write",
       projects: "people:write",
       profile: "profile:write",
+      chat: "chat:write",
       mail: "mail:write",
       admin: "admin:write",
     } as const;
@@ -311,7 +312,7 @@ describe("scopes", () => {
     }
   });
 
-  it("lists the eight new scopes with their consent labels", async () => {
+  it("lists the newer scopes with their consent labels", async () => {
     const { MCP_SCOPES, MCP_SCOPE_MESSAGES } = await import("@/lib/mcp/scopes");
     for (const scope of [
       "variables:write",
@@ -320,6 +321,7 @@ describe("scopes", () => {
       "commands:run",
       "people:write",
       "profile:write",
+      "chat:write",
       "mail:write",
       "admin:write",
     ] as const) {

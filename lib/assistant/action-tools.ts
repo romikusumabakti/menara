@@ -209,6 +209,7 @@ const ACTION_AREAS = [
   "projects",
   "people",
   "servers",
+  "chat",
   "assistant",
   "read",
 ] as const satisfies readonly ActionArea[];

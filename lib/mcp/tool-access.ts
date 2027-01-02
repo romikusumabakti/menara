@@ -45,6 +45,7 @@ const WRITE_SCOPES: Partial<Record<ActionArea, McpScope>> = {
   // The person's own profile, notifications and preferences.
   profile: "profile:write",
   mail: "mail:write",
+  chat: "chat:write",
   // Instance, CI, Jira, Assistant settings and the service catalog.
   admin: "admin:write",
   // Acknowledging a failed run is triage (run:acknowledge, held by the same

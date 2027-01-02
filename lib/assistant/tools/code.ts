@@ -64,6 +64,12 @@ export type ToolMeta = {
   to?: string;
   /** list_commits: how many commits were returned. */
   commits?: number;
+  /**
+   * Team chat: the ids of the projects whose channels were read, sent to or
+   * searched, with or without a hit; empty for General alone. Who may read a
+   * shared copy depends on it (share-requirements).
+   */
+  chatProjects?: string[];
 };
 
 export type ToolResult<T> =

@@ -335,6 +335,13 @@ const NEW_PROFILE_MAIL_TOOLS = [
   "update_saved_query",
   "delete_saved_query",
 ];
+const NEW_CHAT_TOOLS = [
+  "list_chat_channels",
+  "read_chat_channel",
+  "read_chat_thread",
+  "search_chat",
+  "send_chat_message",
+];
 const NEW_PEOPLE_TOOLS = [
   "list_users",
   "get_access_matrix",
@@ -557,6 +564,7 @@ describe("the existing agent tools as actions", () => {
         NEW_KNOWLEDGE_TOOLS.length +
         NEW_VARIABLE_TOOLS.length +
         NEW_PROFILE_MAIL_TOOLS.length +
+        NEW_CHAT_TOOLS.length +
         NEW_PEOPLE_TOOLS.length +
         NEW_PROJECT_TOOLS.length +
         NEW_SERVER_TOOLS.length +
@@ -797,6 +805,7 @@ describe("the classification of the 45 tools", () => {
           !NEW_KNOWLEDGE_TOOLS.includes(a.mcpName) &&
           !NEW_VARIABLE_TOOLS.includes(a.mcpName) &&
           !NEW_PROFILE_MAIL_TOOLS.includes(a.mcpName) &&
+          !NEW_CHAT_TOOLS.includes(a.mcpName) &&
           !NEW_PEOPLE_TOOLS.includes(a.mcpName) &&
           !NEW_PROJECT_TOOLS.includes(a.mcpName) &&
           !NEW_SERVER_TOOLS.includes(a.mcpName) &&

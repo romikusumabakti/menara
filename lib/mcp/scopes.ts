@@ -23,6 +23,7 @@ export const MCP_SCOPES = [
   "commands:run",
   "people:write",
   "profile:write",
+  "chat:write",
   "mail:write",
   "admin:write",
 ] as const;
@@ -45,6 +46,7 @@ export const MCP_SCOPE_MESSAGES = {
   "commands:run": "scopeCommandsRun",
   "people:write": "scopePeopleWrite",
   "profile:write": "scopeProfileWrite",
+  "chat:write": "scopeChatWrite",
   "mail:write": "scopeMailWrite",
   "admin:write": "scopeAdminWrite",
 } as const satisfies Record<McpScope, string>;

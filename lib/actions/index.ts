@@ -1,5 +1,6 @@
 import { ADMIN_ACTIONS } from "./areas/admin";
 import { ASSISTANT_ACTIONS } from "./areas/assistant";
+import { CHAT_ACTIONS } from "./areas/chat";
 import { CLOCK_ACTIONS } from "./areas/clock";
 import { COMMAND_ACTIONS } from "./areas/commands";
 import { DATABASE_ACTIONS } from "./areas/databases";
@@ -45,6 +46,7 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...RUN_ACTIONS,
   ...VARIABLE_ACTIONS,
   ...PROFILE_ACTIONS,
+  ...CHAT_ACTIONS,
   ...MAIL_ACTIONS,
   ...PEOPLE_ACTIONS,
   ...PROJECT_ACTIONS,

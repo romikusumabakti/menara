@@ -48,6 +48,14 @@ const EXCERPT_CHARS = 200;
 /** What of it is before the word, in UTF-16 units. */
 const LEAD = 60;
 
+/** What else a search may be told. */
+export type SearchOptions = {
+  /** All the time it may take, in milliseconds. */
+  maxTime?: number;
+  /** Changes a text before its excerpt is taken: part of it may not show. */
+  prepare?: (body: string) => string;
+};
+
 /** The part of a message's text that a search shows, as plain text. */
 export function excerptOf(body: string, words: readonly SearchWord[]): string {
   const text = plainText(body).normalize("NFC");
@@ -82,7 +90,7 @@ export type SearchFilter = {
 const hasLong = (words: readonly SearchWord[]) =>
   words.some((word) => word.long);
 
-const HITS_PER_PAGE = 30;
+export const HITS_PER_PAGE = 30;
 /**
  * What is read one by one before the index is asked. One conversation's
  * messages lie far apart and take longer to read.
@@ -417,7 +425,7 @@ export async function searchMessages(
   scope: AccessScope,
   words: readonly SearchWord[],
   filter: SearchFilter,
-  maxTime = MAX_TIME
+  { maxTime = MAX_TIME, prepare = (body) => body }: SearchOptions = {}
 ): Promise<ChatSearchResult> {
   const found = await findHits(scope, words, filter, maxTime);
   const rows = found.slice(0, HITS_PER_PAGE);
@@ -451,7 +459,7 @@ export async function searchMessages(
           system: system ? asRead(system, personById, runs) : null,
           createdAt: message.createdAt.toISOString(),
           editedAt: message.editedAt?.toISOString() ?? null,
-          excerpt: excerptOf(message.body, words),
+          excerpt: excerptOf(prepare(message.body), words),
           fileName,
         };
       }

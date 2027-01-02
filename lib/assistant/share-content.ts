@@ -77,12 +77,14 @@ export function successfulCalls(
 }
 
 /**
- * Inputs that can hold a user's id: no step shows them, and a reader gets
+ * Inputs that can hold a user's id, or name whose messages were searched for:
+ * no step shows them, and a reader gets
  * none. A test compares them with the inputs of every action.
  */
 export const USER_ID_INPUTS: ReadonlySet<string> = new Set([
   "assignee",
   "assigneeId",
+  "author",
   "ownerId",
   "reporter",
   "userId",

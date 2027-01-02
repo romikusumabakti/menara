@@ -453,6 +453,8 @@ const WRITE_TOOLS = [
   "set_my_time_zone",
   "set_my_locale",
   "remove_my_avatar",
+  // Team chat: channels only.
+  "send_chat_message",
   "delete_mail",
   "save_mailpit_settings",
   "test_mailpit_connection",
@@ -550,6 +552,8 @@ const SIGNED_IN_WRITE_TOOLS = [
   "set_my_time_zone",
   "set_my_locale",
   "remove_my_avatar",
+  // Team chat: channels only.
+  "send_chat_message",
 ];
 // What any role on a visible project may do (a viewer included): a disk
 // check of a server the project uses.

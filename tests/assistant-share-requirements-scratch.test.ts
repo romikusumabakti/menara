@@ -1074,7 +1074,10 @@ describe.skipIf(!enabled)(
 
       it("warns of notifications and backlinks, not of one's own settings or count", async () => {
         expect(
-          await needs(ask(acme), answer(call("list_notifications")))
+          await needs(
+            ask(acme),
+            answer(call("list_notifications", {}, { chatProjects: [] }))
+          )
         ).toEqual({ ...NOTHING, projects: [acme], mayMentionOthers: true });
         expect(
           await needs(
@@ -1098,6 +1101,113 @@ describe.skipIf(!enabled)(
             )
           )
         ).toEqual({ ...NOTHING, projects: [acme] });
+      });
+
+      it("needs every project whose chat was read, sent to or searched", async () => {
+        const channel = crypto.randomUUID();
+        const tools: [string, Record<string, unknown>][] = [
+          ["read_chat_channel", { conversationId: channel }],
+          ["read_chat_thread", { rootId: crypto.randomUUID() }],
+          ["search_chat", { query: "invoice" }],
+          ["search_chat", { query: "invoice", conversationId: channel }],
+          ["send_chat_message", { conversationId: channel, text: "Hi" }],
+        ];
+        for (const [tool, input] of tools) {
+          const of = (meta: Record<string, unknown>, ok = true) =>
+            needs(ask(), answer(call(tool, input, meta, ok)));
+          expect(await of({ chatProjects: [acme] }), tool).toEqual({
+            ...NOTHING,
+            projects: [acme],
+          });
+          expect(await of({ chatProjects: [acme, beta] }), tool).toEqual({
+            ...NOTHING,
+            projects: [acme, beta],
+          });
+          // General is everybody's: only the question's own warning is left.
+          expect(await of({ chatProjects: [] }), tool).toEqual({
+            ...NOTHING,
+            mayMentionOthers: true,
+          });
+          // A refusal told nothing.
+          expect(await of({}, false), tool).toEqual({
+            ...NOTHING,
+            mayMentionOthers: true,
+          });
+        }
+      });
+
+      it("leaves chat of a project that is gone or unknown to who sees all", async () => {
+        const gone = await newProject("CHATGONE");
+        await d.delete(schema.projects).where(eq(schema.projects.id, gone));
+        const broken: unknown[] = [
+          [gone],
+          [crypto.randomUUID()],
+          ["ACME"],
+          [""],
+          [null],
+          "ACME",
+          null,
+          undefined,
+          { 0: gone },
+        ];
+        for (const tool of [
+          "read_chat_channel",
+          "read_chat_thread",
+          "search_chat",
+          "send_chat_message",
+          "list_notifications",
+        ]) {
+          for (const chatProjects of broken) {
+            const found = await needs(
+              ask(acme),
+              answer(call(tool, {}, { chatProjects }))
+            );
+            expect(found.allProjects, `${tool} ${chatProjects}`).toBe(true);
+            expect(found.projects).toEqual([acme]);
+          }
+          const partly = await needs(
+            ask(),
+            answer(call(tool, {}, { chatProjects: [beta, gone] }))
+          );
+          expect(partly).toMatchObject({ allProjects: true, projects: [beta] });
+        }
+      });
+
+      it("needs the projects of the chat rows a bell showed", async () => {
+        expect(
+          await needs(
+            ask(acme),
+            answer(call("list_notifications", {}, { chatProjects: [beta] }))
+          )
+        ).toEqual({
+          ...NOTHING,
+          projects: [acme, beta],
+          mayMentionOthers: true,
+        });
+        // These show no row.
+        expect(
+          await needs(
+            ask(acme),
+            answer(
+              call("get_unread_notification_count"),
+              call("mark_notification_read", { id: crypto.randomUUID() }),
+              call("mark_all_notifications_read")
+            )
+          )
+        ).toEqual({ ...NOTHING, projects: [acme] });
+      });
+
+      it("warns of a list of the channels like of one of the projects", async () => {
+        for (const question of [ask(), ask(acme)]) {
+          expect(
+            await needs(question, answer(call("list_chat_channels")))
+          ).toEqual(
+            await needs(
+              question,
+              answer(call("list_projects", {}, { projectKeys: ["ACME"] }))
+            )
+          );
+        }
       });
 
       it("follows an old environment slug through the action's own resolver", async () => {

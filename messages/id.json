@@ -5605,7 +5605,12 @@
       "update_issue_comment": "Ubah komentar",
       "delete_issue_comment": "Hapus komentar",
       "import_jira_history": "Impor riwayat Jira",
-      "retry_comment_push": "Kirim ulang komentar ke Jira"
+      "retry_comment_push": "Kirim ulang komentar ke Jira",
+      "list_chat_channels": "Channel chat",
+      "read_chat_channel": "Channel chat",
+      "read_chat_thread": "Thread chat",
+      "search_chat": "Pencarian chat",
+      "send_chat_message": "Kirim pesan chat"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5730,7 +5735,7 @@
     "switchAccount": "Ganti akun",
     "scopesHeading": "Aplikasi ini akan dapat:",
     "alwaysIncluded": "Selalu disertakan",
-    "scopeRead": "Melihat project, issue, environment, deploy, server, kode, dan pengetahuan yang bisa Anda lihat",
+    "scopeRead": "Melihat project, issue, environment, deploy, server, kode, pengetahuan, dan channel chat tim yang bisa Anda lihat, tidak pernah pesan langsung Anda",
     "scopeDatabaseRead": "Membaca database lewat DB client di environment yang akses DB client-nya aktif, sesuai level akses DB client Anda: tabel, baris, dan query baca saja (query_database); juga riwayat eksekusi SQL dan query tersimpan Anda, yang dapat disimpan, diubah, dan dihapus (penghapusan menunggu persetujuan Anda)",
     "scopeDatabaseReadWarning": "Hasil query dikirim ke model AI yang dipakai aplikasi ini.",
     "scopeIssuesWrite": "Membuat, mengubah, dan menghapus issue atas nama Anda (komentar, status, test run, tampilan tersimpan, lampiran, dan tautan Jira) serta menandai run gagal sudah ditangani; penghapusan dan perubahan tautan Jira menunggu persetujuan Anda",
@@ -5746,6 +5751,7 @@
     "scopeCommandsRun": "Menjalankan perintah shell di server atas nama Anda, masing-masing dengan batas waktu; setiap perintah menunggu persetujuan Anda",
     "scopePeopleWrite": "Mengundang dan mengelola orang, proyek, grup proyek, anggota, dan sumber atas nama Anda; penghapusan dan perubahan yang memerlukan sign-in yang kuat menunggu persetujuan Anda",
     "scopeProfileWrite": "Mengubah profil, notifikasi, dan preferensi Anda sendiri",
+    "scopeChatWrite": "Mengirim pesan ke channel chat tim atas nama Anda; orang lain melihat aplikasi mana yang mengirimnya",
     "scopeMailWrite": "Menghapus email yang tertangkap dan mengubah pengaturan sandbox email environment atas nama Anda; penghapusan menunggu persetujuan Anda, dan perubahan di demo, release, dan production mengikuti aturan yang sama dengan deploy",
     "scopeAdminWrite": "Mengubah pengaturan instance, koneksi CI dan Jira, pengaturan Asisten, dan katalog layanan atas nama Anda; setiap perubahan menunggu persetujuan Anda",
     "footer": "Anda bisa mencabut akses kapan saja di Akun › Aplikasi terhubung.",
@@ -6429,6 +6435,13 @@
       "setTimeZone": "Atur zona waktu saya",
       "setLocale": "Atur bahasa saya",
       "removeAvatar": "Hapus avatar saya"
+    },
+    "chat": {
+      "channels": "Daftar channel chat",
+      "read": "Baca channel chat",
+      "thread": "Baca thread chat",
+      "search": "Cari di chat",
+      "send": "Kirim pesan chat"
     },
     "mail": {
       "configured": "Periksa apakah email ditangkap",

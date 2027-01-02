@@ -5605,7 +5605,12 @@
       "update_issue_comment": "Editar un comentario",
       "delete_issue_comment": "Eliminar un comentario",
       "import_jira_history": "Importar el historial de Jira",
-      "retry_comment_push": "Reintentar enviar un comentario a Jira"
+      "retry_comment_push": "Reintentar enviar un comentario a Jira",
+      "list_chat_channels": "Canales del chat",
+      "read_chat_channel": "Canal del chat",
+      "read_chat_thread": "Hilo del chat",
+      "search_chat": "Búsqueda en el chat",
+      "send_chat_message": "Enviar mensaje al chat"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5730,7 +5735,7 @@
     "switchAccount": "Cambiar de cuenta",
     "scopesHeading": "Esta aplicación podrá:",
     "alwaysIncluded": "Siempre incluido",
-    "scopeRead": "Ver los proyectos, incidencias, entornos, despliegues, servidores, código y conocimiento que tú puedes ver",
+    "scopeRead": "Ver los proyectos, incidencias, entornos, despliegues, servidores, código, conocimiento y canales del chat del equipo que tú puedes ver, nunca tus mensajes directos",
     "scopeDatabaseRead": "Leer bases de datos con el cliente de base de datos donde su acceso está activado, con tu nivel de acceso: tablas, filas y consultas de solo lectura (query_database); también tu historial de ejecuciones SQL y tus consultas guardadas, que puede guardar, cambiar y eliminar (una eliminación espera tu aprobación)",
     "scopeDatabaseReadWarning": "Los resultados de las consultas se envían al modelo de IA que usa esta aplicación.",
     "scopeIssuesWrite": "Crear, cambiar y eliminar incidencias en tu nombre (comentarios, estados, ejecuciones de prueba, vistas guardadas, adjuntos y vínculos con Jira) y reconocer ejecuciones fallidas; los borrados y los cambios de vínculos con Jira esperan tu aprobación",
@@ -5746,6 +5751,7 @@
     "scopeCommandsRun": "Ejecutar comandos de shell en servidores en tu nombre, cada uno con un límite de tiempo; cada comando espera tu aprobación",
     "scopePeopleWrite": "Invitar y gestionar personas, proyectos, grupos de proyectos, miembros y fuentes en tu nombre; las eliminaciones y los cambios que requieren un inicio de sesión fuerte esperan tu aprobación",
     "scopeProfileWrite": "Cambiar tu propio perfil, tus notificaciones y tus preferencias",
+    "scopeChatWrite": "Enviar mensajes a los canales del chat del equipo en tu nombre; los demás ven qué aplicación los envió",
     "scopeMailWrite": "Eliminar correos capturados y cambiar la configuración del sandbox de correo de los entornos en tu nombre; los borrados esperan tu aprobación, y los cambios en demo, release y producción siguen la misma regla que los despliegues",
     "scopeAdminWrite": "Cambiar la configuración de la instancia, las conexiones de CI y Jira, la configuración del Asistente y el catálogo de servicios en tu nombre; cada cambio espera tu aprobación",
     "footer": "Puedes revocar el acceso cuando quieras en Cuenta › Aplicaciones conectadas.",
@@ -6429,6 +6435,13 @@
       "setTimeZone": "Definir mi zona horaria",
       "setLocale": "Definir mi idioma",
       "removeAvatar": "Quitar mi avatar"
+    },
+    "chat": {
+      "channels": "Listar los canales del chat",
+      "read": "Leer un canal del chat",
+      "thread": "Leer un hilo del chat",
+      "search": "Buscar en el chat",
+      "send": "Enviar un mensaje al chat"
     },
     "mail": {
       "configured": "Comprobar si se captura el correo",

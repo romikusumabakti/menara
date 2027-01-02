@@ -5605,7 +5605,12 @@
       "update_issue_comment": "Edit a comment",
       "delete_issue_comment": "Delete a comment",
       "import_jira_history": "Import Jira history",
-      "retry_comment_push": "Retry sending a comment to Jira"
+      "retry_comment_push": "Retry sending a comment to Jira",
+      "list_chat_channels": "Chat channels",
+      "read_chat_channel": "Chat channel",
+      "read_chat_thread": "Chat thread",
+      "search_chat": "Chat search",
+      "send_chat_message": "Send chat message"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5730,7 +5735,7 @@
     "switchAccount": "Switch account",
     "scopesHeading": "This app will be able to:",
     "alwaysIncluded": "Always included",
-    "scopeRead": "See projects, issues, environments, deploys, servers, code and knowledge you can see",
+    "scopeRead": "See projects, issues, environments, deploys, servers, code, knowledge and team chat channels you can see, never your direct messages",
     "scopeDatabaseRead": "Read databases through the DB client where DB client access is on, at your DB client access level: tables, rows and read-only queries (query_database); also your SQL run history and saved queries, which it may save, change and delete (a delete waits for your approval)",
     "scopeDatabaseReadWarning": "Query results are sent to the AI model this app uses.",
     "scopeIssuesWrite": "Create, change and delete issues as you (comments, statuses, test runs, saved views, attachments and Jira links) and acknowledge failed runs; deletes and Jira link changes wait for your approval",
@@ -5746,6 +5751,7 @@
     "scopeCommandsRun": "Run shell commands on servers as you, each with a time limit; every command waits for your approval",
     "scopePeopleWrite": "Invite and manage people, projects, project groups, members and sources as you; removals and changes that need a strong sign-in wait for your approval",
     "scopeProfileWrite": "Change your own profile, notifications and preferences",
+    "scopeChatWrite": "Send messages to team chat channels as you; people see which app sent them",
     "scopeMailWrite": "Delete captured emails and change the email sandbox settings of environments as you; deletes wait for your approval, and changes on demo, release and production follow the same rule as deploys",
     "scopeAdminWrite": "Change instance settings, CI and Jira connections, Assistant settings and the service catalog as you; every change waits for your approval",
     "footer": "You can revoke access any time in Account › Connected apps.",
@@ -6429,6 +6435,13 @@
       "setTimeZone": "Set my time zone",
       "setLocale": "Set my language",
       "removeAvatar": "Remove my avatar"
+    },
+    "chat": {
+      "channels": "List chat channels",
+      "read": "Read a chat channel",
+      "thread": "Read a chat thread",
+      "search": "Search chat",
+      "send": "Send a chat message"
     },
     "mail": {
       "configured": "Check whether mail is captured",

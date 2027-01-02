@@ -26,6 +26,7 @@ import {
 } from "@/lib/chat/notices";
 import {
   type SearchFilter,
+  type SearchOptions,
   SearchTimeoutError,
   searchMessages,
 } from "@/lib/chat/search";
@@ -277,7 +278,8 @@ export async function searchChat(
 export async function searchChatFor(
   scope: AccessScope,
   { q, ...filter }: ChatSearchInput,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: Pick<SearchOptions, "prepare">
 ): Promise<ChatSearchResult> {
   if (filter.conversationId) {
     await openConversation(scope, filter.conversationId);
@@ -302,7 +304,7 @@ export async function searchChatFor(
   try {
     const result = await searchInTurn(
       scope.userId,
-      () => searchMessages(scope, words, filter),
+      () => searchMessages(scope, words, filter, options),
       signal
     );
     if (result) return result;
@@ -428,7 +430,7 @@ export async function startDirectFor(
   return direct;
 }
 
-const MAX_MESSAGE_LENGTH = 20_000;
+export const MAX_MESSAGE_LENGTH = 20_000;
 
 /** The text as it is stored; empty only beside files. */
 async function messageBody(raw: string, hasFiles: boolean): Promise<string> {

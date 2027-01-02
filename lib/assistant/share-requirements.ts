@@ -59,6 +59,11 @@ const OWN_READS: ReadonlySet<string> = new Set([
   "get_unread_notification_count",
 ]);
 
+/** Names the channels, and so the projects, like a list of the projects. */
+const CHAT_CHANNELS = "list_chat_channels";
+/** Shows rows of team chat among the person's other notifications. */
+const BELL = "list_notifications";
+
 /** Names other documents than the one it was asked about. */
 const BACKLINKS = "list_knowledge_backlinks";
 
@@ -453,6 +458,30 @@ function createRequirements() {
 
 type Requirements = ReturnType<typeof createRequirements>;
 
+/**
+ * Adds the projects whose team chat a call read, sent to or searched, as it
+ * recorded them; whether there are any. A record that is missing or broken
+ * could stand for any project. General is everybody's and not in it.
+ */
+function addChatProjects(
+  needs: Requirements,
+  { meta }: SuccessfulCall,
+  lookup: Lookup
+): boolean {
+  const { chatProjects: ids } = meta;
+  if (
+    !(
+      Array.isArray(ids) &&
+      ids.every((id) => typeof id === "string" && isUuid(id))
+    )
+  ) {
+    needs.projects(null);
+    return true;
+  }
+  for (const id of ids) needs.projects(lookup.projectId(id));
+  return ids.length > 0;
+}
+
 /** Adds what a call needs; whether it names a project. */
 async function addCall(
   needs: Requirements,
@@ -485,6 +514,11 @@ async function addCall(
     }
     return false;
   }
+
+  if (def.area === "chat" && call.tool !== CHAT_CHANNELS) {
+    return addChatProjects(needs, call, lookup);
+  }
+  if (call.tool === BELL) addChatProjects(needs, call, lookup);
 
   const target =
     call.input === undefined

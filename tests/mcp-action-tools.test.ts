@@ -692,6 +692,12 @@ const OWN_DATA_TOOLS = [
   "set_my_time_zone",
   "set_my_locale",
   "remove_my_avatar",
+  // Team chat: the actions decide which channels are the person's.
+  "list_chat_channels",
+  "read_chat_channel",
+  "read_chat_thread",
+  "search_chat",
+  "send_chat_message",
 ];
 const MAIL_READS: Record<string, ProjectPermissions> = {
   is_mail_configured: { mail: ["read"] },

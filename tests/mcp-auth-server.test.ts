@@ -192,6 +192,7 @@ describe("MCP authorization server", () => {
         "commands:run",
         "people:write",
         "profile:write",
+        "chat:write",
         "mail:write",
         "admin:write",
       ]);

@@ -666,9 +666,9 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
       const words = searchWords("never there");
       if (typeof words === "string") throw new Error(words);
       const scope = await accessScopeForUser(me);
-      await expect(searchMessages(scope, words, {}, 0)).rejects.toThrow(
-        SearchTimeoutError
-      );
+      await expect(
+        searchMessages(scope, words, {}, { maxTime: 0 })
+      ).rejects.toThrow(SearchTimeoutError);
     });
 
     it("keeps nobody else waiting, and refuses the same person's others", async () => {

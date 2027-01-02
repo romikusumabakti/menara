@@ -5605,7 +5605,12 @@
       "update_issue_comment": "编辑评论",
       "delete_issue_comment": "删除评论",
       "import_jira_history": "导入 Jira 历史",
-      "retry_comment_push": "重试将评论发送到 Jira"
+      "retry_comment_push": "重试将评论发送到 Jira",
+      "list_chat_channels": "聊天频道",
+      "read_chat_channel": "聊天频道",
+      "read_chat_thread": "聊天话题",
+      "search_chat": "聊天搜索",
+      "send_chat_message": "发送聊天消息"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5730,7 +5735,7 @@
     "switchAccount": "切换账户",
     "scopesHeading": "此应用将能够：",
     "alwaysIncluded": "始终包含",
-    "scopeRead": "查看你能看到的项目、问题、环境、部署、服务器、代码和知识库",
+    "scopeRead": "查看你能看到的项目、问题、环境、部署、服务器、代码、知识库和团队聊天频道，绝不包括你的私信",
     "scopeDatabaseRead": "在已开启数据库客户端访问的环境中，按你的数据库客户端访问级别通过数据库客户端读取数据库：表、行和只读查询（query_database）；以及你的 SQL 运行历史和已保存的查询，它可以保存、修改和删除（删除需等待你的批准）",
     "scopeDatabaseReadWarning": "查询结果会发送给此应用使用的 AI 模型。",
     "scopeIssuesWrite": "以你的身份创建、修改和删除问题（评论、状态、测试运行、已保存视图、附件和 Jira 关联），并确认失败的运行；删除和 Jira 关联的更改需你批准",
@@ -5746,6 +5751,7 @@
     "scopeCommandsRun": "以你的身份在服务器上运行 shell 命令，每条命令都有时间限制；每条命令都需你批准",
     "scopePeopleWrite": "以你的身份邀请和管理人员、项目、项目组、成员和来源；移除以及需要强登录的更改需你批准",
     "scopeProfileWrite": "修改你自己的个人资料、通知和偏好设置",
+    "scopeChatWrite": "以你的身份向团队聊天频道发送消息；其他人会看到是哪个应用发送的",
     "scopeMailWrite": "以你的身份删除捕获的邮件并修改环境的邮件沙盒设置；删除需你批准，演示、发布和生产环境中的更改遵循与部署相同的规则",
     "scopeAdminWrite": "以你的身份修改实例设置、CI 和 Jira 连接、助手设置以及服务目录；每项更改都需你批准",
     "footer": "你可以随时在 账户 › 已连接的应用 中撤销访问权限。",
@@ -6429,6 +6435,13 @@
       "setTimeZone": "设置我的时区",
       "setLocale": "设置我的语言",
       "removeAvatar": "移除我的头像"
+    },
+    "chat": {
+      "channels": "列出聊天频道",
+      "read": "查看聊天频道",
+      "thread": "查看聊天话题",
+      "search": "搜索聊天",
+      "send": "发送聊天消息"
     },
     "mail": {
       "configured": "检查是否捕获邮件",

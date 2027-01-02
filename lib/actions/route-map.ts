@@ -415,6 +415,14 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "PATCH /api/db-client/saved-queries/:id": "dbClient.updateSavedQuery",
   "DELETE /api/db-client/saved-queries/:id": "dbClient.deleteSavedQuery",
 
+  // --- Team chat: channels only, for an agent (lib/chat/agents) ------------------
+  "GET /api/chat/list-conversations": "chat.channels",
+  "GET /api/chat/get-messages": "chat.read",
+  "GET /api/chat/get-message": "chat.read",
+  "GET /api/chat/get-thread": "chat.thread",
+  "GET /api/chat/search": "chat.search",
+  "POST /api/chat/send-message": "chat.send",
+
   // --- Admin and instance, CI connections, Jira sites ----------------------------
   "GET /api/home/instance-backup-attention": "admin.backupAttention",
   "GET /api/instance/backups": "admin.backups",

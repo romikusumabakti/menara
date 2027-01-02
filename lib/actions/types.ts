@@ -34,6 +34,7 @@ export type ActionArea =
   | "files"
   | "commands"
   | "profile"
+  | "chat"
   | "mail"
   | "admin"
   | "assistant"

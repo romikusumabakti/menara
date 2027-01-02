@@ -563,6 +563,7 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
       expect(options.parents.find((p) => p.id === ids.epic)).toEqual({
         id: ids.epic,
         number: 1,
+        jiraKey: null,
         title: "Checkout epic",
       });
       // Newest first, like the issue lists.

@@ -101,6 +101,8 @@ type LiveState = {
   hits: Map<string, { again: boolean }>;
   /** Searches that are to run again soon. */
   renewals: Renewals;
+  /** Searches whose last renewal failed, until they are tried again. */
+  retries: Map<SearchQuery, ReturnType<typeof setTimeout>>;
   /** Single messages that are being read, since they last changed. */
   reads: Map<string, Promise<ChatMessage>>;
   /** Refetch a list soon. */
@@ -125,6 +127,7 @@ function stateOf(client: QueryClient): LiveState {
     closed: new Map(),
     hits: new Map(),
     renewals: { searches: new Set(), until: 0 },
+    retries: new Map(),
     reads: new Map(),
     conversations: createRefresh(client, chatConversationsQuery().queryKey),
     threads: createRefresh(client, chatThreadsQuery().queryKey),
@@ -752,17 +755,69 @@ function searchesWith(
   );
 }
 
-/** Those not on screen search again when they are next shown. */
+/** Pauses before a search that could not be renewed is tried again. */
+const RETRY_AFTER_MS = [5000, 15_000, 45_000];
+
+/**
+ * Those not on screen search again when they are next shown. One that fails is
+ * tried again a few times, after this has resolved: until then a text that was
+ * edited away stays beside the error.
+ */
 async function renew(
   client: QueryClient,
-  searches: Iterable<SearchQuery>
+  searches: Iterable<SearchQuery>,
+  tries = 0
 ): Promise<void> {
   await Promise.all(
-    [...searches].map(({ queryKey }) =>
-      client.invalidateQueries({ queryKey, exact: true })
+    [...searches].map(async (query) => {
+      const answers = query.state.dataUpdateCount;
+      await client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+      void retryLater(client, query, answers, tries);
+    })
+  );
+}
+
+/** Unless the search was answered after its first `answers`. */
+async function retryLater(
+  client: QueryClient,
+  query: SearchQuery,
+  answers: number,
+  tries: number
+): Promise<void> {
+  // Without a network it is under way until there is one.
+  await untilIdle(client, query);
+  const { dataUpdateCount, error } = query.state;
+  const pause = RETRY_AFTER_MS[tries];
+  if (
+    dataUpdateCount > answers ||
+    pause === undefined ||
+    !query.isActive() ||
+    isRefusedForGood(error)
+  ) {
+    return;
+  }
+  const { retries } = stateOf(client);
+  const wait = error instanceof ApiError && error.params?.retryAfterSeconds;
+  clearTimeout(retries.get(query));
+  retries.set(
+    query,
+    setTimeout(
+      () => {
+        retries.delete(query);
+        const { state } = query;
+        // More results, which may have come meanwhile, renew no earlier ones.
+        const isAnswered =
+          state.dataUpdateCount > answers && !state.fetchMeta?.fetchMore;
+        if (!isAnswered) void renew(client, [query], tries + 1);
+      },
+      typeof wait === "number" ? wait * 1000 : pause
     )
   );
 }
+
+/** Signed out, or the conversation is not theirs: asking again helps nobody. */
+const isRefusedForGood = (error: unknown) =>
+  error instanceof ApiError && [401, 403, 404].includes(error.status);
 
 const RENEW_AFTER_MS = 2000;
 const RENEW_WITHIN_MS = 10_000;

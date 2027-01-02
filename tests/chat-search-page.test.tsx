@@ -1011,6 +1011,130 @@ describe("what is not theirs to read any more", () => {
   });
 });
 
+describe("a search for edited text that fails", () => {
+  const one = hit({ excerpt: "deploy with secret" });
+  const editedAt = "2027-01-04T11:59:00.000Z";
+  const anew = () => result([{ ...one, excerpt: "deploy without", editedAt }]);
+  /** The search fails from the first time it is asked again. */
+  const failAfterEdit = async (fail: () => Response | Promise<Response>) => {
+    find = () => result([one]);
+    await open("/chat?q=deploy");
+    find = fail;
+    answers["get-message"] = () => Response.json(messageOf(one, { editedAt }));
+    await happens(one, "message");
+    await tick(JOINED);
+    expect(asked()).toHaveLength(2);
+    expect(texts()).toEqual([expect.stringContaining("with secret")]);
+    expect(alert()).not.toBeNull();
+  };
+
+  it.each([
+    ["it took too long", () => refusal(422, "chatSearchTooSlow")],
+    ["too many search at once", () => refusal(429, "chatSearchBusy")],
+    ["there is no network", () => Promise.reject(new TypeError("Failed"))],
+  ])("is asked again by itself when %s", async (_, fail) => {
+    await failAfterEdit(fail);
+    find = anew;
+    await tick(4_900);
+    expect(asked()).toHaveLength(2);
+    await tick(200);
+    expect(asked()).toHaveLength(3);
+    expect(texts()).toEqual([expect.stringContaining("deploy without")]);
+    expect(alert()).toBeNull();
+    await tick(300_000);
+    expect(asked()).toHaveLength(3);
+  });
+
+  it("waits longer each time, and gives up after three", async () => {
+    await failAfterEdit(() => refusal(422, "chatSearchTooSlow"));
+    for (const [pause, count] of [
+      [5_100, 3],
+      [14_800, 3],
+      [300, 4],
+      [44_600, 4],
+      [500, 5],
+      [600_000, 5],
+    ] as const) {
+      await tick(pause);
+      expect(asked()).toHaveLength(count);
+    }
+    expect(alert()).not.toBeNull();
+  });
+
+  it("waits as long as the server says", async () => {
+    await failAfterEdit(() =>
+      Response.json(
+        {
+          error: errors.chatSearchRateLimited,
+          code: "chatSearchRateLimited",
+          params: { retryAfterSeconds: 40 },
+        },
+        { status: 429 }
+      )
+    );
+    find = anew;
+    await tick(39_800);
+    expect(asked()).toHaveLength(2);
+    await tick(300);
+    expect(texts()).toEqual([expect.stringContaining("deploy without")]);
+  });
+
+  it("is not asked again off screen, but when it is shown", async () => {
+    await failAfterEdit(() => refusal(422, "chatSearchTooSlow"));
+    const me = client.getQueryData(ME_QUERY_KEY);
+    answers["/api/me"] = () => Response.json(me);
+    await press(field(), "Escape");
+    await tick(20_000);
+    expect(asked()).toHaveLength(2);
+    find = anew;
+    await search("deploy");
+    expect(asked()).toHaveLength(3);
+    expect(texts()).toEqual([expect.stringContaining("deploy without")]);
+  });
+
+  it("is not asked again once the person did", async () => {
+    await failAfterEdit(() => refusal(422, "chatSearchTooSlow"));
+    find = anew;
+    await click(labeled(t.retry, results()));
+    expect(texts()).toEqual([expect.stringContaining("deploy without")]);
+    await tick(300_000);
+    expect(asked()).toHaveLength(3);
+  });
+
+  it("is asked again although more results came meanwhile", async () => {
+    find = () => result([one], { next: one.messageId });
+    await open("/chat?q=deploy");
+    find = () => refusal(422, "chatSearchTooSlow");
+    answers["get-message"] = () => Response.json(messageOf(one, { editedAt }));
+    await happens(one, "message");
+    await tick(JOINED);
+    find = ({ query }) => (query.before ? result([older(one)]) : anew());
+    await click(labeled(t.loadMore));
+    expect(hits()).toHaveLength(2);
+    expect(texts()[0]).toContain("with secret");
+    await tick(5_000);
+    expect(texts()[0]).toContain("deploy without");
+  });
+
+  it("is asked once when that is answered, whatever is loaded after it", async () => {
+    find = () => result([one], { next: one.messageId });
+    await open("/chat?q=deploy");
+    answers["get-message"] = () => Response.json(messageOf(one, { editedAt }));
+    await happens(one, "message");
+    await tick(JOINED);
+    find = () => result([older(one)]);
+    await click(labeled(t.loadMore));
+    await tick(300_000);
+    expect(asked()).toHaveLength(3);
+  });
+
+  it("is not asked again when it is not theirs", async () => {
+    await failAfterEdit(notFound);
+    await tick(300_000);
+    expect(asked()).toHaveLength(2);
+  });
+});
+
 describe("a hit whose message was not found", () => {
   const readList = () =>
     act(async () => {

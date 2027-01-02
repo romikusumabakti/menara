@@ -5,6 +5,8 @@ import type {
   ChatMessage,
   ChatMessagePage,
   ChatNotice,
+  ChatSearchHit,
+  ChatSearchResult,
   ChatThreadList,
   ChatThreadPage,
 } from "@/lib/chat/types";
@@ -14,6 +16,7 @@ import {
   chatConversationsQuery,
   chatMessagesKey,
   chatPeopleQuery,
+  chatSearchesKey,
   chatThreadQuery,
   chatThreadsQuery,
   getMessage,
@@ -578,6 +581,27 @@ function unlist(client: QueryClient, conversationId: string | null): void {
   );
 }
 
+/** Takes what can be read no more out of what searches found. */
+function takeOutOfSearches(
+  client: QueryClient,
+  isGone: (hit: ChatSearchHit) => boolean
+): void {
+  client.setQueriesData<InfiniteData<ChatSearchResult>>(
+    { queryKey: chatSearchesKey },
+    (found) =>
+      // Undefined leaves it as it is.
+      found?.pages.some(({ items }) => items.some(isGone))
+        ? {
+            ...found,
+            pages: found.pages.map((page) => ({
+              ...page,
+              items: page.items.filter((hit) => !isGone(hit)),
+            })),
+          }
+        : undefined
+  );
+}
+
 /** The conversation of a window; null for a thread that never loaded. */
 function conversationOf(query: Query): string | null {
   const [, kind, id] = query.queryKey;
@@ -592,6 +616,7 @@ function conversationOf(query: Query): string | null {
  * a thread that went; what is on screen is read again.
  */
 export function forgetConversation(client: QueryClient, id: string): void {
+  takeOutOfSearches(client, ({ conversation }) => conversation.id === id);
   const windows = client.getQueryCache().findAll({
     predicate: (query) => isWindow(query) && conversationOf(query) === id,
   });
@@ -1043,6 +1068,7 @@ export async function removeMessage(
   const { gone } = stateOf(client);
   gone.add(target.id);
   forgetEditsOf(target.id);
+  takeOutOfSearches(client, ({ messageId }) => messageId === target.id);
   change(client, windowsOf(client, target).filter(isLive), (window) =>
     takeOut(window, target.id)
   );

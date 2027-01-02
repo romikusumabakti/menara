@@ -16,15 +16,11 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipHint } from "@/components/ui/tooltip";
-import {
-  WORKSPACE_SIDEBAR_PADDING,
-  WorkspaceLayout,
-} from "@/components/workspace-layout";
+import { WorkspaceLayout } from "@/components/workspace-layout";
 import { Link, useRouter } from "@/i18n/navigation";
 import { unreadSince } from "@/lib/chat/marker";
 import type { ChatConversationSummary } from "@/lib/chat/types";
-import { CHAT_THREADS, chatHref } from "@/lib/nav-path";
-import { cn } from "@/lib/utils";
+import { CHAT_THREADS, type ChatSearchAddress, chatHref } from "@/lib/nav-path";
 import {
   chatConversationsQuery,
   chatMessagesQuery,
@@ -36,7 +32,8 @@ import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
 import { HomeIssueDialogProvider } from "@/web/routes/$locale/_app/-components/home/home-issue-dialog";
 import { markChatRead } from "./chat-actions";
 import { setReading } from "./chat-live";
-import { ConversationList } from "./conversation-list";
+import { ChatSearchContext, useChatHref } from "./chat-search-context";
+import { ChatSidebar } from "./chat-sidebar";
 import { useConversationName } from "./conversation-names";
 import { useStable } from "./message-actions";
 import { LoadError, MessagesSkeleton, type OpenAt } from "./message-list";
@@ -179,7 +176,12 @@ export function ChatPage({
   conversationId,
   threadId: thread = null,
   messageId,
-}: Pick<Address, "conversationId" | "messageId"> & Partial<Address>) {
+  search = null,
+}: Pick<Address, "conversationId" | "messageId"> &
+  Partial<Address> & {
+    /** Its results are shown in place of the conversations. */
+    search?: ChatSearchAddress | null;
+  }) {
   const t = useTranslations("chat");
   const router = useRouter();
   const nameOf = useConversationName();
@@ -203,7 +205,12 @@ export function ChatPage({
     NO_PROJECTS;
   const openThread = useStable((id: string) => {
     if (id === threadId) threadPane.current?.focus();
-    else router.push(chatHref(conversationId, { threadId: id }));
+    else router.push(chatHref(conversationId, { threadId: id, search }));
+  });
+  const setSearch = useStable((search: ChatSearchAddress | null) => {
+    // In place: what is typed is no step to go back to.
+    const href = chatHref(conversationId, { threadId, messageId, search });
+    void router.replace(href, { scroll: false });
   });
   const openDirect = useStable((id: string) => {
     if (id === conversationId && !threadId) channelPane.current?.focus();
@@ -222,79 +229,80 @@ export function ChatPage({
   }, [threadId]);
 
   return (
-    <HomeIssueDialogProvider projects={issueProjects} defaultTarget={null}>
-      <WorkspaceLayout
-        pane={aside ? "aside" : conversationId ? "main" : "sidebar"}
-        sidebar={
-          <div
-            className={cn(
-              "min-h-0 flex-1 overflow-y-auto",
-              WORKSPACE_SIDEBAR_PADDING
-            )}
-          >
-            <ConversationList selectedId={conversationId} onOpen={openDirect} />
-          </div>
-        }
-        aside={
-          aside && (
-            <ThreadPane
-              key={`${threadId}/${messageId ?? ""}/${reopened.thread}`}
-              ref={threadPane}
-              conversationId={conversation.id}
-              conversation={conversation}
-              name={name}
-              rootId={aside}
+    <ChatSearchContext value={search}>
+      <HomeIssueDialogProvider projects={issueProjects} defaultTarget={null}>
+        <WorkspaceLayout
+          pane={aside ? "aside" : conversationId ? "main" : "sidebar"}
+          sidebar={
+            <ChatSidebar
+              selectedId={conversationId}
               messageId={messageId}
+              onOpen={openDirect}
+              search={search}
+              onSearch={setSearch}
             />
-          )
-        }
-      >
-        {opened?.status === "pending" ? (
-          // Its name, and whether it is private, first.
-          <>
-            <PaneHeader>
-              <Skeleton className="h-4 w-40" />
-            </PaneHeader>
-            <MessagesSkeleton label={t("title")} />
-          </>
-        ) : opened?.status === "failed" ? (
-          <>
-            <PaneHeader>
-              <h1 className="text-sm font-semibold">{t("title")}</h1>
-            </PaneHeader>
-            <LoadError onRetry={opened.retry} />
-          </>
-        ) : opened?.status === "closed" ? (
-          <ConversationNotFound />
-        ) : opened ? (
-          <ConversationPane
-            key={`${channel.count}/${reopened.channel}`}
-            ref={channelPane}
-            conversation={opened.conversation}
-            isListed={opened.isListed}
-            name={name}
-            messageId={channel.at}
-            // The thread's own box takes it then.
-            autoFocus={!threadId}
-            openThread={openThread}
-          />
-        ) : conversationId ? (
-          <ThreadsView />
-        ) : (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <MessagesSquare />
-              </EmptyMedia>
-              <EmptyTitle>
-                <h1>{t("title")}</h1>
-              </EmptyTitle>
-              <EmptyDescription>{t("chooseConversation")}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-      </WorkspaceLayout>
-    </HomeIssueDialogProvider>
+          }
+          aside={
+            aside && (
+              <ThreadPane
+                key={`${threadId}/${messageId ?? ""}/${reopened.thread}`}
+                ref={threadPane}
+                conversationId={conversation.id}
+                conversation={conversation}
+                name={name}
+                rootId={aside}
+                messageId={messageId}
+              />
+            )
+          }
+        >
+          {opened?.status === "pending" ? (
+            // Its name, and whether it is private, first.
+            <>
+              <PaneHeader>
+                <Skeleton className="h-4 w-40" />
+              </PaneHeader>
+              <MessagesSkeleton label={t("title")} />
+            </>
+          ) : opened?.status === "failed" ? (
+            <>
+              <PaneHeader>
+                <h1 className="text-sm font-semibold">{t("title")}</h1>
+              </PaneHeader>
+              <LoadError onRetry={opened.retry} />
+            </>
+          ) : opened?.status === "closed" ? (
+            <ConversationNotFound />
+          ) : opened ? (
+            <ConversationPane
+              key={`${channel.count}/${reopened.channel}`}
+              ref={channelPane}
+              conversation={opened.conversation}
+              isListed={opened.isListed}
+              name={name}
+              messageId={channel.at}
+              // The thread's own box takes it then.
+              autoFocus={!threadId}
+              openThread={openThread}
+            />
+          ) : conversationId ? (
+            <ThreadsView />
+          ) : (
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <MessagesSquare />
+                </EmptyMedia>
+                <EmptyTitle>
+                  <h1>{t("title")}</h1>
+                </EmptyTitle>
+                <EmptyDescription>{t("chooseConversation")}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </WorkspaceLayout>
+      </HomeIssueDialogProvider>
+    </ChatSearchContext>
   );
 }
 
@@ -310,6 +318,7 @@ function readMarkerOf(conversation: ChatConversationSummary): string | null {
 
 function ConversationNotFound() {
   const t = useTranslations("chat");
+  const chatHref = useChatHref();
   return (
     <LocaleNotFoundContent
       action={

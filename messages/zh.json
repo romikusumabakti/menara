@@ -116,6 +116,7 @@
     "projects": "项目",
     "askAssistant": "询问助手",
     "openIssueKey": "打开 {key}",
+    "searchChat": "在消息中搜索“{query}”",
     "chats": "聊天",
     "favorites": "收藏",
     "conversations": "会话"
@@ -6738,6 +6739,18 @@
     "messageCards": "此消息中的问题和部署",
     "discussedInChat": "聊天中的讨论",
     "discussInChat": "在聊天中讨论",
-    "messageInChat": "聊天中的消息"
+    "messageInChat": "聊天中的消息",
+    "searchMessages": "搜索消息",
+    "clearSearch": "清除搜索",
+    "searchIn": "会话",
+    "searchAnywhere": "全部会话",
+    "searchFrom": "人员",
+    "searchAnyone": "任何人",
+    "searchResults": "搜索结果",
+    "searchFound": "{count, plural, other {找到 # 条消息}}",
+    "searchFoundMore": "{count, plural, other {找到超过 # 条消息}}",
+    "searchNothing": "未找到消息。",
+    "searchNewestOnly": "仅搜索了最新的 {count, number} 条消息。使用三个字以上的词可搜索全部消息。",
+    "searchFailed": "无法搜索消息。"
   }
 }

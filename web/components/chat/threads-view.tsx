@@ -16,8 +16,8 @@ import { UserAvatar } from "@/components/user/user-avatar";
 import { Link } from "@/i18n/navigation";
 import type { ChatThreadSummary } from "@/lib/chat/types";
 import { markdownToPlainText } from "@/lib/knowledge-text";
-import { chatHref } from "@/lib/nav-path";
 import { chatConversationsQuery, chatThreadsQuery } from "@/web/api/chat";
+import { useChatHref } from "./chat-search-context";
 import { sumUnread, useConversationName } from "./conversation-names";
 import { useFilesText } from "./message-files";
 import { MessagesSkeleton } from "./message-list";
@@ -108,6 +108,7 @@ function ThreadRow({
   const t = useTranslations("chat");
   const tPeople = useTranslations("people");
   const ago = useTimeAgoText();
+  const chatHref = useChatHref();
   const nameOf = useConversationName();
   const filesText = useFilesText();
   const conversation = useSuspenseQuery(chatConversationsQuery()).data.find(

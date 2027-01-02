@@ -116,6 +116,7 @@
     "projects": "المشاريع",
     "askAssistant": "اسأل المساعد",
     "openIssueKey": "فتح {key}",
+    "searchChat": "البحث في الرسائل عن \"{query}\"",
     "chats": "الدردشات",
     "favorites": "المفضلة",
     "conversations": "المحادثات"
@@ -6738,6 +6739,18 @@
     "messageCards": "المشكلات وعمليات النشر في هذه الرسالة",
     "discussedInChat": "نوقشت في الدردشة",
     "discussInChat": "ناقش في الدردشة",
-    "messageInChat": "رسالة في الدردشة"
+    "messageInChat": "رسالة في الدردشة",
+    "searchMessages": "البحث في الرسائل",
+    "clearSearch": "مسح البحث",
+    "searchIn": "المحادثة",
+    "searchAnywhere": "الكل",
+    "searchFrom": "الشخص",
+    "searchAnyone": "أي شخص",
+    "searchResults": "نتائج البحث",
+    "searchFound": "{count, plural, zero {لم يُعثر على رسائل} one {عُثر على رسالة واحدة} two {عُثر على رسالتين} few {عُثر على # رسائل} many {عُثر على # رسالة} other {عُثر على # رسالة}}",
+    "searchFoundMore": "{count, plural, few {عُثر على أكثر من # رسائل} other {عُثر على أكثر من # رسالة}}",
+    "searchNothing": "لم يُعثر على رسائل.",
+    "searchNewestOnly": "شمل البحث أحدث {count, number} رسالة فقط. كلمة من ثلاثة أحرف تبحث في الرسائل كلها.",
+    "searchFailed": "تعذّر البحث في الرسائل."
   }
 }

@@ -116,6 +116,7 @@
     "projects": "Proyectos",
     "askAssistant": "Preguntar al asistente",
     "openIssueKey": "Abrir {key}",
+    "searchChat": "Buscar \"{query}\" en los mensajes",
     "chats": "Chats",
     "favorites": "Favoritos",
     "conversations": "Conversaciones"
@@ -6738,6 +6739,18 @@
     "messageCards": "Incidencias y despliegues de este mensaje",
     "discussedInChat": "Comentado en el chat",
     "discussInChat": "Comentar en el chat",
-    "messageInChat": "Mensaje en el chat"
+    "messageInChat": "Mensaje en el chat",
+    "searchMessages": "Buscar mensajes",
+    "clearSearch": "Borrar la búsqueda",
+    "searchIn": "Conversación",
+    "searchAnywhere": "Todas",
+    "searchFrom": "Persona",
+    "searchAnyone": "Cualquiera",
+    "searchResults": "Resultados de la búsqueda",
+    "searchFound": "{count, plural, one {# mensaje encontrado} other {# mensajes encontrados}}",
+    "searchFoundMore": "{count, plural, other {Más de # mensajes encontrados}}",
+    "searchNothing": "No se encontraron mensajes.",
+    "searchNewestOnly": "Solo se buscó en los {count, number} mensajes más recientes. Una palabra de tres letras busca en todos.",
+    "searchFailed": "No se pudieron buscar los mensajes."
   }
 }

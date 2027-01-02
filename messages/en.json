@@ -116,6 +116,7 @@
     "projects": "Projects",
     "askAssistant": "Ask the assistant",
     "openIssueKey": "Open {key}",
+    "searchChat": "Search messages for \"{query}\"",
     "chats": "Chats",
     "favorites": "Favorites",
     "conversations": "Conversations"
@@ -6738,6 +6739,18 @@
     "messageCards": "Issues and deploys in this message",
     "discussedInChat": "Discussed in chat",
     "discussInChat": "Discuss in chat",
-    "messageInChat": "Message in chat"
+    "messageInChat": "Message in chat",
+    "searchMessages": "Search messages",
+    "clearSearch": "Clear search",
+    "searchIn": "Conversation",
+    "searchAnywhere": "Anywhere",
+    "searchFrom": "Person",
+    "searchAnyone": "Anyone",
+    "searchResults": "Search results",
+    "searchFound": "{count, plural, one {# message found} other {# messages found}}",
+    "searchFoundMore": "{count, plural, other {More than # messages found}}",
+    "searchNothing": "No messages found.",
+    "searchNewestOnly": "Only the newest {count, number} messages were searched. A word of three letters searches all of them.",
+    "searchFailed": "Couldn't search the messages."
   }
 }

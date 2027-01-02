@@ -20,10 +20,10 @@ import { Link } from "@/i18n/navigation";
 import { isTooNested } from "@/lib/chat/nesting";
 import type { ChatMessage, ChatPerson } from "@/lib/chat/types";
 import { DATE_TIME } from "@/lib/format-date";
-import { chatHref } from "@/lib/nav-path";
 import { hasProjects } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
+import { useChatHref } from "./chat-search-context";
 import { MessageActionsContext, useStable } from "./message-actions";
 import { MessageCards } from "./message-cards";
 import { MessageEditor } from "./message-editor";
@@ -485,6 +485,7 @@ function ReplyCount({
 }) {
   const t = useTranslations("chat");
   const ago = useTimeAgoText();
+  const chatHref = useChatHref();
   return (
     <Button
       variant="link"

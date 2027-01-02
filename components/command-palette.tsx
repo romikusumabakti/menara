@@ -98,20 +98,24 @@ const chatValue = (id: string) => `${CHAT_PREFIX}${id}`;
 /** The same for a conversation of the team chat. */
 const CHANNEL_PREFIX = "channel:";
 
+/** The entry that looks for what was typed in the messages of the team chat. */
+const SEARCH_CHAT = "search-chat";
+
 /** The "Open <KEY>" entry's cmdk value: it answers the typed key, so it always shows. */
 const ISSUE_KEY_PREFIX = "issue-key:";
 
 /**
- * cmdk's own score, except that the "Open <KEY>" entry always matches and a
- * chat or a channel matches by its title (its keywords) alone: its value only
- * keeps entries apart, so typing "chat" or part of an id finds nothing.
+ * cmdk's own score, except that the "Open <KEY>" entry and the search of the
+ * team chat always match, and a chat or a channel matches by its title (its
+ * keywords) alone: its value only keeps entries apart, so typing "chat" or
+ * part of an id finds nothing.
  */
 export function paletteFilter(
   value: string,
   search: string,
   keywords?: string[]
 ): number {
-  if (value.startsWith(ISSUE_KEY_PREFIX)) return 1;
+  if (value.startsWith(ISSUE_KEY_PREFIX) || value === SEARCH_CHAT) return 1;
   if (value.startsWith(CHAT_PREFIX) || value.startsWith(CHANNEL_PREFIX)) {
     return defaultFilter((keywords ?? []).join(" "), search);
   }
@@ -283,6 +287,7 @@ export function CommandPalette({
     close();
     fn();
   }
+  const typed = search.trim();
   // A typed issue key (Menara's or Jira's) can be opened directly.
   const typedKey = seesProjects ? parseIssueKey(search) : null;
   const showChats =
@@ -733,6 +738,33 @@ export function CommandPalette({
               </CommandItem>
             ))}
           </CommandGroup>
+
+          {typed && (
+            // Last: it always shows, and Enter opens the first entry there is.
+            <CommandGroup>
+              <CommandItem
+                value={SEARCH_CHAT}
+                onSelect={() =>
+                  run(() =>
+                    router.push(
+                      chatHref(null, {
+                        search: {
+                          q: typed,
+                          conversationId: null,
+                          authorId: null,
+                        },
+                      })
+                    )
+                  )
+                }
+              >
+                <MessagesSquare />
+                <span className="truncate">
+                  {t("searchChat", { query: typed })}
+                </span>
+              </CommandItem>
+            </CommandGroup>
+          )}
         </CommandList>
       </CommandDialog>
     </>

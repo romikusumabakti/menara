@@ -116,6 +116,7 @@
     "projects": "Proyek",
     "askAssistant": "Tanya asisten",
     "openIssueKey": "Buka {key}",
+    "searchChat": "Cari pesan dengan \"{query}\"",
     "chats": "Chat",
     "favorites": "Favorit",
     "conversations": "Percakapan"
@@ -6738,6 +6739,18 @@
     "messageCards": "Isu dan deploy di pesan ini",
     "discussedInChat": "Dibahas di chat",
     "discussInChat": "Bahas di chat",
-    "messageInChat": "Pesan di chat"
+    "messageInChat": "Pesan di chat",
+    "searchMessages": "Cari pesan",
+    "clearSearch": "Hapus pencarian",
+    "searchIn": "Percakapan",
+    "searchAnywhere": "Semua",
+    "searchFrom": "Orang",
+    "searchAnyone": "Siapa saja",
+    "searchResults": "Hasil pencarian",
+    "searchFound": "{count, plural, other {# pesan ditemukan}}",
+    "searchFoundMore": "{count, plural, other {Lebih dari # pesan ditemukan}}",
+    "searchNothing": "Tidak ada pesan yang ditemukan.",
+    "searchNewestOnly": "Hanya {count, number} pesan terbaru yang dicari. Kata dengan tiga huruf mencari di semua pesan.",
+    "searchFailed": "Gagal mencari pesan."
   }
 }

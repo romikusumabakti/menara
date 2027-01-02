@@ -13,11 +13,11 @@ import {
 import { Link } from "@/i18n/navigation";
 import { defaultReadMarker } from "@/lib/chat/marker";
 import type { ChatConversationSummary } from "@/lib/chat/types";
-import { chatHref } from "@/lib/nav-path";
 import { chatThreadQuery } from "@/web/api/chat";
 import { useMe } from "@/web/api/session";
 import { markChatThreadRead } from "./chat-actions";
 import { setReading } from "./chat-live";
+import { useChatHref } from "./chat-search-context";
 import type { OpenAt } from "./message-list";
 import { MessagePane, type MessagePaneHandle } from "./message-pane";
 import { useChatThread } from "./use-chat-window";
@@ -63,7 +63,7 @@ export function ThreadPane({
     }
   }, [isGone]);
 
-  const back = chatHref(conversationId);
+  const back = useChatHref()(conversationId);
   return (
     <section
       ref={section}

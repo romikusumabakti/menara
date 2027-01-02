@@ -278,6 +278,26 @@ describe("command palette chats", () => {
     expect(push).toHaveBeenCalledWith("/chat?c=c6");
   });
 
+  it("opens the search of the chat with what was typed, after all else", async () => {
+    await openPalette("staff", "engineer");
+    await settle();
+    const entry = () =>
+      document.querySelector<HTMLElement>(
+        '[cmdk-item][data-value^="search-chat"]'
+      );
+    expect(entry()).toBeNull();
+    await type("theme");
+    expect(labels().length).toBeGreaterThan(1);
+    expect(labels().at(-1)).toBe('Search messages for "theme"');
+    expect(
+      document.querySelector('[cmdk-item][aria-selected="true"]')
+    ).not.toBe(entry());
+    await type(" zq & 部 ");
+    expect(labels()).toEqual(['Search messages for "zq & 部"']);
+    await act(async () => entry()?.click());
+    expect(push).toHaveBeenCalledWith("/chat?q=zq+%26+%E9%83%A8");
+  });
+
   it("finds a direct conversation by the names of its people", async () => {
     const person = (name: string) => ({ id: name, name });
     channels.list = [

@@ -12,6 +12,7 @@ import type {
   ChatMessagePage,
   ChatThreadPage,
 } from "@/lib/chat/types";
+import type { ChatSearchAddress } from "@/lib/nav-path";
 import { ApiError, api, NO_REFETCH, type PostJson } from "@/web/api/client";
 import { postWithProgress } from "@/web/api/upload";
 
@@ -121,6 +122,41 @@ export const chatDiscussionsQuery = (issueId: string) =>
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next,
     retry: false,
+  });
+
+/** The start of the key of every search. */
+export const chatSearchesKey = ["chat", "search"] as const;
+
+/**
+ * The messages with all the words of `q`, newest first. The next search of a
+ * person waits for the one before, so one that nobody looks at any more is
+ * given up, and a refused or failed one is asked again only by hand.
+ */
+export const chatSearchQuery = ({
+  q,
+  conversationId,
+  authorId,
+}: ChatSearchAddress) =>
+  infiniteQueryOptions({
+    queryKey: [...chatSearchesKey, q, conversationId, authorId],
+    queryFn: ({ pageParam, signal }) =>
+      parseResponse(
+        routes.search.$get(
+          {
+            query: {
+              q,
+              conversationId: conversationId ?? undefined,
+              authorId: authorId ?? undefined,
+              before: pageParam ?? undefined,
+            },
+          },
+          limited(signal)
+        )
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next,
+    retry: false,
+    ...LIVE,
   });
 
 /** Who may open the conversation, for the mention list. */

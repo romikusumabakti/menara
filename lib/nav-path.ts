@@ -191,24 +191,43 @@ export const absoluteHref = (locale: string, href: string): string =>
 /** Stands for the list of followed threads where a conversation id would. */
 export const CHAT_THREADS = "threads";
 
+/** A search of team chat, as the chat page's address holds it. */
+export type ChatSearchAddress = {
+  q: string;
+  /** Only in this conversation. */
+  conversationId: string | null;
+  /** Only what this person wrote. */
+  authorId: string | null;
+};
+
 /** A conversation on the chat page, or the followed threads. */
 export function chatHref(
   conversationId: string | null,
   {
     threadId,
     messageId,
+    search,
   }: {
     /** The first message of a thread to open beside it. */
     threadId?: string | null;
     /** Opens at this message: in the thread when there is one. */
     messageId?: string | null;
+    /** What was found stays beside it, in place of the conversations. */
+    search?: ChatSearchAddress | null;
   } = {}
 ): string {
-  if (!conversationId) return "/chat";
-  const query = new URLSearchParams({ c: conversationId });
-  if (threadId) query.set("t", threadId);
-  if (messageId) query.set("m", messageId);
-  return `/chat?${query}`;
+  const query = new URLSearchParams();
+  if (conversationId) {
+    query.set("c", conversationId);
+    if (threadId) query.set("t", threadId);
+    if (messageId) query.set("m", messageId);
+  }
+  if (search) {
+    query.set("q", search.q);
+    if (search.conversationId) query.set("in", search.conversationId);
+    if (search.authorId) query.set("from", search.authorId);
+  }
+  return query.size > 0 ? `/chat?${query}` : "/chat";
 }
 
 /** The whole address of a message, in its thread if it is in one. */

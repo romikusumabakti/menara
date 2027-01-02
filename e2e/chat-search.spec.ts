@@ -2,7 +2,16 @@ import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import postgres from "postgres";
 import { chatHref } from "../lib/nav-path";
-import { as, only, type Person, type Place, STILL_PX } from "./chat-support";
+import {
+  as,
+  choose,
+  messageIn,
+  only,
+  open,
+  type Person,
+  type Place,
+  STILL_PX,
+} from "./chat-support";
 import { AUTH_FILE, signUpUser } from "./support";
 
 // The search in the chat sidebar. Dana is in one of two projects; the admin
@@ -282,6 +291,48 @@ test("only in one conversation and by one person, and the link of it", async ({
   });
 });
 
+test("a message that its author deletes or edits leaves the results of others", async ({
+  page,
+  browser,
+}) => {
+  const word = `secret${RUN}`;
+  const [asked = "", edited = ""] = await store(
+    shared,
+    dana.id,
+    [`Deleted with a reply: ${word}`, `Edited: ${word}`],
+    { minutesAgo: 20 }
+  );
+  await store(shared, adminId, ["A reply that keeps it"], {
+    minutesAgo: 19,
+    rootId: asked,
+  });
+  // Another conversation is open: only the results show them.
+  const search = { q: word, conversationId: null, authorId: null };
+  await open(page, direct, { search });
+  await expect(hits(page)).toHaveCount(2);
+
+  await as(browser, dana, async (hers) => {
+    await open(hers, shared, { messageId: asked, search });
+    await expect(hits(hers)).toHaveCount(2);
+    await choose(messageIn(messages(hers), "Deleted with a reply"), "Delete");
+    await hers
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete" })
+      .click();
+    await expect(messageIn(messages(hers), "Message deleted")).toBeVisible();
+    await expect(hits(hers)).toHaveCount(1);
+    await expect(hits(page)).toHaveCount(1);
+    await expect(hits(page)).toContainText("Edited:");
+
+    const answer = await hers.request.post("/api/chat/edit-message", {
+      data: { id: edited, body: "Edited: nothing to see" },
+    });
+    expect(answer.ok(), await answer.text()).toBe(true);
+    await expect(results(page)).toContainText("No messages found.");
+    await expect(results(hers)).toContainText("No messages found.");
+  });
+});
+
 test("an older answer never replaces a newer one, and is given up", async ({
   page,
 }) => {
@@ -362,6 +413,29 @@ test("the command palette opens it with what was typed", async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/chat\\?q=${WORD}\\+admin$`));
   await expect(field(page)).toHaveValue(`${WORD} admin`);
   await expect(hits(page)).toHaveCount(1);
+});
+
+test("the command palette keeps the conversation open, where both fit", async ({
+  page,
+}) => {
+  const searchFor = async (text: string) => {
+    await page.keyboard.press("Control+k");
+    await page.locator("[cmdk-input]").fill(text);
+    await page
+      .getByRole("option", { name: `Search messages for "${text}"` })
+      .click();
+  };
+  await open(page, shared);
+  await expect(messages(page)).toBeVisible();
+  await searchFor(`${WORD} admin`);
+  await expect(hits(page)).toHaveCount(1);
+  expect(params(page)).toEqual({ c: shared.id, q: `${WORD} admin` });
+  await expect(messages(page)).toBeVisible();
+  await page.setViewportSize(PHONE);
+  await searchFor(`reply${RUN}`);
+  await expect(hits(page)).toHaveCount(1);
+  await expect(hits(page)).toBeVisible();
+  expect(params(page)).toEqual({ q: `reply${RUN}` });
 });
 
 test("Arabic: mirrored, with the words marked in joined letters", async ({

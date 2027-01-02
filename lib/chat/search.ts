@@ -450,6 +450,7 @@ export async function searchMessages(
           isSystem: message.deploymentId !== null,
           system: system ? asRead(system, personById, runs) : null,
           createdAt: message.createdAt.toISOString(),
+          editedAt: message.editedAt?.toISOString() ?? null,
           excerpt: excerptOf(message.body, words),
           fileName,
         };

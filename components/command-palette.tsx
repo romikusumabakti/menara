@@ -101,6 +101,20 @@ const CHANNEL_PREFIX = "channel:";
 /** The entry that looks for what was typed in the messages of the team chat. */
 const SEARCH_CHAT = "search-chat";
 
+/**
+ * What is open on the chat page, as chatHref takes it: it stays where what is
+ * found has room beside it. Elsewhere, and where it would cover that, nothing.
+ */
+function openInChat(pathname: string) {
+  const sidebar = document.querySelector('[data-slot="chat-search"]');
+  const isBeside = pathname === "/chat" && sidebar?.checkVisibility();
+  const query = new URLSearchParams(isBeside ? window.location.search : "");
+  return {
+    conversationId: query.get("c"),
+    place: { threadId: query.get("t"), messageId: query.get("m") },
+  };
+}
+
 /** The "Open <KEY>" entry's cmdk value: it answers the typed key, so it always shows. */
 const ISSUE_KEY_PREFIX = "issue-key:";
 
@@ -745,17 +759,15 @@ export function CommandPalette({
               <CommandItem
                 value={SEARCH_CHAT}
                 onSelect={() =>
-                  run(() =>
-                    router.push(
-                      chatHref(null, {
-                        search: {
-                          q: typed,
-                          conversationId: null,
-                          authorId: null,
-                        },
-                      })
-                    )
-                  )
+                  run(() => {
+                    const { conversationId, place } = openInChat(pathname);
+                    const search = {
+                      q: typed,
+                      conversationId: null,
+                      authorId: null,
+                    };
+                    router.push(chatHref(conversationId, { ...place, search }));
+                  })
                 }
               >
                 <MessagesSquare />

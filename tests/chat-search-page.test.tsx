@@ -8,15 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBranding } from "@/i18n/branding";
 import type {
   ChatConversationSummary,
+  ChatEvent,
+  ChatMessage,
   ChatPerson,
   ChatSearchHit,
   ChatSearchResult,
 } from "@/lib/chat/types";
 import { chatHref } from "@/lib/nav-path";
 import {
-  applyChatEvent,
-  forgetConversation,
-} from "@/web/components/chat/chat-live";
+  deleteChatMessage,
+  editChatMessage,
+} from "@/web/components/chat/chat-actions";
+import { applyChatEvent, catchUpChat } from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
 import rawMessages from "../messages/en.json";
@@ -132,8 +135,32 @@ const hit = (over: Partial<ChatSearchHit> = {}): ChatSearchHit => ({
   isSystem: false,
   system: null,
   createdAt: "2027-01-04T11:00:00.000Z",
+  editedAt: null,
   excerpt: "The Deploy is done",
   fileName: null,
+  ...over,
+});
+/** The message of a hit, as it is read by itself. */
+const messageOf = (
+  { messageId, rootId, conversation, author, createdAt }: ChatSearchHit,
+  over: Partial<ChatMessage> = {}
+): ChatMessage => ({
+  id: messageId,
+  conversationId: conversation.id,
+  rootId,
+  nonce: null,
+  author,
+  isSystem: false,
+  system: null,
+  body: "The Deploy is done",
+  files: [],
+  cards: [],
+  createdAt,
+  editedAt: null,
+  deleted: false,
+  reactions: [],
+  replies: null,
+  following: false,
   ...over,
 });
 const result = (
@@ -148,6 +175,13 @@ type Search = {
 let searches: Search[];
 let find: (search: Search) => Response | ChatSearchResult | Promise<Response>;
 let listCandidates: () => Response;
+let listed: ChatConversationSummary[];
+/** Answers in place of the usual ones, by path. */
+let answers: Record<string, () => Response | Promise<Response>>;
+let paths: string[];
+
+const notFound = () =>
+  Response.json({ error: "Not found", code: "notFound" }, { status: 404 });
 
 const refusal = (status: number, code: keyof typeof errors) =>
   Response.json({ error: errors[code], code }, { status });
@@ -155,7 +189,7 @@ const refusal = (status: number, code: keyof typeof errors) =>
 function answer(path: string): unknown {
   switch (path) {
     case "list-conversations":
-      return [general, acme, direct];
+      return listed;
     case "list-people":
       return [ME, ALICE, BOB];
     case "list-threads":
@@ -285,12 +319,18 @@ beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2027-01-04T12:00:00.000Z") });
   localStorage.clear();
   searches = [];
+  listed = [general, acme, direct];
+  answers = {};
+  paths = [];
   find = () => result([hit()]);
   listCandidates = () => Response.json([ALICE, BOB]);
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input, "http://localhost");
     const path = url.pathname.replace("/api/chat/", "");
     const signal = init?.signal ?? undefined;
+    paths.push(path);
+    const own = answers[path];
+    if (own) return own();
     if (path === "list-candidates") return listCandidates();
     if (path !== "search") return Response.json(answer(path));
     const asked = { query: Object.fromEntries(url.searchParams), signal };
@@ -711,37 +751,306 @@ describe("more results", () => {
   });
 });
 
+/** How often the path was asked for since the last `paths = []`. */
+const reads = (path: string) => paths.filter((p) => p === path).length;
+
+/** What the live stream tells of a hit. */
+const happens = (
+  { messageId, rootId, conversation }: ChatSearchHit,
+  change: ChatEvent["change"]
+) =>
+  act(async () => {
+    void applyChatEvent(client, {
+      conversationId: conversation.id,
+      rootId,
+      messageId,
+      change,
+      affectsUnread: false,
+    });
+    await vi.advanceTimersByTimeAsync(10);
+  });
+const texts = () => hits().map((e) => e.textContent);
+const older = (one: ChatSearchHit) => hit({ ...one, messageId: uuid(0x10) });
+
 describe("what is not theirs to read any more", () => {
   it("leaves the results: a deleted message", async () => {
     const [gone, kept] = [hit(), hit()];
     find = () => result([gone, kept]);
     await open("/chat?q=deploy");
     expect(hits()).toHaveLength(2);
-    await act(async () => {
-      void applyChatEvent(client, {
-        conversationId: gone.conversation.id,
-        rootId: null,
-        messageId: gone.messageId,
-        change: "removed",
-        affectsUnread: false,
-      });
-      await vi.advanceTimersByTimeAsync(10);
-    });
+    await happens(gone, "removed");
     expect(hits().map((e) => e.getAttribute("href"))).toEqual([
       `${chatHref(ACME, { messageId: kept.messageId })}&q=deploy`,
+    ]);
+    expect(said()).toBe("1 message found");
+  });
+
+  it("leaves the results: a message deleted but kept for its replies", async () => {
+    const [gone, kept] = [hit({ excerpt: "secret" }), hit()];
+    find = () => result([gone, kept]);
+    await open("/chat?q=deploy");
+    answers["get-message"] = () =>
+      Response.json(messageOf(gone, { deleted: true, body: null }));
+    await happens(gone, "message");
+    expect(texts()).toEqual([expect.stringContaining("The Deploy is done")]);
+    expect(reads("get-message")).toBe(1);
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("leaves the results: a changed message that is not there any more", async () => {
+    const gone = hit();
+    find = () => result([gone]);
+    await open("/chat?q=deploy");
+    answers["get-message"] = notFound;
+    await happens(gone, "message");
+    expect(hits()).toHaveLength(0);
+    expect(results()?.textContent).toContain(t.searchNothing);
+  });
+
+  it("stays for a reaction, which is read but not searched for again", async () => {
+    const one = hit({ editedAt: "2027-01-04T11:30:00.000Z" });
+    find = () => result([one]);
+    await open("/chat?q=deploy");
+    answers["get-message"] = () =>
+      Response.json(messageOf(one, { editedAt: one.editedAt }));
+    await happens(one, "message");
+    expect(hits()).toHaveLength(1);
+    expect(reads("get-message")).toBe(1);
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("is not read for a message that no search found", async () => {
+    await open("/chat?q=deploy");
+    await happens(hit(), "message");
+    expect(reads("get-message")).toBe(0);
+  });
+
+  it("is searched for again when its text changed", async () => {
+    const one = hit({ excerpt: "deploy with secret" });
+    find = () => result([one]);
+    await open("/chat?q=deploy");
+    const editedAt = "2027-01-04T11:59:00.000Z";
+    find = () => result([{ ...one, excerpt: "deploy without", editedAt }]);
+    answers["get-message"] = () => Response.json(messageOf(one, { editedAt }));
+    await happens(one, "message");
+    expect(texts()).toEqual([expect.stringContaining("deploy without")]);
+    expect(asked()).toHaveLength(2);
+    expect(reads("get-message")).toBe(1);
+  });
+
+  it("leaves at once when one deletes it, before anything is read again", async () => {
+    for (const removed of [true, false]) {
+      const one = hit({ author: ME });
+      find = () => result([one]);
+      client.removeQueries({ queryKey: ["chat", "search"] });
+      await open(`/chat?q=deploy${removed}`);
+      expect(hits()).toHaveLength(1);
+      answers["delete-message"] = () => Response.json({ removed });
+      answers["get-message"] = () => new Promise(() => {});
+      await act(async () => {
+        void deleteChatMessage(client, messageOf(one));
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(hits()).toHaveLength(0);
+    }
+  });
+
+  it("is searched for again after one's own edit", async () => {
+    const one = hit({ author: ME, excerpt: "deploy with secret" });
+    find = () => result([one]);
+    await open("/chat?q=deploy");
+    const editedAt = "2027-01-04T11:59:00.000Z";
+    find = () => result([]);
+    const edited = () => Response.json(messageOf(one, { editedAt }));
+    answers["edit-message"] = edited;
+    answers["get-message"] = edited;
+    await act(async () => {
+      void editChatMessage(client, messageOf(one), "nothing");
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(hits()).toHaveLength(0);
+  });
+
+  it("leaves when the stream comes back, whatever was missed", async () => {
+    await open("/chat?q=deploy");
+    find = () => result([]);
+    await act(async () => {
+      void catchUpChat(client, { spread: true });
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(asked()).toHaveLength(2);
+    expect(hits()).toHaveLength(0);
+  });
+
+  it.each(["removed", "message"] as const)(
+    "does not come with an answer from before (%s)",
+    async (change) => {
+      const [gone, kept] = [hit(), hit()];
+      const slow = Promise.withResolvers<Response>();
+      find = () => slow.promise;
+      await open("/chat?q=deploy");
+      answers["get-message"] = () =>
+        Response.json(messageOf(gone, { deleted: true, body: null }));
+      await happens(gone, change);
+      slow.resolve(Response.json(result([gone, kept])));
+      await tick();
+      await tick();
+      expect(hits()).toHaveLength(1);
+    }
+  );
+
+  it("does not come back with more results that were under way", async () => {
+    const [gone, kept] = [hit(), hit()];
+    const slow = Promise.withResolvers<Response>();
+    find = ({ query }) =>
+      query.before
+        ? slow.promise
+        : result([gone, kept], { next: kept.messageId });
+    await open("/chat?q=deploy");
+    await click(labeled(t.loadMore));
+    await happens(gone, "removed");
+    expect(hits()).toHaveLength(1);
+    slow.resolve(Response.json(result([older(kept)])));
+    await tick();
+    expect(hits().map((e) => e.getAttribute("href"))).toEqual([
+      expect.stringContaining(kept.messageId),
+      expect.stringContaining(uuid(0x10)),
     ]);
   });
 
   it("leaves the results: a conversation that closed to them", async () => {
+    const slow = Promise.withResolvers<Response>();
+    find = ({ query }) =>
+      query.before
+        ? slow.promise
+        : result([hit(), hit({ conversation: general })], { next: uuid(1) });
+    await open("/chat?q=deploy");
+    expect(hits()).toHaveLength(2);
+    await click(labeled(t.loadMore));
+    // Found out by opening it.
+    answers["get-messages"] = notFound;
+    answers["list-people"] = notFound;
+    listed = [general, direct];
+    await click(hits()[0]);
+    expect(texts()).toEqual([expect.stringContaining("General")]);
+    slow.resolve(Response.json(result([older(hit())])));
+    await tick();
+    expect(texts()).toEqual([expect.stringContaining("General")]);
+  });
+
+  it("is only the thread when that is gone", async () => {
+    const thread = uuid(1);
+    const others = [hit(), hit({ conversation: general })];
+    const inThread = hit({ rootId: thread, excerpt: "in the thread" });
+    find = () => result([inThread, ...others]);
+    await open("/chat?q=deploy");
+    answers["get-thread"] = notFound;
+    find = () => result(others);
+    await click(hits()[0]);
+    expect(texts()).toEqual([
+      expect.stringContaining("ACME Portal"),
+      expect.stringContaining("General"),
+    ]);
+  });
+});
+
+describe("hits and the list of conversations", () => {
+  it("shows none of a conversation that left the list", async () => {
     find = () => result([hit(), hit({ conversation: general })]);
     await open("/chat?q=deploy");
     expect(hits()).toHaveLength(2);
+    listed = [general, direct];
     await act(async () => {
-      forgetConversation(client, ACME);
+      void client.invalidateQueries({ queryKey: ["chat", "conversations"] });
       await vi.advanceTimersByTimeAsync(10);
     });
-    expect(hits().map((e) => e.textContent)).toEqual([
-      expect.stringContaining("General"),
-    ]);
+    expect(texts()).toEqual([expect.stringContaining("General")]);
+    expect(said()).toBe("1 message found");
+    // Theirs again.
+    listed = [general, acme, direct];
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["chat", "conversations"] });
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(hits()).toHaveLength(2);
+  });
+
+  it("shows those of a direct one that is not in it", async () => {
+    listed = [general, acme];
+    find = () => result([hit({ conversation: direct })]);
+    await open("/chat?q=deploy");
+    expect(hits()).toHaveLength(1);
+  });
+
+  it("reads the list again for a channel it does not have yet", async () => {
+    listed = [general];
+    await open("/chat");
+    listed = [general, acme];
+    await search("deploy");
+    expect(hits()).toHaveLength(1);
+  });
+});
+
+describe("results on screen", () => {
+  it("are not those of a search that ended before", async () => {
+    await open("/chat");
+    await search("deploy");
+    await press(field(), "Escape");
+    await tick();
+    find = () => new Promise(() => {});
+    await search("other");
+    expect(hits()).toHaveLength(0);
+    expect(results()?.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("stay when reading them again fails, which is said", async () => {
+    await open("/chat?q=deploy");
+    find = () => refusal(429, "chatSearchRateLimited");
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["chat", "search"] });
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(hits()).toHaveLength(1);
+    expect(alert()?.textContent).toContain(errors.chatSearchRateLimited);
+    find = () => result([hit(), hit()]);
+    await click(labeled(t.retry, results()));
+    expect(alert()).toBeNull();
+    expect(hits()).toHaveLength(2);
+  });
+
+  it("go on with the next ones when all that were loaded are gone", async () => {
+    const gone = hit();
+    const slow = Promise.withResolvers<Response>();
+    find = ({ query }) =>
+      query.before ? slow.promise : result([gone], { next: gone.messageId });
+    await open("/chat?q=deploy");
+    await happens(gone, "removed");
+    expect(asked().at(-1)).toEqual({ q: "deploy", before: gone.messageId });
+    expect(results()?.textContent).not.toContain(t.searchNothing);
+    expect(said()).toBe("");
+    slow.resolve(Response.json(result([older(gone)])));
+    await tick();
+    expect(hits()).toHaveLength(1);
+  });
+
+  it("go on no more once that failed, until asked to", async () => {
+    const gone = hit();
+    find = ({ query }) =>
+      query.before
+        ? refusal(429, "chatSearchBusy")
+        : result([gone], { next: gone.messageId });
+    await open("/chat?q=deploy");
+    await happens(gone, "removed");
+    await tick(5_000);
+    expect(asked()).toHaveLength(2);
+    expect(alert()?.textContent).toContain(errors.chatSearchBusy);
+    expect(results()?.textContent).not.toContain(t.searchNothing);
+  });
+
+  // React tells of a <search> with an error in every run of the tests.
+  it("are made of elements that React knows", async () => {
+    await open("/chat?q=deploy");
+    expect(container.querySelector("search")).toBeNull();
+    expect(container.querySelector('[role="search"]')).not.toBeNull();
   });
 });

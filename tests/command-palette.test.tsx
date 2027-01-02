@@ -298,6 +298,37 @@ describe("command palette chats", () => {
     expect(push).toHaveBeenCalledWith("/chat?q=zq+%26+%E9%83%A8");
   });
 
+  it.each([
+    ["beside what is open in the chat", true, "/chat?c=c1&t=t1&m=m1&q=deploy"],
+    // One at a time: the results, not what is open over them.
+    ["in place of it where only one fits", false, "/chat?q=deploy"],
+  ])("searches the messages %s", async (_, isBeside, href) => {
+    nav.pathname = "/chat";
+    window.history.replaceState(
+      null,
+      "",
+      "/en/chat?c=c1&t=t1&m=m1&q=old&in=c2"
+    );
+    const sidebar = document.createElement("div");
+    sidebar.dataset.slot = "chat-search";
+    sidebar.checkVisibility = () => isBeside;
+    document.body.append(sidebar);
+    try {
+      await openPalette("staff", "engineer");
+      await settle();
+      await type("deploy");
+      await act(async () =>
+        document
+          .querySelector<HTMLElement>('[cmdk-item][data-value^="search-chat"]')
+          ?.click()
+      );
+      expect(push).toHaveBeenCalledWith(href);
+    } finally {
+      sidebar.remove();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("finds a direct conversation by the names of its people", async () => {
     const person = (name: string) => ({ id: name, name });
     channels.list = [

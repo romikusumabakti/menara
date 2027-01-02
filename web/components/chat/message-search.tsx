@@ -1,7 +1,7 @@
 import {
-  keepPreviousData,
   useInfiniteQuery,
   useQuery,
+  useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { ChevronDown, Paperclip, Search, X } from "lucide-react";
@@ -39,6 +39,7 @@ import {
   chatSearchQuery,
 } from "@/web/api/chat";
 import { useMe } from "@/web/api/session";
+import { isReadable, unreadableNow, watchUnreadable } from "./chat-live";
 import { useChatHref } from "./chat-search-context";
 import { isComposing, refusalText } from "./chat-text";
 import { sortConversations, useConversationName } from "./conversation-names";
@@ -84,7 +85,10 @@ export function MessageSearch({
   };
   return (
     <>
-      <search
+      {/* Not <search>, of which React tells with an error in the tests. */}
+      <div
+        role="search"
+        data-slot="chat-search"
         className={cn(
           WORKSPACE_SIDEBAR_PADDING,
           "flex shrink-0 flex-col gap-2 pb-3",
@@ -107,7 +111,7 @@ export function MessageSearch({
         <p role="status" data-slot="search-status" className="sr-only">
           {shown && found.said}
         </p>
-      </search>
+      </div>
       {shown ? (
         <SearchResults found={found} messageId={messageId} onEscape={end} />
       ) : (
@@ -123,18 +127,32 @@ const NO_SEARCH = { q: "", conversationId: null, authorId: null };
 function useFound(search: ChatSearchAddress | null) {
   const t = useTranslations("chat");
   const tErrors = useTranslations("actionErrors");
+  const client = useQueryClient();
+  const conversations = useSuspenseQuery(chatConversationsQuery()).data;
+  const unreadable = React.useSyncExternalStore(
+    React.useCallback(
+      (listener: () => void) => watchUnreadable(client, listener),
+      [client]
+    ),
+    () => unreadableNow(client)
+  );
   const words = searchWords(search?.q ?? "");
   const isRefused = typeof words === "string";
   const query = useInfiniteQuery({
     ...chatSearchQuery(search ?? NO_SEARCH),
     enabled: !isRefused,
-    // The earlier results stay while the next ones are looked for.
-    placeholderData: keepPreviousData,
   });
-  const { isPlaceholderData, hasNextPage, isFetching, isFetchingNextPage } =
-    query;
-  const pages = isRefused ? undefined : query.data?.pages;
-  const hits = pages?.flatMap((page) => page.items);
+  const { hasNextPage, isFetching, isFetchingNextPage, fetchNextPage } = query;
+  // The earlier results stay while the next ones are looked for, but not those
+  // from before the field was cleared, as `keepPreviousData` has it.
+  const [last, setLast] = React.useState(query.data);
+  const current = isRefused ? undefined : query.data;
+  if ((isRefused || current) && current !== last) setLast(current);
+  const shown = current ?? (isRefused || !query.isPending ? undefined : last);
+  const pages = shown?.pages;
+  const hits = pages
+    ?.flatMap((page) => page.items)
+    .filter((hit) => isReadable(hit, unreadable, conversations));
   const refusal = !isRefused
     ? null
     : words === "tooShort"
@@ -148,26 +166,39 @@ function useFound(search: ChatSearchAddress | null) {
     count === 0
       ? t("searchNothing")
       : t(hasNextPage ? "searchFoundMore" : "searchFound", { count });
-  // Not one of reading again what is there already.
-  const hasFailed = query.isLoadingError || query.isFetchNextPageError;
+  const isAnswered = current !== undefined;
+  const hasMore = isAnswered && hasNextPage;
+  // All that was loaded is gone: what there is comes after it.
+  const isGone = hasMore && count === 0;
+  const goesOn = isGone && !isFetching && !query.isError;
+  React.useEffect(() => {
+    if (goesOn) void fetchNextPage();
+  }, [goesOn, fetchNextPage]);
   return {
     words: isRefused ? [] : words,
     refusal,
     /** Undefined until something was found or not. */
-    hits,
+    hits: isGone ? undefined : hits,
     /** What is shown belongs to this search. */
-    answered: hits && !isPlaceholderData ? JSON.stringify(search) : null,
+    answered: isAnswered ? JSON.stringify(search) : null,
     isNewestOnly: pages?.[0]?.newestOnly ?? false,
-    said: refusal ?? (hits && !isPlaceholderData ? counted : ""),
+    said: refusal ?? (isAnswered && !isGone ? counted : ""),
     isLooking: isFetching && !isFetchingNextPage,
-    hasMore: hasNextPage && !isPlaceholderData,
+    hasMore,
     isLoadingMore: isFetchingNextPage,
+    loadMore: () => {
+      if (!isFetching) void fetchNextPage();
+    },
     /** What went wrong, in words. */
-    failure: hasFailed ? (refusalText(query.error) ?? t("searchFailed")) : null,
-    /** The next page, or again what failed. */
-    read: () => {
+    failure:
+      !isRefused && query.isError
+        ? (refusalText(query.error) ?? t("searchFailed"))
+        : null,
+    /** What is shown may not be so any more: reading it again failed. */
+    isOutdated: query.isRefetchError,
+    retry: () => {
       if (isFetching) return;
-      void (hits ? query.fetchNextPage() : query.refetch());
+      void (query.isFetchNextPageError ? fetchNextPage() : query.refetch());
     },
   };
 }
@@ -375,6 +406,18 @@ function SearchResults({
 }) {
   const t = useTranslations("chat");
   const { refusal, hits, words, answered, failure, isLoadingMore } = found;
+  const failed = failure && (
+    <div
+      role="alert"
+      className="flex flex-col items-start gap-2 px-2 text-muted-foreground"
+    >
+      {failure}
+      <Button variant="outline" size="sm" onClick={found.retry}>
+        {isLoadingMore && <Spinner aria-hidden />}
+        {t("retry")}
+      </Button>
+    </div>
+  );
   const list = React.useRef<HTMLElement>(null);
   // Those of another search begin at the top. Where this one was left, the
   // router knows (by the attribute) when the page comes back to it.
@@ -409,6 +452,7 @@ function SearchResults({
               {t("searchNewestOnly", { count: NEWEST_COVERED })}
             </p>
           )}
+          {found.isOutdated && failed}
           {!hits && !failure && (
             <Spinner className="mx-auto text-muted-foreground" />
           )}
@@ -428,30 +472,20 @@ function SearchResults({
               ))}
             </ul>
           )}
-          {failure ? (
-            <div
-              role="alert"
-              className="flex flex-col items-start gap-2 px-2 text-muted-foreground"
-            >
-              {failure}
-              <Button variant="outline" size="sm" onClick={found.read}>
-                {isLoadingMore && <Spinner aria-hidden />}
-                {t("retry")}
-              </Button>
-            </div>
-          ) : (
-            found.hasMore && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="shrink-0 self-center"
-                onClick={found.read}
-              >
-                {isLoadingMore && <Spinner aria-hidden />}
-                {t("loadMore")}
-              </Button>
-            )
-          )}
+          {failure && !found.isOutdated
+            ? failed
+            : hits &&
+              found.hasMore && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0 self-center"
+                  onClick={found.loadMore}
+                >
+                  {isLoadingMore && <Spinner aria-hidden />}
+                  {t("loadMore")}
+                </Button>
+              )}
         </>
       )}
     </section>

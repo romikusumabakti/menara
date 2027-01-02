@@ -241,6 +241,8 @@ export type ChatSearchHit = {
   isSystem: boolean;
   system: ChatSystem | null;
   createdAt: string;
+  /** As in ChatMessage: whether the text is still the one that was found. */
+  editedAt: string | null;
   /**
    * Plain text around the first word that is in it, or its beginning: a word
    * may be in an address or a file's name only. Empty for files without text.

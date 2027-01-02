@@ -18,6 +18,7 @@ import {
   showDeleted,
   showRead,
   showThreadRead,
+  syncHit,
   syncMessage,
   syncRoot,
 } from "./chat-live";
@@ -39,6 +40,7 @@ async function changing<T>(
     return await write();
   } catch (error) {
     void syncMessage(client, message);
+    void syncHit(client, message.id);
     learnFromRefusal(client, error);
     throw error;
   }
@@ -69,6 +71,7 @@ export async function editChatMessage(
   } finally {
     if (edits.get(id) === edit) edits.delete(id);
   }
+  void syncHit(client, id);
   await syncMessage(client, message);
 }
 

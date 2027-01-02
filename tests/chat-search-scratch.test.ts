@@ -107,7 +107,11 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
     expect([next, newestOnly]).toEqual([null, false]);
     const author = { id: dana, name: "Dana", image: null, status: null };
     const said = { author, isSystem: false, system: null, excerpt: body };
-    const at = { createdAt: expect.stringMatching(/Z$/), fileName: null };
+    const at = {
+      createdAt: expect.stringMatching(/Z$/),
+      editedAt: null,
+      fileName: null,
+    };
     const inChannel = {
       id: channel.id,
       kind: "project",
@@ -149,6 +153,15 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
       },
       { ...said, ...at, messageId: a, rootId: null, conversation: inChannel },
     ]);
+
+    // As a message itself says it: the browser compares the two.
+    const { accessScopeForUser } = await import("@/lib/access-scope");
+    const { editMessageFor } = await import("@/server/services/chat");
+    const hers = await accessScopeForUser(dana);
+    const { editedAt } = await editMessageFor(hers, a, `${body} again`);
+    expect(editedAt).not.toBeNull();
+    const again = await search(`alpaka${keys} again`);
+    expect(again.items).toMatchObject([{ messageId: a, editedAt }]);
   });
 
   it("wants every word, and takes a part of one in any case", async () => {

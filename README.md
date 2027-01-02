@@ -128,8 +128,11 @@ Work is organized as **projects**, each with **environments** (Dev, QA, Demo,
   local time and working hours.
 - Team chat: a General channel, one channel per project for those who can see
   it, and direct conversations of up to eight people, with threads, mentions,
-  files and notifications. Direct messages are closed to administrators in the
-  app, but they are not end-to-end encrypted: see
+  files, search and notifications. A project's channel tells how its deploys
+  ended, issue keys and links show as cards, a message becomes an issue, and an
+  issue lists where it was discussed. The Assistant and MCP clients read,
+  search and write in the channels. Direct messages are closed to them, and in
+  the app to administrators, but they are not end-to-end encrypted: see
   [Team chat](SECURITY.md#team-chat).
 - An activity log, scheduled instance backups, branding, and self-update from
   GitHub Releases.

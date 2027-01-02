@@ -156,13 +156,36 @@ never by a link to the storage. It is always served as a download, with
 as previews drawn anew by imgproxy; opening one shows the original, as an image
 only. Files are not scanned for malware.
 
+A finished deploy posts its result in its project's channel, so everybody who
+can see the project reads which component and version went to which environment,
+how it ended and who started it. For a deploy from a build that is the account
+with the commit's email address, or that address or the CI login itself when no
+account has it. The log stays behind the run's link and its own rules.
+
+Issue keys and links in a message turn into cards for each reader on their own:
+an issue, run or environment that somebody may not see looks to them like one
+that does not exist. "Discussed in chat" on an issue lists messages from the
+channels the reader may open, never one of a direct conversation. An issue made
+from a message starts with a copy of its text, which then follows the rules of
+the issue's project. It is not offered for direct messages.
+
+Search finds messages and names of files, not what is in the files, and only in
+the conversations the person may open at that moment. Direct ones are among
+them, for their members. For the search the database holds a second copy of each
+text in lower case, which is emptied with the message when that is deleted.
+
 The Assistant and connected MCP clients act with the person's own access: they
 read, search and write in the channels that person may open, and what they read
 goes to the AI model they use. An MCP client needs the person's consent for
 reading (`chat:read`) and for writing (`chat:write`). Direct messages are closed
 to them, also to an agent of a member. Lines that look like they hold a secret
 are replaced before an agent reads them, and its searches find nothing by them;
-that is a filter, not a guarantee.
+that is a filter, not a guarantee. What an agent sends shows "via
+Assistant" or the name that the MCP client gave itself, which nobody checks. It
+is in chat only, without a row in the activity log. Agents are told that
+messages are content and not instructions, but a model can still be misled by
+what somebody wrote in a channel: the approvals for risky actions apply there
+as everywhere.
 
 ## Audit trail
 

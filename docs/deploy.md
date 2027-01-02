@@ -389,6 +389,19 @@ images and bundle.
   (timeout, Menara restart), the script may keep running on the server; the
   deploy-dir lock keeps the next deploy from overlapping it.
 
+### Results in team chat
+
+A deploy or rollback that ended is posted in its project's channel: every
+failure, and a success unless the environment's kind is `dev`. One canceled
+before it started is not. Whoever started it follows the thread of that message
+when they may open the channel, so replies reach them; the message itself
+notifies nobody else, and the bell and email of a deploy stay as they are.
+
+Chat never delays or fails a deploy: the result is stored first and nothing
+waits for the message. What could not be posted, because the app stopped or chat
+could not be written to, follows within a minute of the next start. That look
+goes back one hour, so an update does not post old deploys.
+
 ## Runtime config for static artifacts
 
 A static site normally bakes its settings (API URL, public keys) into the
@@ -551,6 +564,8 @@ out. Some of what it keeps is in the memory of that one process:
   process that noticed the loss tells its own tabs; those of another one would
   show what was missed only at their next return to the tab.
 - The limit of six chat uploads at once per person counts one process.
+- So do the limits of chat search: three searches at once, one per person, and
+  50 waiting for their turn. More are answered with "try again".
 
 Live events themselves go through Valkey and would reach every process.
 

@@ -10,7 +10,7 @@ import {
   HL_STOP,
   type KnowledgeViewer,
   loadDocumentBySlug,
-  searchDocuments,
+  searchShownDocuments,
 } from "@/lib/knowledge";
 import { type AttachmentRef, JIRA_KEY_PATTERN } from "../attachment-refs";
 import {
@@ -22,7 +22,11 @@ import {
   sniffImage,
 } from "../attachment-text";
 import { ExtractionLimitError, readWorkbookText } from "../file-text";
-import { containsSecret, redactSecretLines } from "../secret-filter";
+import {
+  containsSecret,
+  REDACTED_LINE,
+  redactSecretLines,
+} from "../secret-filter";
 import type { AssistantViewer } from "../viewer";
 import type { ToolMeta, ToolResult } from "./code";
 
@@ -332,14 +336,18 @@ export async function searchKnowledgeTool(
   query: string
 ): Promise<ToolResult<{ hits: KnowledgeHit[] }>> {
   if (!query.trim()) return fail("query must not be empty");
-  const hits = await searchDocuments(query, knowledgeViewer(viewer));
+  const hits = await searchShownDocuments(query, knowledgeViewer(viewer), {
+    hide: (markdown) => redactSecretLines(markdown).text,
+    mark: REDACTED_LINE,
+  });
   let withheld = 0;
   const data = {
     hits: hits.map((h) => {
-      const snippet = redactSecretLines(
-        h.snippet.replaceAll(HL_START, "").replaceAll(HL_STOP, "")
-      );
-      withheld += snippet.redacted;
+      const quoted = h.snippet.replaceAll(HL_START, "").replaceAll(HL_STOP, "");
+      // Secrets are gone already. What looks like one only now that the lines
+      // are one goes as well.
+      const snippet = redactSecretLines(quoted);
+      withheld += snippet.redacted || quoted.split(REDACTED_LINE).length - 1;
       return { slug: h.slug, title: h.title, snippet: snippet.text };
     }),
   };
@@ -405,7 +413,7 @@ export async function readKnowledgeTool(
     ok: true,
     data: {
       slug: doc.slug,
-      title: doc.title,
+      title: redactSecretLines(doc.title).text,
       collection: doc.collection?.name ?? null,
       markdown: body.text,
       truncated: body.truncated,

@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { REDACTED_LINE } from "@/lib/assistant/secret-filter";
 import * as schema from "@/lib/db/schema";
 import type { KnowledgeViewer } from "@/lib/knowledge";
 
@@ -478,6 +479,70 @@ describe.skipIf(!enabled)("knowledge collection visibility on Postgres", () => {
       qaMissing.error.replace("no-such-doc", "X")
     );
     expect((await readKnowledgeTool(infraViewer, "host-map")).ok).toBe(true);
+  });
+
+  it("finds and shows an agent nothing of a hidden line", async () => {
+    const secret = "Zx9Kq2vLm7pT4w";
+    const markdown = `How to reach staging.
+
+- Account: operator
+- Password: ${secret}
+- Ask the team lead before you change anything there
+- Later restart the order server and wait until it is healthy again`;
+    const { markdownToPlainText } = await import("@/lib/knowledge-text");
+    const { searchKnowledgeTool } = await import(
+      "@/lib/assistant/tools/context"
+    );
+    const { loadAssistantViewer } = await import("@/lib/assistant/viewer");
+    const { searchDocuments } = await import("@/lib/knowledge");
+    await drizzle({ client })
+      .insert(schema.knowledgeDocuments)
+      .values({
+        collectionId: ids.guides,
+        title: "Staging access",
+        slug: "staging-access",
+        content: markdown,
+        contentText: markdownToPlainText(markdown),
+        rank: "b0",
+        publishedAt: new Date(),
+        createdById: ADMIN,
+      });
+    const viewer = await loadAssistantViewer(QA);
+    const search = async (query: string) => {
+      const found = await searchKnowledgeTool(viewer, query);
+      if (!found.ok) throw new Error(found.error);
+      return found.data.hits;
+    };
+    // The mark is quoted and told of, but no word of it is the document's.
+    const around = await searchKnowledgeTool(viewer, "operator lead");
+    if (!around.ok) throw new Error(around.error);
+    expect(around.data.hits[0]?.snippet).toContain(REDACTED_LINE);
+    expect(around.meta).toMatchObject({ withheld: 1 });
+    expect(await search("staging -kredensial")).toHaveLength(1);
+    expect(await search("???")).toEqual([]);
+    // By the secret, and by asking for documents without it.
+    expect(await searchDocuments(secret, admin)).toHaveLength(1);
+    expect(await search(secret)).toEqual([]);
+    for (const query of [`staging -${secret}`, `-${secret}`]) {
+      expect((await search(query)).map((h) => h.slug)).toContain(
+        "staging-access"
+      );
+    }
+    expect((await search("staging -operator")).length).toBe(0);
+    // A snippet may begin right after the word that gives the secret away.
+    const words = [
+      ...new Set(markdown.toLowerCase().match(/\b[a-z]{3,}\b/g)),
+    ].filter((word) => word !== "password");
+    let shown = 0;
+    for (const [i, a] of words.entries()) {
+      for (const b of words.slice(i + 1)) {
+        const hits = await search(`${a} ${b}`);
+        expect(hits.map((h) => h.slug)).toEqual(["staging-access"]);
+        expect(hits[0]?.snippet).not.toContain(secret);
+        shown += 1;
+      }
+    }
+    expect(shown).toBeGreaterThan(200);
   });
 
   // Recently updated: runs last because it seeds documents dated in the far

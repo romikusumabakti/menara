@@ -7,6 +7,7 @@ import {
   isNull,
   or,
   type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
@@ -23,6 +24,7 @@ import {
   knowledgeRevisions,
   users,
 } from "@/lib/db/schema";
+import { markdownToPlainText } from "@/lib/knowledge-text";
 import {
   canOrg,
   isOrgRole,
@@ -410,6 +412,12 @@ export type SearchHit = {
 export const HL_START = String.fromCharCode(1);
 export const HL_STOP = String.fromCharCode(2);
 
+const SEARCH_LIMIT = 20;
+
+/** The part of a document's plain text that a search shows. */
+const headline = (text: SQLWrapper, query: SQL) =>
+  sql`ts_headline('simple', ${text}, ${query}, ${`MaxFragments=2,MinWords=5,MaxWords=18,StartSel=${HL_START},StopSel=${HL_STOP}`})`;
+
 /**
  * Full-text search over the generated `search_vector`. Uses
  * websearch_to_tsquery (Google-style operators, never throws on bad syntax) and
@@ -425,24 +433,83 @@ export async function searchDocuments(
   // ranking, so the hit list never differs by a hidden document. visibleDocs
   // names the table, so the FROM below must not alias it.
   const visible = visibleDocs(viewer);
+  const words = sql`websearch_to_tsquery('simple', ${query})`;
   const rows = await db.execute<SearchHit>(sql`
     SELECT
       knowledge_documents.id,
       knowledge_documents.title,
       knowledge_documents.slug,
       knowledge_documents.collection_id AS "collectionId",
-      ts_headline(
-        'simple',
-        knowledge_documents.content_text,
-        websearch_to_tsquery('simple', ${query}),
-        ${`MaxFragments=2,MinWords=5,MaxWords=18,StartSel=${HL_START},StopSel=${HL_STOP}`}
-      ) AS snippet,
-      ts_rank(knowledge_documents.search_vector, websearch_to_tsquery('simple', ${query})) AS rank
+      ${headline(knowledgeDocuments.contentText, words)} AS snippet,
+      ts_rank(knowledge_documents.search_vector, ${words}) AS rank
     FROM knowledge_documents
-    WHERE knowledge_documents.search_vector @@ websearch_to_tsquery('simple', ${query})
+    WHERE knowledge_documents.search_vector @@ ${words}
     ${visible ? sql`AND ${visible}` : sql``}
     ORDER BY rank DESC
-    LIMIT 20
+    LIMIT ${SEARCH_LIMIT}
+  `);
+  return rows as unknown as SearchHit[];
+}
+
+/**
+ * searchDocuments for a reader who may not see all of a document: matched,
+ * ranked and quoted by what `hide` leaves of the Markdown. Hiding parts of the
+ * snippets instead would let the reader guess the rest by what is found, and a
+ * snippet can begin after the words that tell what has to be hidden. `mark`
+ * stands for a hidden part: it is quoted, and not searched.
+ */
+export async function searchShownDocuments(
+  query: string,
+  viewer: KnowledgeViewer,
+  { hide, mark }: { hide: (markdown: string) => string; mark: string }
+): Promise<SearchHit[]> {
+  const words = sql`websearch_to_tsquery('simple', ${query})`;
+  // What is left matches where all of the text does (but for a lone backtick in
+  // a hidden line, which changes what counts as code). Not so with excluded
+  // words (`-word`), which querytree leaves out: 'T' or nothing without others.
+  const needed = sql`querytree(${words})`;
+  const visible = visibleDocs(viewer);
+  const documents = await db.execute<{
+    id: string;
+    title: string;
+    content: string;
+  }>(sql`
+    SELECT
+      knowledge_documents.id,
+      knowledge_documents.title,
+      knowledge_documents.content
+    FROM knowledge_documents
+    WHERE numnode(${words}) > 0 AND (
+      ${needed} IN ('', 'T')
+      OR knowledge_documents.search_vector @@ ${needed}::tsquery
+    )
+    ${visible ? sql`AND ${visible}` : sql``}
+  `);
+  if (documents.length === 0) return [];
+  const shown = documents.map(({ id, title, content }) => ({
+    id,
+    title: hide(title),
+    text: markdownToPlainText(hide(content)),
+  }));
+  // Weighed like `search_vector`.
+  const rows = await db.execute<SearchHit>(sql`
+    SELECT
+      shown.id,
+      shown.title,
+      knowledge_documents.slug,
+      knowledge_documents.collection_id AS "collectionId",
+      ${headline(sql`shown.text`, words)} AS snippet,
+      ts_rank(vector, ${words}) AS rank
+    FROM jsonb_to_recordset(${JSON.stringify(shown)}::text::jsonb)
+      AS shown (id uuid, title text, text text)
+    JOIN knowledge_documents ON knowledge_documents.id = shown.id
+    CROSS JOIN LATERAL (
+      SELECT setweight(to_tsvector('simple', replace(shown.title, ${mark}, ' ')), 'A')
+        || setweight(to_tsvector('simple', replace(shown.text, ${mark}, ' ')), 'B')
+    ) AS weighed (vector)
+    WHERE vector @@ ${words}
+    ORDER BY rank DESC
+    LIMIT ${SEARCH_LIMIT}
   `);
   return rows as unknown as SearchHit[];
 }

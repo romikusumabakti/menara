@@ -1847,6 +1847,92 @@ describe("closing or reloading the tab with an edit open", () => {
     expect(asks()).toBe(false);
   });
 
+  it("does not ask for one left behind that went while nothing was heard", async () => {
+    const own = await begin();
+    await write(editorBox(), "After");
+    const other = store({ author: me });
+    await event(other);
+    await choose(other.id, t.edit);
+    expect(asks()).toBe(true);
+    stored = stored.filter((m) => m.id !== own.id);
+    await act(async () => void catchUpChat(client));
+    await tick(1000);
+    expect(messageOf(other.id)?.contains(editorBox())).toBe(true);
+    expect(asks()).toBe(false);
+  });
+
+  it("keeps the change to a message that is only not among the loaded ones", async () => {
+    const own = await begin();
+    await write(editorBox(), "After");
+    await open(chatHref("threads"));
+    for (let n = 0; n < 200; n++) store();
+    client.removeQueries({ queryKey: ["chat", "messages"] });
+    const loadOlder = holdBack("before=");
+    await openChannel();
+    expect(messageOf(own.id)).toBeNull();
+    expect(asks()).toBe(true);
+    await loadOlder();
+  });
+
+  it("does not ask for a first message left behind, deleted but for its replies", async () => {
+    const own = store({ author: me, body: "Before" });
+    const mine = reply(own, { author: me });
+    await openThread(own.id);
+    await choose(own.id, t.edit, pane() as HTMLElement);
+    await write(editorBox(), "After");
+    await choose(mine.id, t.edit, pane() as HTMLElement);
+    expect(asks()).toBe(true);
+    Object.assign(own, { body: null, deleted: true });
+    await act(async () => void catchUpChat(client));
+    await tick(1000);
+    expect(asks()).toBe(false);
+  });
+
+  it("does not ask for the first message of a thread that went", async () => {
+    const own = store({ author: me, body: "Before" });
+    await openThread(own.id);
+    await choose(own.id, t.edit, pane() as HTMLElement);
+    await write(editorBox(), "After");
+    expect(asks()).toBe(true);
+    stored = [];
+    await act(async () => void catchUpChat(client));
+    await tick(1000);
+    expect(container.textContent).toContain(t.threadGone);
+    expect(asks()).toBe(false);
+  });
+
+  it("does not ask once the conversation is not theirs any more", async () => {
+    await begin();
+    await write(editorBox(), "After");
+    expect(asks()).toBe(true);
+    conversations = conversations.filter((c) => c.id !== GENERAL);
+    for (const path of ["get-messages", "list-people"]) {
+      refusals.set(path, () =>
+        Response.json({ error: "Not found", code: "notFound" }, { status: 404 })
+      );
+    }
+    await act(async () => void catchUpChat(client));
+    await tick(1000);
+    expect(editorBox()).toBeNull();
+    expect(asks()).toBe(false);
+  });
+
+  it("does not ask once the conversation left the list, wherever one is", async () => {
+    await begin();
+    await write(editorBox(), "After");
+    await open(chatHref("threads"));
+    expect(asks()).toBe(true);
+    conversations = conversations.filter((c) => c.id !== GENERAL);
+    refusals.set("list-people", () =>
+      Response.json({ error: "Not found", code: "notFound" }, { status: 404 })
+    );
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["chat", "conversations"] });
+    });
+    await tick(1000);
+    expect(asks()).toBe(false);
+  });
+
   it("keeps the change while the messages cannot be read", async () => {
     const own = await begin();
     await write(editorBox(), "After");

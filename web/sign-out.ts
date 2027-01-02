@@ -2,6 +2,7 @@ import { authClient } from "@/lib/auth-client";
 import { clearPanelState } from "@/web/components/assistant/assistant-panel-storage";
 import { composerDrafts } from "@/web/components/assistant/composer-drafts";
 import { forgetChatDrafts } from "@/web/components/chat/chat-drafts";
+import { forgetClosed } from "@/web/components/chat/chat-live";
 import { forgetUnsent } from "@/web/components/chat/use-send-message";
 import { forgetDevicePush } from "@/web/push-device";
 import { ME_QUERY_KEY, queryClient } from "@/web/query-client";
@@ -27,7 +28,8 @@ function cachedMe(): CachedMe | undefined {
  * the sign-out. Not in an impersonation session: the browser's subscription
  * is then the admin's own, not the user's. The Assistant chat this tab had
  * open beside the page, the questions and the chat messages not sent yet, and
- * what was being written there, are forgotten either way.
+ * what was being written there, are forgotten either way, and so is what that
+ * user could not open.
  */
 export async function signOut(): Promise<void> {
   // Not in an impersonation session, and not without knowing whose
@@ -45,4 +47,5 @@ export async function signOut(): Promise<void> {
   composerDrafts.signedOut();
   forgetUnsent(queryClient);
   forgetChatDrafts();
+  forgetClosed(queryClient);
 }

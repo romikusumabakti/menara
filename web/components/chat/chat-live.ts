@@ -19,13 +19,14 @@ import {
   chatSearchesKey,
   chatThreadQuery,
   chatThreadsQuery,
+  chatUnlistedQuery,
   getMessage,
   getNewer,
 } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
 import { bellQuery, isChatNotice } from "@/web/api/notifications";
 import { ME_QUERY_KEY } from "@/web/query-client";
-import { forgetEditsOf } from "./chat-drafts";
+import { editedConversations, forgetEdits, forgetEditsOf } from "./chat-drafts";
 
 // Keeps the loaded chat data current. A live event only names what changed;
 // the message is read through the API and put into the loaded pages.
@@ -71,6 +72,13 @@ type SearchQuery = Query<InfiniteData<ChatSearchResult>>;
  */
 type Reading = ReadonlyMap<string, { messageId: string; isNewest: boolean }>;
 
+type Renewals = {
+  searches: Set<SearchQuery>;
+  /** When they run at the latest. */
+  until: number;
+  timer?: ReturnType<typeof setTimeout>;
+};
+
 type LiveState = {
   jobs: Map<string, Job>;
   tails: Map<WindowQuery, TailJob>;
@@ -87,8 +95,12 @@ type LiveState = {
    */
   unreadable: ReadonlySet<string>;
   unreadableListeners: Set<() => void>;
+  /** Those of them that were only not found, and may be again. */
+  closed: Map<string, "message" | "conversation">;
   /** Hits that are being compared with their messages. */
   hits: Map<string, { again: boolean }>;
+  /** Searches that are to run again soon. */
+  renewals: Renewals;
   /** Single messages that are being read, since they last changed. */
   reads: Map<string, Promise<ChatMessage>>;
   /** Refetch a list soon. */
@@ -110,7 +122,9 @@ function stateOf(client: QueryClient): LiveState {
     readingListeners: new Set(),
     unreadable: new Set(),
     unreadableListeners: new Set(),
+    closed: new Map(),
     hits: new Map(),
+    renewals: { searches: new Set(), until: 0 },
     reads: new Map(),
     conversations: createRefresh(client, chatConversationsQuery().queryKey),
     threads: createRefresh(client, chatThreadsQuery().queryKey),
@@ -130,6 +144,12 @@ function stateOf(client: QueryClient): LiveState {
           client,
           list.map((entry) => entry.id)
         );
+        void recheckMessages(client);
+        // Off screen nothing else tells that a conversation closed.
+        for (const id of editedConversations()) {
+          if (list.some((entry) => entry.id === id)) continue;
+          void client.prefetchQuery(chatUnlistedQuery(id));
+        }
         // Read before the mark was stored: nobody waits for what is read. An
         // answer from just after that counts it no more, and it is taken off
         // twice: too low for a moment, until the list is read again once the
@@ -152,7 +172,7 @@ function stateOf(client: QueryClient): LiveState {
       }
       if (module === "chat" && kind === "unlisted") {
         if (action.data === "closed") {
-          setUnreadable(client, String(id));
+          setClosed(client, String(id));
           forgetConversation(client, String(id));
         } else setReadable(client, [String(id)]);
       }
@@ -163,9 +183,13 @@ function stateOf(client: QueryClient): LiveState {
       const id = conversationOf(query);
       if (id) forgetConversation(client, id);
       if (id && query.queryKey[1] === "messages") {
-        setUnreadable(client, id);
+        setClosed(client, id);
         unlist(client, id);
-      } else renewThread(client, String(query.queryKey[2]));
+      } else {
+        const rootId = String(query.queryKey[2]);
+        renewThread(client, rootId);
+        forgetEdits((at) => at.rootId === rootId || at.messageId === rootId);
+      }
       refreshLists(client);
     }
   });
@@ -518,7 +542,7 @@ export function showDeleted(
   client: QueryClient,
   { id, conversationId, rootId }: ChatTarget
 ): void {
-  setUnreadable(client, id);
+  setDeleted(client, id);
   if (!rootId && summaryOf(client, conversationId)?.kind === "direct") {
     refreshAfterReading(client, "conversations");
   }
@@ -640,17 +664,66 @@ function replaceUnreadable(
   for (const listener of state.unreadableListeners) listener();
 }
 
-/** A deleted message, or a conversation that closed to the user. */
-function setUnreadable(client: QueryClient, id: string): void {
-  replaceUnreadable(client, new Set([...stateOf(client).unreadable, id]));
+/** Without a text for good: a deleted message. */
+function setDeleted(client: QueryClient, id: string): void {
+  const { unreadable, closed } = stateOf(client);
+  closed.delete(id);
+  replaceUnreadable(client, new Set([...unreadable, id]));
 }
 
-/** Conversations the user may open, maybe again. */
-function setReadable(client: QueryClient, ids: string[]): void {
-  replaceUnreadable(
-    client,
-    stateOf(client).unreadable.difference(new Set(ids))
-  );
+/** Not found: deleted, or not theirs to open now. */
+function setNotFound(
+  client: QueryClient,
+  id: string,
+  kind: "message" | "conversation"
+): void {
+  const { unreadable, closed } = stateOf(client);
+  if (unreadable.has(id)) return;
+  closed.set(id, kind);
+  replaceUnreadable(client, new Set([...unreadable, id]));
+}
+
+/** What was changed in it and not saved can be saved no more. */
+function setClosed(client: QueryClient, conversationId: string): void {
+  setNotFound(client, conversationId, "conversation");
+  forgetEdits((at) => at.conversationId === conversationId);
+}
+
+/** What was not found and is the user's to open, maybe again. */
+function setReadable(client: QueryClient, ids: readonly string[]): void {
+  const { unreadable, closed } = stateOf(client);
+  const found = ids.filter((id) => closed.delete(id));
+  replaceUnreadable(client, unreadable.difference(new Set(found)));
+}
+
+/** At sign-out: the next person may be able to open it. */
+export function forgetClosed(client: QueryClient): void {
+  setReadable(client, [...stateOf(client).closed.keys()]);
+}
+
+/**
+ * With a new list of conversations, messages that were not found may be there
+ * again. A search that holds one of them tells, once it is asked anew; until
+ * then it stays hidden, for the message may as well be deleted.
+ */
+async function recheckMessages(client: QueryClient): Promise<void> {
+  const cache = client.getQueryCache();
+  const ids = [...stateOf(client).closed]
+    .filter(([, kind]) => kind === "message")
+    .map(([id]) => id);
+  if (ids.length === 0) return;
+  const searches = searchesWith(client, (hit) => ids.includes(hit.messageId));
+  const [shown, others] = [
+    searches.filter((query) => query.isActive()),
+    searches.filter((query) => !query.isActive()),
+  ];
+  for (const query of others) cache.remove(query);
+  await renew(client, shown);
+  const isAnswered = ({ state }: SearchQuery) =>
+    state.status === "success" &&
+    state.fetchStatus === "idle" &&
+    !state.isInvalidated;
+  if (shown.every(isAnswered)) setReadable(client, ids);
 }
 
 /**
@@ -680,16 +753,45 @@ function searchesWith(
 }
 
 /** Those not on screen search again when they are next shown. */
-function renew(client: QueryClient, searches: SearchQuery[]): void {
-  for (const { queryKey } of searches) {
-    void client.invalidateQueries({ queryKey, exact: true });
-  }
+async function renew(
+  client: QueryClient,
+  searches: Iterable<SearchQuery>
+): Promise<void> {
+  await Promise.all(
+    [...searches].map(({ queryKey }) =>
+      client.invalidateQueries({ queryKey, exact: true })
+    )
+  );
+}
+
+const RENEW_AFTER_MS = 2000;
+const RENEW_WITHIN_MS = 10_000;
+
+/**
+ * Once for edits that follow each other: every search counts against the
+ * user's 60 a minute.
+ */
+function renewSoon(client: QueryClient, searches: SearchQuery[]): void {
+  const { renewals } = stateOf(client);
+  if (searches.length === 0) return;
+  const now = Date.now();
+  if (renewals.searches.size === 0) renewals.until = now + RENEW_WITHIN_MS;
+  for (const query of searches) renewals.searches.add(query);
+  clearTimeout(renewals.timer);
+  renewals.timer = setTimeout(
+    () => {
+      const due = [...renewals.searches];
+      renewals.searches.clear();
+      void renew(client, due);
+    },
+    Math.max(0, Math.min(RENEW_AFTER_MS, renewals.until - now))
+  );
 }
 
 /** A thread that is not there any more takes along only what is in it. */
 function renewThread(client: QueryClient, rootId: string): void {
   const { unreadable } = stateOf(client);
-  renew(
+  void renew(
     client,
     searchesWith(
       client,
@@ -730,8 +832,8 @@ function readMessage(client: QueryClient, id: string): Promise<ChatMessage> {
 
 /**
  * After a change of a message that a search found, or may be finding: reads it
- * and, only if its text is another one, has those searches run again. Never
- * rejects.
+ * and, only if its text is another one, has those searches run again soon.
+ * Never rejects.
  */
 export async function syncHit(client: QueryClient, id: string): Promise<void> {
   const { hits, reads } = stateOf(client);
@@ -756,9 +858,9 @@ export async function syncHit(client: QueryClient, id: string): Promise<void> {
       if (searchesWith(client, isIt).length === 0) continue;
       try {
         const { deleted, editedAt } = await readMessage(client, id);
-        if (deleted) setUnreadable(client, id);
+        if (deleted) setDeleted(client, id);
         else {
-          renew(
+          renewSoon(
             client,
             searchesWith(
               client,
@@ -767,14 +869,27 @@ export async function syncHit(client: QueryClient, id: string): Promise<void> {
           );
         }
       } catch (error) {
-        if (isNotFound(error)) setUnreadable(client, id);
+        if (isNotFound(error)) setNotFound(client, id, "message");
         // They tell whether it can be read.
-        else renew(client, searchesWith(client, isIt));
+        else renewSoon(client, searchesWith(client, isIt));
       }
     } while (job.again);
   } finally {
     hits.delete(id);
   }
+}
+
+/** Whether the message would be among the loaded ones, if it still existed. */
+export function isWithin(
+  messages: readonly Pick<ChatMessage, "id">[],
+  { hasOlder, hasNewer }: Pick<ChatMessagePage, "hasOlder" | "hasNewer">,
+  messageId: string
+): boolean {
+  const [first, last] = [messages[0], messages.at(-1)];
+  return (
+    (!hasOlder || (first !== undefined && first.id < messageId)) &&
+    (!hasNewer || (last !== undefined && last.id > messageId))
+  );
 }
 
 /** The conversation of a window; null for a thread that never loaded. */
@@ -1244,7 +1359,7 @@ export async function removeMessage(
   const { gone } = stateOf(client);
   gone.add(target.id);
   forgetEditsOf(target.id);
-  setUnreadable(client, target.id);
+  setDeleted(client, target.id);
   change(client, windowsOf(client, target).filter(isLive), (window) =>
     takeOut(window, target.id)
   );

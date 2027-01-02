@@ -19,7 +19,11 @@ import {
   deleteChatMessage,
   editChatMessage,
 } from "@/web/components/chat/chat-actions";
-import { applyChatEvent, catchUpChat } from "@/web/components/chat/chat-live";
+import {
+  applyChatEvent,
+  catchUpChat,
+  forgetClosed,
+} from "@/web/components/chat/chat-live";
 import { ChatPage } from "@/web/components/chat/chat-page";
 import { queryClient as client, ME_QUERY_KEY } from "@/web/query-client";
 import rawMessages from "../messages/en.json";
@@ -264,6 +268,8 @@ const put = (text: string) =>
     field().dispatchEvent(new Event("input", { bubbles: true }));
   });
 const PAUSE = 400;
+/** After the last of several edits. */
+const JOINED = 2_010;
 async function search(text: string) {
   await put(text);
   await tick(PAUSE);
@@ -834,9 +840,44 @@ describe("what is not theirs to read any more", () => {
     find = () => result([{ ...one, excerpt: "deploy without", editedAt }]);
     answers["get-message"] = () => Response.json(messageOf(one, { editedAt }));
     await happens(one, "message");
+    expect(reads("get-message")).toBe(1);
+    await tick(JOINED);
     expect(texts()).toEqual([expect.stringContaining("deploy without")]);
     expect(asked()).toHaveLength(2);
-    expect(reads("get-message")).toBe(1);
+  });
+
+  it("is searched for again once for edits that follow each other", async () => {
+    const all = [hit(), hit(), hit()];
+    find = () => result(all);
+    await open("/chat?q=deploy");
+    const editedAt = "2027-01-04T11:59:00.000Z";
+    for (const one of all) {
+      answers["get-message"] = () =>
+        Response.json(messageOf(one, { editedAt }));
+      await happens(one, "message");
+      await tick(1_500);
+    }
+    expect(asked()).toHaveLength(1);
+    // One that is deleted meanwhile does not wait.
+    await happens(all[0] ?? hit(), "removed");
+    expect(hits()).toHaveLength(2);
+    await tick(JOINED);
+    expect(asked()).toHaveLength(2);
+    await tick(10_000);
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("is searched for again every ten seconds while edits do not end", async () => {
+    const one = hit();
+    find = () => result([one]);
+    await open("/chat?q=deploy");
+    for (let n = 0; n < 24; n++) {
+      answers["get-message"] = () =>
+        Response.json(messageOf(one, { editedAt: `2027-01-04T11:59:${n}Z` }));
+      await happens(one, "message");
+      await tick(980);
+    }
+    expect(asked()).toHaveLength(3);
   });
 
   it("leaves at once when one deletes it, before anything is read again", async () => {
@@ -867,7 +908,7 @@ describe("what is not theirs to read any more", () => {
     answers["get-message"] = edited;
     await act(async () => {
       void editChatMessage(client, messageOf(one), "nothing");
-      await vi.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(JOINED);
     });
     expect(hits()).toHaveLength(0);
   });
@@ -952,6 +993,86 @@ describe("what is not theirs to read any more", () => {
       expect.stringContaining("ACME Portal"),
       expect.stringContaining("General"),
     ]);
+  });
+});
+
+describe("a hit whose message was not found", () => {
+  const readList = () =>
+    act(async () => {
+      void client.invalidateQueries({ queryKey: ["chat", "conversations"] });
+      await vi.advanceTimersByTimeAsync(10);
+    });
+  /** A search with this hit, which the server then says is not there. */
+  const lose = async () => {
+    const one = hit();
+    find = () => result([one, hit({ excerpt: "another deploy" })]);
+    await open("/chat?q=deploy");
+    answers["get-message"] = notFound;
+    await happens(one, "message");
+    expect(hits()).toHaveLength(1);
+    return one;
+  };
+
+  it("is there again with the next list, if the search still finds it", async () => {
+    await lose();
+    await readList();
+    expect(asked()).toHaveLength(2);
+    expect(hits()).toHaveLength(2);
+    await readList();
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("does not show for a moment when it is gone", async () => {
+    const gone = await lose();
+    const slow = Promise.withResolvers<Response>();
+    find = () => slow.promise;
+    await readList();
+    expect(hits()).toHaveLength(1);
+    slow.resolve(Response.json(result([])));
+    await tick();
+    expect(hits()).toHaveLength(0);
+    // Nor in a search that was not on screen.
+    find = () => result([gone]);
+    await tick();
+    expect(hits()).toHaveLength(0);
+  });
+
+  it("stays away while the search cannot be asked again", async () => {
+    await lose();
+    find = () => refusal(429, "chatSearchRateLimited");
+    await readList();
+    expect(hits()).toHaveLength(1);
+  });
+
+  it("stays away for good once it is deleted", async () => {
+    const one = await lose();
+    await happens(one, "removed");
+    await readList();
+    expect(asked()).toHaveLength(1);
+    expect(hits()).toHaveLength(1);
+  });
+
+  it("is there for the next person after a sign-out", async () => {
+    const one = await lose();
+    act(() => forgetClosed(client));
+    client.removeQueries({ queryKey: ["chat"] });
+    find = () => result([one]);
+    await open("/chat?q=deploy again");
+    expect(hits()).toHaveLength(1);
+  });
+
+  it("is there for them in a direct conversation that had closed", async () => {
+    const one = hit({ conversation: direct });
+    listed = [general, acme];
+    find = () => result([one]);
+    answers["get-messages"] = notFound;
+    answers["list-people"] = notFound;
+    await open(`/chat?c=${DIRECT}&q=deploy`);
+    expect(hits()).toHaveLength(0);
+    act(() => forgetClosed(client));
+    client.removeQueries({ queryKey: ["chat"] });
+    await open("/chat?q=deploy again");
+    expect(hits()).toHaveLength(1);
   });
 });
 

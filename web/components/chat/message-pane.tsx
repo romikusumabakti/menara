@@ -19,6 +19,7 @@ import { deleteChatMessage } from "./chat-actions";
 import { ChatComposer, type ChatComposerHandle } from "./chat-composer";
 import { useChatDraft, useChatEdit } from "./chat-drafts";
 import { useFileBox } from "./chat-files";
+import { isWithin } from "./chat-live";
 import { isBlank, refusalText } from "./chat-text";
 import {
   type MessageActions,
@@ -44,17 +45,6 @@ export type MessagePaneHandle = {
 /** Nothing has the focus: what had it is gone. */
 const isFocusLost = () =>
   !document.activeElement || document.activeElement === document.body;
-
-/** Whether the message would be there, if there still was one. */
-function isLoadedPast(loaded: ChatWindow, messageId: string): boolean {
-  const { messages, hasOlder, hasNewer, isPending, isFetching } = loaded;
-  const [first, last] = [messages[0], messages.at(-1)];
-  return (
-    !(isPending || isFetching) &&
-    (!hasOlder || (first !== undefined && first.id < messageId)) &&
-    (!hasNewer || (last !== undefined && last.id > messageId))
-  );
-}
 
 /**
  * The messages of a channel, or of a thread in it with `rootId`, the box
@@ -251,7 +241,8 @@ export function MessagePane({
     (edited
       ? !editable(edited)
       : editing.messageId !== rootId &&
-        isLoadedPast(loaded, editing.messageId));
+        !(loaded.isPending || loaded.isFetching) &&
+        isWithin(loaded.messages, loaded, editing.messageId));
   // A change to a deleted one is given up: nobody can save it. It is kept
   // while the message is only closed to writing or could not be read.
   const isDeleted = edited ? edited.deleted : !loaded.error;

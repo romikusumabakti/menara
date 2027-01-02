@@ -79,6 +79,10 @@ const edits = new Map<string, ChatEdit>();
 /** What was changed and not saved, by pane and message. */
 const editTexts = new Map<string, string>();
 const textKey = (pane: string, messageId: string) => `${pane}:${messageId}`;
+function placeOf(key: string) {
+  const [, conversationId = "", rootId = "", messageId = ""] = key.split(":");
+  return { conversationId, rootId, messageId };
+}
 
 /** Whether its editor shows for the first time; `showEdit` says that it did. */
 export const isNewEdit = (pane: string) => !edits.get(pane)?.wasShown;
@@ -105,11 +109,22 @@ export function keepEditText(
 /** Whether a change to a sent message would be lost with the tab. */
 export const hasUnsavedEdits = () => editTexts.size > 0;
 
+/** The conversations they are in. */
+export const editedConversations = () =>
+  new Set([...editTexts.keys()].map((key) => placeOf(key).conversationId));
+
 /** Gives up what was changed in a message that is deleted, in every pane. */
-export function forgetEditsOf(messageId: string): void {
-  const gone = [...editTexts.keys()].filter((key) =>
-    key.endsWith(`:${messageId}`)
-  );
+export const forgetEditsOf = (messageId: string): void =>
+  forgetEdits((at) => at.messageId === messageId);
+
+/**
+ * Gives up what was changed in messages nobody can save any more; `rootId` is
+ * empty for the pane of a conversation.
+ */
+export function forgetEdits(
+  isGone: (at: ReturnType<typeof placeOf>) => boolean
+): void {
+  const gone = [...editTexts.keys()].filter((key) => isGone(placeOf(key)));
   if (gone.length === 0) return;
   for (const key of gone) editTexts.delete(key);
   for (const listener of listeners) listener();

@@ -4,12 +4,16 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import * as React from "react";
-import type { ChatMessage, ChatMessagePage } from "@/lib/chat/types";
+import type {
+  ChatMessage,
+  ChatMessagePage,
+  ChatThreadPage,
+} from "@/lib/chat/types";
 import { warnBeforeUnload } from "@/lib/warn-before-unload";
 import { chatThreadsQuery, sendMessage } from "@/web/api/chat";
 import { ApiError } from "@/web/api/client";
 import {
-  forgetEditsOf,
+  forgetEdits,
   hasUnsavedEdits,
   subscribe as subscribeDrafts,
 } from "./chat-drafts";
@@ -18,6 +22,7 @@ import {
   currentUser,
   forgetConversation,
   isNotFound,
+  isWithin,
   learnFromRefusal,
   refetchWindows,
   showSent,
@@ -93,16 +98,13 @@ function outboxOf(client: QueryClient): Outbox {
   // answer, its event or a refetch.
   client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success") return;
-    const [module, kind] = event.query.queryKey;
+    const [module, kind, id] = event.query.queryKey;
     if (module !== "chat" || (kind !== "messages" && kind !== "thread")) return;
     if (outbox.entries.length === 0 && !hasUnsavedEdits()) return;
-    const { pages }: { pages: ChatMessagePage[] } = event.query.state.data;
-    for (const { id, deleted } of pages.flatMap((page) => page.messages)) {
-      if (deleted) forgetEditsOf(id);
-    }
-    const stored = new Set(
-      pages.flatMap((page) => page.messages.map((message) => message.nonce))
-    );
+    const { pages }: { pages: Pages } = event.query.state.data;
+    const messages = pages.flatMap((page) => page.messages);
+    forgetGone(kind, String(id), pages, messages);
+    const stored = new Set(messages.map((message) => message.nonce));
     // Along with the query's own observers, so the pending copy goes in the
     // same render as the stored message comes.
     write(
@@ -112,6 +114,36 @@ function outboxOf(client: QueryClient): Outbox {
     );
   });
   return outbox;
+}
+
+type Pages = (ChatMessagePage | ChatThreadPage)[];
+
+/**
+ * Gives up the changes to messages that are deleted, or were where these are
+ * from and are there no more.
+ */
+function forgetGone(
+  kind: "messages" | "thread",
+  id: string,
+  pages: Pages,
+  messages: ChatMessage[]
+): void {
+  const [first, last] = [pages[0], pages.at(-1)];
+  if (!(first && last) || !hasUnsavedEdits()) return;
+  const roots = pages.flatMap((page) => ("root" in page ? page.root : []));
+  const all = new Map(
+    [...roots, ...messages].map((message) => [message.id, message])
+  );
+  const ends = { hasOlder: first.hasOlder, hasNewer: last.hasNewer };
+  forgetEdits(({ conversationId, rootId, messageId }) => {
+    const message = all.get(messageId);
+    if (message) return message.deleted;
+    const isHere =
+      kind === "messages"
+        ? conversationId === id && !rootId
+        : rootId === id && messageId !== id;
+    return isHere && isWithin(messages, ends, messageId);
+  });
 }
 
 function write(

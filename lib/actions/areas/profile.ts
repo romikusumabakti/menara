@@ -143,7 +143,8 @@ const notificationList = ownAction({
   run: async (scope, _input, ctx) => {
     const rows = await listNotificationsFor(await currentScope(scope));
     const view = await createAgentView();
-    // The projects whose chat it shows (who may read a shared copy).
+    // The projects whose chat it shows (who may read a shared copy). Also
+    // without any: a call that says nothing counts as one from before chat.
     const chatProjects = rows.flatMap((row) =>
       "conversation" in row ? (row.conversation.project?.id ?? []) : []
     );

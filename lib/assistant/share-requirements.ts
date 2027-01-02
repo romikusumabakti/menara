@@ -461,14 +461,16 @@ type Requirements = ReturnType<typeof createRequirements>;
 /**
  * Adds the projects whose team chat a call read, sent to or searched, as it
  * recorded them; whether there are any. A record that is missing or broken
- * could stand for any project. General is everybody's and not in it.
+ * could stand for any project; only of the bell a missing one is from before it
+ * could show chat. General is everybody's and not in it.
  */
 function addChatProjects(
   needs: Requirements,
-  { meta }: SuccessfulCall,
+  { tool, meta }: SuccessfulCall,
   lookup: Lookup
 ): boolean {
   const { chatProjects: ids } = meta;
+  if (tool === BELL && ids === undefined) return false;
   if (
     !(
       Array.isArray(ids) &&

@@ -1158,6 +1158,10 @@ describe.skipIf(!enabled)(
           "list_notifications",
         ]) {
           for (const chatProjects of broken) {
+            // As from before a bell could show chat: see below.
+            if (tool === "list_notifications" && chatProjects === undefined) {
+              continue;
+            }
             const found = await needs(
               ask(acme),
               answer(call(tool, {}, { chatProjects }))
@@ -1184,6 +1188,10 @@ describe.skipIf(!enabled)(
           projects: [acme, beta],
           mayMentionOthers: true,
         });
+        // From before it could show any.
+        expect(
+          await needs(ask(acme), answer(call("list_notifications")))
+        ).toEqual({ ...NOTHING, projects: [acme], mayMentionOthers: true });
         // These show no row.
         expect(
           await needs(

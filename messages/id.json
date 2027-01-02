@@ -2390,7 +2390,7 @@
     "chatRootDeleted": "Pesan yang Anda balas sudah dihapus.",
     "chatMessageEmpty": "Pesan tidak boleh kosong.",
     "chatMessageTooLong": "Pesan maksimal 20.000 karakter.",
-    "chatRateLimited": "Terlalu banyak pesan. Coba lagi dalam satu menit.",
+    "chatRateLimited": "Terlalu banyak pesan atau perubahan. Coba lagi dalam satu menit.",
     "chatNoOneLeft": "Tidak ada lagi orang lain dengan akun aktif di percakapan ini, jadi percakapan ini hanya bisa dibaca.",
     "chatPersonUnavailable": "Salah satu orang ini tidak bisa dikirimi pesan. Pilih lagi.",
     "chatFileInvalid": "Salah satu berkas tidak dapat dikirim lagi. Lampirkan lagi.",

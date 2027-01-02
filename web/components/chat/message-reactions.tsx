@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
 import { reactToChatMessage } from "./chat-actions";
 import { currentUser } from "./chat-live";
+import { refusalText } from "./chat-text";
 import { MessageActionsContext } from "./message-actions";
 
 /** What the user asked for and the message does not show yet. */
@@ -50,10 +51,10 @@ export function MessageReactions({
     scope: { id: `chat-reactions-${message.id}` },
     mutationFn: ({ emoji, add, userId }: Wanted) =>
       reactToChatMessage(client, message, emoji, add, userId),
-    onError: (_error, { userId }) => {
+    onError: (error, { userId }) => {
       // Not for whoever signed in since.
       if (currentUser(client)?.id !== userId) return;
-      toast.error(t("reactionFailed"));
+      toast.error(refusalText(error) ?? t("reactionFailed"));
     },
     // By now the message shows it.
     onSettled: (_data, _error, { run }) =>

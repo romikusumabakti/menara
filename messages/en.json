@@ -2390,7 +2390,7 @@
     "chatRootDeleted": "The message you're replying to was deleted.",
     "chatMessageEmpty": "A message can't be empty.",
     "chatMessageTooLong": "Keep the message to 20,000 characters or fewer.",
-    "chatRateLimited": "Too many messages. Try again in a minute.",
+    "chatRateLimited": "Too many messages or changes. Try again in a minute.",
     "chatNoOneLeft": "Nobody else in this conversation has an active account, so it is read-only.",
     "chatPersonUnavailable": "One of these people can't be written to. Choose again.",
     "chatFileInvalid": "One of the files can't be sent any more. Attach it again.",

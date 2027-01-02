@@ -1477,6 +1477,14 @@ describe("reactions", () => {
     await tick(100);
     expect(pill?.getAttribute("aria-pressed")).toBe("false");
     expect(pill?.textContent).toBe("👍1");
+    expect(toast.error).toHaveBeenLastCalledWith(
+      messages.issues.reactionFailed
+    );
+    // A refusal says why.
+    refusals.set("add-reaction", refusal);
+    await click(pill);
+    await tick(100);
+    expect(toast.error).toHaveBeenLastCalledWith("Please wait.");
   });
 });
 

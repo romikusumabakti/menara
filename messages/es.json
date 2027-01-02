@@ -2390,7 +2390,7 @@
     "chatRootDeleted": "El mensaje al que respondes se eliminó.",
     "chatMessageEmpty": "Un mensaje no puede estar vacío.",
     "chatMessageTooLong": "El mensaje debe tener 20.000 caracteres como máximo.",
-    "chatRateLimited": "Demasiados mensajes. Inténtalo de nuevo en un minuto.",
+    "chatRateLimited": "Demasiados mensajes o cambios. Inténtalo de nuevo en un minuto.",
     "chatNoOneLeft": "Nadie más en esta conversación tiene una cuenta activa, así que es de solo lectura.",
     "chatPersonUnavailable": "No se puede escribir a una de estas personas. Elige de nuevo.",
     "chatFileInvalid": "Uno de los archivos ya no se puede enviar. Adjúntalo de nuevo.",

@@ -358,7 +358,16 @@ export function CommandPalette({
           value={search}
           onValueChange={setSearch}
         />
-        <CommandList>
+        <CommandList
+          // Else a click on an entry takes the focus along, and it stays there
+          // when the palette opens again before it has faded out.
+          onMouseDown={(event) => {
+            const { target } = event;
+            if (target instanceof Element && target.closest("[cmdk-item]")) {
+              event.preventDefault();
+            }
+          }}
+        >
           <CommandEmpty>{t("noResults")}</CommandEmpty>
 
           {favorites.length > 0 && (

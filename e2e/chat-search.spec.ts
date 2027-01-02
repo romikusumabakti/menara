@@ -420,7 +420,9 @@ test("the command palette keeps the conversation open, where both fit", async ({
 }) => {
   const searchFor = async (text: string) => {
     await page.keyboard.press("Control+k");
-    await page.locator("[cmdk-input]").fill(text);
+    // The second time it may still be fading out.
+    await expect(page.locator("[cmdk-input]")).toBeFocused();
+    await page.keyboard.type(text);
     await page
       .getByRole("option", { name: `Search messages for "${text}"` })
       .click();

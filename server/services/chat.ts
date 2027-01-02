@@ -28,9 +28,11 @@ import {
   MAX_SEARCH_LENGTH,
   MAX_SEARCH_WORDS,
   type SearchFilter,
+  SearchTimeoutError,
   searchMessages,
   searchWords,
 } from "@/lib/chat/search";
+import { searchInTurn } from "@/lib/chat/search-turns";
 import {
   deleteReaction,
   ensureConversations,
@@ -258,18 +260,21 @@ const SEARCHES_PER_MINUTE = 60;
 export type ChatSearchInput = { q: string } & SearchFilter;
 
 export async function searchChat(
-  input: ChatSearchInput
+  input: ChatSearchInput,
+  signal?: AbortSignal
 ): Promise<ChatSearchResult> {
-  return searchChatFor(await accessScopeFromSession(), input);
+  return searchChatFor(await accessScopeFromSession(), input, signal);
 }
 
 /**
  * The messages with all the words of `q`, in their text or in the name of one
- * of their files, in the conversations the scope may open.
+ * of their files, in the conversations the scope may open. One whose `signal`
+ * gives up before its turn is not run.
  */
 export async function searchChatFor(
   scope: AccessScope,
-  { q, ...filter }: ChatSearchInput
+  { q, ...filter }: ChatSearchInput,
+  signal?: AbortSignal
 ): Promise<ChatSearchResult> {
   if (filter.conversationId) {
     await openConversation(scope, filter.conversationId);
@@ -291,7 +296,18 @@ export async function searchChatFor(
       retryAfterSeconds: quota.retryAfterSeconds,
     });
   }
-  return searchMessages(scope, words, filter);
+  try {
+    const result = await searchInTurn(
+      scope.userId,
+      () => searchMessages(scope, words, filter),
+      signal
+    );
+    if (result) return result;
+  } catch (error) {
+    if (!(error instanceof SearchTimeoutError)) throw error;
+    throw await refusal("chatSearchTooSlow");
+  }
+  throw await refusal("chatSearchBusy");
 }
 
 export async function listCandidates(): Promise<ChatPerson[]> {
@@ -327,9 +343,12 @@ const REFUSALS = {
   attachmentUploadFailed: 502,
   attachmentUnavailable: 502,
   chatRateLimited: 429,
+  chatSearchBusy: 429,
   chatSearchRateLimited: 429,
   chatSearchTooLong: 400,
   chatSearchTooShort: 400,
+  // No 5xx: the browser would ask again at once.
+  chatSearchTooSlow: 422,
   chatStartRateLimited: 429,
   chatTooManyUploads: 429,
   chatUploadRateLimited: 429,

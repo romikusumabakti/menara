@@ -1,4 +1,5 @@
 import {
+  getColumns,
   type InferInsertModel,
   type InferSelectModel,
   type SQL,
@@ -4529,12 +4530,30 @@ export const agentApprovals = pgTable(
 export type AgentApproval = typeof agentApprovals.$inferSelect;
 
 /**
- * A text without case, for the search of team chat and its indexes, which must
- * have the same expression. Postgres' own rules for case answer as the database
- * locale does, and take less than half the time of it or of `ilike`.
+ * A text without case, as the search of team chat compares it. Postgres' own
+ * rules answer as the database locale does, in less than half the time.
  */
 export const lowered = (text: SQLWrapper) =>
   sql`lower(${text} collate "pg_c_utf8")`;
+
+/**
+ * What the search reads of a text (lib/chat/search): without case, and its
+ * accents composed. ASCII has none to compose, and passing it over saves most
+ * of the time.
+ */
+const searchable = (text: SQLWrapper) =>
+  lowered(
+    sql`(case when octet_length(${text}) = length(${text}) then ${text} else normalize(${text}, NFC) end)`
+  );
+
+/**
+ * A mention (lib/mentions), without case: groups 1 to 5 are its name, whose
+ * first two escapes are outside them. More are kept. A bare bracket ends the
+ * name, so that no text takes long.
+ */
+const LOWERED_MENTION = sql.raw(
+  String.raw`'\[(@[^][\\]*)(?:\\(.)([^][\\]*))?(?:\\(.)((?:\\.|[^][\\])*))?\]\(/people/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\)'`
+);
 
 // Team chat: one conversation for everybody (`general`), one per project, and
 // direct ones between a few people. Who may open a channel is the project's
@@ -4634,6 +4653,12 @@ export const chatMessages = pgTable(
     deploymentId: uuid("deployment_id"),
     // Read it with parseChatSystem (lib/chat/system).
     system: jsonb("system").$type<unknown>(),
+    // The body as the search reads it, with the name only of whom it mentions.
+    // Postgres fills it in, whatever version of the app writes the body.
+    searchText: text("search_text").generatedAlwaysAs(
+      (): SQL =>
+        sql`regexp_replace(${searchable(chatMessages.body)}, ${LOWERED_MENTION}, '\\1\\2\\3\\4\\5', 'g')`
+    ),
   },
   (t) => [
     // Also serves the author's set null on delete via the leading column.
@@ -4652,8 +4677,8 @@ export const chatMessages = pgTable(
     // For the search (lib/chat/search): the newest messages of a conversation,
     // replies included, and the texts by their runs of three letters.
     index("chat_messages_conversation_idx").on(t.conversationId, t.id),
-    index("chat_messages_body_trgm_idx")
-      .using("gin", sql`${lowered(t.body)} gin_trgm_ops`)
+    index("chat_messages_search_idx")
+      .using("gin", t.searchText.op("gin_trgm_ops"))
       .where(sql`${t.deletedAt} is null`),
   ]
 );
@@ -4801,6 +4826,9 @@ export const chatFiles = pgTable(
     height: integer("height"),
     position: integer("position"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
+    searchName: text("search_name").generatedAlwaysAs(
+      (): SQL => searchable(chatFiles.name)
+    ),
   },
   (t) => [
     check(
@@ -4811,9 +4839,9 @@ export const chatFiles = pgTable(
     index("chat_files_conversation_idx").on(t.conversationId),
     index("chat_files_message_idx").on(t.messageId),
     index("chat_files_uploader_idx").on(t.uploaderId),
-    index("chat_files_name_trgm_idx").using(
+    index("chat_files_search_idx").using(
       "gin",
-      sql`${lowered(t.name)} gin_trgm_ops`
+      t.searchName.op("gin_trgm_ops")
     ),
   ]
 );
@@ -4886,5 +4914,17 @@ export const chatNotices = pgTable(
 );
 
 export type ChatConversation = InferSelectModel<typeof chatConversations>;
-export type ChatMessageRow = InferSelectModel<typeof chatMessages>;
-export type ChatFileRow = InferSelectModel<typeof chatFiles>;
+
+// What is read of a row: all but what only the search compares.
+const { searchText: _text, ...messageColumns } = getColumns(chatMessages);
+const { searchName: _name, ...fileColumns } = getColumns(chatFiles);
+
+export { fileColumns as chatFileColumns, messageColumns as chatMessageColumns };
+export type ChatMessageRow = Omit<
+  InferSelectModel<typeof chatMessages>,
+  "searchText"
+>;
+export type ChatFileRow = Omit<
+  InferSelectModel<typeof chatFiles>,
+  "searchName"
+>;

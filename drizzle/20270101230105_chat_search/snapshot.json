@@ -2,28 +2,65 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "4b704fc6-ee6f-4419-801c-1961e4950d15",
+  "id": "cc6174a6-663f-4ba2-9b74-05315e3b589a",
   "prevIds": [
     "8231e63b-e8d2-44c7-82ad-bc55603044ea"
   ],
   "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_files",
+        "search_name"
+      ],
+      "writes": [
+        "s|col|public.chat_files.search_name",
+        "n|col|public.chat_files.search_name",
+        "e|col|public.chat_files.search_name"
+      ],
+      "reads": [
+        "n|tbl|public.chat_files",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_messages",
+        "search_text"
+      ],
+      "writes": [
+        "s|col|public.chat_messages.search_text",
+        "n|col|public.chat_messages.search_text",
+        "e|col|public.chat_messages.search_text"
+      ],
+      "reads": [
+        "n|tbl|public.chat_messages",
+        "n|sch|public"
+      ]
+    },
     {
       "statementType": "create_index",
       "statementTarget": [
         "index",
         "public",
         "chat_files",
-        "chat_files_name_trgm_idx"
+        "chat_files_search_idx"
       ],
       "writes": [
-        "s|idx|public.chat_files_name_trgm_idx",
-        "n|idx|public.chat_files_name_trgm_idx",
-        "e|idx|public.chat_files_name_trgm_idx",
-        "n|rel|public.chat_files_name_trgm_idx"
+        "s|idx|public.chat_files_search_idx",
+        "n|idx|public.chat_files_search_idx",
+        "e|idx|public.chat_files_search_idx",
+        "n|rel|public.chat_files_search_idx"
       ],
       "reads": [
         "n|tbl|public.chat_files",
-        "n|sch|public"
+        "n|sch|public",
+        "n|col|public.chat_files.search_name"
       ]
     },
     {
@@ -53,17 +90,18 @@
         "index",
         "public",
         "chat_messages",
-        "chat_messages_body_trgm_idx"
+        "chat_messages_search_idx"
       ],
       "writes": [
-        "s|idx|public.chat_messages_body_trgm_idx",
-        "n|idx|public.chat_messages_body_trgm_idx",
-        "e|idx|public.chat_messages_body_trgm_idx",
-        "n|rel|public.chat_messages_body_trgm_idx"
+        "s|idx|public.chat_messages_search_idx",
+        "n|idx|public.chat_messages_search_idx",
+        "e|idx|public.chat_messages_search_idx",
+        "n|rel|public.chat_messages_search_idx"
       ],
       "reads": [
         "n|tbl|public.chat_messages",
-        "n|sch|public"
+        "n|sch|public",
+        "n|col|public.chat_messages.search_text"
       ]
     }
   ],
@@ -73,15 +111,56 @@
       "row": {
         "schema": "public",
         "table": "chat_files",
-        "name": "chat_files_name_trgm_idx",
+        "name": "search_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": {
+          "as": "lower((case when octet_length(\"chat_files\".\"name\") = length(\"chat_files\".\"name\") then \"chat_files\".\"name\" else normalize(\"chat_files\".\"name\", NFC) end) collate \"pg_c_utf8\")",
+          "type": "stored"
+        },
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_messages",
+        "name": "search_text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": {
+          "as": "regexp_replace(lower((case when octet_length(\"chat_messages\".\"body\") = length(\"chat_messages\".\"body\") then \"chat_messages\".\"body\" else normalize(\"chat_messages\".\"body\", NFC) end) collate \"pg_c_utf8\"), '\\[(@[^][\\\\]*)(?:\\\\(.)([^][\\\\]*))?(?:\\\\(.)((?:\\\\.|[^][\\\\])*))?\\]\\(/people/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\)', '\\1\\2\\3\\4\\5', 'g')",
+          "type": "stored"
+        },
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_files",
+        "name": "chat_files_search_idx",
         "nameExplicit": true,
         "columns": [
           {
-            "value": "lower(\"name\" collate \"pg_c_utf8\") gin_trgm_ops",
-            "isExpression": true,
+            "value": "search_name",
+            "isExpression": false,
             "asc": true,
             "nullsFirst": false,
-            "opclass": null
+            "opclass": {
+              "name": "gin_trgm_ops",
+              "default": false
+            }
           }
         ],
         "isUnique": false,
@@ -128,15 +207,18 @@
       "row": {
         "schema": "public",
         "table": "chat_messages",
-        "name": "chat_messages_body_trgm_idx",
+        "name": "chat_messages_search_idx",
         "nameExplicit": true,
         "columns": [
           {
-            "value": "lower(\"body\" collate \"pg_c_utf8\") gin_trgm_ops",
-            "isExpression": true,
+            "value": "search_text",
+            "isExpression": false,
             "asc": true,
             "nullsFirst": false,
-            "opclass": null
+            "opclass": {
+              "name": "gin_trgm_ops",
+              "default": false
+            }
           }
         ],
         "isUnique": false,

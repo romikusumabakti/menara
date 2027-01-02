@@ -64,6 +64,7 @@ import {
   chatIssueLinks,
   chatMembers,
   chatMentions,
+  chatMessageColumns,
   chatMessages,
   chatReactions,
   chatReadPositions,
@@ -715,14 +716,14 @@ async function readPage(
   const { id } = chatMessages;
   const older = (edge?: SQL, size = limit + 1) =>
     db
-      .select()
+      .select(chatMessageColumns)
       .from(chatMessages)
       .where(and(where, edge))
       .orderBy(desc(id))
       .limit(size);
   const newer = (edge: SQL, size = limit + 1) =>
     db
-      .select()
+      .select(chatMessageColumns)
       .from(chatMessages)
       .where(and(where, edge))
       .orderBy(asc(id))
@@ -898,7 +899,7 @@ export async function listFollowedThreads(
   const isUnread = gt(unreadReplies.unread, 0);
   return db
     .select({
-      root: chatMessages,
+      root: chatMessageColumns,
       unread: unreadReplies.unread,
       lastReplyId: last.id,
       lastReplyAt: last.createdAt,
@@ -1174,7 +1175,7 @@ export async function findSentMessage(
   nonce: string
 ): Promise<ChatMessageRow | undefined> {
   const [row] = await db
-    .select()
+    .select(chatMessageColumns)
     .from(chatMessages)
     .where(byNonce(authorId, nonce));
   return row;
@@ -1224,7 +1225,10 @@ export async function insertMessage(
   return db.transaction(async (tx) => {
     if (!(await lockConversation(tx, conversationId))) return "gone";
     const stored = () =>
-      tx.select().from(chatMessages).where(byNonce(authorId, nonce));
+      tx
+        .select(chatMessageColumns)
+        .from(chatMessages)
+        .where(byNonce(authorId, nonce));
     const [earlier] = await stored();
     const asBefore = {
       isNew: false,
@@ -1243,7 +1247,7 @@ export async function insertMessage(
         .from(reply)
         .where(eq(reply.id, replyTo));
       [root] = await tx
-        .select()
+        .select(chatMessageColumns)
         .from(chatMessages)
         .where(
           and(
@@ -1279,7 +1283,7 @@ export async function insertMessage(
       .onConflictDoNothing({
         target: [chatMessages.authorId, chatMessages.nonce],
       })
-      .returning();
+      .returning(chatMessageColumns);
     // Stored at the same moment in another conversation.
     if (!row) return { row: one(await stored(), "message"), ...asBefore };
 
@@ -1380,7 +1384,7 @@ export async function insertDeployMessage(message: {
         target: chatMessages.deploymentId,
         where: isNotNull(chatMessages.deploymentId),
       })
-      .returning();
+      .returning(chatMessageColumns);
     if (row) await followThread(tx, row.id, [...followers], row.id);
     await tx
       .update(deployments)
@@ -1397,7 +1401,7 @@ async function lockedMessage(
 ): Promise<ChatMessageRow | "gone" | "deleted"> {
   if (!(await lockConversation(tx, conversationId))) return "gone";
   const [row] = await tx
-    .select()
+    .select(chatMessageColumns)
     .from(chatMessages)
     .where(eq(chatMessages.id, id));
   if (!row) return "gone";
@@ -1439,7 +1443,7 @@ export async function updateMessage(
         .update(chatMessages)
         .set({ body, editedAt: new Date() })
         .where(eq(chatMessages.id, id))
-        .returning(),
+        .returning(chatMessageColumns),
       "message"
     );
     await setIssueLinks(tx, id, issueIds);

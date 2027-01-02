@@ -23,8 +23,10 @@ import {
   type ChatFileRow,
   type ChatMessageRow,
   chatConversations,
+  chatFileColumns,
   chatFiles,
   chatMembers,
+  chatMessageColumns,
   chatMessages,
 } from "@/lib/db/schema";
 import { uuidSchema } from "@/lib/validation";
@@ -157,7 +159,7 @@ export async function openMessage(
 ): Promise<{ message: ChatMessageRow; conversation: OpenConversation }> {
   if (!uuidSchema.safeParse(messageId).success) notFound();
   const [row] = await db
-    .select({ message: chatMessages, conversation: chatConversations })
+    .select({ message: chatMessageColumns, conversation: chatConversations })
     .from(chatMessages)
     .innerJoin(
       chatConversations,
@@ -180,7 +182,7 @@ export async function openFile(
 ): Promise<{ file: ChatFileRow; conversation: OpenConversation }> {
   if (!uuidSchema.safeParse(fileId).success) notFound();
   const [row] = await db
-    .select({ file: chatFiles, conversation: chatConversations })
+    .select({ file: chatFileColumns, conversation: chatConversations })
     .from(chatFiles)
     .innerJoin(
       chatConversations,

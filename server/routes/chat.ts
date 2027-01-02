@@ -99,7 +99,8 @@ export const chatRouter = sessionRouter()
         before: cursor,
       })
     ),
-    async (c) => c.json(await searchChat(c.req.valid("query")))
+    async (c) =>
+      c.json(await searchChat(c.req.valid("query"), c.req.raw.signal))
   )
   .get("/list-candidates", async (c) => c.json(await listCandidates()))
   .post(

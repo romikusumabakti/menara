@@ -69,6 +69,23 @@ describe("the words of a search", () => {
     expect(searchWords("a".repeat(201))).toBe("tooLong");
     expect(searchWords("a".repeat(2_000))).toBe("tooLong");
   });
+
+  it.each([
+    ["letters with marks", "e\u0323\u0301"],
+    ["emoji", "👍🏽"],
+    ["emoji of many parts", "👩‍👩‍👧‍👦"],
+  ])("are counted as people see them: %s", (_, character) => {
+    expect(words(character.repeat(200))).toHaveLength(1);
+    expect(searchWords(character.repeat(201))).toBe("tooLong");
+  });
+
+  it("are too long with marks without end", () => {
+    expect(searchWords(`ab${"\u0301".repeat(9_000)}`)).toBe("tooLong");
+  });
+
+  it("have their accents composed", () => {
+    expect(text("cafe\u0301")).toEqual(["caf\u00E9"]);
+  });
 });
 
 describe("the excerpt", () => {
@@ -115,6 +132,18 @@ describe("the excerpt", () => {
     expect(excerpt("", "report")).toBe("");
   });
 
+  it.each([
+    ["istanbul", "\u0130stanbul"],
+    ["\u0130STANBUL", "istanbul"],
+    ["\u03BF\u03B4\u03BF\u03C3", "\u039F\u0394\u039F\u03A3"],
+    ["caf\u00E9", "Cafe\u0301"],
+    ["CAFE\u0301", "caf\u00E9"],
+  ])("finds the place as the database does: %s", (query, word) => {
+    const filler = "aabb \u0130 ".repeat(100);
+    const found = excerpt(`${filler}${word} ${filler}`, query);
+    expect(found).toContain(` ${word.normalize("NFC")} `);
+  });
+
   it("takes special characters as they are", () => {
     const filler = "aabb ".repeat(100);
     for (const word of ["c++", "50%", "a\\b", "(x", "$&", "[a-z]", "x_y"]) {
@@ -133,7 +162,7 @@ describe("the excerpt", () => {
       const found = excerpt(body, "needle");
       expect(found).toContain("needle");
       expect(found.isWellFormed()).toBe(true);
-      const whole = new Set(["…", "x", letter, ..."needle"]);
+      const whole = new Set(["…", "x", letter.normalize("NFC"), ..."needle"]);
       expect(letters(found).filter((l) => !whole.has(l.segment))).toEqual([]);
     }
   });

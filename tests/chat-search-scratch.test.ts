@@ -181,6 +181,88 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
     });
   });
 
+  it("reads a mention as the name alone, and other addresses whole", async () => {
+    const { mentionLink } = await import("@/lib/mentions");
+    const id = "01900bad-0000-7000-8000-00000012beef";
+    const a = await say(`Ask ${mentionLink(id, "Nadia [QA]")}, please`);
+    const b = await say(`${mentionLink(id, "Rui")}${mentionLink(id, "Mo")} ok`);
+    const c = await say("See [the log](https://example.com/people/bad-12)");
+    const d = await say(
+      "[@open [@Zed](/PEOPLE/01900BAD-0000-7000-8000-00000012BEEF)"
+    );
+    const inChannel = { conversationId: channel.id };
+    const expected: [string, string[]][] = [
+      ["people", [c]],
+      ["bad", [c]],
+      ["12", [c]],
+      ["01900bad", []],
+      ["example.com/people", [c]],
+      ["nadia [qa],", [a]],
+      ["@nadia", [a]],
+      ["@rui@mo", [b]],
+      ["@open @zed", [d]],
+    ];
+    for (const [q, found] of expected) {
+      expect([q, await find(q, inChannel)]).toEqual([q, found]);
+    }
+  });
+
+  it("knows a mention as the rest of Menara does", async () => {
+    const { mentionLinkPattern, unescapeMentionLabel } = await import(
+      "@/lib/mentions"
+    );
+    const id = "01900000-0000-7000-8000-0000000000a1";
+    const bodies = [
+      "@",
+      "@Ana",
+      "@A\\[b\\]",
+      "@A\\[b\\] c",
+      "@\\\\",
+      "@a\\]",
+      "@a]",
+      "@a\\",
+      "Ana",
+      "@two\nlines",
+      "@Ångström (ana2)",
+    ].map((label) => `x [${label}](/people/${id}) [y](/people/${id}0)`);
+    for (const body of bodies) {
+      const [row] = await chat.sql`select search_text from chat_messages
+        where id = ${await say(body)}`;
+      expect(row?.search_text).toBe(
+        body
+          .replace(
+            mentionLinkPattern(),
+            (_, name) => `@${unescapeMentionLabel(name)}`
+          )
+          .toLowerCase()
+      );
+    }
+  });
+
+  it("finds a word however its accents are typed", async () => {
+    const a = await say("Caf\u00E9 one");
+    const b = await say("CAFE\u0301 two");
+    await addFile(channel.id, b, "re\u0301sume\u0301.pdf");
+    for (const q of ["caf\u00E9", "cafe\u0301", "CAF\u00C9", "f\u00E9"]) {
+      expect(await find(q, { conversationId: channel.id })).toEqual([b, a]);
+    }
+    expect((await search("r\u00E9sum")).items).toMatchObject([
+      { messageId: b, fileName: "re\u0301sume\u0301.pdf" },
+    ]);
+  });
+
+  it("finds what an older version writes", async () => {
+    const [row] = await chat.sql`insert into chat_messages
+      (conversation_id, author_id, body, nonce)
+      values (${channel.id}, ${dana}, 'Written before', gen_random_uuid())
+      returning id`;
+    expect(await find("written before")).toEqual([row?.id]);
+    await chat.sql`update chat_messages set body = 'Changed after'
+      where id = ${row?.id as string}`;
+    expect(await find("written before")).toEqual([]);
+    expect(await find("changed after")).toEqual([row?.id]);
+  });
+
   it("takes every character for itself", async () => {
     const bodies = [
       "a 50% b",
@@ -470,7 +552,8 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
       select chr(n) as char, cardinality(show_trgm(repeat(chr(n), 3))) > 0
         as indexed
       from generate_series(33, 205743) n
-      where n not between 55296 and 57343`;
+      where n not between 55296 and 57343
+        and repeat(chr(n), 3) is nfc normalized`;
     const slow = rows.filter((r) => isLong(r.char) && !r.indexed);
     const cautious = rows.filter((r) => !isLong(r.char) && r.indexed);
     expect(cautious).toEqual([]);
@@ -523,21 +606,117 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
     }, 60_000);
   });
 
-  it("has the expression of its indexes", async () => {
+  describe("that takes too long", () => {
+    // Searches wait for the table, as they would in a slow one.
+    const blocked = async (during: () => Promise<void>) => {
+      const held = await chat.sql.reserve();
+      await held`begin`;
+      await held`lock table chat_messages in access exclusive mode`;
+      try {
+        await during();
+      } finally {
+        await held`rollback`;
+        held.release();
+      }
+    };
+    const connections = async () =>
+      (
+        await chat.sql`select pid from pg_stat_activity
+          where datname = current_database() order by pid`
+      ).map((row) => row.pid);
+
+    it("is refused after three seconds, and leaves its connection and place", async () => {
+      const id = await say("Slow to find");
+      await find("slow to find");
+      const before = await connections();
+      await blocked(async () => {
+        const started = performance.now();
+        const answer = await chat.get(me, path("slow to find"));
+        expect(answer).toMatchObject({
+          status: 422,
+          body: { code: "chatSearchTooSlow" },
+        });
+        const took = performance.now() - started;
+        expect(took).toBeGreaterThan(2_900);
+        expect(took).toBeLessThan(4_000);
+      });
+      expect(await find("slow to find")).toEqual([id]);
+      expect(await connections()).toEqual(expect.arrayContaining(before));
+    }, 20_000);
+
+    it("has one limit for all its steps", async () => {
+      const { searchMessages, searchWords, SearchTimeoutError } = await import(
+        "@/lib/chat/search"
+      );
+      const { accessScopeForUser } = await import("@/lib/access-scope");
+      const words = searchWords("never there");
+      if (typeof words === "string") throw new Error(words);
+      const scope = await accessScopeForUser(me);
+      await expect(searchMessages(scope, words, {}, 0)).rejects.toThrow(
+        SearchTimeoutError
+      );
+    });
+
+    it("keeps nobody else waiting, and refuses the same person's others", async () => {
+      await blocked(async () => {
+        const first = chat.get(me, path("slow"));
+        await Bun.sleep(100);
+        const started = performance.now();
+        const others = Array.from({ length: 40 }, () =>
+          chat.get(me, path("slow"))
+        );
+        // Every connection of the pool but one is free for the rest.
+        await Promise.all(
+          Array.from({ length: 9 }, () => chat.pgClient()`select pg_sleep(0.2)`)
+        );
+        expect(performance.now() - started).toBeLessThan(1_900);
+        for (const other of await Promise.all(others)) {
+          expect(other).toMatchObject({
+            status: 429,
+            body: { code: "chatSearchBusy" },
+          });
+        }
+        expect(performance.now() - started).toBeLessThan(2_900);
+        expect((await first).status).toBe(422);
+      });
+    }, 20_000);
+
+    it("is not run once the browser gave up in line", async () => {
+      const { searchChatFor } = await import("@/server/services/chat");
+      const { accessScopeForUser } = await import("@/lib/access-scope");
+      const scope = await accessScopeForUser(me);
+      await blocked(async () => {
+        const first = searchChatFor(scope, { q: "slow" }).catch(() => {});
+        await Bun.sleep(100);
+        const gone = new AbortController();
+        const unsafe = vi.spyOn(chat.pgClient(), "unsafe");
+        const second = searchChatFor(scope, { q: "gone" }, gone.signal);
+        await Bun.sleep(100);
+        gone.abort();
+        await expect(second).rejects.toMatchObject({ status: 429 });
+        await first;
+        expect(
+          JSON.stringify(unsafe.mock.calls.map((c) => c[1]))
+        ).not.toContain("%gone%");
+        unsafe.mockRestore();
+      });
+    }, 20_000);
+  });
+
+  it("has an index for what it compares", async () => {
     const { db } = await import("@/lib/db");
-    const { chatFiles, chatMessages, lowered } = await import(
-      "@/lib/db/schema"
-    );
+    const { chatFiles, chatMessages } = await import("@/lib/db/schema");
+    const { hasAllIndexed } = await import("@/lib/chat/search");
     for (const [table, column, index] of [
-      [chatMessages, chatMessages.body, "chat_messages_body_trgm_idx"],
-      [chatFiles, chatFiles.name, "chat_files_name_trgm_idx"],
+      [chatMessages, chatMessages.searchText, "chat_messages_search_idx"],
+      [chatFiles, chatFiles.searchName, "chat_files_search_idx"],
     ] as const) {
       const plan = await db.transaction(async (tx) => {
         await tx.execute("set local enable_seqscan = off");
         await tx.execute("set local enable_indexscan = off");
         const query = sql`explain select 1 from ${table}
           where ${table === chatMessages ? sql`${chatMessages.deletedAt} is null and` : sql``}
-            ${lowered(column)} like '%report%'`;
+            ${hasAllIndexed(column, [{ text: "Report", long: true }])}`;
         return tx.execute(query);
       });
       expect(JSON.stringify(plan)).toContain(`Bitmap Index Scan on ${index}`);
@@ -551,5 +730,16 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
     unsafe.mockRestore();
     expect(options.length).toBeGreaterThan(0);
     for (const o of options) expect(o).toEqual({ prepare: false });
+  });
+
+  it("alone reads the columns made for it", async () => {
+    const unsafe = vi.spyOn(chat.pgClient(), "unsafe");
+    const id = await say("Read by others");
+    await chat.get(me, `get-messages?conversationId=${channel.id}`);
+    await chat.get(me, `get-thread?rootId=${id}`);
+    const read = unsafe.mock.calls.map((call) => String(call[0]));
+    unsafe.mockRestore();
+    expect(read.join()).toContain('"chat_messages"."body"');
+    expect(read.join()).not.toMatch(/search_(text|name)/);
   });
 });

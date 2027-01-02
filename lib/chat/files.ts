@@ -18,6 +18,7 @@ import { one } from "@/lib/db/one";
 import {
   type ChatFileRow,
   chatConversations,
+  chatFileColumns,
   chatFiles,
   chatMembers,
   chatMessages,
@@ -48,7 +49,7 @@ export async function filesOn(
 ): Promise<Map<string, ChatFile[]>> {
   if (messageIds.length === 0) return new Map();
   const rows = await db
-    .select()
+    .select(chatFileColumns)
     .from(chatFiles)
     .where(inArray(chatFiles.messageId, [...messageIds]))
     .orderBy(asc(chatFiles.position));
@@ -113,7 +114,7 @@ export async function insertFile(
       );
       if ((await countUnsentFiles(uploaderId, tx)) >= max) return "tooMany";
       return one(
-        await tx.insert(chatFiles).values(values).returning(),
+        await tx.insert(chatFiles).values(values).returning(chatFileColumns),
         "chat file"
       );
     });

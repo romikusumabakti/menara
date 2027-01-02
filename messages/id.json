@@ -2400,6 +2400,8 @@
     "chatSearchTooShort": "Ketik sedikitnya dua karakter, atau satu aksara Tionghoa.",
     "chatSearchTooLong": "Cari paling banyak {characters} karakter dan {words} kata.",
     "chatSearchRateLimited": "Terlalu banyak pencarian. Coba lagi dalam satu menit.",
+    "chatSearchBusy": "Pencarian lain masih berjalan. Coba lagi sebentar lagi.",
+    "chatSearchTooSlow": "Pencarian ini terlalu lama. Cari kata yang lebih panjang, atau di satu percakapan.",
     "commentPushNotFailed": "Komentar ini tidak sedang menunggu dikirim ulang.",
     "commentBodyIncomplete": "Komentar ini terpotong atau ada baris yang disembunyikan saat Anda membacanya. Edit di halaman isu.",
     "jiraAttachmentUploadFailed": "Sebuah berkas tidak dapat diunggah ke Jira, jadi komentar tidak dikirim ke sana.",

@@ -26,15 +26,17 @@ import {
 } from "@/lib/chat/store";
 import { parseChatSystem } from "@/lib/chat/system";
 import type { ChatSearchResult } from "@/lib/chat/types";
-import { type DbExecutor, db } from "@/lib/db";
+import { type DbExecutor, type DbTransaction, db } from "@/lib/db";
 import {
   chatConversations,
   chatFiles,
+  chatMessageColumns,
   chatMessages,
   lowered,
   projects,
   users,
 } from "@/lib/db/schema";
+import { pgErrorCode } from "@/lib/domains/errors";
 
 export const MAX_SEARCH_LENGTH = 200;
 export const MAX_SEARCH_WORDS = 10;
@@ -54,20 +56,25 @@ const HAN = /\p{Script=Han}/u;
 const splitWords = (query: string) =>
   query.replaceAll("\0", " ").split(/\s+/).filter(Boolean);
 
-const hasTwoCharacters = (word: string) =>
-  [...new Intl.Segmenter().segment(word)].length > 1;
+const characters = (text: string) =>
+  [...new Intl.Segmenter().segment(text)].length;
+
+/** With accents and the like a character is longer, but never that long. */
+const isTooLong = (query: string) =>
+  query.length > MAX_SEARCH_LENGTH * 20 ||
+  characters(query) > MAX_SEARCH_LENGTH;
 
 /**
  * The words of a search, or why it is refused. At least one of them has two
- * characters or is Chinese.
+ * characters or is Chinese. Accents are composed, as in what is searched.
  */
 export function searchWords(
   query: string
 ): SearchWord[] | "tooShort" | "tooLong" {
-  if (query.trim().length > MAX_SEARCH_LENGTH) return "tooLong";
-  const words = splitWords(query);
+  if (isTooLong(query.trim())) return "tooLong";
+  const words = splitWords(query.normalize("NFC"));
   if (words.length > MAX_SEARCH_WORDS) return "tooLong";
-  if (!words.some((word) => HAN.test(word) || hasTwoCharacters(word))) {
+  if (!words.some((word) => HAN.test(word) || characters(word) > 1)) {
     return "tooShort";
   }
   return words.map((text) => ({ text, long: LONG.test(text) }));
@@ -80,7 +87,7 @@ const LEAD = 60;
 
 /** The part of a message's text that a search shows, as plain text. */
 export function excerptOf(body: string, words: readonly SearchWord[]): string {
-  const text = plainText(body);
+  const text = plainText(body).normalize("NFC");
   if (text.length <= EXCERPT_CHARS) return text;
   const at = firstWordIn(text, words);
   if (at <= LEAD) return shorten(text, EXCERPT_CHARS);
@@ -92,11 +99,19 @@ export function excerptOf(body: string, words: readonly SearchWord[]): string {
   return `…${shorten(text.slice(start), EXCERPT_CHARS)}`;
 }
 
+/**
+ * `lowered` of lib/db/schema. By itself JavaScript would make two characters
+ * of the first, and another sigma at the end of a word. So every character
+ * keeps its place.
+ */
+const lower = (text: string) =>
+  text.replaceAll("\u0130", "i").replaceAll("\u03A3", "\u03C3").toLowerCase();
+
 /** Where the first of the words that is there at all begins, or 0. */
 function firstWordIn(text: string, words: readonly SearchWord[]): number {
-  for (const { text: word } of words) {
-    const literal = word.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
-    const at = text.search(new RegExp(literal, "iu"));
+  const readable = lower(text);
+  for (const word of words) {
+    const at = readable.indexOf(lower(word.text));
     if (at !== -1) return at;
   }
   return 0;
@@ -109,6 +124,9 @@ export type SearchFilter = {
   before?: string;
 };
 
+const hasLong = (words: readonly SearchWord[]) =>
+  words.some((word) => word.long);
+
 const HITS_PER_PAGE = 30;
 /** What a search without a long word covers. */
 const NEWEST_COVERED = 100_000;
@@ -119,14 +137,15 @@ const NEWEST_COVERED = 100_000;
 const NEWEST_READ = 30_000;
 const NEWEST_READ_IN_ONE = 10_000;
 
+/** In the collation of the columns, without which their indexes are not used. */
 const patternOf = ({ text }: SearchWord) =>
-  lowered(sql`${`%${text.replace(/[\\%_]/g, "\\$&")}%`}::text`);
+  sql`${lowered(sql`${`%${text.replace(/[\\%_]/g, "\\$&")}%`}::text`)} collate "default"`;
 
-/** Whether all the words are in the text, in any case. It reads it once. */
+/** Whether all the words are in a text made for the search. */
 const hasAll = (column: AnyColumn, words: readonly SearchWord[]) =>
   words.length === 0
     ? undefined
-    : sql`${lowered(column)} like all (array[${sql.join(words.map(patternOf), sql`, `)}])`;
+    : sql`${column} like all (array[${sql.join(words.map(patternOf), sql`, `)}])`;
 
 /**
  * The words that are looked up in an index, the longest: with many, reading
@@ -139,10 +158,10 @@ const indexedOf = (words: readonly SearchWord[]) =>
     .slice(0, 3);
 
 /** hasAll by the trigram index of the column, which knows no `like all`. */
-function hasAllIndexed(column: AnyColumn, words: readonly SearchWord[]) {
+export function hasAllIndexed(column: AnyColumn, words: readonly SearchWord[]) {
   const indexed = indexedOf(words);
   return and(
-    ...indexed.map((word) => sql`${lowered(column)} like ${patternOf(word)}`),
+    ...indexed.map((word) => sql`${column} like ${patternOf(word)}`),
     hasAll(
       column,
       words.filter((word) => !indexed.includes(word))
@@ -200,8 +219,6 @@ function hitsIn(
     isInPlace(chatMessages.conversationId),
     isOlder
   );
-  const hasLong = words.some((word) => word.long);
-
   // How far back it looks: the id of the last message that counts.
   const end =
     reach === "covered"
@@ -214,7 +231,7 @@ function hitsIn(
                 ? eq(chatMessages.conversationId, conversationId)
                 : undefined,
               // What is covered does not move with the page.
-              hasLong ? isOlder : undefined
+              hasLong(words) ? isOlder : undefined
             ),
           }
         : null;
@@ -237,7 +254,11 @@ function hitsIn(
     .select({ id: chatMessages.id })
     .from(chatMessages)
     .where(
-      and(isInReach(chatMessages.id), isHit, has(chatMessages.body, words))
+      and(
+        isInReach(chatMessages.id),
+        isHit,
+        has(chatMessages.searchText, words)
+      )
     );
   // A file's conversation and uploader are its message's. Asking for them only
   // saves looking at messages; `isHit` decides.
@@ -252,7 +273,7 @@ function hitsIn(
           ? eq(chatFiles.conversationId, conversationId)
           : undefined,
         authorId ? eq(chatFiles.uploaderId, authorId) : undefined,
-        has(chatFiles.name, words)
+        has(chatFiles.searchName, words)
       )
     );
   return sql`(
@@ -267,12 +288,12 @@ function hitsIn(
     }),
     files as materialized (${files}),
     by_file as materialized (
-      select id from (select message_id as id from files order by message_id desc) f
+      select id from (select message_id as id from files order by id desc) f
       where (${db
         .select({ one: sql`true` })
         .from(chatMessages)
         .where(and(sql`${chatMessages.id} = f.id`, isHit))})
-      limit ${limit}
+      order by id desc limit ${limit}
     )
     select id from (select id from by_text union select id from by_file) hits
     order by id desc limit ${limit}
@@ -280,18 +301,14 @@ function hitsIn(
 }
 
 /** The messages with these ids (hitsIn), with what a hit shows of them. */
-function readHits(
-  hits: SQL,
-  words: readonly SearchWord[],
-  on: DbExecutor = db
-) {
+function readHits(hits: SQL, words: readonly SearchWord[], on: DbExecutor) {
   const file = db
     .select({ name: chatFiles.name })
     .from(chatFiles)
     .where(
       and(
         eq(chatFiles.messageId, chatMessages.id),
-        hasAll(chatFiles.name, words)
+        hasAll(chatFiles.searchName, words)
       )
     )
     .orderBy(chatFiles.position)
@@ -299,7 +316,7 @@ function readHits(
     .as("file");
   return on
     .select({
-      message: chatMessages,
+      message: chatMessageColumns,
       conversation: {
         id: chatConversations.id,
         kind: chatConversations.kind,
@@ -330,6 +347,7 @@ const FEW_MESSAGES = 300_000;
  * to go through those than through everybody's.
  */
 async function opensFew(
+  on: DbExecutor,
   scope: AccessScope,
   conversationId?: string
 ): Promise<boolean> {
@@ -341,7 +359,7 @@ async function opensFew(
     )
     .limit(FEW_MESSAGES)
     .as("some");
-  const [row] = await db.select({ count: count() }).from(some);
+  const [row] = await on.select({ count: count() }).from(some);
   return (row?.count ?? 0) < FEW_MESSAGES;
 }
 
@@ -354,64 +372,113 @@ const COMMON = 50;
  * all of them is quicker. That is so for a common word beside a rare short one,
  * or beside no other in conversations that hardly use it.
  */
-async function isCommon(words: readonly SearchWord[]): Promise<boolean> {
+async function isCommon(
+  on: DbExecutor,
+  words: readonly SearchWord[]
+): Promise<boolean> {
   const newest = db
-    .select({ body: chatMessages.body })
+    .select({ text: chatMessages.searchText })
     .from(chatMessages)
     .orderBy(desc(chatMessages.id))
     .limit(SAMPLE)
     .as("newest");
-  const [row] = await db
+  const [row] = await on
     .select({ count: count() })
     .from(newest)
-    .where(hasAll(newest.body, indexedOf(words)));
+    .where(hasAll(newest.text, indexedOf(words)));
   return (row?.count ?? 0) >= COMMON;
 }
 
 /** How many more Postgres may put on reading everything; its default is 2. */
 const WORKERS = 4;
 
+/** All that the database may take for one search, in milliseconds. */
+const MAX_TIME = 3000;
+
+/** The search took longer than it may. */
+export class SearchTimeoutError extends Error {}
+
+/**
+ * Runs the steps of `search` one after the other on one connection, and stops
+ * in the middle of the one that is over `maxTime` for all of them. The
+ * connection is kept, which `transaction_timeout` would end.
+ */
+async function inTime<T>(
+  maxTime: number,
+  search: (
+    step: <R>(run: (tx: DbTransaction) => Promise<R>) => Promise<R>
+  ) => Promise<T>
+): Promise<T> {
+  try {
+    return await db.transaction(async (tx) => {
+      const end = performance.now() + maxTime;
+      return await search(async (run) => {
+        const left = Math.ceil(end - performance.now());
+        if (left <= 0) throw new SearchTimeoutError();
+        await tx.execute(sql.raw(`set local statement_timeout = ${left}`));
+        return run(tx);
+      });
+    });
+  } catch (error) {
+    // What an administrator cancels has the same code.
+    if (pgErrorCode(error) === "57014") throw new SearchTimeoutError();
+    throw error;
+  }
+}
+
+/** The newest hits, a page and one more. */
+function findHits(
+  scope: AccessScope,
+  words: readonly SearchWord[],
+  filter: SearchFilter,
+  maxTime: number
+) {
+  return inTime(maxTime, async (step) => {
+    const read = (reach: Reach, hasFew = false) =>
+      step((tx) =>
+        readHits(hitsIn(scope, words, filter, reach, hasFew), words, tx)
+      );
+    const found = await read("newest");
+    if (found.length > HITS_PER_PAGE) return found;
+    if (!hasLong(words)) {
+      const { conversationId } = filter;
+      const hasFew = await step((tx) => opensFew(tx, scope, conversationId));
+      return read("covered", hasFew);
+    }
+    if (!(await step((tx) => isCommon(tx, words)))) return read("indexed");
+    await step((tx) =>
+      tx.execute(
+        sql.raw(`set local max_parallel_workers_per_gather = ${WORKERS}`)
+      )
+    );
+    return read("everything");
+  });
+}
+
 /**
  * The newest messages with all the words, in the text or in one file's name,
- * in the conversations the scope may open, or the one asked for.
+ * in the conversations the scope may open, or the one asked for. Never more
+ * than one connection at a time. Throws SearchTimeoutError.
  */
 export async function searchMessages(
   scope: AccessScope,
   words: readonly SearchWord[],
-  filter: SearchFilter
+  filter: SearchFilter,
+  maxTime = MAX_TIME
 ): Promise<ChatSearchResult> {
-  const newestOnly = !words.some((word) => word.long);
-  const read = (reach: Reach, hasFew = false, on?: DbExecutor) =>
-    readHits(hitsIn(scope, words, filter, reach, hasFew), words, on);
-  let found = await read("newest");
-  if (found.length > HITS_PER_PAGE) {
-    // A page, and there is more.
-  } else if (newestOnly) {
-    found = await read("covered", await opensFew(scope, filter.conversationId));
-  } else if (await isCommon(words)) {
-    found = await db.transaction(async (tx) => {
-      await tx.execute(
-        sql.raw(`set local max_parallel_workers_per_gather = ${WORKERS}`)
-      );
-      return read("everything", false, tx);
-    });
-  } else {
-    found = await read("indexed");
-  }
+  const found = await findHits(scope, words, filter, maxTime);
   const rows = found.slice(0, HITS_PER_PAGE);
   const systems = rows.map(({ message }) => parseChatSystem(message.system));
   const starters = systems.flatMap((s) => s?.startedBy?.userId ?? []);
-  const [people, { runs }, others] = await Promise.all([
-    listChatPeople([...new Set(starters)]),
-    linksOn(
-      [],
-      systems.flatMap((s) => s?.runId ?? []),
-      scope
-    ),
-    rows.some((row) => row.conversation.kind === "direct")
-      ? othersInDirect(scope.userId)
-      : null,
-  ]);
+  const people = await listChatPeople([...new Set(starters)]);
+  const { runs } = await linksOn(
+    [],
+    systems.flatMap((s) => s?.runId ?? []),
+    scope
+  );
+  const others = rows.some((row) => row.conversation.kind === "direct")
+    ? await othersInDirect(scope.userId)
+    : null;
   const personById = new Map(people.map((person) => [person.id, person]));
   return {
     items: rows.map(
@@ -437,6 +504,6 @@ export async function searchMessages(
     ),
     next:
       found.length > HITS_PER_PAGE ? (rows.at(-1)?.message.id ?? null) : null,
-    newestOnly,
+    newestOnly: !hasLong(words),
   };
 }

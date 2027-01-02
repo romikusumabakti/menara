@@ -2400,6 +2400,8 @@
     "chatSearchTooShort": "Escribe al menos dos caracteres, o un carácter chino.",
     "chatSearchTooLong": "Busca como máximo {characters} caracteres y {words} palabras.",
     "chatSearchRateLimited": "Demasiadas búsquedas. Inténtalo de nuevo en un minuto.",
+    "chatSearchBusy": "Todavía hay otras búsquedas en curso. Inténtalo de nuevo en un momento.",
+    "chatSearchTooSlow": "Esta búsqueda tarda demasiado. Busca una palabra más larga, o en una sola conversación.",
     "commentPushNotFailed": "Este comentario no está esperando un reintento.",
     "commentBodyIncomplete": "Este comentario estaba recortado o tenía líneas ocultas cuando lo leíste. Edítalo en la página de la incidencia.",
     "jiraAttachmentUploadFailed": "No se pudo subir un archivo a Jira, así que el comentario no se envió allí.",

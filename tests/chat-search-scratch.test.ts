@@ -106,7 +106,13 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
     const { items, next, newestOnly } = await search(`alpaka${keys}`);
     expect([next, newestOnly]).toEqual([null, false]);
     const author = { id: dana, name: "Dana", image: null, status: null };
-    const said = { author, isSystem: false, system: null, excerpt: body };
+    const said = {
+      author,
+      isSystem: false,
+      system: null,
+      via: null,
+      excerpt: body,
+    };
     const at = {
       createdAt: expect.stringMatching(/Z$/),
       editedAt: null,
@@ -419,6 +425,7 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
             messageId: id,
             author: null,
             isSystem: true,
+            via: null,
             excerpt: `Staging ${keys} · backend · 1.24.0`,
             system: {
               ...said,

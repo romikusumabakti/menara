@@ -44,6 +44,7 @@ import { useChatHref } from "./chat-search-context";
 import { isComposing, refusalText } from "./chat-text";
 import { sortConversations, useConversationName } from "./conversation-names";
 import { systemOf, useSystemWords } from "./system-message";
+import { useViaText } from "./use-via-text";
 
 /** The pause in typing after which it searches. */
 const DEBOUNCE_MS = 300;
@@ -508,6 +509,7 @@ function Hit({
   const chatHref = useChatHref();
   const { name: systemName, textOf } = useSystemWords();
   const { messageId, rootId, conversation, author, fileName } = hit;
+  const sentVia = useViaText()(hit.via);
   const system = systemOf(hit);
   const text = system ? textOf(system) : hit.excerpt;
   return (
@@ -530,6 +532,14 @@ function Hit({
         <span className="shrink-0 text-xs text-muted-foreground">
           {ago(hit.createdAt)}
         </span>
+        {sentVia && (
+          <bdi
+            title={sentVia}
+            className="max-w-1/3 shrink-0 truncate text-xs text-muted-foreground"
+          >
+            {sentVia}
+          </bdi>
+        )}
       </span>
       <span className="flex min-w-0 text-xs text-muted-foreground">
         <bdi className="truncate">{nameOf(conversation)}</bdi>

@@ -31,6 +31,7 @@ import {
 } from "@/lib/chat/store";
 import { parseChatSystem } from "@/lib/chat/system";
 import type { ChatSearchResult } from "@/lib/chat/types";
+import { parseChatVia } from "@/lib/chat/via";
 import { type DbExecutor, type DbTransaction, db } from "@/lib/db";
 import {
   chatConversations,
@@ -542,6 +543,7 @@ export async function searchMessages(
           author: author && toPerson(author),
           isSystem: message.deploymentId !== null,
           system: system ? asRead(system, personById, runs) : null,
+          via: parseChatVia(message.via),
           createdAt: message.createdAt.toISOString(),
           editedAt: message.editedAt?.toISOString() ?? null,
           excerpt: excerptOf(message.body, words),

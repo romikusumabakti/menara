@@ -225,6 +225,8 @@ export type ChatIssueDiscussion = {
   conversation: Pick<ChatConversationSummary, "id" | "kind" | "project">;
   /** Null once the account is deleted. */
   author: ChatPerson | null;
+  /** As in ChatMessage. */
+  via: ChatVia | null;
   createdAt: string;
   /** The beginning of it, as plain text. */
   text: string;
@@ -251,6 +253,8 @@ export type ChatSearchHit = {
   /** As in ChatMessage: by Menara itself, and what it says. */
   isSystem: boolean;
   system: ChatSystem | null;
+  /** As in ChatMessage. */
+  via: ChatVia | null;
   createdAt: string;
   /** As in ChatMessage: whether the text is still the one that was found. */
   editedAt: string | null;

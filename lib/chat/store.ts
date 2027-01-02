@@ -961,6 +961,7 @@ export async function listIssueDiscussions(
       messageId: chatMessages.id,
       rootId: chatMessages.rootId,
       body: chatMessages.body,
+      via: chatMessages.via,
       createdAt: chatMessages.createdAt,
       conversation: { id: chatConversations.id, kind: chatConversations.kind },
       project: { id: projects.id, key: projects.key, name: projects.name },
@@ -987,10 +988,19 @@ export async function listIssueDiscussions(
   const page = rows.slice(0, limit);
   return {
     discussions: page.map(
-      ({ body, createdAt, conversation, project, author, ...message }) => ({
+      ({
+        body,
+        via,
+        createdAt,
+        conversation,
+        project,
+        author,
+        ...message
+      }) => ({
         ...message,
         conversation: { ...conversation, project },
         author: author && toPerson(author),
+        via: parseChatVia(via),
         createdAt: createdAt.toISOString(),
         text: shorten(plainText(body), DISCUSSION_CHARS),
       })

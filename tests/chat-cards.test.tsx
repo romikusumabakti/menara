@@ -125,6 +125,7 @@ describe("discussed in chat", () => {
       project: { id: "p1", key: "ACME", name: "ACME Portal" },
     },
     author: { id: "alice", name: "Alice Example", image: null, status: null },
+    via: null,
     createdAt: new Date().toISOString(),
     text: `text ${n}`,
     ...over,
@@ -163,6 +164,22 @@ describe("discussed in chat", () => {
     expect(inChannel?.getAttribute("href")).toBe("/chat?c=c1&m=m1");
     expect(inChannel?.textContent).toMatch(/Alice ExampleACME Portal.*text 1$/);
     expect(container.querySelector("button")).toBeNull();
+  });
+
+  it("tells of the agent a message was sent through", async () => {
+    serve(() => ({
+      discussions: [
+        discussion(3, { via: { channel: "assistant" } }),
+        discussion(2, { via: { channel: "mcp", client: "Editor" } }),
+        discussion(1),
+      ],
+      next: null,
+    }));
+    await show(<IssueDiscussions issueId="i1" />);
+    const [assistant, client, person] = links().map((a) => a.textContent);
+    expect(assistant).toContain("via Assistant");
+    expect(client).toContain("via Editor");
+    expect(person).not.toContain("via");
   });
 
   it("loads the older ones on request", async () => {

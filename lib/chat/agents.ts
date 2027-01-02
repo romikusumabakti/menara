@@ -132,17 +132,20 @@ export async function createAgentView() {
   }: Pick<ChatMessage, "isSystem" | "author">) =>
     isSystem ? { byMenara: true } : { author: nameOf(author) };
 
+  /** Edited when, and sent through which agent, if so. */
+  const origin = ({ editedAt, via }: Pick<ChatMessage, "editedAt" | "via">) =>
+    compact({
+      editedAt: iso(editedAt),
+      via: via && (via.channel === "mcp" ? via.client : "Assistant"),
+    });
+
   /** `whole`: with all of its text. */
   function message(from: ChatMessage, { whole = false } = {}) {
     const text = from.system ? said(from.system) : readable(from.body ?? "");
-    const { via } = from;
     return {
       ...place(from),
       ...byWhom(from),
-      ...compact({
-        editedAt: iso(from.editedAt),
-        via: via && (via.channel === "mcp" ? via.client : "Assistant"),
-      }),
+      ...origin(from),
       ...(from.deleted ? { deleted: true } : whole ? { text } : listed(text)),
       ...compact({
         files: from.files.map(({ name, contentType }) => ({
@@ -163,6 +166,7 @@ export async function createAgentView() {
     }),
     channel: channel(found.conversation),
     ...byWhom(found),
+    ...origin(found),
     text: found.system ? said(found.system) : found.excerpt,
     ...compact({ file: found.fileName }),
   });

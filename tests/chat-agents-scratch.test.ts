@@ -731,6 +731,38 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
       ).toMatchObject({ unread: true, unreadForMe: 2 });
     });
 
+    it("tell of a hit which agent sent it and when it was edited", async () => {
+      const text = `Ledger ${keys}`;
+      const plain = await send(eka, text);
+      const sent: string[] = [];
+      for (const adapter of ADAPTERS) {
+        const { data } = await call(adapter, dana, "send_chat_message", {
+          conversationId: channel,
+          text,
+        });
+        sent.push(data.id);
+      }
+      await ok(dana, "edit-message", { id: sent[0], body: `${text} again` });
+      const { data } = await agent(dana, "search_chat", { query: text });
+      expect(data.messages).toMatchObject([
+        { id: sent[1], via: "Editor" },
+        { id: sent[0], via: "Assistant", editedAt: expect.any(String) },
+        { id: plain.id },
+      ]);
+      expect(data.messages[1].editedAt).toMatch(/^\d{4}-\d\d-\d\dT[\d:]{8}Z$/);
+      expect(data.messages[0]).not.toHaveProperty("editedAt");
+      expect(data.messages[2]).not.toHaveProperty("via");
+      const { body } = await chat.get(
+        dana,
+        `search?q=${encodeURIComponent(text)}`
+      );
+      expect(body.items.map((hit: { via: unknown }) => hit.via)).toEqual([
+        { channel: "mcp", client: "Editor" },
+        { channel: "assistant" },
+        null,
+      ]);
+    });
+
     it("search by words, channel and person", async () => {
       const ekas = await send(eka, `Invoice ready\n${SECRET} invoice`);
       await send(eka, `Paid\n${SECRET} invoice`);

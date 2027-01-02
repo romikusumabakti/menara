@@ -675,6 +675,7 @@ describe.skipIf(!chatScratchEnabled)("work in chat", () => {
             rootId: root.id,
             conversation: { id: general, kind: "general", project: null },
             author: { id: eka, name: "Eka", image: null, status: null },
+            via: null,
             createdAt: b.createdAt,
             text: `x ${shared.key}-1`,
           },
@@ -691,12 +692,23 @@ describe.skipIf(!chatScratchEnabled)("work in chat", () => {
               },
             },
             author: { id: dana, name: "Dana", image: null, status: null },
+            via: null,
             createdAt: a.createdAt,
             text: `Why ${shared.key}-1? Next`,
           },
         ],
         next: null,
       });
+    });
+
+    it("tells of the agent a message was sent through", async () => {
+      const issue = await addIssue(shared.project, 1);
+      const { id } = await send(dana, shared.id, `${shared.key}-1`);
+      const via = { channel: "mcp", client: "Editor" };
+      await chat.sql`update chat_messages set via = ${chat.sql.json(via)}
+        where id = ${id}`;
+      const answer = await discussions(dana, issue);
+      expect(answer.discussions).toMatchObject([{ messageId: id, via }]);
     });
 
     it("comes in pages", async () => {

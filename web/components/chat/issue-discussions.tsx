@@ -10,6 +10,7 @@ import type { ChatIssueDiscussion } from "@/lib/chat/types";
 import { chatHref } from "@/lib/nav-path";
 import { chatDiscussionsQuery } from "@/web/api/chat";
 import { useConversationName } from "./conversation-names";
+import { useViaText } from "./use-via-text";
 
 /**
  * "Discussed in chat" on an issue: the messages that name it in the channels
@@ -68,13 +69,14 @@ export function IssueDiscussions({
 }
 
 function Discussion({
-  discussion: { messageId, rootId, conversation, author, createdAt, text },
+  discussion: { messageId, rootId, conversation, author, via, createdAt, text },
 }: {
   discussion: ChatIssueDiscussion;
 }) {
   const tPeople = useTranslations("people");
   const nameOf = useConversationName();
   const ago = useTimeAgoText();
+  const sentVia = useViaText()(via);
   return (
     <Link
       href={chatHref(conversation.id, { threadId: rootId, messageId })}
@@ -93,6 +95,14 @@ function Discussion({
         <span className="shrink-0 text-xs text-muted-foreground">
           {ago(createdAt)}
         </span>
+        {sentVia && (
+          <bdi
+            title={sentVia}
+            className="max-w-1/3 shrink-0 truncate text-xs text-muted-foreground"
+          >
+            {sentVia}
+          </bdi>
+        )}
       </span>
       <span className="flex">
         <span dir="auto" className="line-clamp-2 min-w-0 break-words">

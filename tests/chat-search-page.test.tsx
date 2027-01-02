@@ -138,6 +138,7 @@ const hit = (over: Partial<ChatSearchHit> = {}): ChatSearchHit => ({
   author: ALICE,
   isSystem: false,
   system: null,
+  via: null,
   createdAt: "2027-01-04T11:00:00.000Z",
   editedAt: null,
   excerpt: "The Deploy is done",
@@ -521,6 +522,20 @@ describe("a result", () => {
     }
     expect(text).toContain("The Deploynya of 部署 <b>deploy</b>");
     expect(marks()).toEqual(["Deploy", "部署", "deploy"]);
+  });
+
+  it("tells of the agent it was sent through", async () => {
+    find = () =>
+      result([
+        hit({ via: { channel: "assistant" } }),
+        hit({ via: { channel: "mcp", client: "Editor" } }),
+        hit(),
+      ]);
+    await open("/chat?q=deploy");
+    const [assistant, client, person] = texts();
+    expect(assistant).toContain("via Assistant");
+    expect(client).toContain("via Editor");
+    expect(person).not.toContain("via");
   });
 
   it("names the file that was found", async () => {

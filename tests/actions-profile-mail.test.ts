@@ -66,6 +66,19 @@ vi.mock("@/lib/activity", () => ({
 }));
 vi.mock("@/server/i18n", () => ({
   getServerTranslator: async () => (key: string) => key,
+  getTranslatorFor: async () => ({ t: (key: string) => key }),
+}));
+// Team chat's rows are in chat-agents-scratch.test.ts.
+vi.mock("@/lib/chat/agents", async (original) => ({
+  ...(await original<typeof import("@/lib/chat/agents")>()),
+  currentScope: async (scope: unknown) => scope,
+}));
+vi.mock("@/lib/chat/notices", async (original) => ({
+  ...(await original<typeof import("@/lib/chat/notices")>()),
+  listChatNotices: async () => [],
+  countChatNotices: async () => 0,
+  dismissChatNotices: async (_scope: unknown, only?: object) =>
+    only ? "none" : "done",
 }));
 
 // drizzle's eq/and/isNull become plain conditions the fake database reads.

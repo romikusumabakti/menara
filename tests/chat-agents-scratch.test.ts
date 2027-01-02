@@ -895,4 +895,163 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
       ).toBe(true);
     });
   });
+
+  describe("the bell", () => {
+    const MISSING = "01900000-0000-7000-8000-00000000dead";
+    /** Two rows of channels and one of a direct conversation, for Eka. */
+    const ring = async () => {
+      const root = await send(eka);
+      await send(dana, `Look ${mentionLink(eka, `Eka ${keys}`)}\n${SECRET}`);
+      await send(finn, "Reply", root.id);
+      await ok(dana, "send-message", {
+        conversationId: direct,
+        body: "Secretly",
+        nonce: crypto.randomUUID(),
+      });
+      await vi.waitFor(async () => expect(await stored()).toHaveLength(3));
+      return root;
+    };
+    const stored = async () =>
+      (
+        await chat.sql`select conversation_id from chat_notices
+          where user_id = ${eka} order by conversation_id`
+      ).map((row) => row.conversation_id as string);
+    const list = async (via: Adapter, user = eka) => {
+      const answer = await call(via, user, "list_notifications");
+      expect(answer.ok, answer.text).toBe(true);
+      const { data } = await call(via, user, "get_unread_notification_count");
+      // One of another kind counts among them.
+      expect(data.unread).toBe(answer.data.notifications.length);
+      return answer;
+    };
+
+    it.each(ADAPTERS)(
+      "has the rows of channels, never of direct ones (%s)",
+      async (via) => {
+        const root = await ring();
+        await chat.sql`insert into notifications (user_id, type, data, created_at)
+        values (${eka}, 'run_failed', '{}'::jsonb, now() - interval '1 hour')`;
+        const { data, meta } = await list(via);
+        expect(data.notifications).toEqual([
+          {
+            id: expect.any(String),
+            type: "chat_reply",
+            data: {
+              channel: `Project KEY${keys}`,
+              project: `KEY${keys}`,
+              people: [`Finn ${keys}`],
+              peopleCount: 1,
+              unread: 1,
+              conversationId: channel,
+              threadRootId: root.id,
+            },
+            href: `${CHATS}${channel}&t=${root.id}`,
+            readAt: null,
+            createdAt: expect.any(String),
+          },
+          expect.objectContaining({
+            type: "chat_mention",
+            data: expect.objectContaining({ people: [`Dana ${keys}`] }),
+          }),
+          expect.objectContaining({ type: "run_failed" }),
+        ]);
+        const text = JSON.stringify(data);
+        for (const hidden of [direct, dana, finn, "hunter2", "Secretly"]) {
+          expect(text).not.toContain(hidden);
+        }
+        if (via === "assistant") {
+          const [row] = await chat.sql`select project_id from chat_conversations
+          where id = ${channel}`;
+          // Of each row that was shown.
+          expect(new Set(meta?.chatProjects)).toEqual(
+            new Set([row?.project_id])
+          );
+        }
+      }
+    );
+
+    it("reports no project for General or an empty bell", async () => {
+      expect((await list("assistant")).meta).toEqual({ chatProjects: [] });
+      await ok(dana, "send-message", {
+        conversationId: await chat.generalId(),
+        body: `Look ${mentionLink(eka, `Eka ${keys}`)}`,
+        nonce: crypto.randomUUID(),
+      });
+      await vi.waitFor(async () => expect(await stored()).toHaveLength(1));
+      const { data, meta } = await list("assistant");
+      expect(data.notifications[0].data.channel).toBe("General");
+      expect(meta).toEqual({ chatProjects: [] });
+    });
+
+    it("has none of a channel that is closed to the person by now", async () => {
+      await ring();
+      const before = await scopeOf(eka);
+      await chat.sql`delete from project_members where user_id = ${eka}`;
+      const { data, meta } = await call(
+        "assistant",
+        eka,
+        "list_notifications",
+        {},
+        before
+      );
+      expect(data.notifications).toEqual([]);
+      expect(meta?.chatProjects).toEqual([]);
+    });
+
+    it.each(ADAPTERS)("marks one, and no direct one (%s)", async (via) => {
+      await ring();
+      const unread = async () =>
+        (await chat.get(eka, "list-conversations")).body.map(
+          (c: { unread: boolean; count: number; lastReadId: string }) => [
+            c.unread,
+            c.count,
+            c.lastReadId,
+          ]
+        );
+      const before = await unread();
+      const mark = (id: string) =>
+        call(via, eka, "mark_notification_read", { id });
+      const [row] = await chat.sql`select id from chat_notices
+        where user_id = ${eka} and conversation_id = ${direct}`;
+      const unknown = await mark(MISSING);
+      expect(unknown.code).toBe("notificationNotFound");
+      expect(await mark(row?.id)).toEqual(unknown);
+      expect(await stored()).toHaveLength(3);
+
+      const { data } = await list(via);
+      const [first, second] = data.notifications;
+      fake.bell.length = 0;
+      expect(await mark(first.id)).toMatchObject({
+        ok: true,
+        data: { id: first.id, read: true },
+      });
+      expect(fake.bell).toEqual([eka]);
+      const left = (await list(via)).data.notifications;
+      expect(left.map((n: { id: string }) => n.id)).toEqual([second.id]);
+      // Somebody else's row does not exist.
+      const foreign = await call(via, dana, "mark_notification_read", {
+        id: second.id,
+      });
+      expect(foreign.code).toBe("notificationNotFound");
+      // The chat itself is as unread as before.
+      expect(await unread()).toEqual(before);
+    });
+
+    it.each(ADAPTERS)(
+      "marks all, and leaves the direct ones (%s)",
+      async (via) => {
+        await ring();
+        expect((await call(via, eka, "mark_all_notifications_read")).ok).toBe(
+          true
+        );
+        expect((await list(via)).data.notifications).toEqual([]);
+        expect(await stored()).toEqual([direct]);
+      }
+    );
+
+    it("says nothing of the person's push choices for chat", async () => {
+      const { data } = await agent(eka, "get_notification_preferences");
+      expect(Object.keys(data.push)).not.toContain("chat_direct");
+    });
+  });
 });

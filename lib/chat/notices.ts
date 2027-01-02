@@ -40,7 +40,6 @@ import {
 import {
   accessScopesAskedTogether,
   audienceIn,
-  isOwnSession,
   type OpenConversation,
   openConversationsFilter,
 } from "./access";
@@ -673,23 +672,24 @@ export async function noticeHolders(place: Place): Promise<string[]> {
 /**
  * Removes one of the rows the person sees, or all, as "mark as read" in the
  * bell; the chat itself stays unread. With `messageId`, the newest the row was
- * shown with, it stays when another came since. For their own session only.
- * Somebody acting as them gets "refused" for a row they see, and for one they
- * do not see what everybody gets for one that does not exist.
+ * shown with, it stays when another came since. An agent does it for them like
+ * their own session, in channels only. Somebody acting as them gets "refused"
+ * for a row they see, and for one they do not see what everybody gets for one
+ * that does not exist: "none".
  */
 export async function dismissChatNotices(
   scope: AccessScope,
   { id, messageId }: { id?: string; messageId?: string } = {}
-): Promise<"done" | "refused"> {
+): Promise<"done" | "refused" | "none"> {
   const { userId } = scope;
-  const isOwn = isOwnSession(scope);
-  if (!(isOwn || id)) return "done";
+  const isActingAs = scope.isActingAs === true;
+  if (isActingAs && !id) return "done";
   const seen = and(
     eq(chatNotices.userId, userId),
     id ? eq(chatNotices.id, id) : undefined,
     openConversationsFilter(scope)
   );
-  if (!isOwn) {
+  const isThere = async () => {
     const rows = await db
       .select({ id: chatNotices.id })
       .from(chatNotices)
@@ -698,15 +698,18 @@ export async function dismissChatNotices(
         eq(chatConversations.id, chatNotices.conversationId)
       )
       .where(seen);
-    return rows.length > 0 ? "refused" : "done";
-  }
+    return rows.length > 0;
+  };
+  if (isActingAs) return (await isThere()) ? "refused" : "none";
   const removed = await removeRows(
     and(seen, messageId ? isNewestShown(userId, messageId) : undefined)
   );
   if (removed.length > 0) {
     void publishBellChange([userId], bellChange(...removed));
+    return "done";
   }
-  return "done";
+  // It may have stayed for what came since, or because somebody holds it.
+  return !id || (await isThere()) ? "done" : "none";
 }
 
 /**

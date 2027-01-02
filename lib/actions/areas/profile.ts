@@ -9,6 +9,7 @@ import type {
   ActionRisk,
   AgentOutputFilter,
 } from "@/lib/actions/types";
+import { createAgentView, currentScope } from "@/lib/chat/agents";
 import { NOTIFICATION_TYPES } from "@/lib/db/schema";
 import { motifPreferenceSchema } from "@/lib/motifs";
 import {
@@ -46,7 +47,8 @@ import { definedParams, plainSummary, writeViaOf } from "./shared";
 // action acts on the signed-in person alone: the cores take the scope's user
 // id and nothing else, so there is no target to name and no way to reach
 // another person's rows (an unknown or foreign notification id is a plain
-// not-found). No permission beyond the sign-in, no environment, no approval
+// not-found). Rows of team chat are of channels the person may open at that
+// moment, never of a direct conversation (lib/chat/agents). No permission beyond the sign-in, no environment, no approval
 // (except removing the avatar, which cannot be undone). Agent scopes carry no
 // impersonation because none exists: the Assistant answers no turn and no MCP
 // grant is issued while a session is impersonated (server/impersonation, the
@@ -133,31 +135,45 @@ const notificationList = ownAction({
   mcpName: "list_notifications",
   mcpTitle: "List my notifications",
   description:
-    "List the person's own 30 most recent notifications, newest first: kind, the values it was written with, the page it links to and whether (when) it was read.",
+    "List the person's own 30 most recent notifications, newest first: kind, the values it was written with, the page it links to and whether (when) it was read. Beside them the 10 newest rows of team chat channels (chat_mention, chat_reply): channel, who wrote, how many unread messages concern the person; direct messages do not exist for you.",
   input: z.object({}),
   risk: "read",
   outputFilter: { secretLines: ["data"] },
-  run: async (scope) => ({
-    notifications: (await listNotificationsFor(scope)).map((n) => ({
-      id: n.id,
-      type: n.type,
-      data: n.data,
-      href: n.href,
-      readAt: n.readAt,
-      createdAt: n.createdAt,
-    })),
-  }),
+  run: async (scope, _input, ctx) => {
+    const rows = await listNotificationsFor(await currentScope(scope));
+    const view = await createAgentView();
+    // The projects whose chat it shows (who may read a shared copy).
+    const chatProjects = rows.flatMap((row) =>
+      "conversation" in row ? (row.conversation.project?.id ?? []) : []
+    );
+    ctx.reportMeta?.({ chatProjects: [...new Set(chatProjects)] });
+    return {
+      notifications: rows.map((row) =>
+        "conversation" in row
+          ? view.notice(row)
+          : {
+              id: row.id,
+              type: row.type,
+              data: row.data,
+              href: row.href,
+              readAt: row.readAt,
+              createdAt: row.createdAt,
+            }
+      ),
+    };
+  },
 });
 
 const unreadCount = ownAction({
   id: "notifications.unreadCount",
   mcpName: "get_unread_notification_count",
   mcpTitle: "Count my unread notifications",
-  description: "Count the person's own unread notifications.",
+  description:
+    "Count the person's own unread notifications, with the rows of team chat channels that list_notifications shows.",
   input: z.object({}),
   risk: "read",
   run: async (scope) => ({
-    unread: await getUnreadNotificationCountFor(scope),
+    unread: await getUnreadNotificationCountFor(await currentScope(scope)),
   }),
 });
 
@@ -166,14 +182,17 @@ const markRead = ownAction({
   mcpName: "mark_notification_read",
   mcpTitle: "Mark a notification read",
   description:
-    "Mark one of the person's own notifications read, by its id from list_notifications. Another person's notification does not exist for you.",
+    "Mark one of the person's own notifications read, by its id from list_notifications. A row of team chat goes away; the chat itself stays unread. Another person's notification does not exist for you.",
   input: z.object({
     id: uuidSchema.describe("The notification's id, from list_notifications"),
   }),
   risk: "write",
   idempotent: true,
   run: async (scope, input) => {
-    const { success, found } = await markNotificationReadFor(scope, input.id);
+    const { success, found } = await markNotificationReadFor(
+      await currentScope(scope),
+      input.id
+    );
     if (!success) throw notificationUpdateFailed();
     if (!found) {
       throw new CodedHTTPException(
@@ -190,18 +209,21 @@ const markAllRead = ownAction({
   id: "notifications.markAllRead",
   mcpName: "mark_all_notifications_read",
   mcpTitle: "Mark all my notifications read",
-  description: "Mark every unread notification of the person's own read.",
+  description:
+    "Mark every unread notification of the person's own read. Rows of team chat channels go away; the chat itself stays unread.",
   input: z.object({}),
   risk: "write",
   idempotent: true,
   run: async (scope) => {
-    const { success } = await markAllNotificationsReadFor(scope);
+    const { success } = await markAllNotificationsReadFor(
+      await currentScope(scope)
+    );
     if (!success) throw notificationUpdateFailed();
     return { read: true };
   },
 });
 
-/** Without the kinds of team chat, of which agents know nothing. */
+/** Without the kinds of team chat, whose push only the person chooses. */
 const agentPreferences = ({
   push: { chat_direct, chat_mention, chat_reply, ...push },
 }: Awaited<ReturnType<typeof getNotificationPreferencesFor>>) => ({ push });

@@ -600,34 +600,6 @@ describe.skipIf(!chatScratchEnabled)("chat in the bell", () => {
       await bellRequest(acting, "mark-all-notifications-read", {});
       expect(await bell(eka)).toHaveLength(2);
     });
-
-    it("no agent: neither list, number nor marking reach chat", async () => {
-      await send(dana, direct);
-      await send(dana, channel, `Look ${await mention(eka)}`);
-      const { PROFILE_ACTIONS } = await import("@/lib/actions/areas/profile");
-      const { accessScopeForUser } = await import("@/lib/access-scope");
-      const scope = await accessScopeForUser(eka);
-      const run = (id: string, input = {}) =>
-        PROFILE_ACTIONS.find((action) => action.id === id)?.run(
-          scope,
-          input as never,
-          { via: null } as never
-        );
-      expect(await run("notifications.list")).toMatchObject({
-        notifications: [],
-      });
-      expect(await run("notifications.unreadCount")).toEqual({ unread: 0 });
-      const [row] = await rows(eka);
-      await expect(
-        Promise.resolve(run("notifications.markRead", { id: row?.id }))
-      ).rejects.toMatchObject({ code: "notificationNotFound" });
-      await run("notifications.markAllRead");
-      expect(await bell(eka)).toHaveLength(2);
-      const prefs = (await run("notifications.getPreferences")) as {
-        push: object;
-      };
-      expect(Object.keys(prefs.push)).not.toContain("chat_direct");
-    });
   });
 
   describe("deleting and editing", () => {

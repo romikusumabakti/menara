@@ -14,6 +14,7 @@ import { refusal } from "@/server/services/chat";
 import type {
   ChatConversationSummary,
   ChatMessage,
+  ChatNotice,
   ChatPerson,
   ChatSearchHit,
   ChatSystem,
@@ -149,5 +150,27 @@ export async function createAgentView() {
     }),
   });
 
-  return { channel, message, hit };
+  /** A row of the bell, in the shape of the other notifications. */
+  const notice = (row: ChatNotice) => {
+    const { id, name, project } = channel(row.conversation);
+    return {
+      id: row.id,
+      type: row.type,
+      data: {
+        channel: name,
+        ...(project && { project }),
+        people: row.people.map(nameOf),
+        peopleCount: row.peopleCount,
+        unread: row.count,
+        conversationId: id,
+        ...(row.rootId && { threadRootId: row.rootId }),
+      },
+      href: row.href,
+      // There is no read one: it goes away.
+      readAt: null,
+      createdAt: row.createdAt,
+    };
+  };
+
+  return { channel, message, hit, notice };
 }

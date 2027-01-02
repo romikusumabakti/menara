@@ -214,8 +214,11 @@ const SCOPE_CORES: Record<
       wrapper: "startDirect",
     },
     sendMessageFor: {
-      check: /await openConversation\(scope, conversationId\)/,
+      check: /await openConversation\(scope, input\.conversationId\)/,
       wrapper: "sendMessage",
+    },
+    sendThroughAgentFor: {
+      check: /await openConversation\(scope, input\.conversationId\)/,
     },
     editMessageFor: {
       check: /await openMessage\(scope, id\)/,

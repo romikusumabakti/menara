@@ -29,7 +29,19 @@ const fake = vi.hoisted(() => ({
   queued: [] as { userId: string; messageId: string }[],
   /** The quotas that are used up, by the beginning of their name. */
   full: null as string | null,
+  /** Whether messages cannot be read as people see them. */
+  unreadable: false,
 }));
+vi.mock("@/lib/chat/store", async (original) => {
+  const real = await original<typeof import("@/lib/chat/store")>();
+  return {
+    ...real,
+    toChatMessages: (...args: Parameters<typeof real.toChatMessages>) => {
+      if (fake.unreadable) throw new Error("the database went away");
+      return real.toChatMessages(...args);
+    },
+  };
+});
 vi.mock("@/lib/rate-limit", async (original) => ({
   ...(await original<typeof import("@/lib/rate-limit")>()),
   consumeMinuteQuota: async (name: string) =>
@@ -102,6 +114,7 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
     fake.bell.length = 0;
     fake.queued.length = 0;
     fake.full = null;
+    fake.unreadable = false;
   });
 
   /** One call through the real adapter, as the person has access right now. */
@@ -216,13 +229,12 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
       rootId?: string,
       via: NonNullable<ChatMessage["via"]> = ASSISTANT
     ) =>
-      core.sendMessageFor(
+      core.sendThroughAgentFor(
         await scopeOf(user),
         {
           conversationId: channel,
           body,
           rootId,
-          nonce: crypto.randomUUID(),
         },
         via
       );
@@ -303,36 +315,25 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
       ]);
     });
 
-    it("makes the person follow, with the replies they have not seen unread", async () => {
+    it("makes the person follow from there, with nothing more unread", async () => {
       const root = await send(eka);
       await send(finn, "One", root.id);
-      await send(eka, "Two", root.id);
+      const last = await send(eka, "Two", root.id);
       expect(await followOf(root.id, dana)).toBeUndefined();
       await agentSend(dana, "For me", root.id);
-      expect((await followOf(root.id, dana))?.last_read_id).toBe(root.id);
-      expect((await threadOf(dana, root.id)).unread).toBe(2);
+      expect((await followOf(root.id, dana))?.last_read_id).toBe(last.id);
+      expect((await threadOf(dana, root.id)).unread).toBe(0);
+      await send(finn, "Three", root.id);
+      await agentSend(dana, "For me again", root.id);
+      expect((await followOf(root.id, dana))?.last_read_id).toBe(last.id);
+      expect((await threadOf(dana, root.id)).unread).toBe(1);
     });
 
-    it("in an old thread starts at the last 7 days, and stays there", async () => {
-      const root = await chat.addMessage(channel, {
-        author: eka,
-        hoursAgo: 24 * 30,
-      });
-      await chat.addMessage(channel, {
-        author: finn,
-        root,
-        hoursAgo: 24 * 20,
-      });
-      const late = await chat.addMessage(channel, {
-        author: finn,
-        root,
-        hoursAgo: 24 * 6,
-      });
-      await agentSend(dana, "For me", root);
-      const marker = (await followOf(root, dana))?.last_read_id as string;
-      expect(marker).not.toBeNull();
-      expect(marker < late).toBe(true);
-      expect((await threadOf(dana, root)).unread).toBe(1);
+    it("as the first reply starts at the thread's first message", async () => {
+      const root = await send(eka);
+      await agentSend(dana, "For me", root.id);
+      expect((await followOf(root.id, dana))?.last_read_id).toBe(root.id);
+      expect((await threadOf(dana, root.id)).unread).toBe(0);
     });
 
     it("rings whom it mentions, and the author's own tabs hear it", async () => {
@@ -358,12 +359,11 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
 
     it("is refused in a direct conversation, for its members too", async () => {
       await expect(
-        core.sendMessageFor(
+        core.sendThroughAgentFor(
           await scopeOf(dana),
           {
             conversationId: direct,
             body: "Hi",
-            nonce: crypto.randomUUID(),
           },
           ASSISTANT
         )
@@ -733,6 +733,7 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
 
     it("search by words, channel and person", async () => {
       const ekas = await send(eka, `Invoice ready\n${SECRET} invoice`);
+      await send(eka, `Paid\n${SECRET} invoice`);
       const danas = await send(dana, "The invoice");
       const reply = await send(eka, "My invoice", danas.id);
       const ids = async (rest: object) =>
@@ -762,6 +763,103 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
       expect(short.code).toBe("chatSearchTooShort");
     });
 
+    it("find nothing by what is hidden", async () => {
+      const look = async (query: string) =>
+        (await agent(dana, "search_chat", { query, conversationId: channel }))
+          .data;
+      const none = { messages: [], next: null, newestOnly: false };
+      const message = await send(
+        eka,
+        `Ready ${mentionLink(finn, `Finn ${keys}`)}\n${SECRET}\nfor today`
+      );
+      for (const guess of ["hunter2", "password", "ready hunter2"]) {
+        expect(await look(guess), guess).toEqual(none);
+      }
+      // Nor by the words that stand in its place, which are in every one.
+      await send(eka, `Look\n${SECRET}-disembunyikan`);
+      expect(await look("disembunyikan")).toEqual(none);
+      expect((await look("se")).messages).toEqual([]);
+      for (const word of ["READY", "today", `@finn ${keys}`]) {
+        expect((await look(word)).messages, word).toMatchObject([
+          { id: message.id },
+        ]);
+      }
+      // What only the search knows of a mention stays unknown.
+      expect(await look(finn.slice(0, 8))).toEqual(none);
+
+      const file = (name: string, position: number, id: string) =>
+        chat.sql`insert into chat_files
+          (id, conversation_id, message_id, uploader_id, name, content_type,
+            size, position)
+          values (${crypto.randomUUID()}, ${channel}, ${id}, ${eka}, ${name},
+            'text/plain', 3, ${position})`;
+      const withFiles = await chat.addMessage(channel, {
+        author: eka,
+        body: "Minutes",
+      });
+      await file("password=plan4secret", 0, withFiles);
+      await file("plan4.txt", 1, withFiles);
+      expect(await look("plan4secret")).toEqual(none);
+      expect((await look("plan4")).messages).toMatchObject([
+        { id: withFiles, file: "plan4.txt" },
+      ]);
+      const [minutes] = (await look("minutes")).messages;
+      expect(minutes.id).toBe(withFiles);
+      expect(minutes).not.toHaveProperty("file");
+      const both = await chat.addMessage(channel, {
+        author: eka,
+        body: "About hunter9",
+      });
+      await file("password=hunter9", 0, both);
+      const [found] = (await look("hunter9")).messages;
+      expect(found.id).toBe(both);
+      expect(found).not.toHaveProperty("file");
+    });
+
+    it("go through the hits page by page, whatever is hidden between", async () => {
+      // Oldest first: hidden ones at both ends, between all others, and more
+      // together than are read at once.
+      const shown: string[] = [];
+      const add = async (body: string, count: number) => {
+        const rows = await chat.sql<{ id: string }[]>`
+          insert into chat_messages (id, conversation_id, author_id, body, nonce)
+          select uuidv7(), ${channel}, ${eka}, ${body}, gen_random_uuid()
+          from generate_series(1, ${count}) returning id`;
+        return rows.map((row) => row.id).sort();
+      };
+      const hide = (count: number) => add("password: needle77x", count);
+      await hide(3);
+      for (let i = 0; i < 65; i++) {
+        shown.push(...(await add("The needle77", 1)));
+        if (i === 40) await hide(450);
+        else if (i < 60 && i !== 4) await hide(1);
+      }
+      await hide(40);
+      shown.reverse();
+      const pages: string[][] = [];
+      let before: string | undefined;
+      do {
+        const { data } = await agent(dana, "search_chat", {
+          query: "needle77",
+          conversationId: channel,
+          before,
+        });
+        pages.push(data.messages.map((m: { id: string }) => m.id));
+        before = data.next ?? undefined;
+        if (before) expect(before).toBe(pages.at(-1)?.at(-1));
+      } while (before);
+      expect(pages.map((page) => page.length)).toEqual([30, 30, 5]);
+      expect(pages.flat()).toEqual(shown);
+      // A full page with only hidden ones after it is the last.
+      const { data } = await agent(dana, "search_chat", {
+        query: "needle77",
+        conversationId: channel,
+        before: shown[34],
+      });
+      expect(data.messages).toHaveLength(30);
+      expect(data.next).toBeNull();
+    });
+
     it("never show the part of a secret a search would begin with", async () => {
       const key = [
         "-----BEGIN PRIVATE KEY-----",
@@ -769,12 +867,12 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
         "needle0123456789",
         "-----END PRIVATE KEY-----",
       ].join("\n");
-      await send(eka, `Here\n${key}\nthat was it`);
+      await send(eka, `Here\n${key}\nthat was needle0123`);
       const { data } = await agent(dana, "search_chat", {
         query: "needle0123",
       });
       expect(data.messages).toHaveLength(1);
-      expect(JSON.stringify(data)).not.toMatch(/needle0123|MIIEv/);
+      expect(data.messages[0].text).toBe(`Here ${HIDDEN} that was needle0123`);
     });
 
     it("tell which projects they read", async () => {
@@ -860,6 +958,31 @@ describe.skipIf(!chatScratchEnabled)("team chat for agents", () => {
       const two = await call(via, dana, "send_chat_message", again);
       expect(one.data.id).not.toBe(two.data.id);
     });
+
+    it.each(ADAPTERS)(
+      "call a message sent once it is stored, whatever fails then (%s)",
+      async (via) => {
+        const root = await send(eka);
+        fake.unreadable = true;
+        const sent = await call(via, dana, "send_chat_message", {
+          conversationId: channel,
+          rootId: root.id,
+          text: "Only once",
+        });
+        fake.unreadable = false;
+        expect(sent.ok, sent.text).toBe(true);
+        const rows = await chat.sql`select id from chat_messages
+          where root_id = ${root.id}`;
+        expect(rows.map((row) => row.id)).toEqual([sent.data.id]);
+        expect(sent.data).toMatchObject({
+          threadRootId: root.id,
+          at: expect.stringMatching(/Z$/),
+          url: expect.stringContaining(sent.data.id),
+          channel: { id: channel },
+        });
+        await vi.waitFor(() => expect(eventsOf(eka)).toHaveLength(2));
+      }
+    );
 
     it("keep to the person's quotas and the limits of a message", async () => {
       const text = (length: number) => ({

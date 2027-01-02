@@ -42,6 +42,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { pgErrorCode } from "@/lib/domains/errors";
+import { mentionLinkPattern, unescapeMentionLabel } from "@/lib/mentions";
 
 /** As much of a message as two lines can show. */
 const EXCERPT_CHARS = 200;
@@ -52,8 +53,17 @@ const LEAD = 60;
 export type SearchOptions = {
   /** All the time it may take, in milliseconds. */
   maxTime?: number;
-  /** Changes a text before its excerpt is taken: part of it may not show. */
-  prepare?: (body: string) => string;
+  hiding?: Hiding;
+};
+
+/**
+ * What may not show of the texts and file names. A message is found only by
+ * what is left of them: whoever searches could guess the rest letter by letter.
+ */
+export type Hiding = {
+  /** The text with `mark` for every part that is hidden. */
+  hide: (text: string) => string;
+  mark: string;
 };
 
 /** The part of a message's text that a search shows, as plain text. */
@@ -91,6 +101,8 @@ const hasLong = (words: readonly SearchWord[]) =>
   words.some((word) => word.long);
 
 export const HITS_PER_PAGE = 30;
+/** What is read at once after a page that some hits were hidden from. */
+const MORE_HITS = 100;
 /**
  * What is read one by one before the index is asked. One conversation's
  * messages lie far apart and take longer to read.
@@ -152,7 +164,7 @@ const placesOf = (scope: AccessScope, conversationId?: string) =>
 type Reach = "newest" | "covered" | "indexed" | "everything";
 
 /**
- * The ids of the newest hits, a page and one more. The rule of lib/chat/access
+ * The ids of the newest hits, at most `limit`. The rule of lib/chat/access
  * is a condition on every message, in both parts. `hasFew` says how Postgres
  * shall apply it.
  */
@@ -160,10 +172,10 @@ function hitsIn(
   scope: AccessScope,
   words: readonly SearchWord[],
   { conversationId, authorId, before }: SearchFilter,
+  limit: number,
   reach: Reach,
   hasFew: boolean
 ): SQL {
-  const limit = HITS_PER_PAGE + 1;
   // For an `in` Postgres expects few conversations and then compares each
   // message with every one of them. Under `is true` it is a hash table.
   const isInPlace = (column: AnyColumn) =>
@@ -263,8 +275,14 @@ function hitsIn(
 
 /** The messages with these ids (hitsIn), with what a hit shows of them. */
 function readHits(hits: SQL, words: readonly SearchWord[], on: DbExecutor) {
-  const file = db
-    .select({ name: chatFiles.name })
+  const files = db
+    .select({
+      names: sql<
+        string[] | null
+      >`array_agg(${chatFiles.name} order by ${chatFiles.position})`.as(
+        "names"
+      ),
+    })
     .from(chatFiles)
     .where(
       and(
@@ -272,9 +290,7 @@ function readHits(hits: SQL, words: readonly SearchWord[], on: DbExecutor) {
         hasAll(chatFiles.searchName, words)
       )
     )
-    .orderBy(chatFiles.position)
-    .limit(1)
-    .as("file");
+    .as("files");
   return on
     .select({
       message: chatMessageColumns,
@@ -285,7 +301,10 @@ function readHits(hits: SQL, words: readonly SearchWord[], on: DbExecutor) {
       },
       project: { id: projects.id, key: projects.key, name: projects.name },
       author: personColumns,
-      fileName: file.name,
+      /** Whether the words are in the text. */
+      inText: sql<boolean>`${hasAll(chatMessages.searchText, words)}`,
+      /** The files that have them in their name. */
+      fileNames: files.names,
     })
     .from(chatMessages)
     .innerJoin(
@@ -294,7 +313,7 @@ function readHits(hits: SQL, words: readonly SearchWord[], on: DbExecutor) {
     )
     .leftJoin(projects, eq(projects.id, chatConversations.projectId))
     .leftJoin(users, eq(users.id, chatMessages.authorId))
-    .leftJoinLateral(file, sql`true`)
+    .leftJoinLateral(files, sql`true`)
     .where(inArray(chatMessages.id, hits))
     .orderBy(desc(chatMessages.id));
 }
@@ -387,20 +406,21 @@ async function inTime<T>(
   }
 }
 
-/** The newest hits, a page and one more. */
+/** The newest hits, at most `limit`. */
 function findHits(
   scope: AccessScope,
   words: readonly SearchWord[],
   filter: SearchFilter,
-  maxTime: number
+  maxTime: number,
+  limit: number
 ) {
   return inTime(maxTime, async (step) => {
     const read = (reach: Reach, hasFew = false) =>
       step((tx) =>
-        readHits(hitsIn(scope, words, filter, reach, hasFew), words, tx)
+        readHits(hitsIn(scope, words, filter, limit, reach, hasFew), words, tx)
       );
     const found = await read("newest");
-    if (found.length > HITS_PER_PAGE) return found;
+    if (found.length >= limit) return found;
     if (!hasLong(words)) {
       const { conversationId } = filter;
       const hasFew = await step((tx) => opensFew(tx, scope, conversationId));
@@ -416,6 +436,71 @@ function findHits(
   });
 }
 
+/** A text as the search reads it (`searchText` of lib/db/schema). */
+const searched = (text: string) =>
+  lower(
+    text
+      .normalize("NFC")
+      .replace(
+        mentionLinkPattern(),
+        (_link, label: string) => `@${unescapeMentionLabel(label)}`
+      )
+  );
+
+/** What is left of a text that has all the words; null without one of them. */
+function leftOf(
+  text: string,
+  words: readonly SearchWord[],
+  { hide, mark }: Hiding
+): string | null {
+  const shown = hide(text);
+  if (shown === text) return text;
+  // The mark's own words are not the text's. No word goes over a line.
+  const left = searched(shown.replaceAll(mark, "\n"));
+  return words.every((word) => left.includes(lower(word.text))) ? shown : null;
+}
+
+/** The newest hits, a page and one more, of those that `hiding` leaves. */
+async function findShown(
+  scope: AccessScope,
+  words: readonly SearchWord[],
+  filter: SearchFilter,
+  { maxTime = MAX_TIME, hiding }: SearchOptions
+) {
+  const end = performance.now() + maxTime;
+  const shown: (Omit<
+    Awaited<ReturnType<typeof findHits>>[number],
+    "inText" | "fileNames"
+  > & { fileName: string | null })[] = [];
+  let { before } = filter;
+  let limit = HITS_PER_PAGE + 1;
+  while (true) {
+    const found = await findHits(
+      scope,
+      words,
+      { ...filter, before },
+      end - performance.now(),
+      limit
+    );
+    for (const { inText, fileNames, message, ...hit } of found) {
+      const names = fileNames ?? [];
+      const fileName =
+        (hiding
+          ? names.find((name) => leftOf(name, words, hiding) !== null)
+          : names[0]) ?? null;
+      const isLeft =
+        inText && (!hiding || leftOf(message.body, words, hiding) !== null);
+      if (!(isLeft || fileName !== null)) continue;
+      const body = hiding ? hiding.hide(message.body) : message.body;
+      shown.push({ ...hit, message: { ...message, body }, fileName });
+    }
+    // As many as there are, or enough to tell that there is another page.
+    if (shown.length > HITS_PER_PAGE || found.length < limit) return shown;
+    before = found.at(-1)?.message.id;
+    limit = MORE_HITS;
+  }
+}
+
 /**
  * The newest messages with all the words, in the text or in one file's name,
  * in the conversations the scope may open, or the one asked for. Never more
@@ -425,9 +510,9 @@ export async function searchMessages(
   scope: AccessScope,
   words: readonly SearchWord[],
   filter: SearchFilter,
-  { maxTime = MAX_TIME, prepare = (body) => body }: SearchOptions = {}
+  options: SearchOptions = {}
 ): Promise<ChatSearchResult> {
-  const found = await findHits(scope, words, filter, maxTime);
+  const found = await findShown(scope, words, filter, options);
   const rows = found.slice(0, HITS_PER_PAGE);
   const systems = rows.map(({ message }) => parseChatSystem(message.system));
   const starters = systems.flatMap((s) => s?.startedBy?.userId ?? []);
@@ -459,7 +544,7 @@ export async function searchMessages(
           system: system ? asRead(system, personById, runs) : null,
           createdAt: message.createdAt.toISOString(),
           editedAt: message.editedAt?.toISOString() ?? null,
-          excerpt: excerptOf(prepare(message.body), words),
+          excerpt: excerptOf(message.body, words),
           fileName,
         };
       }

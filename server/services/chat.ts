@@ -279,7 +279,7 @@ export async function searchChatFor(
   scope: AccessScope,
   { q, ...filter }: ChatSearchInput,
   signal?: AbortSignal,
-  options?: Pick<SearchOptions, "prepare">
+  options?: Pick<SearchOptions, "hiding">
 ): Promise<ChatSearchResult> {
   if (filter.conversationId) {
     await openConversation(scope, filter.conversationId);
@@ -532,17 +532,57 @@ export async function sendMessage(
   return sendMessageFor(scope, input);
 }
 
-/** `via` is set for a message an agent sends; no request can claim one. */
 export async function sendMessageFor(
   scope: AccessScope,
-  { conversationId, rootId, body: raw, nonce, fileIds = [] }: SendMessageInput,
-  via?: ChatVia
+  input: SendMessageInput
 ): Promise<ChatMessage> {
-  const conversation = await openConversation(scope, conversationId);
-  const authorId = scope.userId;
+  const conversation = await openConversation(scope, input.conversationId);
   // A retry of what is stored already is no new message: no quota, no checks.
-  const earlier = await findSentMessage(authorId, nonce);
+  const earlier = await findSentMessage(scope.userId, input.nonce);
   if (earlier) return asSent(scope, conversation, earlier);
+  const { row, announce } = await storeMessage(scope, conversation, input);
+  try {
+    return await asSent(scope, conversation, row);
+  } finally {
+    // After the answer's own queries, and whatever became of them.
+    announce();
+  }
+}
+
+/**
+ * Sends for an agent, which the message says (`via`); no request can. An agent
+ * has no nonce to try again with and would send twice, so nothing is read once
+ * the message is stored: the answer is its row.
+ */
+export async function sendThroughAgentFor(
+  scope: AccessScope,
+  input: Pick<SendMessageInput, "conversationId" | "rootId" | "body">,
+  via: ChatVia
+): Promise<ChatMessageRow> {
+  const conversation = await openConversation(scope, input.conversationId);
+  const { row, announce } = await storeMessage(
+    scope,
+    conversation,
+    { ...input, nonce: crypto.randomUUID() },
+    via
+  );
+  announce();
+  return row;
+}
+
+/** Checks and stores a message; `announce` then tells everybody, if it is new. */
+async function storeMessage(
+  scope: AccessScope,
+  conversation: OpenConversation,
+  {
+    rootId,
+    body: raw,
+    nonce,
+    fileIds = [],
+  }: Omit<SendMessageInput, "conversationId">,
+  via?: ChatVia
+): Promise<{ row: ChatMessageRow; announce: () => void }> {
+  const authorId = scope.userId;
   await refuseWhenAlone(scope, conversation);
   const body = await messageBody(raw, fileIds.length > 0);
   await takeFromQuota("send", authorId);
@@ -568,29 +608,26 @@ export async function sendMessageFor(
   if (stored === "rootDeleted") throw await refusal("chatRootDeleted");
   if (stored === "badFile") throw await refusal("chatFileInvalid");
   const { row, isNew, readOthers, startsFollowing } = stored;
-  try {
-    return await asSent(scope, conversation, row);
-  } finally {
-    // After the answer's own queries, and whatever became of them.
-    if (isNew) {
-      announceChat({
-        conversation,
-        message: row,
-        change: "created",
-        // Their other tabs list the thread they follow now.
-        affects: {
-          exceptAuthor: readOthers || startsFollowing ? null : authorId,
-        },
-      });
-      // A message in a channel concerns only whom it mentions.
-      if (conversation.kind === "direct" || row.rootId || mentioned.length) {
-        noticeChat({ conversation, message: row, push: true });
-      }
-      if (readOthers) {
-        void clearReadNotice(authorId, conversation, row.rootId);
-      }
+  const announce = () => {
+    if (!isNew) return;
+    announceChat({
+      conversation,
+      message: row,
+      change: "created",
+      // Their other tabs list the thread they follow now.
+      affects: {
+        exceptAuthor: readOthers || startsFollowing ? null : authorId,
+      },
+    });
+    // A message in a channel concerns only whom it mentions.
+    if (conversation.kind === "direct" || row.rootId || mentioned.length) {
+      noticeChat({ conversation, message: row, push: true });
     }
-  }
+    if (readOthers) {
+      void clearReadNotice(authorId, conversation, row.rootId);
+    }
+  };
+  return { row, announce };
 }
 
 /** The answer to a send into `conversation` whose nonce is on this row. */

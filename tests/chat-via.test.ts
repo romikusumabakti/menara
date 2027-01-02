@@ -26,7 +26,23 @@ describe("what a message says it was sent through", () => {
     expect(nameOf("x".repeat(500))).toBe(`${"x".repeat(59)}…`);
     expect(nameOf("👨‍👩‍👧‍👦".repeat(200))?.length).toBeLessThan(140);
     expect(nameOf("<b>Editor</b>")).toBe("<b>Editor</b>");
-    for (const empty of [undefined, "", " \n ", "\u202E\u200B\u200D"]) {
+    // What is drawn as nothing, whatever kind of letter it counts as.
+    expect(nameOf("E\u3164d\u115Fi\u034Ft\u2800o\uFE0Fr")).toBe("Editor");
+    expect(nameOf("\u0645\u06CC\u200C\u062E")).toBe("\u0645\u06CC\u200C\u062E");
+    for (const empty of [
+      undefined,
+      "",
+      " \n ",
+      "\u202E\u200B\u200D",
+      "\u3164",
+      "\u115F\u1160\uFFA0",
+      "\u2800 \u2800",
+      "\u034F",
+      "…",
+      "\u3164…\u2800",
+      // One letter too long to show any of it.
+      `x${"\u0301".repeat(200)}`,
+    ]) {
       expect(nameOf(empty)).toBe("MCP");
     }
   });

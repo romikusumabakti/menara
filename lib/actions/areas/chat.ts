@@ -12,6 +12,7 @@ import {
   createAgentView,
   currentScope,
   LISTED_TEXT,
+  SECRETS_HIDDEN,
   withoutSecrets,
 } from "@/lib/chat/agents";
 import { HITS_PER_PAGE } from "@/lib/chat/search";
@@ -28,7 +29,7 @@ import {
   listConversationsFor,
   MAX_MESSAGE_LENGTH,
   searchChatFor,
-  sendMessageFor,
+  sendThroughAgentFor,
 } from "@/server/services/chat";
 import { toolRefused } from "./shared";
 
@@ -282,7 +283,7 @@ const search = chatAction({
         before: input.before,
       },
       ctx.signal,
-      { prepare: withoutSecrets }
+      { hiding: SECRETS_HIDDEN }
     );
     if (only) tellProject(ctx, only);
     else ctx.reportMeta?.({ chatProjects: Object.keys(scope.projectRoles) });
@@ -315,25 +316,19 @@ const send = chatAction({
   run: async (scope, input, ctx) => {
     const channel = await openChannel(scope, input.conversationId);
     tellProject(ctx, channel);
-    const message = await sendMessageFor(
+    // All the answer needs, before: what fails after the message is stored
+    // would look like one that was not sent.
+    const view = await createAgentView();
+    const sent = await sendThroughAgentFor(
       scope,
       {
         conversationId: channel.id,
         rootId: input.rootId,
         body: input.text,
-        nonce: crypto.randomUUID(),
       },
       chatViaOf(ctx)
     );
-    const view = await createAgentView();
-    const { id, threadRootId, at, url } = view.message(message);
-    return {
-      id,
-      ...(threadRootId && { threadRootId }),
-      at,
-      url,
-      channel: view.channel(channel),
-    };
+    return { ...view.place(sent), channel: view.channel(channel) };
   },
 });
 

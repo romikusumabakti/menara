@@ -13,11 +13,16 @@ const MAX_CLIENT_LETTERS = 60;
 function clientName(raw: string): string {
   const visible = withoutBidi(raw)
     .replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ")
-    // Except what joins letters or keeps them apart: scripts need it.
-    .replace(/(?![\u200C\u200D])[\p{Cf}\p{Cs}]/gu, "")
+    // All that is drawn as nothing, some of which counts as a letter. Except
+    // what joins letters or keeps them apart: scripts need it.
+    .replace(
+      /(?![\u200C\u200D])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cs}\u2800]/gu,
+      ""
+    )
     .trim();
-  const isNamed = /[\p{L}\p{N}\p{P}\p{S}]/u.test(visible);
-  return isNamed ? shorten(visible, MAX_CLIENT_LETTERS) : "MCP";
+  const name = shorten(visible, MAX_CLIENT_LETTERS);
+  const isNamed = /(?!…)[\p{L}\p{N}\p{P}\p{S}]/u.test(name);
+  return isNamed ? name : "MCP";
 }
 
 const viaSchema: z.ZodType<ChatVia> = z.discriminatedUnion("channel", [

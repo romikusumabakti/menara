@@ -4,13 +4,17 @@ import {
   accessScopeForUser,
   ForbiddenError,
 } from "@/lib/access-scope";
-import { redactSecretLines } from "@/lib/assistant/secret-filter";
+import {
+  REDACTED_LINE,
+  redactSecretLines,
+} from "@/lib/assistant/secret-filter";
 import { compact, iso } from "@/lib/assistant/tools/data-shared";
 import { instanceOrigin } from "@/lib/assistant/tools/links";
 import { mentionLinkPattern, unescapeMentionLabel } from "@/lib/mentions";
 import { chatHref } from "@/lib/nav-path";
 import { getTranslatorFor } from "@/server/i18n";
 import { refusal } from "@/server/services/chat";
+import type { Hiding } from "./search";
 import type {
   ChatConversationSummary,
   ChatMessage,
@@ -47,6 +51,11 @@ export const LISTED_TEXT = 2000;
 
 /** The text without lines that hold a secret. */
 export const withoutSecrets = (text: string) => redactSecretLines(text).text;
+/** The same for a search, which finds nothing by what is hidden. */
+export const SECRETS_HIDDEN: Hiding = {
+  hide: withoutSecrets,
+  mark: REDACTED_LINE,
+};
 
 /**
  * A text as an agent reads it. Secrets go first: what is left of a cut one
@@ -82,6 +91,21 @@ export async function createAgentView() {
     url: urlOf(id),
   });
 
+  /** Which message it is, where and from when. */
+  const place = (
+    message: Pick<ChatMessage, "id" | "rootId" | "conversationId"> & {
+      createdAt: Date | string;
+    }
+  ) => ({
+    id: message.id,
+    ...(message.rootId && { threadRootId: message.rootId }),
+    at: iso(message.createdAt),
+    url: urlOf(message.conversationId, {
+      threadId: message.rootId,
+      messageId: message.id,
+    }),
+  });
+
   const nameOf = (author: ChatPerson | null) =>
     author?.name ?? t("people.deletedUser");
 
@@ -113,10 +137,8 @@ export async function createAgentView() {
     const text = from.system ? said(from.system) : readable(from.body ?? "");
     const { via } = from;
     return {
-      id: from.id,
-      ...(from.rootId && { threadRootId: from.rootId }),
+      ...place(from),
       ...byWhom(from),
-      at: iso(from.createdAt),
       ...compact({
         editedAt: iso(from.editedAt),
         via: via && (via.channel === "mcp" ? via.client : "Assistant"),
@@ -129,25 +151,20 @@ export async function createAgentView() {
         })),
         replies: from.replies?.count,
       }),
-      url: urlOf(from.conversationId, {
-        threadId: from.rootId,
-        messageId: from.id,
-      }),
     };
   }
 
   const hit = (found: ChatSearchHit) => ({
-    id: found.messageId,
-    ...(found.rootId && { threadRootId: found.rootId }),
+    ...place({
+      id: found.messageId,
+      rootId: found.rootId,
+      conversationId: found.conversation.id,
+      createdAt: found.createdAt,
+    }),
     channel: channel(found.conversation),
     ...byWhom(found),
-    at: iso(found.createdAt),
     text: found.system ? said(found.system) : found.excerpt,
     ...compact({ file: found.fileName }),
-    url: urlOf(found.conversation.id, {
-      threadId: found.rootId,
-      messageId: found.messageId,
-    }),
   });
 
   /** A row of the bell, in the shape of the other notifications. */
@@ -172,5 +189,5 @@ export async function createAgentView() {
     };
   };
 
-  return { channel, message, hit, notice };
+  return { channel, place, message, hit, notice };
 }

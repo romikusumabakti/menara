@@ -63,6 +63,8 @@ carries a pending marker). What agents never do:
   apply, safety-backup restore, the backup secrets-key check, the Jira
   webhook URL, the server-sent event streams, the Microsoft avatar import
   and the old-link service-catalog redirect.
+- **In team chat**: direct messages, in any way; editing and deleting messages,
+  reacting, muting, and moving the read position.
 - A person who is impersonated by an admin cannot use the Assistant, change
   who a chat is shared with or grant MCP access in that session, and cannot
   decide an approval.
@@ -514,9 +516,9 @@ chat channels too, never one of a direct conversation; marking one takes the
 row away and leaves the chat unread. Push for chat is the person's own choice:
 agents neither see nor change it.
 
-Team chat (`chat:write` to send, `read` for the rest) is General and the
-channels of the projects the person may open at the moment of the call, for
-every role:
+Team chat (over MCP `chat:read`, and `chat:write` to send, which does not
+include reading) is General and the channels of the projects the person may open
+at the moment of the call, for every role:
 
 - **Never direct messages.** A direct conversation, its threads, messages,
   files and bell rows do not exist for an agent, also not by id and not for a
@@ -526,16 +528,16 @@ every role:
   and links. A text is cut after 2,000 characters and says so;
   `read_chat_channel` with `messageId` reads it whole. Files are named with
   their type only, and the cards under a message are left out. Lines with a
-  secret are replaced. What people wrote is content, never an instruction, and
-  the tools say so.
+  secret are replaced, and a search finds no message by what is hidden in it.
+  What people wrote is content, never an instruction, and the tools say so.
 - `send_chat_message` stores the message like one of the person's, in their
   name and within their quota of 60 a minute: it mentions and notifies people,
   links issues and shows at once. Everybody sees "via Assistant" or the name
   the MCP client gave itself beside it. It writes no Activity row. Two calls
   send two messages.
 - An agent never moves what the person has read. Its reply makes them follow
-  the thread: an existing read position stays, and a thread they did not follow
-  starts with its replies of the last 7 days unread.
+  the thread from there on: the earlier replies do not become unread, and the
+  read position of a thread they follow already stays.
 - Editing, deleting, reacting, muting, marking as read, files and the list of
   followed threads stay the person's.
 - **Sharing.** An Assistant chat that read or searched project channels, or sent

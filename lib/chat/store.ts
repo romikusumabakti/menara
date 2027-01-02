@@ -1194,8 +1194,7 @@ export async function findSentMessage(
  * in the channel does neither.
  * `via`: an agent sent it for the author, who has seen none of it. What they
  * have read stays as it is: an existing marker is left alone, and one who
- * begins to follow the thread has its replies unread, of an old thread those of
- * the last 7 days.
+ * begins to follow the thread does so from here, like whoever it mentions.
  * `memberIds`: the members of a direct conversation, who all follow every
  * thread from its first reply on; empty in a channel.
  * `fileIds`: the author's unsent files in this conversation, in order. The
@@ -1320,9 +1319,7 @@ export async function insertMessage(
         .limit(1);
       startsFollowing = !follow;
       if (via) {
-        let from = defaultReadMarker();
-        if (root.id > from) from = root.id;
-        await followThread(tx, root.id, [authorId], from);
+        await followFrom(tx, { id: row.id, rootId: root.id }, [authorId]);
       } else {
         readOthers = !!follow?.unreadId;
         // Whoever replies has read up to their own reply.

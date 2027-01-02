@@ -48,6 +48,8 @@ export function postDeployResult(deploymentId: string): Promise<void> {
   waiting += 1;
   last = last
     .then(() => withinLimit(() => post(deploymentId)))
+    // Or nothing would be posted any more until a restart.
+    .catch((error) => logFailure("posting", error))
     .finally(() => {
       waiting -= 1;
     });
@@ -57,10 +59,10 @@ let last: Promise<void> = Promise.resolve();
 let waiting = 0;
 
 /**
- * Waits for `work`, which never fails, but not forever: a connection may be
- * dead without anybody noticing. The work is not stopped and may still end;
- * a deploy is posted once however late that is. Does nothing while too much
- * hangs already.
+ * Waits for `work`, which logs its own failure, but not forever: a connection
+ * may be dead without anybody noticing. The work is not stopped and may still
+ * end; a deploy is posted once however late that is. Does nothing while too
+ * much hangs already.
  */
 async function withinLimit(work: () => Promise<void>): Promise<void> {
   if (hanging >= MAX_HANGING) return;
@@ -69,14 +71,16 @@ async function withinLimit(work: () => Promise<void>): Promise<void> {
     timer = setTimeout(resolve, LIMIT_MS, "late");
   });
   const running = work();
-  const outcome = await Promise.race([running, limit]);
-  clearTimeout(timer);
+  const outcome = await Promise.race([running, limit]).finally(() =>
+    clearTimeout(timer)
+  );
   if (outcome !== "late") return;
-  logFailure("posting", new DOMException("No end in sight", "TimeoutError"));
   hanging += 1;
-  void running.finally(() => {
+  const end = () => {
     hanging -= 1;
-  });
+  };
+  void running.then(end, end);
+  logFailure("posting", new DOMException("No end in sight", "TimeoutError"));
 }
 let hanging = 0;
 
@@ -202,16 +206,21 @@ let looking = false;
 export async function postMissedDeployResults(now: Date): Promise<void> {
   if (looking) return;
   looking = true;
-  let missed: { id: string }[] = [];
-  await withinLimit(async () => {
-    try {
-      missed = await listMissed(now);
-    } catch (error) {
-      logFailure("catch-up", error);
-    }
-  });
-  for (const { id } of missed) await postDeployResult(id);
-  looking = false;
+  try {
+    let missed: { id: string }[] = [];
+    await withinLimit(async () => {
+      try {
+        missed = await listMissed(now);
+      } catch (error) {
+        logFailure("catch-up", error);
+      }
+    });
+    for (const { id } of missed) await postDeployResult(id);
+  } catch (error) {
+    logFailure("catch-up", error);
+  } finally {
+    looking = false;
+  }
 }
 
 const listMissed = (now: Date) =>

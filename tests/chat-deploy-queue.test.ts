@@ -110,3 +110,34 @@ describe("a post that never ends", () => {
     expect(doubles.read).toHaveBeenCalledTimes(101);
   });
 });
+
+describe("what goes wrong even while it is logged", () => {
+  const failLogging = () =>
+    vi.mocked(console.error).mockImplementationOnce(() => {
+      throw new Error("No log");
+    });
+
+  it("does not keep the next ones from being posted", async () => {
+    doubles.read.mockRejectedValueOnce(new Error("Gone"));
+    failLogging();
+    await posts.postDeployResult("a");
+    await posts.postDeployResult("b");
+    expect(doubles.read).toHaveBeenCalledTimes(2);
+    expect(console.error).toHaveBeenLastCalledWith(
+      "Chat message posting failed:",
+      "Error"
+    );
+  });
+
+  it("does not end the catch-up", async () => {
+    doubles.missed.mockRejectedValueOnce(new Error("Gone"));
+    failLogging();
+    await posts.postMissedDeployResults(new Date());
+    await posts.postMissedDeployResults(new Date());
+    expect(doubles.missed).toHaveBeenCalledTimes(2);
+    expect(console.error).toHaveBeenLastCalledWith(
+      "Chat message catch-up failed:",
+      "Error"
+    );
+  });
+});

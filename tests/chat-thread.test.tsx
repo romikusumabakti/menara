@@ -59,15 +59,15 @@ vi.mock("@/i18n/navigation", () => ({
 }));
 /** A text on which the renderer gives up. */
 const UNSHOWABLE = "**unshowable**";
-vi.mock("@/components/markdown", async (original) => {
-  const real = await original<typeof import("@/components/markdown")>();
+vi.mock("streamdown", async (original) => {
+  const real = await original<typeof import("streamdown")>();
   return {
     ...real,
-    Markdown: (props: React.ComponentProps<typeof real.Markdown>) => {
-      if (props.content.includes("**unshowable**")) {
+    Streamdown: (props: React.ComponentProps<typeof real.Streamdown>) => {
+      if (props.children?.includes(UNSHOWABLE)) {
         throw new RangeError("Maximum call stack size exceeded");
       }
-      return <real.Markdown {...props} />;
+      return <real.Streamdown {...props} />;
     },
   };
 });

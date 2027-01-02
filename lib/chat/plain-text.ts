@@ -1,4 +1,4 @@
-import { isTooNested } from "@/lib/chat/nesting";
+import { isTooNested } from "@/lib/markdown-nesting";
 
 /**
  * The beginning of a text, at most `max` letters, cut between letters. Ones
@@ -41,7 +41,7 @@ const dropTags = (text: string) => text.replace(MARKED_TAG, "");
 
 /**
  * Markdown as one line of plain text: links by their label, no markup. One that
- * is shown as plain text (lib/chat/nesting) is that here too: rendering it
+ * is shown as plain text (lib/markdown-nesting) is that here too: rendering it
  * would take long, and could leave nothing.
  */
 export function plainText(markdown: string): string {

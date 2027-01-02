@@ -450,3 +450,15 @@ describe("issue keys in markdown", () => {
     expect(keyLinks(el)).toHaveLength(0);
   });
 });
+
+describe("a text that cannot be rendered", () => {
+  it.each([
+    ["static", `${"- ".repeat(2_000)}deep\n  **end**`],
+    ["streaming", `${"> ".repeat(2_000)}deep`],
+  ] as const)("is shown as it was written, %s", async (mode, content) => {
+    await render({ content, mode, className: "text-sm" });
+    expect(container.querySelector("li, blockquote, strong")).toBeNull();
+    expect(container.textContent).toBe(content);
+    expect(container.firstElementChild?.className).toContain("text-sm");
+  });
+});

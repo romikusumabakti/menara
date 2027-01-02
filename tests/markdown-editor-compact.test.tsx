@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import type { Editor } from "@tiptap/react";
+import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorHandle } from "@/components/knowledge-editor";
 import { MarkdownEditor } from "@/components/markdown-editor";
+import * as editorExtensions from "@/lib/knowledge-editor-extensions";
 import messages from "../messages/en.json";
 
 (
@@ -422,5 +424,111 @@ describe("MarkdownEditor ariaLabel", () => {
   it("leaves the surface unnamed for callers that pass none", async () => {
     const { dom } = await mount({ value: "Text" });
     expect(dom.hasAttribute("aria-label")).toBe(false);
+  });
+});
+
+const nested = `${"- ".repeat(2_000)}deep`;
+
+function Field({
+  initial = nested,
+  ...props
+}: Partial<React.ComponentProps<typeof MarkdownEditor>> & {
+  initial?: string;
+}) {
+  const [value, setValue] = React.useState(initial);
+  return (
+    <IntlProvider locale="en" messages={messages}>
+      <MarkdownEditor
+        ariaLabel="Comment"
+        {...props}
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          props.onChange?.(next);
+        }}
+      />
+    </IntlProvider>
+  );
+}
+
+describe("a text that the editor cannot hold", () => {
+  const box = () => container.querySelector("textarea");
+
+  const write = (text: string) =>
+    act(async () => {
+      const input = box() as HTMLTextAreaElement;
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set?.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("is edited as it was written", async () => {
+    const onChange = vi.fn();
+    const onSubmit = vi.fn();
+    const ref = React.createRef<EditorHandle>();
+    await act(async () =>
+      root.render(<Field ref={ref} onChange={onChange} onSubmit={onSubmit} />)
+    );
+    expect(container.querySelector(".ProseMirror")).toBeNull();
+    expect(box()?.value).toBe(nested);
+    expect(box()?.getAttribute("aria-label")).toBe("Comment");
+    expect(ref.current?.flush()).toBe(nested);
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Also once it is short enough: nothing moves under the writer.
+    await write("- short");
+    expect(onChange).toHaveBeenLastCalledWith("- short");
+    expect(ref.current?.flush()).toBe("- short");
+    expect(box()).not.toBeNull();
+
+    await key(box() as Element, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    await key(box() as Element, { key: "Enter", ctrlKey: true });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what is typed where the value stays the first one", async () => {
+    const ref = React.createRef<EditorHandle>();
+    const field = (value: string) => (
+      <IntlProvider locale="en" messages={messages}>
+        <MarkdownEditor ref={ref} value={value} onChange={vi.fn()} />
+      </IntlProvider>
+    );
+    await act(async () => root.render(field(nested)));
+    await write("- short");
+    await act(async () => root.render(field(nested)));
+    expect(box()?.value).toBe("- short");
+    expect(ref.current?.flush()).toBe("- short");
+    await act(async () => root.render(field("from elsewhere")));
+    expect(box()?.value).toBe("from elsewhere");
+  });
+
+  it("is edited so when the editor gives up on it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(editorExtensions, "buildEditorExtensions").mockImplementation(
+      () => {
+        throw new RangeError("Maximum call stack size exceeded");
+      }
+    );
+    await act(async () => root.render(<Field initial="- a" />));
+    const first = box();
+    expect(first?.value).toBe("- a");
+    await write("- ab");
+    expect(box()).toBe(first);
+    expect(box()?.value).toBe("- ab");
+  });
+
+  it("gives the editor back once it is cleared", async () => {
+    const ref = React.createRef<EditorHandle>();
+    await act(async () => root.render(<Field ref={ref} />));
+    await write("");
+    await act(async () => ref.current?.clear());
+    await vi.waitFor(() => {
+      if (!container.querySelector(".ProseMirror"))
+        throw new Error("no editor");
+    });
+    expect(box()).toBeNull();
   });
 });

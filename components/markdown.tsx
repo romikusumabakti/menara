@@ -1,4 +1,5 @@
 import { code } from "@streamdown/code";
+import { CatchBoundary } from "@tanstack/react-router";
 import type { Element, ElementContent } from "hast";
 import { Paperclip } from "lucide-react";
 import * as React from "react";
@@ -19,6 +20,7 @@ import { IssueKeyLink } from "@/components/issues/issue-key-link";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
 import { classifyLink } from "@/lib/markdown-links";
+import { isTooNested } from "@/lib/markdown-nesting";
 import {
   type LinkProject,
   remarkAssistantLinks,
@@ -347,26 +349,7 @@ const WITH_IMAGES: Components = {
 const EDGE_MARGINS =
   "space-y-0 [&>:first-child]:mt-0 [&>:first-child>:first-child]:mt-0 [&>:last-child]:mb-0 [&>:last-child>:last-child]:mb-0";
 
-/**
- * Read-only markdown with Streamdown, the same rendering everywhere: an
- * unfinished text renders while it streams (open emphasis, half a table or
- * code fence), code is highlighted (Shiki, JavaScript regex engine: no eval,
- * no remote fetch). Embedded HTML is never rendered; a link to a non-web URL
- * (javascript:) is kept as plain text. Images load only with `allowImages`;
- * `lineBreaks` keeps single newlines; `headingIds` gives headings
- * github-slugger ids. Each block takes the direction of its own text.
- * `linkProjects` (the Assistant's text) repairs made-up link addresses.
- */
-export function Markdown({
-  content,
-  mode,
-  animating = false,
-  allowImages = false,
-  lineBreaks = false,
-  headingIds = false,
-  linkProjects,
-  className,
-}: {
+type MarkdownProps = {
   content: string;
   mode: "static" | "streaming";
   /** Streamdown's `isAnimating`; only meaningful in streaming mode. */
@@ -376,7 +359,48 @@ export function Markdown({
   headingIds?: boolean;
   linkProjects?: readonly LinkProject[];
   className?: string;
-}) {
+};
+
+/**
+ * Read-only markdown with Streamdown, the same rendering everywhere: an
+ * unfinished text renders while it streams (open emphasis, half a table or
+ * code fence), code is highlighted (Shiki, JavaScript regex engine: no eval,
+ * no remote fetch). Embedded HTML is never rendered; a link to a non-web URL
+ * (javascript:) is kept as plain text. Images load only with `allowImages`;
+ * `lineBreaks` keeps single newlines; `headingIds` gives headings
+ * github-slugger ids. Each block takes the direction of its own text.
+ * `linkProjects` (the Assistant's text) repairs made-up link addresses. A text
+ * nested too deep to be shown well, or that the renderer gives up on, is shown
+ * as it was written; React logs that error, without the text.
+ */
+export function Markdown(props: MarkdownProps) {
+  const { content, className } = props;
+  const plain = (
+    <p
+      dir="auto"
+      className={cn("wrap-anywhere whitespace-pre-wrap", className)}
+    >
+      {content}
+    </p>
+  );
+  if (isTooNested(content)) return plain;
+  return (
+    <CatchBoundary getResetKey={() => content} errorComponent={() => plain}>
+      <RenderedMarkdown {...props} />
+    </CatchBoundary>
+  );
+}
+
+function RenderedMarkdown({
+  content,
+  mode,
+  animating = false,
+  allowImages = false,
+  lineBreaks = false,
+  headingIds = false,
+  linkProjects,
+  className,
+}: MarkdownProps) {
   const t = useTranslations("assistant");
   const tCommon = useTranslations("common");
   // Issue keys ("ACME-12") of known projects link to the issue they name.

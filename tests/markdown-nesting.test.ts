@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTooNested } from "@/lib/chat/nesting";
+import { isTooNested } from "@/lib/markdown-nesting";
 
 // Lists, quotes and footnotes so deep that a browser would hang on them, or
 // give up.
@@ -30,6 +30,31 @@ describe("a text is too nested", () => {
       `\`\`\`\ra\r\`\`\`\r${"- ".repeat(300)}a`,
     ],
     ["many lines of it", `${"- ".repeat(25)}a\n`.repeat(390)],
+    ...[
+      "> ```",
+      "> ```\n>a\n> ```",
+      ">    ```\n> ```",
+      "- ```",
+      "1. ```",
+      "- a\n  ```",
+      "    ```",
+      "a\n    ```",
+      "```\n    ```\n```",
+      "```\n> ```\n```",
+      "> ```\n> > ```\n> ```",
+      "- ```\n      ```\n  ```",
+    ].map((start) => [
+      `what follows ${JSON.stringify(start)}`,
+      `${start}\n${"- ".repeat(300)}a`,
+    ]),
+    [
+      "what is in a quote below a list's code",
+      `- \`\`\`\n> ${"- ".repeat(300)}a`,
+    ],
+    [
+      "what is in a quote below that of a list",
+      `- > \`\`\`\n> ${"- ".repeat(300)}a`,
+    ],
     ["what is below a code block", `\`\`\`\na\n\`\`\`\n${"> ".repeat(300)}a`],
   ])("with %s", (_, text) => {
     expect(isTooNested(text)).toBe(true);
@@ -62,8 +87,35 @@ describe("a text is too nested", () => {
       "Python prompts between Windows line ends",
       `\`\`\`py\r\n${">>> a\r\n".repeat(1_100)}\`\`\`\r\nb`,
     ],
+    [
+      "such code in a list in a quote",
+      `> 1. As in:\n>\n>    \`\`\`\n${">    - - - 1\n".repeat(1_600)}>    \`\`\``,
+    ],
+    [
+      "code in a quote without a space",
+      `> \`\`\`\n${">- - - 1\n".repeat(1_600)}`,
+    ],
+    [
+      "such code right after a bullet",
+      `- \`\`\`\n${"  - - - 1\n".repeat(1_600)}`,
+    ],
     ["a diff", `\`\`\`diff\n${"- - a\n+ - b\n".repeat(401)}\`\`\``],
   ])("but not with %s", (_, text) => {
     expect(isTooNested(text)).toBe(false);
   });
+});
+
+it.each([
+  [
+    "a code block in more quotes than the next line",
+    `${"> ".repeat(30)}\`\`\`\n${"> ".repeat(29)}x\n`.repeat(10),
+  ],
+  [
+    "a long line of backticks that opens no code block",
+    `${"`".repeat(50_000)}${"x".repeat(50_000)}\``,
+  ],
+])("takes no time for %s", (_, text) => {
+  const start = performance.now();
+  expect(isTooNested(text)).toBe(false);
+  expect(performance.now() - start).toBeLessThan(500);
 });

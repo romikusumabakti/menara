@@ -1,4 +1,4 @@
-import { isTooNested } from "@/lib/chat/nesting";
+import { isTooNested } from "@/lib/markdown-nesting";
 import {
   endLastBlock,
   escapeMarks,

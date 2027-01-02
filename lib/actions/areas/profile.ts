@@ -48,12 +48,13 @@ import { definedParams, plainSummary, writeViaOf } from "./shared";
 // id and nothing else, so there is no target to name and no way to reach
 // another person's rows (an unknown or foreign notification id is a plain
 // not-found). Rows of team chat are of channels the person may open at that
-// moment, never of a direct conversation (lib/chat/agents). No permission beyond the sign-in, no environment, no approval
-// (except removing the avatar, which cannot be undone). Agent scopes carry no
-// impersonation because none exists: the Assistant answers no turn and no MCP
-// grant is issued while a session is impersonated (server/impersonation, the
-// consent hook in lib/auth), so the locale switch the UI refuses while
-// impersonating needs no agent-side guard.
+// moment, never of a direct conversation (lib/chat/agents). No permission
+// beyond the sign-in, no environment, no approval (except removing the avatar,
+// which cannot be undone). Agent scopes carry no impersonation because none
+// exists: the Assistant answers no turn and no MCP grant is issued while a
+// session is impersonated (server/impersonation, the consent hook in
+// lib/auth), so the locale switch the UI refuses while impersonating needs no
+// agent-side guard.
 // An agent's profile change is recorded on the activity feed with its channel.
 
 type OwnSpec<I extends z.ZodType, O> = {

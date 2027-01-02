@@ -504,6 +504,38 @@ test("messages made to break the page are plain text, and the others stay", asyn
   await expect(messageIn(list, "Still here")).toBeVisible();
 });
 
+test("a message an agent sent says so beside the time, and in words only", async ({
+  page,
+}) => {
+  const channel = await addChannel();
+  const client = "ACME <b>Desk</b>";
+  const [, assistant, app] = await store(channel, [
+    "Typed by hand",
+    "Sent by the Assistant",
+    "Sent by an app",
+  ]);
+  await sql`
+    update chat_messages set via = ${sql.json({ channel: "assistant" })}
+    where id = ${assistant ?? null}`;
+  await sql`
+    update chat_messages set via = ${sql.json({ channel: "mcp", client })}
+    where id = ${app ?? null}`;
+  await open(page, channel);
+  const list = messagesIn(page, channel);
+  // All three are hers, within a moment: each still has a line of its own.
+  await expect(messageIn(list, "Typed by hand")).not.toContainText("via");
+  await expect(
+    messageIn(list, "Sent by the Assistant").getByText("via Assistant", {
+      exact: true,
+    })
+  ).toBeVisible();
+  await expect(
+    messageIn(list, "Sent by an app").getByText(`via ${client}`, {
+      exact: true,
+    })
+  ).toBeVisible();
+});
+
 test("an edit, a reaction and a deletion show for the other person", async ({
   page,
   browser,

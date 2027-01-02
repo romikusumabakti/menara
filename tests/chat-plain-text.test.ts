@@ -47,6 +47,16 @@ describe("shorten", () => {
   });
 });
 
+describe("the characters that mark a tag", () => {
+  it.each([
+    ["as they are", "a \u0001b\u0002 c <b>d</b> \u0001e"],
+    ["as entities", "a &#1;b&#2; c <b>d</b> &#x1;e"],
+    ["in code", "a `\u0001b\u0002` c `d` \u0001e"],
+  ])("hide nothing when they are in the text: %s", (_, text) => {
+    expect(plainText(text)).toBe("a b c d e");
+  });
+});
+
 describe("withoutBidi", () => {
   it("removes what turns the direction around, and no joiner", () => {
     const controls =

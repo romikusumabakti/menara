@@ -33,8 +33,8 @@ const oneLine = (text: string) => withoutBidi(text).replace(/\s+/g, " ").trim();
 const TAG = "\u0001";
 const TAG_END = "\u0002";
 const markTag = (text: string) =>
-  /^<[!?/a-z].*>$/is.test(text) ? TAG + text + TAG_END : text;
-const keepTags = (text: string) =>
+  /^<[!?/a-z].*>$/is.test(text) ? TAG + text + TAG_END : unmark(text);
+const unmark = (text: string) =>
   text.replaceAll(TAG, "").replaceAll(TAG_END, "");
 const MARKED_TAG = new RegExp(`${TAG}[^${TAG_END}]*${TAG_END}`, "g");
 const dropTags = (text: string) => text.replace(MARKED_TAG, "");
@@ -48,11 +48,11 @@ export function plainText(markdown: string): string {
   if (isTooNested(markdown)) return oneLine(markdown);
   const inline = (text: string) => text;
   const block = (text: string) => ` ${text} `;
-  const text = Bun.markdown.render(markdown, {
+  const text = Bun.markdown.render(unmark(markdown), {
     heading: block,
     paragraph: block,
     blockquote: block,
-    code: (text) => block(keepTags(text)),
+    code: (text) => block(unmark(text)),
     list: block,
     listItem: block,
     hr: () => " ",
@@ -63,7 +63,7 @@ export function plainText(markdown: string): string {
     strong: inline,
     emphasis: inline,
     strikethrough: inline,
-    codespan: keepTags,
+    codespan: unmark,
     link: inline,
     image: inline,
     text: markTag,

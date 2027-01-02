@@ -25,14 +25,16 @@ import {
   tellBells,
 } from "@/lib/chat/notices";
 import {
-  MAX_SEARCH_LENGTH,
-  MAX_SEARCH_WORDS,
   type SearchFilter,
   SearchTimeoutError,
   searchMessages,
-  searchWords,
 } from "@/lib/chat/search";
 import { searchInTurn } from "@/lib/chat/search-turns";
+import {
+  MAX_SEARCH_LENGTH,
+  MAX_SEARCH_WORDS,
+  searchWords,
+} from "@/lib/chat/search-words";
 import {
   deleteReaction,
   ensureConversations,

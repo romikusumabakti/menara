@@ -17,6 +17,11 @@ import { linksOn } from "@/lib/chat/cards";
 import { NOTHING_READ } from "@/lib/chat/marker";
 import { plainText, shorten } from "@/lib/chat/plain-text";
 import {
+  lower,
+  NEWEST_COVERED,
+  type SearchWord,
+} from "@/lib/chat/search-words";
+import {
   asRead,
   directDetails,
   listChatPeople,
@@ -38,48 +43,6 @@ import {
 } from "@/lib/db/schema";
 import { pgErrorCode } from "@/lib/domains/errors";
 
-export const MAX_SEARCH_LENGTH = 200;
-export const MAX_SEARCH_WORDS = 10;
-
-/**
- * A word of a search. A `long` one has three letters or digits in a row, which
- * the trigram indexes can find. They see nothing else of a text: for "x-y" or
- * "c++" every message is read.
- */
-export type SearchWord = { text: string; long: boolean };
-
-/** What pg_trgm takes for a letter or digit: marks of a script too, no "²". */
-const LONG = /[\p{Alphabetic}\p{Nd}]{3}/u;
-const HAN = /\p{Script=Han}/u;
-
-/** What is between spaces; no stored text has a null character. */
-const splitWords = (query: string) =>
-  query.replaceAll("\0", " ").split(/\s+/).filter(Boolean);
-
-const characters = (text: string) =>
-  [...new Intl.Segmenter().segment(text)].length;
-
-/** With accents and the like a character is longer, but never that long. */
-const isTooLong = (query: string) =>
-  query.length > MAX_SEARCH_LENGTH * 20 ||
-  characters(query) > MAX_SEARCH_LENGTH;
-
-/**
- * The words of a search, or why it is refused. At least one of them has two
- * characters or is Chinese. Accents are composed, as in what is searched.
- */
-export function searchWords(
-  query: string
-): SearchWord[] | "tooShort" | "tooLong" {
-  if (isTooLong(query.trim())) return "tooLong";
-  const words = splitWords(query.normalize("NFC"));
-  if (words.length > MAX_SEARCH_WORDS) return "tooLong";
-  if (!words.some((word) => HAN.test(word) || characters(word) > 1)) {
-    return "tooShort";
-  }
-  return words.map((text) => ({ text, long: LONG.test(text) }));
-}
-
 /** As much of a message as two lines can show. */
 const EXCERPT_CHARS = 200;
 /** What of it is before the word, in UTF-16 units. */
@@ -98,14 +61,6 @@ export function excerptOf(body: string, words: readonly SearchWord[]): string {
   if (space !== -1 && space < Math.min(at, start + 20)) start = space + 1;
   return `…${shorten(text.slice(start), EXCERPT_CHARS)}`;
 }
-
-/**
- * `lowered` of lib/db/schema. By itself JavaScript would make two characters
- * of the first, and another sigma at the end of a word. So every character
- * keeps its place.
- */
-const lower = (text: string) =>
-  text.replaceAll("\u0130", "i").replaceAll("\u03A3", "\u03C3").toLowerCase();
 
 /** Where the first of the words that is there at all begins, or 0. */
 function firstWordIn(text: string, words: readonly SearchWord[]): number {
@@ -128,8 +83,6 @@ const hasLong = (words: readonly SearchWord[]) =>
   words.some((word) => word.long);
 
 const HITS_PER_PAGE = 30;
-/** What a search without a long word covers. */
-const NEWEST_COVERED = 100_000;
 /**
  * What is read one by one before the index is asked. One conversation's
  * messages lie far apart and take longer to read.

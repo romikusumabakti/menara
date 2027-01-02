@@ -542,7 +542,7 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
   });
 
   it("takes for letters what the index does", async () => {
-    const { searchWords } = await import("@/lib/chat/search");
+    const { searchWords } = await import("@/lib/chat/search-words");
     const isLong = (char: string) => {
       const words = searchWords(`${char.repeat(3)} ab`);
       return typeof words !== "string" && words[0]?.long;
@@ -645,9 +645,10 @@ describe.skipIf(!chatScratchEnabled)("searching team chat", () => {
     }, 20_000);
 
     it("has one limit for all its steps", async () => {
-      const { searchMessages, searchWords, SearchTimeoutError } = await import(
+      const { searchMessages, SearchTimeoutError } = await import(
         "@/lib/chat/search"
       );
+      const { searchWords } = await import("@/lib/chat/search-words");
       const { accessScopeForUser } = await import("@/lib/access-scope");
       const words = searchWords("never there");
       if (typeof words === "string") throw new Error(words);

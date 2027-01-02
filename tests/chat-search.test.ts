@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { excerptOf, searchWords } from "@/lib/chat/search";
+import { excerptOf } from "@/lib/chat/search";
+import { markWords, searchWords } from "@/lib/chat/search-words";
 
 // What a search asks for, and the part of a message it shows.
 
@@ -183,5 +184,45 @@ describe("the excerpt", () => {
       expect(excerpt(body, "needle")).toMatch(/^….* a needle$/);
     }
     expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+describe("the words in a text", () => {
+  /** The text with its marked parts in brackets. */
+  const marked = (value: string, query: string) =>
+    markWords(value, words(query))
+      .map(({ text, isMatch }) => (isMatch ? `[${text}]` : text))
+      .join("");
+
+  it("are marked everywhere, in any case", () => {
+    expect(marked("Deploynya: deploy, reDEPLOYed.", "dEPLOY")).toBe(
+      "[Deploy]nya: [deploy], re[DEPLOY]ed."
+    );
+  });
+
+  it.each([
+    ["istanbul", "in \u0130stanbul.", "in [\u0130stanbul]."],
+    [
+      "\u03BF\u03B4\u03BF\u03C3",
+      "\u0130 \u039F\u0394\u039F\u03A3",
+      "\u0130 [\u039F\u0394\u039F\u03A3]",
+    ],
+    ["caf\u00E9", "a Cafe\u0301!", "a [Caf\u00E9]!"],
+    ["cafe\u0301", "a CAF\u00C9!", "a [CAF\u00C9]!"],
+    ["部署", "已部署完成", "已[部署]完成"],
+    ["c++ (x", "C++ (x) $&", "[C++] [(x]) $&"],
+  ])("are found as the server finds them: %s", (query, value, expected) => {
+    expect(marked(value, query)).toBe(expected);
+  });
+
+  it("are one where they overlap or touch", () => {
+    expect(marked("abcdef abc", "abcd cde ef")).toBe("[abcdef] abc");
+  });
+
+  it("mark nothing when they are not there", () => {
+    expect(markWords("see the log", words("hidden"))).toEqual([
+      { text: "see the log", isMatch: false },
+    ]);
+    expect(markWords("", words("hidden"))).toEqual([]);
   });
 });

@@ -125,6 +125,7 @@ function store(over: Partial<ChatMessage> = {}): ChatMessage {
     author: ALICE,
     system: null,
     isSystem: false,
+    via: null,
     cards: [],
     body: `text ${id.slice(-4)}`,
     createdAt: new Date(NOON + stored.length * 60_000).toISOString(),
@@ -799,7 +800,10 @@ describe("Threads", () => {
   it("lists the followed ones, unread first, and opens them", async () => {
     const [read, unread] = [
       store({ body: "Release **2.4**" }),
-      store({ body: "Import failed" }),
+      store({
+        body: "Import failed",
+        via: { channel: "mcp", client: "Editor" },
+      }),
     ];
     follows.set(read.id, reply(read).id);
     reply(unread);
@@ -808,6 +812,8 @@ describe("Threads", () => {
     const rows = [...main().querySelectorAll<HTMLElement>("li a")];
     expect(rows[0]?.textContent).toContain("Import failed");
     expect(rows[0]?.textContent).toContain("1 unread reply");
+    expect(rows[0]?.textContent).toContain("via Editor");
+    expect(rows[1]?.textContent).not.toContain("via");
     expect(rows[1]?.textContent).toContain("Release 2.4");
     expect(rows[1]?.textContent).not.toContain("unread");
     expect(container.querySelector("nav a")?.textContent).toContain(

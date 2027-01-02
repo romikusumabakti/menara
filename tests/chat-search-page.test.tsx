@@ -151,6 +151,7 @@ const messageOf = (
   nonce: null,
   author,
   isSystem: false,
+  via: null,
   system: null,
   body: "The Deploy is done",
   files: [],

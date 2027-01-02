@@ -122,6 +122,7 @@ function store(over: Partial<ChatMessage> = {}) {
     author: ALICE,
     system: null,
     isSystem: false,
+    via: null,
     cards: [],
     body: `text ${id.slice(-4)}`,
     createdAt: "2027-01-04T11:00:00.000Z",

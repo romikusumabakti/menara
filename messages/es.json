@@ -6734,6 +6734,8 @@
     "rollbackFailed": "Reversión fallida",
     "startedBy": "Iniciado por {name}",
     "startedAutomatically": "Iniciado automáticamente",
+    "viaAssistant": "mediante el Asistente",
+    "viaClient": "mediante {client}",
     "deployText": "{result}: {what}. {starter}.",
     "viewRun": "Ver ejecución",
     "messageCards": "Incidencias y despliegues de este mensaje",

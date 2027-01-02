@@ -6734,6 +6734,8 @@
     "rollbackFailed": "فشل التراجع",
     "startedBy": "بدأه {name}",
     "startedAutomatically": "بدأ تلقائيًا",
+    "viaAssistant": "عبر المساعد",
+    "viaClient": "عبر {client}",
     "deployText": "{result}: {what}. {starter}.",
     "viewRun": "عرض التشغيل",
     "messageCards": "المشكلات وعمليات النشر في هذه الرسالة",

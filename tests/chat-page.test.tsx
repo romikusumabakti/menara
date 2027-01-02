@@ -85,6 +85,7 @@ function store(over: Partial<ChatMessage> & { minute?: number } = {}) {
     author: ALICE,
     system: null,
     isSystem: false,
+    via: null,
     cards: [],
     body: `text ${id.slice(-4)}`,
     createdAt: new Date(NOON + minute * 60_000).toISOString(),
@@ -726,6 +727,54 @@ describe("messages", () => {
     await click(button("2 new messages"));
     expect(region().scrollTop).toBe(33 * ROW - VIEWPORT);
     expect(button("2 new messages")).toBeUndefined();
+  });
+
+  it("says beside the time what a message was sent through", async () => {
+    const own = store();
+    const sent = store({ via: { channel: "assistant" } });
+    const same = store({ via: { channel: "assistant" } });
+    const app = store({
+      via: { channel: "mcp", client: "<b>Editor</b> **one**" },
+    });
+    // From an older server.
+    const old = store({ via: undefined });
+    await open();
+    const messageOf = (id: string) =>
+      container.querySelector(`[data-message="${id}"]`);
+    const text = (m: ChatMessage) => messageOf(m.id)?.textContent ?? "";
+    expect(text(own)).not.toContain("via");
+    expect(text(old)).not.toContain("via");
+    expect(text(sent)).toContain("via Assistant");
+    expect(text(app)).toContain("via <b>Editor</b> **one**");
+    expect(messageOf(app.id)?.querySelector("b, strong")).toBeNull();
+    // Each starts a group, so that it is in view; the next one alike does not.
+    const startsGroup = (m: ChatMessage) =>
+      messageOf(m.id)?.className.includes("mt-3");
+    expect([own, sent, same, app, old].map(startsGroup)).toEqual([
+      true,
+      true,
+      false,
+      true,
+      true,
+    ]);
+    // A screen reader hears it with the name in every one.
+    expect(text(same)).toContain("via Assistant");
+  });
+
+  it("tells screen readers what an agent sent, also for oneself", async () => {
+    store();
+    await open();
+    const live = () =>
+      container.querySelector('[aria-live="polite"].sr-only')?.textContent;
+    await arrive({
+      body: "Done",
+      via: { channel: "mcp", client: "Editor" },
+    });
+    expect(live()).toBe("Bob Example via Editor: Done");
+    await arrive({ author: me, body: "Mine" });
+    expect(live()).toBe("Bob Example via Editor: Done");
+    await arrive({ author: me, body: "Sent", via: { channel: "assistant" } });
+    expect(live()).toBe(`${me.name} via Assistant: Sent`);
   });
 
   it("tells screen readers what arrives, not what is loaded", async () => {

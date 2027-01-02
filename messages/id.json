@@ -6734,6 +6734,8 @@
     "rollbackFailed": "Rollback gagal",
     "startedBy": "Dimulai oleh {name}",
     "startedAutomatically": "Dimulai otomatis",
+    "viaAssistant": "melalui Asisten",
+    "viaClient": "melalui {client}",
     "deployText": "{result}: {what}. {starter}.",
     "viewRun": "Lihat eksekusi",
     "messageCards": "Isu dan deploy di pesan ini",

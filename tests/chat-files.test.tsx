@@ -193,6 +193,7 @@ function store(over: Partial<ChatMessage> = {}): ChatMessage {
     author: BOB,
     system: null,
     isSystem: false,
+    via: null,
     cards: [],
     body: `text ${id.slice(-4)}`,
     files: [],

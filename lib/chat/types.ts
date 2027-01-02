@@ -96,6 +96,12 @@ export type ChatCard =
 export type ChatDeployResult =
   "queued" | "running" | "success" | "failed" | "canceled" | "superseded";
 
+/** The agent a person's message was sent through. */
+export type ChatVia =
+  | { channel: "assistant" }
+  /** `client` is the name the app gave itself: text, never markup. */
+  | { channel: "mcp"; client: string };
+
 export type ChatMessage = {
   id: string;
   conversationId: string;
@@ -116,6 +122,11 @@ export type ChatMessage = {
    * shows `body`.
    */
   system: ChatSystem | null;
+  /**
+   * Null when the author wrote it themselves, and when deleted. Missing from an
+   * older server.
+   */
+  via: ChatVia | null;
   /** Null when deleted; empty only for a message with files. */
   body: string | null;
   /** In the order they were sent; none when deleted. */

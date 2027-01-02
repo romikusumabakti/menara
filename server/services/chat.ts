@@ -70,6 +70,7 @@ import type {
   ChatSearchResult,
   ChatThreadList,
   ChatThreadPage,
+  ChatVia,
   ReactionSummary,
 } from "@/lib/chat/types";
 import type { ChatMessageRow } from "@/lib/db/schema";
@@ -529,9 +530,11 @@ export async function sendMessage(
   return sendMessageFor(scope, input);
 }
 
+/** `via` is set for a message an agent sends; no request can claim one. */
 export async function sendMessageFor(
   scope: AccessScope,
-  { conversationId, rootId, body: raw, nonce, fileIds = [] }: SendMessageInput
+  { conversationId, rootId, body: raw, nonce, fileIds = [] }: SendMessageInput,
+  via?: ChatVia
 ): Promise<ChatMessage> {
   const conversation = await openConversation(scope, conversationId);
   const authorId = scope.userId;
@@ -555,6 +558,7 @@ export async function sendMessageFor(
       replyTo: rootId,
       fileIds: [...new Set(fileIds.map((id) => id.toLowerCase()))],
       issueIds,
+      via,
     },
     mentioned
   );

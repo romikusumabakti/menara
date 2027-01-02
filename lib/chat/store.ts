@@ -50,10 +50,12 @@ import type {
   ChatMessagePage,
   ChatPerson,
   ChatSystem,
+  ChatVia,
   ReactionSummary,
   StoredChatSystem,
 } from "@/lib/chat/types";
 import { UNREAD_CAP } from "@/lib/chat/unread-cap";
+import { parseChatVia } from "@/lib/chat/via";
 import { type DbExecutor, type DbTransaction, db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -682,6 +684,7 @@ export async function toChatMessages(
     author: (row.authorId && personById.get(row.authorId)) || null,
     isSystem: row.deploymentId !== null,
     system: systemOf(row.id),
+    via: row.deletedAt ? null : parseChatVia(row.via),
     body: row.deletedAt ? null : row.body,
     files: files.get(row.id) ?? [],
     cards: links.cards.get(row.id) ?? [],
@@ -1189,6 +1192,10 @@ export async function findSentMessage(
  * `readOthers`: it is a reply that marked earlier ones of others read for its
  * author. `startsFollowing`: it is their first part in the thread. A message
  * in the channel does neither.
+ * `via`: an agent sent it for the author, who has seen none of it. What they
+ * have read stays as it is: an existing marker is left alone, and one who
+ * begins to follow the thread has its replies unread, of an old thread those of
+ * the last 7 days.
  * `memberIds`: the members of a direct conversation, who all follow every
  * thread from its first reply on; empty in a channel.
  * `fileIds`: the author's unsent files in this conversation, in order. The
@@ -1207,6 +1214,7 @@ export async function insertMessage(
     replyTo?: string;
     fileIds?: readonly string[];
     issueIds?: readonly string[];
+    via?: ChatVia;
   },
   mentioned: readonly string[]
 ): Promise<
@@ -1221,7 +1229,7 @@ export async function insertMessage(
   | "badFile"
 > {
   const { conversationId, memberIds, authorId, body, nonce, replyTo } = message;
-  const { fileIds = [], issueIds = [] } = message;
+  const { fileIds = [], issueIds = [], via } = message;
   return db.transaction(async (tx) => {
     if (!(await lockConversation(tx, conversationId))) return "gone";
     const stored = () =>
@@ -1277,6 +1285,7 @@ export async function insertMessage(
         authorId,
         body,
         nonce,
+        via,
         // Not now(), which is when the transaction began to wait for the lock.
         createdAt: sql`clock_timestamp()`,
       })
@@ -1309,16 +1318,22 @@ export async function insertMessage(
           )
         )
         .limit(1);
-      readOthers = !!follow?.unreadId;
       startsFollowing = !follow;
-      // Whoever replies has read up to their own reply.
-      await tx
-        .insert(chatThreadFollows)
-        .values({ rootId: root.id, userId: authorId, lastReadId: row.id })
-        .onConflictDoUpdate({
-          target: [chatThreadFollows.rootId, chatThreadFollows.userId],
-          set: { lastReadId: row.id },
-        });
+      if (via) {
+        let from = defaultReadMarker();
+        if (root.id > from) from = root.id;
+        await followThread(tx, root.id, [authorId], from);
+      } else {
+        readOthers = !!follow?.unreadId;
+        // Whoever replies has read up to their own reply.
+        await tx
+          .insert(chatThreadFollows)
+          .values({ rootId: root.id, userId: authorId, lastReadId: row.id })
+          .onConflictDoUpdate({
+            target: [chatThreadFollows.rootId, chatThreadFollows.userId],
+            set: { lastReadId: row.id },
+          });
+      }
     }
     return { row, isNew: true, readOthers, startsFollowing };
   });

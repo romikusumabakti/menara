@@ -18,7 +18,7 @@ import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
 import { isTooNested } from "@/lib/chat/nesting";
-import type { ChatMessage, ChatPerson } from "@/lib/chat/types";
+import type { ChatMessage, ChatPerson, ChatVia } from "@/lib/chat/types";
 import { DATE_TIME } from "@/lib/format-date";
 import { hasProjects } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,7 @@ import {
 } from "./system-message";
 import type { SendFailure } from "./use-send-message";
 import { useStartDirect } from "./use-start-direct";
+import { useViaText } from "./use-via-text";
 
 const TIME = {
   hour: "2-digit",
@@ -77,6 +78,7 @@ export const MessageItem = React.memo(function MessageItem({
       id={message.id}
       author={message.author}
       isSystem={message.isSystem}
+      via={message.via}
       startsGroup={startsGroup}
       highlighted={highlighted}
       time={<MessageTime at={message.createdAt} />}
@@ -241,6 +243,7 @@ function MessageFrame({
   id,
   author,
   isSystem = false,
+  via,
   startsGroup,
   time,
   highlighted = false,
@@ -254,6 +257,7 @@ function MessageFrame({
   author: ChatPerson | null;
   /** By Menara itself, which has no `author`. */
   isSystem?: boolean;
+  via?: ChatVia | null;
   startsGroup: boolean;
   time: React.ReactNode;
   highlighted?: boolean;
@@ -265,6 +269,7 @@ function MessageFrame({
 }) {
   const t = useTranslations("people");
   const { name: systemName } = useSystemWords();
+  const sentVia = useViaText()(via);
   return (
     <RowContextMenu
       onOpenChangeComplete={onMenuOpenChangeComplete}
@@ -311,10 +316,19 @@ function MessageFrame({
               <AuthorName author={author} />
             )}
             {time}
+            {sentVia && (
+              <bdi
+                title={sentVia}
+                className="min-w-0 truncate text-xs text-muted-foreground"
+              >
+                {sentVia}
+              </bdi>
+            )}
           </div>
         ) : (
           <span className="sr-only">
             {isSystem ? systemName() : (author?.name ?? t("deletedUser"))}
+            {sentVia && ` ${sentVia}`}
           </span>
         )}
         <div data-chat-text className="flex min-w-0 flex-col gap-1">

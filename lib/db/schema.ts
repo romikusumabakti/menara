@@ -4653,6 +4653,9 @@ export const chatMessages = pgTable(
     deploymentId: uuid("deployment_id"),
     // Read it with parseChatSystem (lib/chat/system).
     system: jsonb("system").$type<unknown>(),
+    // The agent it was sent through; null when the person wrote it themselves.
+    // Read it with parseChatVia (lib/chat/via).
+    via: jsonb("via").$type<unknown>(),
     // The body as the search reads it, with the name only of whom it mentions.
     // Postgres fills it in, whatever version of the app writes the body.
     searchText: text("search_text").generatedAlwaysAs(

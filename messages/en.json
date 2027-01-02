@@ -6734,6 +6734,8 @@
     "rollbackFailed": "Rollback failed",
     "startedBy": "Started by {name}",
     "startedAutomatically": "Started automatically",
+    "viaAssistant": "via Assistant",
+    "viaClient": "via {client}",
     "deployText": "{result}: {what}. {starter}.",
     "viewRun": "View run",
     "messageCards": "Issues and deploys in this message",

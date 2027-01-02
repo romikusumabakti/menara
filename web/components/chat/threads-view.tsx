@@ -23,6 +23,7 @@ import { useFilesText } from "./message-files";
 import { MessagesSkeleton } from "./message-list";
 import { PaneHeader } from "./pane-header";
 import { SystemAvatar, systemOf, useSystemWords } from "./system-message";
+import { useViaText } from "./use-via-text";
 
 /** As much of a message as two lines can show. */
 const EXCERPT_CHARS = 300;
@@ -117,6 +118,7 @@ function ThreadRow({
   const count = root.replies?.count ?? 0;
   const system = systemOf(root);
   const { name: systemName, textOf } = useSystemWords();
+  const sentVia = useViaText()(root.via);
   return (
     <Link
       href={chatHref(conversationId, { threadId: root.id })}
@@ -141,6 +143,11 @@ function ThreadRow({
               ? systemName()
               : (root.author?.name ?? tPeople("deletedUser"))}
           </bdi>
+          {sentVia && (
+            <bdi className="max-w-1/3 shrink-0 truncate text-xs text-muted-foreground">
+              {sentVia}
+            </bdi>
+          )}
           {conversation && (
             <span className="flex min-w-0 flex-1 text-xs text-muted-foreground">
               <bdi className="truncate">{nameOf(conversation)}</bdi>

@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import type { ChatMessage, ChatPerson } from "@/lib/chat/types";
+import type { ChatMessage, ChatPerson, ChatVia } from "@/lib/chat/types";
 import { markdownToPlainText } from "@/lib/knowledge-text";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/web/api/session";
@@ -15,6 +15,7 @@ import { systemOf, useSystemWords } from "./system-message";
 import type { ChatWindow } from "./use-chat-window";
 import { useMessageScroll } from "./use-message-scroll";
 import type { PendingMessage } from "./use-send-message";
+import { useViaText } from "./use-via-text";
 
 /** Messages of one author this close together share one name and avatar. */
 const GROUP_MS = 5 * 60_000;
@@ -443,6 +444,7 @@ function PendingRows({
   const continuesLast = continues(after, {
     author,
     createdAt: new Date().toISOString(),
+    via: null,
   });
   return pending.map((message, index) => (
     <li key={message.nonce}>
@@ -492,15 +494,20 @@ const dayOf = (format: Formatter, at: string | Date) =>
 
 function continues(
   before: ChatMessage | undefined,
-  message: Pick<ChatMessage, "author" | "createdAt">
+  message: Pick<ChatMessage, "author" | "createdAt" | "via">
 ) {
   return (
     before !== undefined &&
     before.author !== null &&
     before.author.id === message.author?.id &&
+    agentOf(before.via) === agentOf(message.via) &&
     Date.parse(message.createdAt) - Date.parse(before.createdAt) < GROUP_MS
   );
 }
+
+/** The same for two messages sent through the same agent, or none. */
+const agentOf = (via: ChatVia | null | undefined) =>
+  via?.channel === "mcp" ? `mcp ${via.client}` : via?.channel;
 
 function useHighlight(messageId: string | null): string | null {
   const [id, setId] = React.useState(messageId);
@@ -525,6 +532,7 @@ function Arrivals({
   const words = useSystemWords();
   const systemName = React.useEffectEvent(words.name);
   const systemText = React.useEffectEvent(words.textOf);
+  const viaText = React.useEffectEvent(useViaText());
   const myId = useMe()?.user.id;
   const [said, setSaid] = React.useState({ count: 0, text: "" });
   const known = React.useRef({ id: messages.at(-1)?.id ?? "", hasNewer });
@@ -533,8 +541,9 @@ function Arrivals({
     known.current = { id: messages.at(-1)?.id ?? before.id, hasNewer };
     // Those of a page that was loaded were there all along.
     if (before.hasNewer || hasNewer) return;
+    // One's own are known, except for what an agent sent.
     const came = messages.filter(
-      ({ id, author }) => id > before.id && author?.id !== myId
+      ({ id, author, via }) => id > before.id && (author?.id !== myId || via)
     );
     const [first] = came;
     if (!first) return;
@@ -543,13 +552,14 @@ function Arrivals({
       filesText(first.files),
     ].filter(Boolean);
     const system = systemOf(first);
+    const name = first.isSystem
+      ? systemName()
+      : (first.author?.name ?? tPeople("deletedUser"));
     const text =
       came.length > 1
         ? t("arrivedMany", { count: came.length })
         : t("arrived", {
-            name: first.isSystem
-              ? systemName()
-              : (first.author?.name ?? tPeople("deletedUser")),
+            name: [name, viaText(first.via)].filter(Boolean).join(" "),
             text: system
               ? systemText(system)
               : files
